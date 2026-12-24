@@ -59,7 +59,9 @@ module FactoryFlashing
       # рядком Session впізнає, що KEYL міг лягти на чип.
       result = Result.new(command: command, stdout: "", stderr: "", status: LAUNCHED)
       @results << result
-      result.stdout, result.stderr, status = Open3.capture3(command)
+      # Сигнал приймаємо лише тут, поки чекаємо на CLI: решту живого прогону Session тримає під `:never`.
+      result.stdout, result.stderr, status =
+        Thread.handle_interrupt(SignalException => :immediate) { Open3.capture3(command) }
       result.status = status.exitstatus || LAUNCHED
       return if status.success?
 

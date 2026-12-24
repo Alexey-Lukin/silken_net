@@ -12,7 +12,7 @@ require "rails_helper"
 # приймає будь-які аргументи (так прожив транскрипт без `-c` у кожному рядку);
 # форму виклику звірено з мануалом ST, решта — bench (00_07 SEC.3).
 #
-# Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail | erase_fail;
+# Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail | erase_fail | no_probe;
 # FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста).
 RSpec.describe FactoryFlashing::Session, ".run", type: :service do
   let(:operator)   { create(:user, :super_admin) }
@@ -51,6 +51,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
           case "$@" in
             *"-ob RDP="*) echo "Error: Target lost connection during option-bytes" >&2; exit 21;;
           esac;;
+        no_probe) echo "Error: No debug probe detected with SN" >&2; exit 1;;
         erase_fail)
           case "$@" in
             *" -e "*) echo "Error: Target lost connection during erase" >&2; exit 5;;
@@ -121,75 +122,149 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
-  # [SEC.3] Одне схвалення — один прогін: сесію забирає окрема закомічена транзакція ДО першого
-  # дотику до плати, тож ні другий процес, ні відкат першого схвалення вдруге не використають.
-  describe "суперник тієї самої сесії" do
-    def live_service(session, source: master_key_source)
-      described_class.new(session: session, device: nil, master_key_source: source,
-                          executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new))
-    end
+  def live_service(session, source: master_key_source, **opts)
+    described_class.new(session: session, device: nil, master_key_source: source,
+                        executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new), **opts)
+  end
 
+  # [SEC.3] Одна плата — один прогін. Замок консультативний, тож поза транзакцією фікстури: друге
+  # з'єднання тут справжнє — рівно той процес, що шиє цю плату в іншому вікні.
+  describe "замок плати" do
     let(:session) { make_session }
-    let!(:stale)  { ProvisioningSession.find(session.id) }
+    let(:key)     { described_class.device_lock_key(session.device_uid) }
+    let(:other)   { PG.connect(**ActiveRecord::Base.connection.raw_connection.conninfo_hash.compact) }
 
-    it "після завершеного прогону не шиє плату вдруге й не чіпає completed" do
-      live_service(session).run
-      flashed = shim_invocations.size
-      ENV["FAKE_STM32_MODE"] = "rdp_fail" # на L1 друга серія впала б — і переписала б підсумок
+    after { other.close }
 
-      expect { live_service(stale).run }.to raise_error(described_class::PreflightError, /got completed/)
-
-      expect(shim_invocations.size).to eq(flashed)
-      expect(session.reload).to be_completed
+    def free_for_others?
+      free = other.exec("SELECT pg_try_advisory_lock(#{key})").getvalue(0, 0) == "t"
+      other.exec("SELECT pg_advisory_unlock(#{key})") if free
+      free
     end
 
-    # Найгірша мить — між відкатом першого і його записом про провал. Другого з'єднання фікстура
-    # не дає, тож суперника запущено рівно там.
-    def run_rival_while_failing(source)
+    it "поки плату шиє інший прогін — відмова до дотику, і схвалення ціле" do
+      other.exec("SELECT pg_advisory_lock(#{key})")
+
+      expect { live_service(session).run }.to raise_error(described_class::PreflightError, /зараз шиє інший прогін/)
+      expect(shim_invocations).to be_empty
+      expect(session.reload).to be_supervisor_approved
+
+      other.exec("SELECT pg_advisory_unlock(#{key})")
+      expect(live_service(session).run.session).to be_completed
+    end
+
+    # Найгірша мить — між відкатом і записом ключа чипа: хто влізе туди, прочитає стару епоху.
+    it "тримається крізь відкат і запис провалу, а тоді знімається" do
       ENV["FAKE_STM32_MODE"] = "rdp_fail"
-      first = live_service(session)
-      rival_error = nil
-      allow(first).to receive(:capture_failure).and_wrap_original do |original, error|
-        live_service(stale, source: source).run
-      rescue StandardError => e
-        rival_error = e
+      service = live_service(session)
+      free_while_failing = nil
+      allow(service).to receive(:capture_failure).and_wrap_original do |original, error|
+        free_while_failing = free_for_others?
         original.call(error)
       end
 
-      expect { first.run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
-      rival_error
+      expect { service.run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+      expect(free_while_failing).to be(false)
+      expect(free_for_others?).to be(true)
     end
 
-    it "не виконує те саме схвалення, коли перший прогін упав" do
-      expect(run_rival_while_failing(master_key_source)).to be_a(described_class::PreflightError)
+    it "знімається й після успішного прогону" do
+      live_service(session).run
 
-      expect(shim_invocations.grep(/-r32 0x1FFF7590/).size).to eq(1)
+      expect(free_for_others?).to be(true)
+    end
+  end
+
+  # [FW.17] `active` без живого процесу: прогін забрав схвалення, міг записати KEYL і зник (SIGKILL,
+  # живлення хоста). Епоху за нього платить наступна сесія тієї самої плати.
+  describe "обірваний прогін" do
+    let!(:dead) { make_session(state: "active", started_at: 1.hour.ago) }
+
+    it "продовжити не можна — вихід названо, плати не торкнуто" do
+      expect { live_service(dead).run }
+        .to raise_error(described_class::PreflightError, /got active\) — переконайся, що її прогін не живий; далі нова сесія/)
+      expect(shim_invocations).to be_empty
+    end
+
+    it "перший провіжн: наступна сесія закриває його й не шиє його ключа" do
+      fresh = make_session
+      live_service(fresh).run
+
+      expect(dead.reload).to have_attributes(state: "failed", error_message: /закрито сесією ##{fresh.id}/)
+      flashed = flash_image(shim_invocations)[0x0803E004]
+      expect(flashed).not_to eq("0x#{HardwareKeyService.derive_lora_key(tree.did, epoch: 0, master_key: 'master')[0, 8]}")
+      expect(HardwareKey.find_by!(device_uid: tree.did).epoch).to eq(1)
+    end
+
+    it "re-provision: епоха обірваного прогону вважається спаленою" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      live_service(make_session).run
+
+      key = HardwareKey.find_by!(device_uid: tree.did)
+      expect(key.epoch).to eq(2)
+      expect(flash_image(shim_invocations)[0x0803E004]).to eq("0x#{key.aes_key_hex[0, 8]}")
+    end
+
+    it "план і чужа плата обірваного прогону не чіпають" do
+      described_class.run(session: make_session, master_key_source: master_key_source,
+                          executor: FactoryFlashing::Executor.new(io: StringIO.new))
+      live_service(make_session(device_uid: create(:tree).did)).run
+
+      expect(dead.reload).to be_active
+    end
+  end
+
+  # Одне схвалення — один прогін, що дійшов до першої незворотної команди, — і не менше.
+  describe "що витрачає схвалення" do
+    let(:session) { make_session }
+
+    it "завершений прогін: застаріла копія сесії плату вдруге не шиє" do
+      stale = ProvisioningSession.find(session.id)
+      live_service(session).run
+      flashed = shim_invocations.grep(/ -e | -w32 /).size
+
+      expect { live_service(stale).run }.to raise_error(described_class::PreflightError, /got completed/)
+      expect(shim_invocations.grep(/ -e | -w32 /).size).to eq(flashed)
+      expect(session.reload).to be_completed
+    end
+
+    it "провал прошивки: відкат схвалення не повертає" do
+      ENV["FAKE_STM32_MODE"] = "erase_fail"
+      expect { live_service(session).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+
       expect(session.reload).to be_failed
     end
 
-    # Без PROVISIONING_MASTER_KEY суперник падав ще в preflight і першим писав `failed` — а ключ,
-    # який перший уже поклав на чип, до бази не доходив.
-    it "не пише провалу замість того, хто шив, — ключ чипа доходить до бази" do
-      keyless = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter)
-      allow(keyless).to receive(:fetch_master_key).and_raise(FactoryFlashing::MasterKeySource::UnavailableError, "blank")
+    it "не план: dry-run лишає сесію схваленою, і вона ж іде вживу" do
+      described_class.run(session: session, master_key_source: master_key_source,
+                          executor: FactoryFlashing::Executor.new(io: StringIO.new))
+      expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil)
 
-      expect(run_rival_while_failing(keyless)).to be_a(described_class::PreflightError)
-
-      expect(session.reload.error_message).to include("CommandFailedError")
-      expect(flash_image(shim_invocations)[0x0803E004])
-        .to eq("0x#{HardwareKey.find_by!(device_uid: tree.did).aes_key_hex[0, 8]}")
+      expect(live_service(session).run.session).to be_completed
     end
 
-    # SIGKILL чи живлення хоста: сесію забрано, підсумку не написав ніхто.
-    it "прогін, убитий після заявки, продовжити не можна, а нова сесія тієї самої плати проходить" do
-      live_service(session).send(:claim!)
+    # Немає CLI, master key, зонда з таким серійником чи плати, яку чекали: стирання ще не було.
+    {
+      "немає CLI"                  => -> { ENV["PATH"] = "/nonexistent"; live_service(session) },
+      "немає master key"           => -> { live_service(session, source: keyless(FactoryFlashing::MasterKeySource::UnavailableError)) },
+      "адаптер ще не написано"     => -> { live_service(session, source: keyless(NotImplementedError)) },
+      "серійник зонда хибний"      => -> { live_service(session, probe_sn: "X;rm") },
+      "зонда з таким серійником немає" => -> { ENV["FAKE_STM32_MODE"] = "no_probe"; live_service(session, probe_sn: "066DFF") },
+      "на джизі чужа плата"        => -> { tree.update!(silicon_uid_hex: "AAAAAAAABBBBBBBBCCCCCCCC"); live_service(session) }
+    }.each do |reason, build|
+      it "не відмова до стирання: #{reason}" do
+        service = instance_exec(&build)
 
-      expect { live_service(stale).run }
-        .to raise_error(described_class::PreflightError, /got active.*нова сесія \(rake factory:flash\).*прогін убито/)
-      expect(shim_invocations).to be_empty
-      expect(session.reload).to be_active
+        expect { service.run }.to raise_error(Exception)
+        expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
+        expect(session.reload).to have_attributes(state: "supervisor_approved", error_message: nil)
+      end
+    end
 
-      expect(live_service(make_session).run.session).to be_completed
+    def keyless(error)
+      instance_double(FactoryFlashing::MasterKeySource::EnvAdapter).tap do |source|
+        allow(source).to receive(:fetch_master_key).and_raise(error, "no key")
+      end
     end
   end
 
@@ -368,7 +443,7 @@ end
       expect(shim_invocations).to include(a_string_matching(/-r32 0x1FFF7590/))
     end
 
-    it "чужа плата → WrongBoardError ДО першого -w32, сесія failed, ключі не матеріалізовані" do
+    it "чужа плата → WrongBoardError ДО першого -w32, ключі не матеріалізовані, схвалення ціле" do
       passport_tree = create(:tree, did: "SNET-0BADF00D", silicon_uid_hex: "AAAAAAAABBBBBBBBCCCCCCCC")
       session = make_session(device_uid: passport_tree.did)
 
@@ -380,7 +455,7 @@ end
         )
       }.to raise_error(FactoryFlashing::Session::WrongBoardError, /чужа плата/)
 
-      expect(session.reload).to be_failed
+      expect(session.reload).to be_supervisor_approved
       expect(shim_invocations.grep(/-w32/)).to be_empty
       expect(HardwareKey.where(device_uid: passport_tree.did)).to be_empty
     end
@@ -468,8 +543,8 @@ end
       expect(key_row.epoch).to eq(1)
     end
 
-    # Сигнал приходить посеред САМОГО запису: CLI дописує сторінку (Open3 дочікується дитини), а
-    # коду виходу ми вже не бачимо. SIGHUP — закрите вікно термінала; ні він, ні SIGTERM не
+    # Сигнал приходить посеред САМОГО запису: чи встиг CLI дописати сторінку, чи впав разом із нами,
+    # ми не знаємо — коду виходу немає. SIGHUP — закрите вікно термінала; ні він, ні SIGTERM не
     # StandardError і не Interrupt.
     [ Interrupt.new(""), SignalException.new("SIGHUP"), SignalException.new("SIGTERM") ].each do |signal|
       it "#{signal.class} #{signal.message} посеред запису KEYL — той самий провал, ключ чипа в рядку" do
@@ -479,6 +554,42 @@ end
 
         expect { run_mode("ok") }.to raise_error(signal.class)
         expect(key_row.aes_key_hex).to eq(flashed_keyl)
+        expect(ProvisioningSession.last).to be_failed
+      end
+    end
+
+    # На екрані після Ctrl-C нічого не ворухнулось — і його тиснуть удруге. Сигнал тут справжній і
+    # влучає рівно в запис про перший. Монітор з'єднання, який ставлять лише транзакційні фікстури,
+    # відкриває сигнали наново всередині транзакції (у проді там NullLock), тож тут його вимкнено.
+    describe "другий сигнал" do
+      self.lock_threads = false
+
+      # Маска не глушить першого: поки біжить CLI, Ctrl-C спиняє прогін, а не чекає його кінця.
+      it "…а перший, поки біжить CLI, спиняє прогін одразу" do
+        allow(Open3).to receive(:capture3).and_wrap_original do |original, command|
+          if command.include?(" -e ")
+            Process.kill("TERM", Process.pid)
+            sleep 0.05
+          end
+          original.call(command)
+        end
+
+        expect { live_service(make_session).run }.to raise_error(SignalException, /SIGTERM/)
+        expect(shim_invocations.grep(/ -w32 /)).to be_empty
+        expect(ProvisioningSession.last).to be_failed
+      end
+
+      it "запису про перший не обриває: ключ чипа й провал уже в базі, коли він виходить назовні" do
+        ENV["FAKE_STM32_MODE"] = "rdp_fail"
+        service = live_service(make_session)
+        allow(service).to receive(:keep_flashed_tree_key!).and_wrap_original do |original|
+          Process.kill("TERM", Process.pid)
+          sleep 0.05
+          original.call
+        end
+
+        expect { service.run }.to raise_error(SignalException, /SIGTERM/)
+        expect(key_row&.aes_key_hex).to eq(flashed_keyl)
         expect(ProvisioningSession.last).to be_failed
       end
     end

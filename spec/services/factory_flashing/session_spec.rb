@@ -25,14 +25,13 @@ RSpec.describe FactoryFlashing::Session do
   describe "happy path — Гілка A Tree (dry-run)" do
     let!(:session) { make_session(gilka: "A") }
 
-    it "completes the session, persists HardwareKey, emits commands, writes AuditLog" do
+    it "leaves the session approved, persists HardwareKey, emits commands, writes AuditLog" do
       outcome = described_class.run(
         session: session, executor: executor, master_key_source: master_key_source
       )
 
-      session.reload
-      expect(session).to be_completed
-      expect(session.error_message).to be_nil
+      # план плати не торкається, тож і схвалення не витрачає
+      expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil, error_message: nil)
       expect(outcome.hardware_key).to be_persisted
       expect(outcome.transcript.size).to be > 1
       expect(outcome.transcript.first.command).to include("STM32_Programmer_CLI -c port=SWD")
@@ -101,7 +100,7 @@ RSpec.describe FactoryFlashing::Session do
       session = make_session(state: "pending", supervisor_approved_at: nil)
       expect {
         described_class.run(session: session, executor: executor, master_key_source: master_key_source)
-      }.to raise_error(described_class::PreflightError, /supervisor_approved \(got pending\)\z/)
+      }.to raise_error(described_class::PreflightError, /supervisor_approved \(got pending\) — спершу rake factory:approve\z/)
       expect(session.reload).to be_pending
     end
 
@@ -127,7 +126,7 @@ RSpec.describe FactoryFlashing::Session do
         described_class.run(session: session, executor: executor, master_key_source: master_key_source)
       }.to raise_error(FactoryFlashing::TreeResolver::PlacementError, /removed/)
       expect(executor.results).to be_empty
-      expect(session.reload).to be_failed
+      expect(session.reload).to be_supervisor_approved
     end
 
     # [FW.17] Re-provision дерева = нова епоха ключа (⚖️ 2026-09-28, 03_05 §3.8). Dry-run
@@ -208,17 +207,17 @@ end
   describe "failure recovery" do
     let!(:session) { make_session(gilka: "A") }
 
-    it "rolls back HardwareKey/audit writes when executor fails" do
-      bomb_executor = FactoryFlashing::Executor.new(io: StringIO.new, dry_run: false)
-      allow(bomb_executor).to receive(:run).and_raise(FactoryFlashing::Executor::ProgrammerMissingError, "no SWD")
+    it "rolls back HardwareKey/audit writes when a flash command fails" do
+      live = FactoryFlashing::Executor.new(io: StringIO.new, dry_run: false)
+      allow(live).to receive(:run) do |commands|
+        raise FactoryFlashing::Executor::CommandFailedError, "erase refused" if commands.any? { |c| c.include?(" -e ") }
+      end
 
       expect {
-        described_class.run(session: session, executor: bomb_executor, master_key_source: master_key_source)
-      }.to raise_error(FactoryFlashing::Executor::ProgrammerMissingError)
+        described_class.run(session: session, executor: live, master_key_source: master_key_source, reflash_ack: tree.did)
+      }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
 
-      session.reload
-      expect(session).to be_failed
-      expect(session.error_message).to include("ProgrammerMissingError")
+      expect(session.reload).to have_attributes(state: "failed", error_message: /erase refused/)
       expect(HardwareKey.where(device_uid: session.device_uid)).to be_empty
       expect(AuditLog.where(action: "factory_flash")).to be_empty
     end
@@ -289,7 +288,7 @@ end
         session: session, executor: executor, master_key_source: master_key_source
       )
       expect(FactoryFlashing::SecureElementProvisioner).not_to have_received(:new)
-      expect(session.reload).to be_completed
+      expect(outcome.transcript).not_to be_empty
       expect(outcome.se_transcript).to be_nil
     end
 
@@ -341,9 +340,13 @@ end
       session.start!
       ProvisioningSession.find(session.id).complete!
 
+      allow(Rails.logger).to receive(:error)
+
       build_service.send(:capture_failure, StandardError.new("notification failed after the commit"))
 
       expect(ProvisioningSession.find(session.id)).to have_attributes(state: "completed", error_message: nil)
+      # записувати нічого — і лог не кричить, ніби запис не вдався
+      expect(Rails.logger).not_to have_received(:error)
     end
 
     it "logs (does not re-raise) when persisting the failure itself raises" do
