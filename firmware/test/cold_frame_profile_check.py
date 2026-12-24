@@ -4,7 +4,8 @@
 
 Підміняє machine · onewire · ds18x20 і годинник MicroPython заглушками й перевіряє: порядок пінів
 імпульсу (TX → RX → нуль), тривалості кадру й хвоста, сторож, вимкнення при винятку посеред кадру,
-відмову на невідомій амплітуді й стелю калібрування. Рівні струму, фронт і таймінги кремнію судить
+відмову до кадру, коли з двох термощупів не відповів хоч один, відмову на невідомій амплітуді й стелю
+калібрування. Рівні струму, фронт і таймінги кремнію судить
 стенд (docs/protocols/hardware/cold_frame_bench_sheet.md §3, крок 1), не ця перевірка.
 
     python3 cold_frame_profile_check.py ../scripts/bench/09_cold_frame_profile.py
@@ -125,18 +126,22 @@ class WDT:
         self.feeds += 1
 
 
+PROBES = [(bytes([0x28, 1, 2, 3, 4, 5, 6, 0xA1]), -18.25), (bytes([0x28, 9, 8, 7, 6, 5, 4, 0xB2]), -17.5)]
+BUS = list(PROBES)  # хто відповідає на шині зараз; випадки «щуп відпав» підміняють вміст
+
+
 class DS18X20:
     def __init__(self, ow):
         pass
 
     def scan(self):
-        return [bytes([0x28, 1, 2, 3, 4, 5, 6, 0xA1]), bytes([0x28, 9, 8, 7, 6, 5, 4, 0xB2])]
+        return [rom for rom, _ in BUS]
 
     def convert_temp(self):
         pass
 
     def read_temp(self, rom):
-        return -18.25 if rom[-1] == 0xA1 else -17.5
+        return dict(BUS)[rom]
 
 
 def _sleep(s):
@@ -302,6 +307,26 @@ def main():
     check(any(s == "out1" for _, _, s in ev), "зависання: кадр устиг початись")
     for p in (cf.PIN_RX, cf.PIN_TX43, cf.PIN_TX53):
         check(state_after(EVENTS, p) == "hiz", f"зависання: гілка GP{p} відпущена")
+
+    # живий лише один щуп (котрий — байдуже) або щуп віддає стан після скиду: відмова ДО кадру, бо
+    # елемент дає один вердиктний імпульс, а без температури він не повторюється
+    for what, bus in (
+        ("відпав другий щуп", PROBES[:1]),
+        ("відпав перший щуп", PROBES[1:]),
+        ("щуп віддав 85.00", [PROBES[0], (PROBES[1][0], 85.0)]),
+    ):
+        mark, wdts = len(EVENTS), len(WDTS)
+        BUS[:] = bus
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                cf.pulse(53)
+            check(False, f"{what}: pulse() не відмовив")
+        except RuntimeError:
+            pass
+        BUS[:] = PROBES
+        check(not any(s == "out1" for _, _, s in EVENTS[mark:]), f"{what}: гілки не чіпались — елемент цілий")
+        check(len(WDTS) == wdts and "#P" not in out.getvalue(), f"{what}: ні сторожа, ні рядка #P")
 
     # невідома амплітуда — жодна гілка не піднімається
     mark = len(EVENTS)
