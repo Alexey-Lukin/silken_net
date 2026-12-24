@@ -220,6 +220,22 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page).to have_css(row_of(missed))
     end
 
+    # На слабкому каналі найдовше їде тіло, тож там звʼязок і рветься. Такого обриву Turbo не бачить: візит лишався початим,
+    # кожен наступний сигнал відкидався — і сторінка глухла, хоч підписка виглядала живою.
+    it "каже й про обрив посеред відповіді, і наступний сигнал працює" do
+      known = fire
+      open_live "/alerts"
+      next_answer_in_pieces(%r{\A/alerts\z}) { raise IOError }
+      signal
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      expect(page).to have_css(row_of(known))
+
+      missed = fire
+      signal
+      expect(page).to have_css(row_of(missed))
+    end
+
     # У пожежу кожна тривога змушує перечитатись кожен екран контори, і разом вони впираються в ліміт запитів. На його
     # відповідь Turbo перезавантажував вкладку, і замість списку стояв рядок JSON.
     it "не міняє списку на відмову ліміту запитів" do
@@ -243,19 +259,69 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page).to have_no_text(/could not be refreshed/i)
     end
 
+    # Перехід, про який людина просила, на обриві Turbo віддає браузерові; посеред тіла він завмирав, а сторінка під ним
+    # глухла.
+    it "довозить перехід, що обірвався посеред відповіді" do
+      known = fire
+      open_live "/alerts"
+      next_answer_in_pieces(%r{\A/clusters\z}) { raise IOError }
+      find("#sidebar-navigation a[href='/clusters']").click
+
+      expect(page).to have_no_css(row_of(known))
+      settle_on("/clusters")
+      expect(page.status_code).to eq(200)
+    end
+
     # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова.
-    it "каже й про комірку, що не довантажилась" do
+    {
+      "обірвався звʼязок"                   => ->(*) { edge_answers("GET", nil) },
+      "звʼязок обірвався посеред відповіді" => ->(path) { next_answer_in_pieces(path) { raise IOError } }
+    }.each do |reason, happens|
+      it "каже й про комірку, що не довантажилась: #{reason}" do
+        command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
+        open_live "/actuators/#{command.actuator_id}"
+        instance_exec(%r{\A/actuator_commands/}, &happens)
+
+        ActuatorCommandWorker.broadcast_command_state_static(command)
+
+        # Комірок дві — у картці й у журналі, — а слово одне.
+        expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
+      end
+    end
+
+    # Два дзеркала: слово каже лише про те, чого людині бракуватиме. Заглушку змінила наступна — і свій запит скасувала сама.
+    it "мовчить про запит, скасований навмисно" do
       command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
       open_live "/actuators/#{command.actuator_id}"
-      page.driver.browser.network.intercept
-      page.driver.browser.on(:request) do |request|
-        request.url.include?("/actuator_commands/") ? request.abort : request.continue
-      end
+      page.execute_script("document.addEventListener('turbo:before-fetch-response', () => { window.begun = true })")
+      rest = Queue.new
+      next_answer_in_pieces(%r{\A/actuator_commands/}) { rest.pop }
 
       ActuatorCommandWorker.broadcast_command_state_static(command)
+      wait_until("window.begun")
+      ActuatorCommandWorker.broadcast_command_state_static(command)
 
-      # Комірок дві — у картці й у журналі, — а слово одне.
-      expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
+      expect(page).to have_css("[data-command-state=issued]", count: 2)
+      expect(page).to have_no_css("#flash_assertive > div")
+    ensure
+      rest&.close
+    end
+
+    # Посилання під курсором Turbo вантажить наперед: про це людина не просила й не знає. А натисне — сторінка відкриється.
+    it "мовчить про посилання, що не довантажилось під курсором" do
+      known = fire
+      open_live "/alerts"
+      cut = Queue.new
+      next_answer_in_pieces(%r{\A/clusters\z}) { cut << true; raise IOError }
+      link = find("#sidebar-navigation a[href='/clusters']")
+      link.hover
+      cut.pop
+      sleep 0.3 # обрив доходить до сторінки
+
+      expect(page).to have_no_css("#flash_assertive > div")
+      link.click
+      expect(page).to have_no_css(row_of(known))
+      settle_on("/clusters")
     end
 
     # Плашка про натискання, що не дійшло, каже те, чого на перечитаній сторінці не знайти. Сторінку людина вже

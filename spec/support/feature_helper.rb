@@ -103,14 +103,31 @@ module FeatureHelper
     network.call(false)
   end
 
-  # На кожен наступний запит цим методом відповідає не застосунок, а край перед ним — Cloudflare, проксі, ліміт запитів.
+  # На кожен наступний запит цим методом відповідає не застосунок, а край перед ним — Cloudflare, проксі, ліміт запитів;
+  # без статусу не відповідає ніхто.
   def edge_answers(method, status, headers = {})
     page.driver.browser.network.intercept
     page.driver.browser.on(:request) do |request|
       next request.continue unless request.method == method
+      next request.abort unless status
 
       request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers),
                       body: "<!doctype html><title>edge</title><h1>edge</h1>")
+    end
+  end
+
+  # Наступна відповідь на цю адресу їде шматками: заголовки й перші байти — одразу, решта — після блока, а кине він помилку —
+  # ніколи. Ділить її сам сервер, тож браузер бачить справжнє повільне чи обірване тіло, а не підставний `fetch`.
+  def next_answer_in_pieces(path)
+    divided = false
+    allow(Rails.application).to receive(:call).and_wrap_original do |call, env|
+      status, headers, body = call.call(env)
+      next [ status, headers, body ] if divided || status != 200 || !env["PATH_INFO"].match?(path)
+
+      divided = true
+      html = body.each.to_a.join
+      body.close
+      [ status, headers.except("content-length"), Enumerator.new { |out| out << html[0, 100]; yield; out << html[100..] } ]
     end
   end
 

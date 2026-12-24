@@ -37,14 +37,18 @@ document.addEventListener("turbo:before-fetch-response", (event) => {
   if (event.target.matches("form") && edgeAnswer(event.detail.fetchResponse)) event.preventDefault()
 })
 
-// Запит форми не дійшов: Turbo лише пише в консоль і знову вмикає кнопку, тож людина йшла, вважаючи дію
-// виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на натискання в ній
-// немає; знімає її наступна форма або відхід зі сторінки.
+// Turbo судить відповідь за заголовками, а звʼязок рветься й посеред тіла — на слабкому каналі якраз тоді. Такого обриву
+// він не помічає зовсім, тож тіла чекаємо самі. Скасований запит (`AbortError`) — не обрив.
+const brokenOff = (response) => response?.responseHTML.then(() => false, ({ name }) => name !== "AbortError")
+
+// Запит форми не дійшов або відповідь обірвалась: Turbo щонайбільше пише в консоль і знову вмикає кнопку, тож людина
+// йшла, вважаючи дію виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на
+// натискання в ній немає; знімає її наступна форма або відхід зі сторінки.
 // ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-document.addEventListener("turbo:submit-end", ({ detail: { error, fetchResponse } }) => {
+document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchResponse } }) => {
   submitting = false
   notice?.remove()
-  const unanswered = error ? "submission_lost" : edgeAnswer(fetchResponse)
+  const unanswered = error || await brokenOff(fetchResponse) ? "submission_lost" : edgeAnswer(fetchResponse)
   if (unanswered) {
     say(unanswered)
     notice.removeAttribute("data-turbo-temporary")
@@ -139,6 +143,16 @@ document.addEventListener("turbo:fetch-request-error", (event) => {
 document.addEventListener("turbo:before-fetch-response", (event) => {
   const { serverError, statusCode } = event.detail.fetchResponse
   if (event.target === document.documentElement && (serverError || statusCode === 429)) refreshLost(event)
+})
+
+// Обрив посеред тіла — те саме. А перехід, про який просили, кінчаємо так, як Turbo кінчає його на обриві до
+// заголовків: сторінку довозить сам браузер.
+document.addEventListener("turbo:before-fetch-response", async (event) => {
+  const { target, detail: { fetchResponse } } = event
+  if (!target.matches("html, turbo-frame") || !await brokenOff(fetchResponse)) return
+
+  refreshLost(event)
+  if (target.matches("html")) Turbo.navigator.currentVisit?.requestErrored()
 })
 
 addEventListener("online", () => { if (behind) catchUp() })

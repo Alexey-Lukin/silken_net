@@ -81,6 +81,23 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
+  # Дія вже відбулась, а відповідь обірвалась посеред тіла. Turbo судить за заголовками й рахував таку форму успішною:
+  # сторінка не ворухнулась, і слова не було жодного.
+  it "каже й про відповідь, що обірвалась посередині" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(admin, password: password)
+    visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+    select MaintenanceRecord.action_type_label("inspection"), from: "maintenance_record[action_type]"
+    fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+    next_answer_in_pieces(%r{\A/maintenance_records/\d+\z}) { raise IOError }
+
+    within("main") { click_button(type: "submit") }
+
+    expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    expect(tree.maintenance_records.count).to eq(1)
+  end
+
   # Тіло запиту, більше за 100 МБ, Cloudflare не пропускає, а на чужу сторінку Turbo перезавантажує форму: введене зникало
   # без жодного слова. Тож зайве спиняє сам браузер — до відправлення.
   it "не відправляє фото, яких край не пропустить, і лишає введене" do
