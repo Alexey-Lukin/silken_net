@@ -27,6 +27,10 @@ class User < ApplicationRecord
   include Auditable
   after_update_commit :record_role_change_audit, if: :saved_change_to_role?
 
+  # Нова сіль гасить cookie на наступному запиті, а відкритий сокет наступного запиту не має. Хук — на моделі, бо пароль
+  # міняють і з консолі, коли людину замикають зовні.
+  after_update_commit :close_sockets, if: :saved_change_to_password_digest?
+
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
@@ -136,17 +140,12 @@ class User < ApplicationRecord
   # Хвіст `password_salt`, яким cookie-сесія прив'язується до чинного пароля:
   # зміна пароля рухає сіль → украдений cookie гасне, не чекаючи своїх 14 днів.
   #
-  # 🔴 **Дім тут — на МОДЕЛІ — обраний периметром, а не смаком: звіряльників
-  # ЧОТИРИ, і спільного предка в них немає за побудовою** — `BaseController`,
-  # `LocalesController` (успадковує сестру `ApplicationController`),
-  # `ApplicationCable::Connection` (ActionCable, не ActionController) і
-  # route-constraint `/sidekiq` у `config/routes.rb`. Єдине, що бачать усі
-  # чотири, — сам `User`.
+  # Звіряє її `Session.from_cookie` — один дім на всі двері, що пускають за cookie.
   #
   # ⚠️ **`&.` тут НЕ оборонний рефлекс, а дискримінатор.** Попередня форма
   # `password_salt.to_s.last(10)` для користувача без `password_digest` давала
   # `""`, і порожній стемп сесії згортався в `""` теж — тобто перевірка
-  # ставала **істинною**, fail-OPEN, синхронно в усіх чотирьох місцях. Пускача
+  # ставала **істинною**, fail-OPEN. Пускача
   # в цієї форми більше немає: акаунт без `password_digest` не народжується —
   # валідація вимагає пароля безумовно, а єдиний, хто його занулює
   # (`Gdpr::AnonymizeUserService`), тим самим записом ставить tombstone-пошту.
@@ -330,6 +329,10 @@ class User < ApplicationRecord
   end
 
   private
+
+  def close_sockets
+    sessions.each(&:close_sockets)
+  end
 
   # [ARCH.57] Актор = система (oracle_executioner): ІНІЦІАТОРА на model-рівні не
   # видно, суб'єкт зміни = auditable. ⚠️ Тут доти стояло «Current-патерн не

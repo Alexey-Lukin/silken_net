@@ -198,59 +198,39 @@ RSpec.describe Api::V1::AccountSecurityController, type: :request do
 
     # =========================================================================
     # SESSION REVOCATION: a password change is a security event — other
-    # sessions on stolen devices must be invalidated, the current session
-    # must survive so the user is not bounced out of the dashboard mid-flow.
+    # logins on stolen devices must be ended, the initiating one must
+    # survive so the user is not bounced out of the dashboard mid-flow.
     # =========================================================================
     context "with session revocation on password change" do
-      let!(:other_session) do
-        user.sessions.create!(
-          ip_address: "10.0.0.99",
-          user_agent: "AnotherDevice/1.0"
-        )
+      let(:device) { { "User-Agent" => "FieldTablet/1.0" } }
+      let(:new_password) do
+        { current_password: "password12345", new_password: "fresh_secure_pass_1", new_password_confirmation: "fresh_secure_pass_1" }
       end
 
-      let!(:current_request_session) do
-        user.sessions.create!(
-          ip_address: "127.0.0.1",
-          user_agent: "Rails Testing"
-        )
+      # Планшети бригади однакові й сидять за однією адресою, тож ні IP, ні User-Agent свого входу не впізнають.
+      it "keeps the login that asked, not a twin with the same address and browser" do
+        twin = user.sessions.create!(ip_address: "127.0.0.1", user_agent: device["User-Agent"])
+        post "/login", params: { email: user.email_address, password: "password12345" }, headers: device
+        own = user.sessions.where.not(id: twin.id).sole
+
+        patch "/account_security/password", params: new_password, headers: device
+
+        expect(user.sessions.reload).to eq([ own ])
+        get "/account_security", headers: device
+        expect(response).to have_http_status(:ok)
       end
 
-      it "revokes other sessions and keeps the matching IP+UA session alive" do
-        # Match the Rack test default IP/UA to current_request_session
-        patch "/account_security/password",
-              headers: headers.merge("User-Agent" => current_request_session.user_agent),
-              params: {
-                current_password: "password12345",
-                new_password: "fresh_secure_pass_1",
-                new_password_confirmation: "fresh_secure_pass_1"
-              }, as: :json
+      it "ends every login when a Bearer client asks: it has none of its own" do
+        user.sessions.create!(ip_address: "10.0.0.99", user_agent: "AnotherDevice/1.0")
+
+        patch "/account_security/password", params: new_password, headers: headers, as: :json
 
         expect(response).to have_http_status(:ok)
-        expect(Session.find_by(id: other_session.id)).to be_nil
-        expect(Session.find_by(id: current_request_session.id)).to be_present
-      end
-
-      it "falls back to keeping the newest session row when IP+UA does not match" do
-        # No IP/UA match → fallback keeps the newest row (current_request_session
-        # is the most recently created and therefore preserved).
-        patch "/account_security/password",
-              headers: headers.merge("User-Agent" => "MismatchedClient/3.0"),
-              params: {
-                current_password: "password12345",
-                new_password: "fresh_secure_pass_2",
-                new_password_confirmation: "fresh_secure_pass_2"
-              }, as: :json
-
-        expect(response).to have_http_status(:ok)
-        # The fallback keeps the newest row regardless of IP/UA.
-        surviving_ids = user.sessions.pluck(:id)
-        expect(surviving_ids).to eq([ current_request_session.id ])
+        expect(user.sessions.reload).to be_empty
       end
     end
 
-    # [SEC.16] Cookie-сесія salt-bound: раніше dashboard-auth читав голий
-    # session[:user_id] і викрадений cookie переживав password-reset 14 днів.
+    # [SEC.16] Cookie-сесія salt-bound: інакше викрадений cookie переживав би password-reset 14 днів.
     context "with a salt-bound dashboard cookie [SEC.16]" do
       it "invalidates a stale cookie after the password changes elsewhere" do
         post "/login", params: { email: user.email_address, password: "password12345" }

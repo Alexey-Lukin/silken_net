@@ -211,6 +211,17 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       expect(flash[:success]).to include(other_organization.name)
     end
 
+    # Вкладка, відкрита до перемикання, інакше тягла б далі стріми попередньої організації. Телефон того самого адміна —
+    # інший вхід, і його чіпати не можна.
+    it "рве відкриті сокети цього входу, а не всіх входів людини" do
+      phone = create(:session, user: super_admin)
+      browser = super_admin.sessions.where.not(id: phone.id).sole
+
+      expect { post "/organizations/#{other_organization.id}/switch", as: :json }
+        .to have_broadcasted_to("action_cable/#{browser.to_gid_param}").with(type: "disconnect", reconnect: false)
+        .and have_broadcasted_to("action_cable/#{phone.to_gid_param}").exactly(0).times
+    end
+
     # Bearer сесії не носить, тож запис у неї нікуди б не поїхав: клієнт дістав би
     # 200 і нульовий ефект. Чесна відмова замість no-op'у, що виглядає як успіх.
     it "відмовляє на Bearer-запиті, бо носій контексту — сесія" do

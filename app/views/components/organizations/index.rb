@@ -84,7 +84,7 @@ module Organizations
       # перезавантаження було б чистим надміром.
       #
       # ⚠️ Перевірено окремо, бо ризик був неочевидний: `switch` кличе
-      # `drop_open_sockets!` → `disconnect(reconnect: false)`, і без перезавантаження
+      # `Session#close_sockets` → `disconnect(reconnect: false)`, і без перезавантаження
       # могло здатися, що живі оновлення помруть. Джерело `actioncable` каже інше —
       # `Subscriptions#add` кличе `ensureActiveConnection`, а той робить
       # `connection.open()`, якщо зʼєднання неактивне. Тобто новий

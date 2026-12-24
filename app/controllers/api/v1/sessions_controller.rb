@@ -44,7 +44,7 @@ module Api
       # ✅ [S6.21] Другий фактор ЖИВИЙ: акаунт із `mfa_enabled?` після пароля НЕ
       # дістає сесії — лише pending-мітку з TTL і редирект на `/login/mfa`
       # (`MfaChallengesController`), де TOTP/recovery і завершує вхід. Сесія
-      # (`session[:user_id]`) не існує до другого фактора — «наполовину зайшов»
+      # (`session[:login_id]`) не існує до другого фактора — «наполовину зайшов»
       # не є станом.
       def create
         user = User.find_by(email_address: params[:email])
@@ -74,15 +74,14 @@ module Api
 
       # --- ВИХІД (Logout) ---
       def destroy
-        # Видаляємо фізичний запис сесії, якщо він існує
-        current_session&.destroy
+        # Токен Bearer гасить лише зміна пароля чи строк, тож «Вихід успішний» було б про нього неправдою — відмова чесніша.
+        return render_forbidden unless current_login
 
-        # [SEC.16] `reset_session`, а НЕ `session[:user_id] = nil`: у cookie живуть
-        # ТРИ ключі, і зняття одного лишає два. Доступу вони не дають
-        # (`authenticate_user!` вимагає `:user_id`), тож це не діра, а залишковий
-        # слід — і найгірший із трьох саме `:acting_org_id`: на спільному пристрої
-        # в браузері лишалась організація, в контексті якої працював попередній
-        # оператор. Дзеркалить `establish_session`, який робить те саме на вході
+        current_login.destroy!
+
+        # [SEC.16] `reset_session`, а НЕ зняття самого `:login_id`: у cookie лишилась би
+        # `:acting_org_id` — на спільному пристрої це організація, в контексті якої працював
+        # попередній оператор. Дзеркалить `establish_session`, який робить те саме на вході
         # проти session-fixation — вихід мусить бути симетричним входу.
         reset_session
 
@@ -106,12 +105,6 @@ module Api
       end
 
       private
-
-      def current_session
-        return unless current_user
-
-        current_user.sessions.order(created_at: :desc).first
-      end
 
       # [S6.21] `establish_session` + `render_api_login_success` живуть на предку
       # (`BaseController`) — точка входу одна на три шляхи, копій не заводимо.

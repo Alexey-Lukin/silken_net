@@ -974,7 +974,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `User` — Суб'єкт Системи
 
-**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує)
+**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
 
 **Ролі (RBAC):**
 
@@ -1016,13 +1016,15 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ---
 
-### `Session` — Нативний Токен Rails 8
+### `Session` — Вхід
 
 **Асоціації:** `belongs_to :user`
 
+**Рядок і Є входом** [SEC.16, 2026-12-24]: cookie несе лише його id, і всі двері питають `Session.from_cookie` ([`04_03 §1.2`](04_03_REST_API_v1_Reference)). Знищений рядок гасить вхід на наступному запиті й одразу рве його вебсокети (`after_destroy_commit :close_sockets`). 🔴 Наслідок для майбутнього строку зберігання: вік рядка ≠ бездіяльність (жоден запит `updated_at` не рухає), тож прибирання «старих» рядків було б виходом тому, хто щойно працює.
+
 **Ключові поля:** `ip_address`, `user_agent`, `updated_at` (оновлюється `after_touch`).
 
-**Методи:** `mobile_app?` (regex `SilkenNetMobile` — ⚠️ **заготовка без контракту**: нуль прод-викликачів, а UA-рядок мусить збігтися з оболонкою, форма якої ще не обрана — [`00_07`](00_07_Action_Plan_Tracker) UI.18), `touch_activity!`.
+**Методи:** `Session.from_cookie(data)`, `close_sockets`, `mobile_app?` (regex `SilkenNetMobile` — ⚠️ **заготовка без контракту**: нуль прод-викликачів, а UA-рядок мусить збігтися з оболонкою, форма якої ще не обрана — [`00_07`](00_07_Action_Plan_Tracker) UI.18), `touch_activity!`.
 
 **Scopes:** `stale` (> 30 днів), `active_in_field` (foresters за 24 год).
 

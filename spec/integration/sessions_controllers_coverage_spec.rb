@@ -79,22 +79,13 @@ RSpec.describe "Controller coverage — uncovered paths" do
     end
 
     describe "DELETE /logout (JSON)" do
-      # БЕЗ prepend-стабів: `current_session` визначений НА контролері
-      # (старий around-хук препендив анонімний модуль за хибною преміссою
-      # «методу нема» — а Module#prepend незворотний, тож ВСЯ решта сюїти
-      # після цього прикладу тестувала підмінений метод, і coverage рядків
-      # 80-82 плавав за сідом; знахідка seed-діффа TEST.1,
-      # scripts/coverage_seed_diff.rb).
       it "returns success message when logged in" do
         post "/login",
              params: { email: user.email_address, password: "password12345" },
              headers: json_headers
-
         expect(response).to have_http_status(:created)
-        token = response.parsed_body["token"]
 
-        delete "/logout",
-               headers: json_headers.merge("Authorization" => "Bearer #{token}")
+        delete "/logout", headers: json_headers
 
         expect(response).to have_http_status(:ok)
         json = response.parsed_body

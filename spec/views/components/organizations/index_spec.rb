@@ -102,7 +102,7 @@ RSpec.describe Organizations::Index do
     # щоб атрибут не повернувся «про всяк випадок», коли його підстава вже мертва.
     #
     # ⚠️ Ризик, який довелось перевірити окремо, бо він неочевидний: `switch` кличе
-    # `drop_open_sockets!` → `disconnect(reconnect: false)`. Джерело `actioncable`:
+    # `Session#close_sockets` → `disconnect(reconnect: false)`. Джерело `actioncable`:
     # `Subscriptions#add` кличе `ensureActiveConnection` → `connection.open()`, якщо
     # зʼєднання неактивне — тобто новий `<turbo-cable-stream-source>` у заміненому
     # body піднімає сокет сам, і живі оновлення не гинуть.

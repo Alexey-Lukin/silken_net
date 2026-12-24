@@ -5,7 +5,7 @@
 # 🍪 SESSION COOKIE CONFIGURATION (SESS audit category)
 # = ===================================================================
 # The dashboard uses cookie-based sessions for the browser flow (see
-# Api::V1::BaseController#authenticate_user! → session[:user_id]). API
+# Api::V1::BaseController#authenticate_user! → Session.from_cookie). API
 # clients (mobile / Gateway) use Bearer tokens and are unaffected.
 #
 # Hardening:

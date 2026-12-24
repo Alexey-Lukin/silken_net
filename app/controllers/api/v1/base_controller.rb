@@ -126,19 +126,18 @@ module Api
 
       # [SEC.16/S6.21] ЄДИНА точка встановлення сесії — тепер на предку, бо шляхів
       # входу два (пароль · MFA-челендж), а формула одна:
-      # anti-fixation reset → cookie-пара `user_id`+`ps` (salt-stamp гасить крадені
-      # cookie на зміні пароля) → Session-рядок → touch. Друга рукописна копія цієї
+      # anti-fixation reset → рядок входу → cookie-пара `login_id`+`ps` (salt-stamp гасить
+      # крадені cookie на зміні пароля) → touch. Друга рукописна копія цієї
       # формули вже одного разу розширила периметр salt-звіряльників непомітно —
       # тому дім один, і він тут.
       def establish_session(user)
         reset_session
-        session[:user_id] = user.id
-        session[:ps] = user.session_salt_stamp
-
-        user.sessions.create!(
+        login = user.sessions.create!(
           ip_address: request.remote_ip,
           user_agent: request.user_agent.presence || "Unknown"
         )
+        session[:login_id] = login.id
+        session[:ps] = user.session_salt_stamp
         user.touch_visit!
       end
 
@@ -183,13 +182,10 @@ module Api
           machine
         end
 
-        # Спроба 2: Перевірка через сесію Rails 8 (для Дашборду в браузері).
-        # [SEC.16] Cookie salt-bound (дзеркало api_access-токена в User):
-        # зміна пароля міняє password_salt → чужий/викрадений cookie гасне
-        # одразу, а не доживає свої 14 днів.
-        if @current_user.nil? && session[:user_id]
-          user = User.find_by(id: session[:user_id])
-          @current_user = user if user&.session_salt_matches?(session[:ps])
+        # Спроба 2: вхід із cookie (для Дашборду в браузері) — звірка в `Session.from_cookie`.
+        if @current_user.nil?
+          @current_login = Session.from_cookie(session)
+          @current_user = @current_login&.user
         end
 
         return render_unauthorized unless @current_user
@@ -199,6 +195,11 @@ module Api
 
       def current_user
         @current_user
+      end
+
+      # Рядок входу цього браузера; `nil`, коли запит автентифіковано токеном.
+      def current_login
+        @current_login
       end
 
       # [SEC.16] Машина ≠ людина-адмін. Доти `m2m_auth#create` видавав шлюзові
@@ -320,17 +321,10 @@ module Api
       # лишало б його сесію дивитись на стару. Право перемикатись — платформена
       # здатність super_admin'а, а не властивість членства.
       #
-      # Носій — `session[:acting_org_id]` (per-device, сусідить із `:user_id`/`:ps`),
+      # Носій — `session[:acting_org_id]` (per-device, сусідить із `:login_id`/`:ps`),
       # а не колонка на `users`: стан ПЕРЕГЛЯДУ не є членством, і колонка пережила б
       # і сесію, і пристрій (перемкнувся на ноуті — змінилось на телефоні;
-      # перемкнувся місяць тому — сьогодні тихо дивишся не туди).
-      #
-      # ⚠️ Точна межа життя, бо цей рядок доти обіцяв більше, ніж код робить: гине не
-      # на логауті, а на наступному ЛОГІНІ. `sessions#destroy` знімає лише
-      # `session[:user_id]`, `reset_session` живе в `establish_session` — тобто між
-      # виходом і входом значення лежить у cookie. Наслідків це не має (без
-      # `:user_id` запит не автентифікується), але передумову ставити на нього не
-      # можна.
+      # перемкнувся місяць тому — сьогодні тихо дивишся не туди). Гине на виході.
       #
       # Bearer-запит cookie-сесії не несе → падає на власну організацію. Це і є
       # правильна деградація: API-клієнт не має UI-контексту перегляду.
