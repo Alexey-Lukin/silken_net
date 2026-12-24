@@ -167,6 +167,24 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(page.evaluate_script("document.documentElement.lang")).to eq("uk")
   end
 
+  # Сюїта бігає в report-only, тож порушення CSP тут не видно за побудовою. Цей приклад вмикає
+  # політику по-справжньому (те, що зробить `CSP_ENFORCE=true`): inline-обробник вона блокує
+  # мовчки, і вибір мови просто нічого не робив би.
+  it "switches the language under an ENFORCED content security policy" do
+    config = Rails.application.env_config
+    report_only = config["action_dispatch.content_security_policy_report_only"]
+    config["action_dispatch.content_security_policy_report_only"] = false
+
+    sign_in_as(user, password: password)
+    expect(page.response_headers.transform_keys(&:downcase)["content-security-policy"]).to include("script-src 'self'")
+
+    select "UA · Українська", from: "locale"
+
+    expect(page).to have_css("select[aria-label='#{I18n.t('locale.switcher_label', locale: :uk)}']")
+  ensure
+    config["action_dispatch.content_security_policy_report_only"] = report_only
+  end
+
   # 🔴 [UI.11 крок 3] Найважливіший приклад цієї пари, і він існує через ПАМʼЯТЬ,
   # а не через план: зняття `data-turbo="false"` з перемикача мов озброює тракт,
   # який доти був інертним. Механізм морфу вже доведено джерелом (Idiomorph

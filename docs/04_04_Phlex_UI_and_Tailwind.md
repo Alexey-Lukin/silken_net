@@ -652,7 +652,7 @@ render Views::Shared::UI::StatusBadge.new(status: "confirmed", class: "mt-2")
 | **PhotoCard** | `photo_card.rb` | `photo:`, `record:`, `editable:` | Картка ActiveStorage blob з hover-оверлеєм |
 | **RelativeTime** | `relative_time.rb` | `datetime:`, `css_class:`, `prefix:` | "5 хвилин тому" з повною міткою часу (UTC, `moment_label`) у `title`-підказці |
 | **Skeleton** | `skeleton.rb` | `lines:`, `decorative:`, `class:` | Кістки плейсхолдера lazy-фрейма — **і нічого, крім них**: коробку дає власник вмісту (обгортка довкола фрейма чи константа `PANEL` компонента вмісту — §8.2), висоту — виклик через `lines:`. `BONE` = один словник кістки й для broadcast-стабів; `decorative: true` — без `t()`, для payload класу 2 (§8.1а). Носій збігу коробки — §8.2 |
-| **LocaleSwitcher** | `locale_switcher.rb` | `current_locale: nil` | Вибір мови в top-bar: нативний `<select>` + auto-submit (`onchange="this.form.requestSubmit()"`), із видимою submit-кнопкою як progressive-enhancement для no-JS. Перелік мов має ОДИН дім — `config.i18n.available_locales`; `SHORT_CODE_OVERRIDES` тримає рівно ті коди, де мова розходиться з очікуваною країною (`uk`→«UA») [I18N.3]. Форма несе `data-turbo-action="advance"` — без нього same-path редирект став би morph-рефрешем і зніс би полотно Leaflet [UI.11] |
+| **LocaleSwitcher** | `locale_switcher.rb` | `current_locale: nil` | Вибір мови в top-bar: нативний `<select>` + auto-submit (`data-autosubmit`, слухач у `application.js`), із видимою submit-кнопкою як progressive-enhancement для no-JS. Перелік мов має ОДИН дім — `config.i18n.available_locales`; `SHORT_CODE_OVERRIDES` тримає рівно ті коди, де мова розходиться з очікуваною країною (`uk`→«UA») [I18N.3]. Форма несе `data-turbo-action="advance"` — без нього same-path редирект став би morph-рефрешем і зніс би полотно Leaflet [UI.11] |
 | **MobileNavToggle** | `mobile_nav_toggle.rb` | `target_id: "mobile-nav-drawer"` | Мобільний гамбургер, що відкриває off-canvas-шухляду. Сама шухляда — нативний `<dialog>` у `DashboardLayout`, тож focus-trap, Escape і `::backdrop` дає браузер; Stimulus `mobile-nav` лишається тонким шимом на `showModal()` |
 
 #### StatusBadge — Маппінг Станів
@@ -1828,7 +1828,7 @@ params[:locale] → cookies[:locale] → users.locale → Accept-Language → I1
 
 ### 12.5 LocaleSwitcher (`Views::Shared::UI::LocaleSwitcher`)
 
-Native `<form>` + `<select>` + `onchange="this.form.requestSubmit()"` — Rails-canonical pattern. Браузер сам обробляє позиціонування, keyboard navigation, focus management та accessibility — **нуль custom JS**, **без Stimulus**, **без Popover API**. Коли JS вимкнено, `<noscript>` показує submit button — форма працює end-to-end.
+Native `<form>` + `<select data-autosubmit>`; надсилає один делегований слухач `change` у `application.js`. ⛔ Не `onchange` в атрибуті: CSP (§18, `CSP_ENFORCE`) пускає inline-код лише з nonce, якого атрибут мати не може, тож обробник мовчки перестав би працювати. Браузер сам обробляє позиціонування, keyboard navigation, focus management та accessibility — **без Stimulus**, **без Popover API**. Коли JS вимкнено, `<noscript>` показує submit button — форма працює end-to-end.
 
 ```ruby
 # layout
@@ -2477,7 +2477,7 @@ The mobile labels come from `data-label`, which itself is i18n'd through the sta
 - **Focus visible:** `focus-visible:ring-2 focus-visible:ring-gaia-primary` на всіх інтерактивних елементах (canon WCAG 2.4.7).
 - **Reduced motion:** глобальний `@media (prefers-reduced-motion: reduce)` у `application.css` — § 14.4.
 - **Semantic landmarks:** `<header role="banner">`, `<nav role="navigation">`, `<main role="main">`, `<aside>`, `<footer role="contentinfo">`.
-- **ARIA patterns:** офіційний APG (Authoring Practices Guide) для menu, dialog, disclosure. `LocaleSwitcher` — нативний `<select>` з auto-submit (`onchange` → `requestSubmit`), sr-only `<label>` + `aria-label` (без Popover/Stimulus — § 12.5).
+- **ARIA patterns:** офіційний APG (Authoring Practices Guide) для menu, dialog, disclosure. `LocaleSwitcher` — нативний `<select>` з auto-submit (`data-autosubmit` → `requestSubmit`), sr-only `<label>` + `aria-label` (без Popover/Stimulus — § 12.5).
 - **Keyboard nav:** Escape, Tab order, focus-trap (для drawer — забезпечується нативним `<dialog>.showModal()`, § 13.1).
 - **Touch targets:** мінімум 24×24 CSS px (WCAG 2.5.8), цільовий 44×44 (Apple HIG) для primary actions.
 - **Responsive tables:** `data-label` per `<td>` + `gaia-responsive-table` CSS — § 17 — зберігає семантику для AT, доступний на mobile.

@@ -7,7 +7,7 @@ module Views
       # Top-bar language selector built on a native `<select>` + auto-submit
       # form. This is the Rails-canonical pattern: the browser handles
       # positioning, keyboard navigation, focus management and accessibility
-      # for free, with zero custom JS.
+      # for free; the only JS is one delegated listener in `application.js`.
       #
       # ── Why a native <select> (and not a custom popover)? ───────────────
       # Earlier iterations used the HTML Popover API, which promotes the
@@ -20,10 +20,12 @@ module Views
       # is the obvious correct primitive.
       #
       # ── Progressive enhancement ────────────────────────────────────────
-      # `onchange="this.form.requestSubmit()"` submits the form the instant
-      # the user picks a different option (no separate "Apply" click). When
-      # JS is disabled the visible submit button takes over — the form still
-      # works end-to-end.
+      # `data-autosubmit` submits the form the instant the user picks a
+      # different option (no separate "Apply" click). NOT an inline `onchange`:
+      # the CSP admits inline code only with a nonce, which an attribute cannot
+      # carry, so under CSP_ENFORCE it silently stops switching. When JS is
+      # disabled the visible submit button takes over — the form still works
+      # end-to-end.
       class LocaleSwitcher < ApplicationComponent
         # [I18N.3] Дволітерний префікс деривується як `code.upcase` для БУДЬ-ЯКОЇ
         # локалі — включно з тією, якої ще немає. Поіменний запис потрібен рівно
@@ -110,11 +112,11 @@ module Views
               "transition-colors duration-200"
             ),
             aria: { label: t("locale.switcher_label", default: "Language") },
-            onchange: "this.form.requestSubmit()"
+            data: { autosubmit: true }
           )
         end
 
-        # Visible only when JS is disabled (the `onchange` auto-submit covers
+        # Visible only when JS is disabled (the auto-submit covers
         # the common path). `noscript` markup wrapping the button keeps the
         # top bar tidy when JS is on.
         def render_apply_button

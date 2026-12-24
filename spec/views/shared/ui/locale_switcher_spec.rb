@@ -17,8 +17,13 @@ RSpec.describe Views::Shared::UI::LocaleSwitcher do
       expect(html).to include('name="locale"')
     end
 
-    it "auto-submits on change via onchange handler" do
-      expect(html).to include("this.form.requestSubmit()")
+    # Обробник в атрибуті CSP блокує (nonce йому не поставиш), тож під CSP_ENFORCE перемикач
+    # мовчки помер би. Саме надсилання доводить браузерний `dashboard_browser_smoke_spec`.
+    it "marks the select for auto-submit and carries no inline event handler" do
+      doc = Nokogiri::HTML.fragment(html)
+
+      expect(doc.at_css("select[name=locale]")["data-autosubmit"]).to be_present
+      expect(doc.xpath(".//@*[starts-with(name(), 'on')]").map(&:name)).to be_empty
     end
 
     it "no longer requires a Stimulus controller (native HTML select)" do
