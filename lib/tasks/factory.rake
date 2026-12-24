@@ -27,7 +27,7 @@ namespace :factory do
     # приймається лише для дерева, що ВЖЕ має кремнієвий паспорт (re-flash),
     # та для Gateway (як досі).
     identifier = args[:device_uid].to_s.strip.upcase
-    placement  = { cluster_id: ENV["CLUSTER_ID"], tree_family_id: ENV["TREE_FAMILY_ID"] }
+    cluster_id, tree_family_id = ENV.values_at("CLUSTER_ID", "TREE_FAMILY_ID")
     device = session = nil
 
     # Пристрій і сесія — одна транзакція: відхилена сесія (RDP_LEVEL=2, оператор = супервайзер,
@@ -35,14 +35,14 @@ namespace :factory do
     begin
       ActiveRecord::Base.transaction do
         if SilkenNet::DidDerivation::UID_HEX_FORMAT.match?(identifier)
-          device = FactoryFlashing::TreeResolver.resolve!(uid_hex: identifier, **placement)
+          device = FactoryFlashing::TreeResolver.resolve!(uid_hex: identifier, cluster_id: cluster_id, tree_family_id: tree_family_id)
         else
           device = Tree.find_by(did: identifier) || Gateway.find_by(uid: identifier)
           if device.is_a?(Tree) && device.silicon_uid_hex.blank?
             abort "⛔ Tree #{identifier} без кремнієвого паспорта: post-FW.54 кремній оголосить " \
                   "деривований DID, не цей. Передай 24-hex UID плати замість DID."
           end
-          FactoryFlashing::TreeResolver.guard_reprovision!(device, **placement) if device
+          FactoryFlashing::TreeResolver.guard_reprovision!(device, cluster_id: cluster_id) if device
         end
 
         session = ProvisioningSession.create!(
@@ -67,6 +67,10 @@ namespace :factory do
       puts "#{device.is_a?(Tree) ? '🌳' : '👑'} #{identifier} → #{device.display_identifier} · " \
            "кластер «#{device.cluster&.name}» (##{device.cluster_id}) · #{device.try(:status) || device.state}" \
            "#{' (Tree створено)' if device.previously_new_record?}"
+    end
+    if device.is_a?(Tree) && tree_family_id.present? && tree_family_id.to_i != device.tree_family_id
+      warn "⚠️ TREE_FAMILY_ID=#{tree_family_id} не застосовано: порода дерева в базі — " \
+           "«#{device.tree_family.name}» (##{device.tree_family_id}), і міняє її поле, а не прошивка"
     end
     puts "✅ Session ##{session.id} created (state=pending). Next: rake factory:approve[#{session.id}]"
   end

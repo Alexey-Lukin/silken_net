@@ -380,6 +380,14 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(factory_tree.reload.longitude).to be_nil
     end
 
+    it "refuses an unselected species instead of keeping the batch default" do
+      flash_board!
+
+      expect { register({ family_id: "" }, as: :json) }.not_to change(MaintenanceRecord, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(factory_tree.reload).to have_attributes(latitude: nil, tree_family: batch_family)
+    end
+
     it "redirects the browser to the tree, like any other registration" do
       flash_board!
       register(headers: { "Accept" => "text/html" })

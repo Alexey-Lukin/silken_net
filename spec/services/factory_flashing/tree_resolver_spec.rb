@@ -66,12 +66,21 @@ RSpec.describe FactoryFlashing::TreeResolver do
                           /кластер у базі — «#{Regexp.escape(cluster.name)}».*CLUSTER_ID — «#{Regexp.escape(batch_cluster.name)}»/)
       end
 
-      it "інша порода → відмова, і паспорт legacy-дерева не прив'язано" do
-        legacy = create(:tree, did: did, silicon_uid_hex: nil, cluster: cluster, tree_family: family)
+      it "відмова за кластером паспорта legacy-дерева не прив'язує" do
+        legacy = create(:tree, did: did, silicon_uid_hex: nil, cluster: cluster)
 
-        expect { described_class.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: create(:tree_family).id) }
-          .to raise_error(described_class::PlacementError, /порода/)
+        expect { described_class.resolve!(uid_hex: uid, cluster_id: batch_cluster.id) }
+          .to raise_error(described_class::PlacementError)
         expect(legacy.reload.silicon_uid_hex).to be_nil
+      end
+
+      # Ключів порода не стосується, а форма в полі її уточнює: відмова спиняла б законну
+      # перепрошивку кожного такого дерева партії.
+      it "інша порода партії провіжну не спиняє й породи рядка не міняє" do
+        tree = create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster, tree_family: family)
+
+        expect(described_class.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: create(:tree_family).id)).to eq(tree)
+        expect(tree.reload.tree_family).to eq(family)
       end
 
       it "кластера з CLUSTER_ID не існує → теж відмова" do
@@ -81,10 +90,10 @@ RSpec.describe FactoryFlashing::TreeResolver do
           .to raise_error(described_class::PlacementError, /немає такого/)
       end
 
-      it "той самий кластер і порода → re-flash як був" do
-        tree = create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster, tree_family: family)
+      it "той самий кластер → re-flash як був" do
+        tree = create(:tree, did: did, silicon_uid_hex: uid, cluster: cluster)
 
-        expect(described_class.resolve!(uid_hex: uid, cluster_id: cluster.id.to_s, tree_family_id: family.id.to_s)).to eq(tree)
+        expect(described_class.resolve!(uid_hex: uid, cluster_id: cluster.id.to_s)).to eq(tree)
       end
 
       # Виходу з цих станів немає, а сторож тиші й здоров'я кластера читають лише active.

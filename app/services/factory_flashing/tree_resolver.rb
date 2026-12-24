@@ -15,8 +15,9 @@
 #     чужа плата на джизі — юніт у quarantine (03_01 §7), жодних записів.
 #
 # Наявне дерево несе власне розміщення, і ключі сесія бере з нього (KEYB · KPUB · приплив
-# OTA — від кластера РЯДКА), тож розбіжність із CLUSTER_ID чи TREE_FAMILY_ID, як і зняте
-# дерево, — відмова (.guard_reprovision!), а не мовчазний вибір.
+# OTA — від кластера РЯДКА), тож розбіжність із CLUSTER_ID, як і зняте дерево, — відмова
+# (.guard_reprovision!), а не мовчазний вибір. Порода ключів не стосується, а поле її
+# уточнює, тож TREE_FAMILY_ID партії наявного дерева ні не спиняє, ні не міняє (rake попереджає).
 module FactoryFlashing
   class TreeResolver
     class CollisionError < StandardError; end
@@ -44,13 +45,13 @@ module FactoryFlashing
               "birthday-колізія DID або чужа плата; юніт у quarantine (03_01 §7)"
       end
 
-      guard_reprovision!(tree, cluster_id: cluster_id, tree_family_id: tree_family_id)
+      guard_reprovision!(tree, cluster_id: cluster_id)
       tree.update!(silicon_uid_hex: uid) if tree.silicon_uid_hex.nil?
       tree
     end
 
     # Наявний пристрій — дерево або Королева (її KEYL теж KEYB кластера). Без env re-flash як був.
-    def self.guard_reprovision!(device, cluster_id: nil, tree_family_id: nil)
+    def self.guard_reprovision!(device, cluster_id: nil)
       name = ->(record, id = record&.id) { "«#{record&.name || 'немає такого'}» (##{id})" }
 
       if device.is_a?(Tree) && (device.removed? || device.deceased?)
@@ -64,13 +65,6 @@ module FactoryFlashing
               "#{device.display_identifier}: кластер у базі — #{name[device.cluster]}, а CLUSTER_ID — " \
               "#{name[wanted, cluster_id]}. Ключі (KEYB · KPUB) пішли б від кластера з бази, а між " \
               "кластерами пристрій не переноситься (04_01 §10)"
-      end
-      return unless device.is_a?(Tree)
-
-      if tree_family_id.present? && (wanted = TreeFamily.find_by(id: tree_family_id)) != device.tree_family
-        raise PlacementError,
-              "#{device.did}: порода в базі — #{name[device.tree_family]}, а TREE_FAMILY_ID — " \
-              "#{name[wanted, tree_family_id]}. Прошивка породи рядка не міняє"
       end
     end
   end

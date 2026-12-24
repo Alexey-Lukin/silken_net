@@ -173,8 +173,9 @@ module Api
           next if tree.nil? || tree.geolocated? || tree.removed? || tree.deceased?
 
           @device = tree
-          tree.assign_attributes(provisioning_params.slice(:latitude, :longitude))
-          tree.tree_family_id = provisioning_params[:family_id] if provisioning_params[:family_id].present?
+          # Порода — теж із форми, як у створення: необрана дає відмову, а не дефолт партії.
+          tree.assign_attributes(provisioning_params.slice(:latitude, :longitude)
+                                                    .merge(tree_family_id: provisioning_params[:family_id]))
           # Без координат цей ритуал нічого не робить, а запис монтажу лишав би щоразу новий.
           %i[latitude longitude].each { |field| tree.errors.add(field, :blank) if tree[field].nil? }
           record_installation!(did) if tree.errors.empty? && tree.save

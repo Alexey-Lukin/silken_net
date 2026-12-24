@@ -152,6 +152,18 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     end
   end
 
+  # Породу дерева уточнює поле, тож env партії тут — не наказ: прогін іде, розбіжність названо.
+  it "TREE_FAMILY_ID партії проти породи з бази → попередження, а сесія є" do
+    allow($stdout).to receive(:puts)
+    ENV["CLUSTER_ID"]     = tree.cluster_id.to_s
+    ENV["TREE_FAMILY_ID"] = create(:tree_family).id.to_s
+
+    expect {
+      invoke("factory:flash", g1_uid, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
+    }.to change(ProvisioningSession, :count).by(1)
+     .and output(/TREE_FAMILY_ID=\d+ не застосовано.*«#{Regexp.escape(tree.tree_family.name)}»/).to_stderr
+  end
+
   it "рядок пристрою каже, у якому він кластері і в якому стані" do
     expect {
       invoke("factory:flash", tree.did, "BATCH-RE", "A", operator.id.to_s, supervisor.id.to_s, "fw-e2e-1.0")
