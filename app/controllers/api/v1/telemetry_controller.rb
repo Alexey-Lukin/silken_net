@@ -4,6 +4,8 @@
 module Api
   module V1
     class TelemetryController < BaseController
+      before_action :authorize_uplink!, only: :gateway_uplink
+
       # 16 KB is a generous ceiling for a single Gateway batch: 21-byte
       # encrypted records × ~700 entries × Base64 overhead (4/3) ≈ 19,600 bytes.
       # Real-world batches flush at 45 entries, so 16 KB is ~16× headroom.
@@ -142,6 +144,13 @@ module Api
       end
 
       private
+
+      # [SEC.16] Батч Королеви приймають від лісника й вище або від самої Королеви. Машину
+      # пропускаємо ЯВНО, не роллю: її токен видають на адміністратора організації, а де його
+      # немає — на першого користувача (`m2m_auth#create`), і той може бути читачем.
+      def authorize_uplink!
+        authorize_forester! unless machine_token?
+      end
 
       # [UI.16] Найсвіжіший ПРИЙНЯТИЙ запис організації — вимір для плейсхолдера, а
       # не відтворення стрічки. Скоуп асоціативний (`acting_organization!`), тобто

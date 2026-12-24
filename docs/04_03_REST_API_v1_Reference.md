@@ -634,7 +634,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 |---|---|---|---|---|---|
 | 8 | POST | `/api/v1/auth/m2m_token` | `m2m_auth#create` | 🌐 Public (Ed25519) | **M2M Auth:** Gateway отримує Bearer token через Ed25519-підпис DID |
 | 8a | POST | `/api/v1/auth/m2m_token/refresh` | `m2m_auth#refresh` | 🔑 Auth (Bearer) | **M2M Refresh:** Оновлення Bearer token без Ed25519 re-auth |
-| 38 | POST | `/api/v1/gateways/:id/telemetry` | `telemetry#gateway_uplink` | 🔑 Auth | **HTTP Uplink:** передати зашифрований батч телеметрії від Gateway. ⚠️ Той самий шлях, інший метод: `GET` цього ж `/gateways/:id/telemetry` — браузерне читання, §4.1 row 37. |
+| 38 | POST | `/api/v1/gateways/:id/telemetry` | `telemetry#gateway_uplink` | 🌿 Forester або машинний токен | **HTTP Uplink:** передати зашифрований батч телеметрії від Gateway. ⚠️ Той самий шлях, інший метод: `GET` цього ж `/gateways/:id/telemetry` — браузерне читання, §4.1 row 37. |
 | 38a | POST | `/api/v1/telemetry/helium` | `helium_sos#create` | 🌐 Public (HMAC) | **[ARCH.34 L3]** Helium SOS webhook (`X-Helium-Signature` HMAC-SHA256, ENV `HELIUM_WEBHOOK_SECRET`) → `HeliumSosWorker` → `EwsAlert(queen_uplink_lost)`. Wire 12B — [`06_08 §1.2`](06_08_Resilience_and_Failover_Policy) |
 
 **Легенда:**
@@ -1393,7 +1393,7 @@ if (days_until_token_expiry() < 7) {
 2. Phase 3 Starlink Mini з TCP/IP мостом (ESP32-S3 — рішення HW.18)
 3. Ручне завантаження телеметрії через Dashboard (forester upload)
 
-**Доступ:** `Authorization: Bearer <token>` (будь-який автентифікований користувач організації).
+**Доступ:** `Authorization: Bearer <token>` — лісник і вище або машинний токен шлюзу (`m2m_access`); читачеві — 403.
 
 **Request Body:**
 

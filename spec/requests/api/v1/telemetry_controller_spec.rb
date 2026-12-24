@@ -168,6 +168,7 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
   end
 
   describe "POST /gateways/:id/telemetry (gateway_uplink)" do
+    let(:user) { create(:user, :forester, organization: organization) }
     let(:own_gateway) { create(:gateway, cluster: own_cluster) }
 
     before do
@@ -194,6 +195,19 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
         "AABBCCDD11223344", "127.0.0.1", own_gateway.uid,
         a_string_matching(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/)
       )
+    end
+
+    # [SEC.16] Читач лише читає: сміття правильної довжини від нього підняло б хибну
+    # тривогу про підпис Королеви.
+    it "refuses a read-only subscriber and enqueues nothing" do
+      subscriber = create(:user, :subscriber, organization: organization)
+
+      post "/api/v1/gateways/#{own_gateway.id}/telemetry",
+           params: { payload: "AABBCCDD11223344" },
+           headers: { "Authorization" => "Bearer #{subscriber.generate_token_for(:api_access)}" }, as: :json
+
+      expect(response).to have_http_status(:forbidden)
+      expect(UnpackTelemetryWorker).not_to have_received(:perform_async)
     end
 
     it "returns 404 for a gateway from another organization" do

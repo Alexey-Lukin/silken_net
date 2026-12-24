@@ -454,6 +454,21 @@ RSpec.describe Api::V1::M2mAuthController, type: :request do
       expect(response).not_to have_http_status(:forbidden)
     end
 
+    # Організація без адміністратора: токен видано на читача, але це токен Королеви —
+    # роль людини, на яку його записано, її дверей не зачиняє.
+    context "when the organization has no admin, only a subscriber" do
+      let!(:admin_user) { create(:user, :subscriber, organization: organization) }
+
+      it "still reaches the telemetry uplink" do
+        post "/api/v1/gateways/#{gateway.id}/telemetry",
+             headers: { "Authorization" => "Bearer #{issue_machine_token!}" },
+             params: { payload: "AABBCCDD11223344" },
+             as: :json
+
+        expect(response).to have_http_status(:accepted)
+      end
+    end
+
     # 🔴 Найдорожчий приклад блоку: без нього звуження живе рівно один
     # refresh-цикл. Машина приходить у `refresh` (він у її allowlist'і) — і якби
     # той видавав `:api_access`, вона САМА СЕБЕ підвищила б до повного scope.
