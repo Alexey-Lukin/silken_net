@@ -399,6 +399,30 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
       expect(gateway.reload.last_seen_at).to be_within(1.second).of(received)
     end
+
+    # 🔴 [ARCH.109 · UI.7] Живість — канал-ДОКАЗ: нею гасне `queen_offline` і сходиться «залізо підтвердило».
+    # Доти штамп стояв ДО розшифрування й підпису, тож три байти від будь-кого «оживляли» мертву Королеву.
+    context "when nothing proves the packet came from this Queen" do
+      let(:silent_since) { 1.day.ago.change(usec: 0) }
+
+      before { gateway.update_column(:last_seen_at, silent_since) }
+
+      it "neither stamps liveness nor rewrites the IP for undecryptable garbage" do
+        described_class.new.perform("AAAA", "203.0.113.7", gateway.uid)
+
+        expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1")
+      end
+
+      it "does the same for an unsigned batch that left no row behind" do
+        allow(TelemetryUnpackerService).to receive(:call)
+          .and_return(TelemetryUnpackerService::Summary.new(records: 2, committed: 0, statuses: {}, panics: 0))
+        encoded = Base64.strict_encode64(encrypt_payload("FOREIGN_KEY_NOISE", key_record.binary_key))
+
+        described_class.new.perform(encoded, "203.0.113.7", gateway.uid)
+
+        expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1")
+      end
+    end
   end
 
   # -----------------------------------------------------------------------

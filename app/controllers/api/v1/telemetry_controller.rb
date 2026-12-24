@@ -83,8 +83,9 @@ module Api
       # Формат ідентичний CoAP uplink: [IV:16][AES-256-CBC encrypted 21-byte records]
       #
       # [A-8 FIX]: Controller is fully stateless — zero DB writes in the HTTP hot-path.
-      # mark_seen! is handled inside UnpackTelemetryWorker (line 42) to avoid
-      # Connection Pool Exhaustion during mass gateway reconnects after blackouts.
+      # mark_seen! is handled inside UnpackTelemetryWorker — and only for a batch proven to
+      # come from this Queen [ARCH.109] — to avoid Connection Pool Exhaustion during mass
+      # gateway reconnects after blackouts.
       def gateway_uplink
         @gateway = acting_organization!.gateways.find(params[:id])
 

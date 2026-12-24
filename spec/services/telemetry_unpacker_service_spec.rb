@@ -204,6 +204,18 @@ end
   end
 
   # [L1 QATT] Походження батча протягується у кожен рядок (05_02 ladder L1)
+  # [ARCH.109] Непідписаний батч доводить Королеву лише рядком, що ліг, — а аварійний протокол питає `online?`
+  # шлюзу тим самим кадром. Штамп після циклу читав би її мовчазною рівно на першому кадрі після тиші.
+  it "stamps the Queen of an unsigned batch before the frame's alert dispatch asks whether she is online" do
+    gateway = create(:gateway, last_seen_at: nil)
+    online_at_dispatch = nil
+    allow(AlertDispatchService).to receive(:analyze_and_trigger!) { online_at_dispatch = Gateway.find(gateway.id).online? }
+
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3), gateway.id)
+
+    expect(online_at_dispatch).to be(true)
+  end
+
   it "stamps gateway_attested on every row when the batch was Queen-attested" do
     chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
 

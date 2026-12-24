@@ -283,7 +283,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(call_service(canary_percentage: 25).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
     end
 
-    # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає кожен батч.
+    # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає й непідписаний батч, з якого ліг рядок.
     it "treats a pulse older than the liveness window before last_seen_at as no pulse" do
       gw = create(:gateway, cluster: cluster)
       pulse!(gw, at: (Gateway::LIVENESS_WINDOW_S + 3600).seconds.ago)

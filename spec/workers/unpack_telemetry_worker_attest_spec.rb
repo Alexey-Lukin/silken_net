@@ -180,6 +180,30 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(TelemetryUnpackerService).not_to have_received(:call)
     end
 
+    # 🔴 [ARCH.109 · UI.7] Живість шлюзу штампує ДОКАЗ — чинний підпис, — а не сам факт датаграми.
+    it "підроблений підпис не штампує живості й не переписує IP" do
+      silent_since = 1.day.ago.change(usec: 0)
+      gateway.update_column(:last_seen_at, silent_since)
+      tampered = payload.dup
+      tampered.setbyte(20, tampered.getbyte(20) ^ 0x01)
+
+      described_class.new.perform(Base64.strict_encode64(tampered), "203.0.113.7", gateway.uid)
+
+      expect(gateway.reload).to have_attributes(last_seen_at: silent_since, ip_address: "10.0.0.1")
+    end
+
+    # Дзеркало: heartbeat рядків не несе, тож доказом живості є сам підпис — і штамп стоїть моментом прийому.
+    it "чинний heartbeat штампує живість моментом прийому й оновлює IP, хоч жодного рядка не ліг" do
+      received = 4.minutes.ago.utc.change(usec: 0)
+      gateway.update_column(:last_seen_at, 1.day.ago)
+      heartbeat = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: OpenSSL::Random.random_bytes(16))
+      allow(GatewayTelemetryWorker).to receive(:perform_async)
+
+      described_class.new.perform(Base64.strict_encode64(heartbeat), "10.0.0.9", gateway.uid, received.iso8601)
+
+      expect(gateway.reload).to have_attributes(last_seen_at: received, ip_address: "10.0.0.9")
+    end
+
     it "відкидає replay того самого підписаного батча (nonce)" do
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)
       described_class.new.perform(encoded, "10.0.0.1", gateway.uid)

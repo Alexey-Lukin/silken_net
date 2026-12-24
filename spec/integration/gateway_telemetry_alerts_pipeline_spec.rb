@@ -189,7 +189,8 @@ RSpec.describe "Gateway telemetry relay and alert notification pipeline" do
     let(:raw_data) { "A" * 64 } # arbitrary payload
 
     before do
-      allow(TelemetryUnpackerService).to receive(:call)
+      # Стаб віддає ЗВЕДЕННЯ, як справжній сервіс: воркер читає з нього доказ живості шлюзу [ARCH.109].
+      allow(TelemetryUnpackerService).to receive(:call).and_return(TelemetryUnpackerService::EMPTY_SUMMARY)
     end
 
     it "decrypts with primary key and passes to service" do

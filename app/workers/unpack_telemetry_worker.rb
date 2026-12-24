@@ -94,12 +94,9 @@ class UnpackTelemetryWorker
       return
     end
 
-
-    # Оновлюємо поточну IP-адресу (важливо для динамічних Starlink/LTE модемів)
     # [ARCH.41 · ARCH.59 лік 2] Момент ПРИЙОМУ — один розбір на джобу: ним штампуються живість
     # шлюзу, конверт, пульс Королеви й доба cold-derive.
     @received_at = parse_received_at(received_at_iso)
-    gateway.mark_seen!(new_ip: sender_ip, at: @received_at)
 
     # 3. ДЕШИФРУВАННЯ БАТЧА — ключем, який Королева тримає ЗАРАЗ
     # (`HardwareKey#coap_binary_key`: у Dual-Key Grace це попередній)
@@ -125,6 +122,11 @@ class UnpackTelemetryWorker
       end
 
       gateway_attested = (verdict == :attested)
+      # 🔴 [ARCH.109 · UI.7] Живість і IP (модеми Starlink/LTE його міняють) — лише за ДОКАЗОМ, що почули
+      # саме цю Королеву: чинний підпис тут або, для L0, рядок, що ліг (нижче). ⛔ Не вище: доти штамп стояв
+      # до перевірки, і три байти від будь-кого «оживляли» мертвий шлюз — гасили сторож тиші (`queen_offline`)
+      # і сходились за «залізо підтвердило» (`MaintenanceRecord#hardware_pulse_confirmed?`).
+      gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if gateway_attested
       binary_payload = binary_payload.byteslice(
         QATT_HEADER_LEN, binary_payload.bytesize - QATT_HEADER_LEN - QATT_SIG_LEN
       )
@@ -172,6 +174,9 @@ class UnpackTelemetryWorker
                                             gateway_attested: gateway_attested,
                                             qatt_envelope_sha256: qatt_envelope_sha256,
                                             received_at: @received_at)
+    # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
+    # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
+    gateway.mark_seen!(new_ip: sender_ip, at: @received_at) if !gateway_attested && summary.committed.positive?
 
     # ⚡ [СИНХРОНІЗАЦІЯ]: Трансляція ЗВЕДЕННЯ конверта в Матрицю (UI).
     # 🔴 [UI.16] Виклик СТОЯВ ТУТ ВИЩЕ — перед розпакуванням, — і саме тому [UI.4]

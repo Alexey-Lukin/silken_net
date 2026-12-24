@@ -77,7 +77,7 @@
 3. **Королева, прийом** (`firmware/queen/main.c`): ECB-шар знімає вона (`HAL_CRYP_Decrypt`), і `Process_And_Cache_Data` кладе відкритий payload у CIFO; у CCM-ері кадр лягає туди зашифрованим.
 4. **Королева, флаш** (`Flush_Cache_To_Rails`, раз на ~1 год + jitter або коли кеш майже повний): записи `[DID:4][RSSI:1][payload:16]` → AES-256-CBC ключем Королеви → підпис QATT-v2, коли прошито ключ підпису → CoAP `PUT /telemetry/batch/<QUEEN_UID>`.
 5. **Інтейк:** `lib/daemons/coap_listener` → `CoapGate.handle_datagram` ставить `UnpackTelemetryWorker` у чергу `uplink`, і лише тоді відповідає 2.04; запасний вхід — HTTP, `TelemetryController#gateway_uplink`.
-6. **Конверт** (`UnpackTelemetryWorker`): шлюз за UID, перевірка підпису Королеви, розшифрування AES-256-CBC → `TelemetryUnpackerService`.
+6. **Конверт** (`UnpackTelemetryWorker`): шлюз за UID, перевірка підпису Королеви, розшифрування AES-256-CBC → `TelemetryUnpackerService`. Живість і IP шлюзу рухає лише доказ: чинний підпис, а без підпису — перший закомічений рядок.
 7. **Кадр у батчі** (`TelemetryUnpackerService#process_chunk`): сервер лише розпаковує поля — ECB-шар уже зняла Королева; далі межі значень, дерево за DID, калібрування, звірка Z (`check_z_divergence!`) і бали кадру з байта статусу. У CCM-ері (`process_ccm_chunk`, за `TELEMETRY_CCM_ENABLED`) сервер сам розшифровує кожен запис, звіряє MIC і рахує бали з EMA.
 8. **База** (`commit_telemetry`): рядок `TelemetryLog` — в одній транзакції; тривоги (`AlertDispatchService.analyze_and_trigger!`) — уже після коміту, тож їхній збій рядка не чіпає.
 9. **Доба** (`DailyAggregationWorker`, 01:00 UTC → `InsightGeneratorOrchestratorWorker` → `GenerateClusterInsightWorker`): добовий `AiInsight` дерева й кластера — єдиний, хто сьогодні читає бали кадру.
