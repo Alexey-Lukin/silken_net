@@ -4,7 +4,8 @@
 require "rails_helper"
 
 RSpec.describe SilkenNet::LoadTest::DrainBench do
-  let(:forest)     { SilkenNet::LoadTest::Provisioning.provision(trees: 2) }
+  # Історія — рядки тих самих дерев, покладені ДО старту: у звіті їх бути не сміє.
+  let(:forest)     { SilkenNet::LoadTest::Provisioning.provision(trees: 2, history_per_tree: 1) }
   let(:started_at) { Time.current }
   let(:pushed_at)  { [] }
   let(:worker)     { {} } # `done_at` — коли він закінчить батч, який уже взяв із черги
@@ -122,7 +123,7 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
       expect(report).to include(achieved_lambda: 2.0)
     end
 
-    it "називає темп, якого досягла, коли постановка повільніша за запитаний" do
+    it "називає темп, якого справді досяг, коли постановка повільніша за запитаний" do
       run_worker(service: 0.1, push: 1)
 
       expect(described_class.run_arrival(forest, batches: 4, lambda_per_s: 2))
