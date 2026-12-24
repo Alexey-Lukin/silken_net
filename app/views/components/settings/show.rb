@@ -47,6 +47,8 @@ module Settings
         # збігається з `params.require(:organization)`, але `model:` вивів би ще й
         # МАРШРУТ — `organization_path`, для якого PATCH-роуту не існує взагалі.
         form_with(url: settings_path, method: :patch, multipart: true, class: "space-y-6") do
+          input(type: "hidden", name: "organization_id", value: @organization.id) # `verify_page_organization!`
+
           # [SEC.25] Контролер рендерить цю сторінку на 422 (кривий billing_email,
           # зайнята назва, чутливість поза діапазоном), і доти причина нікуди не їхала —
           # `org.errors` бачила лише JSON-гілка.

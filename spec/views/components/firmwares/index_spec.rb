@@ -65,8 +65,18 @@ RSpec.describe Firmwares::Index do
       expect(cells).to include("abcdef1234567890")
     end
 
-    it "renders firmware rows with deploy button" do
-      expect(html).to include("Order Evolution →")
+    # Кнопка розгортає на весь ліс організації, тож підтвердження називає саме її; без організації наказ
+    # адресата не має — і кнопки немає.
+    it "renders the deploy button of an organization and names it in the confirmation" do
+      organization = build_stubbed(:organization, name: "Клан Альфа")
+      rendered = render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats,
+                                  pagy: mock_pagy(last: 1), organization: organization)
+      form = Nokogiri::HTML5.fragment(rendered).at_css("form")
+
+      expect(form.at_css("button").text).to include("Order Evolution →")
+      expect(form.at_css("button")["data-turbo-confirm"]).to include("v1.4.2", "Клан Альфа")
+      expect(form.at_css('input[name="organization_id"]')["value"]).to eq(organization.id.to_s)
+      expect(html).not_to include("Order Evolution →")
     end
 
     # Прошивка, завантажена без бінара (лише `bytecode_payload`), хеша не має —

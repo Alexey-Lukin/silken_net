@@ -38,7 +38,7 @@ lt:
       title: Naujo kodo injekcija
     new_title: Įkelti naują evoliuciją
     row:
-      confirm: Inicijuoti evoliuciją iki v%{version} pasirinktai aparatūrai?
+      confirm: Inicijuoti evoliuciją iki v%{version} visame organizacijos „%{organization}“ miške? Užsakymas neatšaukiamas.
       not_available: Nėra
       order_evolution: Užsakyti evoliuciją →
       version: v%{version}

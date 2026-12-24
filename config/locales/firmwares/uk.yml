@@ -39,7 +39,7 @@ uk:
       title: Введення нового коду
     new_title: Завантажити нову еволюцію
     row:
-      confirm: Ініціювати еволюцію до v%{version} для обраного обладнання?
+      confirm: Ініціювати еволюцію до v%{version} в усьому лісі організації «%{organization}»? Наказ незворотний.
       not_available: Н/Д
       order_evolution: Замовити еволюцію →
       version: v%{version}

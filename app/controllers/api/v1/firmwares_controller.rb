@@ -8,6 +8,7 @@ module Api
       # всіх організацій, тож завантажене одним адміном розгортав би в себе адмін будь-якої іншої.
       before_action :authorize_admin!
       before_action :authorize_super_admin!, only: [ :new, :create ]
+      before_action :verify_page_organization!, only: :deploy
 
       # Максимальний розмір прошивки (20 МБ) для захисту від перевантаження RAM
       MAX_FIRMWARE_SIZE = 20.megabytes
@@ -79,7 +80,8 @@ module Api
                 inventory_stats: @inventory_stats,
                 pagy: @pagy,
                 active_ota_gateways: @active_ota_gateways,
-                current_user: current_user
+                current_user: current_user,
+                organization: org
               )
             )
           end

@@ -365,6 +365,26 @@ module Api
         switched || current_user.organization
       end
 
+      # [SEC.25] Форма, що діє на ВСЮ організацію, несе `organization_id` своєї сторінки. Контекст
+      # super_admin'а живе в cookie, спільному для вкладок: натиснуте під назвою одного клану поїхало б в
+      # інший, а інші форми від цього рятує власний id кластера чи запису (чужий → 404).
+      # Без поля звіряти нічого: Bearer-клієнт контексту перегляду не має.
+      def verify_page_organization!
+        page_organization = params[:organization_id].presence
+        return if page_organization.nil? || page_organization.to_s == acting_organization!.id.to_s
+
+        respond_to do |format|
+          format.json do
+            render json: { error: I18n.t("errors.api.context_changed", organization: acting_organization!.name),
+                           code: "context_changed" }, status: :conflict
+          end
+          format.html do
+            render_error_page(:context_changed_title, :context_changed, status: :conflict,
+                              organization: acting_organization!.name)
+          end
+        end
+      end
+
       # [ARCH.57] Зберегти разом зі слідом «хто й що змінив» — однією транзакцією (скіл `backend` #41).
       # У слід ідуть лише НАЗВИ полів: значення буває персональним, а рядок журналу не переписується.
       # `organization: nil` — системний ланцюг, дім спільних довідників. Нічого не змінилось — сліду немає.
@@ -593,12 +613,12 @@ module Api
 
       # Один дім HTML-половини для рендерерів, що ведуть у дашборд-шаблон: глядач
       # автентифікований, тож навігація йому чесна й корисна.
-      def render_error_page(title_key, message_key, status:)
+      def render_error_page(title_key, message_key, status:, **interpolation)
         render_dashboard(
           title: I18n.t("errors.api.#{title_key}"),
           component: Errors::Page.new(
             heading: I18n.t("errors.api.#{title_key}"),
-            message: I18n.t("errors.api.#{message_key}"),
+            message: I18n.t("errors.api.#{message_key}", **interpolation),
             tone: :warning
           ),
           status: status

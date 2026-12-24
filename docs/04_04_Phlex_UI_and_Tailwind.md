@@ -823,7 +823,7 @@ render Views::Shared::Web3::Address.new(address: nil, fallback: "NOT_PROVISIONED
 
 | Компонент | Файл | Props | Опис |
 |---|---|---|---|
-| `Firmwares::Index` | `firmwares/index.rb` | `firmwares:`, `inventory_stats:`, `pagy:`, `active_ota_gateways:`, `current_user:` (без нього посилання «завантажити» не рендериться) | Список прошивок + інвентар версій + секція живих OTA-кампаній [SEC.20] |
+| `Firmwares::Index` | `firmwares/index.rb` | `firmwares:`, `inventory_stats:`, `pagy:`, `active_ota_gateways:`, `current_user:` (без нього посилання «завантажити» не рендериться), `organization:` (чий ліс розгортає кнопка; без неї кнопки немає) | Список прошивок + інвентар версій + секція живих OTA-кампаній [SEC.20] |
 | `Firmwares::New` | `firmwares/new.rb` | — | Форма завантаження нової прошивки |
 | `Firmwares::Form` | `firmwares/form.rb` | `firmware:` | Поля форми прошивки |
 | `Firmwares::OtaProgressBar` | `firmwares/ota_progress_bar.rb` | `uid:`, `percent:`, `current:`, `total:`, `status:` | Анімований прогрес-бар OTA; Turbo target `ota_progress_{uid}` |

@@ -454,6 +454,53 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(flash[:pending]).to be_blank
     end
 
+    # 🔴 [SEC.25] Контекст super_admin-а живе в cookie, спільному для всіх вкладок, а кнопка розгортає на ВЕСЬ ліс
+    # і кластера не називає: натиснута на сторінці одного клану, вона шила інший і палила там версію назавжди.
+    # Поля — з живої розмітки: пінити вигадані означало б не бачити, що їх форма не шле.
+    describe "from a page left open in another tab" do
+      let(:beta) { create(:organization) }
+      let(:beta_cluster) { create(:cluster, organization: beta) }
+      let!(:queens) do
+        [ cluster, beta_cluster ].map { |c| create(:gateway, cluster: c).tap { |q| create(:gateway_telemetry_log, gateway: q) } }
+      end
+
+      def deploy_form
+        get "/firmwares"
+        form = Nokogiri::HTML5(response.body).at_css(%(form[action="/firmwares/#{firmware.id}/deploy"]))
+        [ form["action"], form.css("input[name]").to_h { |field| [ field["name"], field["value"] ] } ]
+      end
+
+      def pending = Gateway.where(id: queens).order(:id).pluck(:pending_firmware_id)
+
+      before { sign_in_via_form(super_admin, password: "password12345") }
+
+      it "refuses to deploy into the organization the operator has switched to meanwhile" do
+        action, fields = deploy_form
+        post "/organizations/#{beta.id}/switch"
+
+        post action, params: fields
+
+        expect(response).to have_http_status(:conflict)
+        expect(response.body).to include(CGI.escapeHTML(beta.name))
+        expect(pending).to eq([ nil, nil ])
+        expect(beta_cluster.reload.ota_version_hiwater).to eq(0)
+
+        post action, params: fields, as: :json
+        expect(response).to have_http_status(:conflict)
+        expect(response.parsed_body["code"]).to eq("context_changed")
+      end
+
+      it "deploys from the page of the organization the operator has switched to" do
+        post "/organizations/#{beta.id}/switch"
+        action, fields = deploy_form
+
+        post action, params: fields
+
+        expect(response).to redirect_to(firmwares_path)
+        expect(pending).to eq([ nil, firmware.id ])
+      end
+    end
+
     # Кнопка /firmwares `cluster_id` не передає, тож частковий успіх — штатний випадок: без переліку пропущених
     # кампанія, що минула пів лісу, читалась повною.
     it "names the clusters a partial campaign skipped, and why" do

@@ -5,6 +5,7 @@ module Api
   module V1
     class SettingsController < BaseController
       before_action :authorize_admin!
+      before_action :verify_page_organization!, only: :update
 
       # GET /settings
       # Поточна конфігурація Організації

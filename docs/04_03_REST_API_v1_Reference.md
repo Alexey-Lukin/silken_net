@@ -222,6 +222,7 @@ POST /api/v1/auth/m2m_token
 | 404 Not Found | `error` | `"Tree не знайдено в матриці лісу."` |
 | 400 Bad Request | `error` | `"Відсутній обов'язковий параметр: provisioning"` |
 | 409 Conflict | `error` | `"Пристрій з UID ... вже зареєстрований в системі."` |
+| 409 Conflict (контекст, §3.1) | `error` + `code: "context_changed"` | `"Цю сторінку відкрито для іншої організації, а зараз ви працюєте в «...»."` |
 | 422 Unprocessable | `errors` | `["Name can't be blank", ...]` |
 | 422 Unprocessable (CSRF) | `error` + `code: "csrf_token"` | `"Ця сторінка застаріла. Оновіть її й повторіть дію."` |
 | 429 Too Many Requests | `error` | `"Забагато спроб входу. Спробуйте через хвилину."` |
@@ -381,6 +382,7 @@ Pundit, тобто або skip-list на всю асоціативну част�
 | Передача в Pundit | `pundit_user` → `UserContext` (пара «користувач + організація»); `ApplicationPolicy` розпаковує й тримає `user` справжнім `User` |
 | Гард відсутньої організації | `acting_organization!` кидає в ТОЧЦІ ЧИТАННЯ → 422 `code: "no_organization"` (JSON) або Phlex-сторінка (HTML) |
 | Перемикання | `POST /organizations/:id/switch` — super_admin-only, сесійний запит (Bearer → 403) |
+| Форма, що діє на ВСЮ організацію | Несе `organization_id` своєї сторінки; `verify_page_organization!` на розбіжність із контекстом → 409 `code: "context_changed"`, без поля (Bearer) пропускає |
 
 🔴 **Чому контекст несе ЛИШЕ організацію, а `user` лишається справжнім `User`.** Природна
 форма обгортки — `delegate_missing_to :user` — виміряна як **шкідлива** і відкинута до коду:
@@ -398,6 +400,11 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 зібране зі списку винятків, який мусить рости й який хтось забуде поповнити.
 Це заразом прибрало три різні поведінки одного сімейства сторінок, що були до Ф2:
 422 з HTML · 200 з фальшивим порожнім станом · 500 з JSON-блобом у браузері (§2.2).
+
+**Форма, що діє на всю організацію, несе її id.** Контекст живе в cookie, спільному для всіх
+вкладок, тож сторінка, відкрита до перемикання, показує одну організацію, а запит із неї йде в
+іншу. Форми з кластером чи записом рятує їхній власний id (чужий → 404); розгортання прошивки
+(незворотне) і налаштування такого id не мали, тому шлють `organization_id` явно.
 
 🔴 **Периметр самого контракту — тобто РЕСУРСИ, до яких він не застосовний** (виміряно
 перебором 2026-08-13, [ARCH.83](00_07_Action_Plan_Tracker) — усі виклики
@@ -597,7 +604,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 77 | GET | `/reports` | `reports#index` | 🔑 Auth | Зведена аналітика організації |
 | **🧠 Налаштування** | | | | | |
 | 80 | GET | `/settings` | `settings#show` | 👑 Admin | Налаштування організації |
-| 81 | PATCH | `/settings` | `settings#update` | 👑 Admin | Оновити налаштування |
+| 81 | PATCH | `/settings` | `settings#update` | 👑 Admin | Оновити налаштування. Форма несе `organization_id` своєї сторінки: інший контекст → `409` (§3.1) |
 | **👁️ Аудит** | | | | | |
 | 82 | GET | `/audit_logs` | `audit_logs#index` | 👑 Admin | Журнал дій (AuditLog). Query: `?user_id=`, `?action_type=`, `?limit=` (1..100, default 50). ⚠️ HTML-гілка мусить **проводити активні фільтри у в'ю** (`filters:`): інакше пагінація губить їх на сторінці 2, тихо повертаючи повний журнал, а відфільтрована видача візуально невідрізнима від повної — порожній результат читається як «журнал порожній» ([UI.7]). Те саме вʼяже кожен список із фільтрами — `/alerts` і `/maintenance_records`; форма одна, [`04_04`](04_04_Phlex_UI_and_Tailwind) «Пагінація (Pagy)». Вхід із UI — «View logs» у [`Users::Index`](04_04_Phlex_UI_and_Tailwind); аудиторії збігаються (обидві сторони `admin_or_above?`), тож роле-гейт на лінку не потрібен. |
 | 83 | GET | `/audit_logs/:id` | `audit_logs#show` | 👑 Admin | Деталі події аудиту |
@@ -1006,6 +1013,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 |---|---|---|
 | `cluster_id` | Integer | ID кластера (якщо відсутній — оновлення для всього лісу = усі кластери організації). **MUST належати організації caller-а** — інакше `404 Not Found` (запобігає cross-tenant OTA-розгортанню). |
 | `target_type` | String | `"Tree"` або `"Gateway"` **тільки** (allow-list `DEPLOY_TARGET_TYPES`). Інші значення → `400 Bad Request` з `flash.firmwares.invalid_target_type`. Суперечність із `firmware.target_hardware_type` → `400` з `flash.firmwares.target_type_mismatch` (human-error guard). |
+| `organization_id` | Integer | Організація сторінки, з якої наказано (шле кнопка `/firmwares`). Розійшлась із контекстом запиту → `409` `code: "context_changed"` (§3.1); без поля — контекст запиту |
 | `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта |
 
 **Success Response `202 Accepted`:**

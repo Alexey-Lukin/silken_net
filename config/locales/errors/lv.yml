@@ -56,6 +56,8 @@ lv:
     api:
       bad_request: Pieprasījumam trūkst kaut kā, kas nepieciešams Citadelei. Atgriezieties un mēģiniet vēlreiz.
       bad_request_title: Nepareizs pieprasījums
+      context_changed: Šī lapa atvērta citai organizācijai, bet tagad jūs strādājat „%{organization}” kontekstā. Nekas nav izdarīts — pārbaudiet kontekstu un atveriet lapu no jauna.
+      context_changed_title: Konteksts ir mainījies
       forbidden: Nepietiekamas privilēģijas šai evolūcijai.
       forbidden_title: Piekļuve liegta
       internal: Kodola kļūme Okeānā. Paziņojiet Arhitektam.

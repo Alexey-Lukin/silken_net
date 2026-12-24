@@ -130,6 +130,23 @@ RSpec.describe Api::V1::SettingsController, type: :request do
         .to be > response.body.index('id="flash_polite"')
     end
 
+    # 🔴 [SEC.25] Форма налаштувань id організації не несла: перемкнувшись у сусідній вкладці, super_admin
+    # зберігав адресу листів одного клану іншому, і рятувала лише унікальність назви.
+    it "refuses a form opened for the organization the operator has since left" do
+      beta = create(:organization)
+      sign_in_via_form(create(:user, :super_admin, organization: organization), password: "password12345")
+      get "/settings"
+      fields = Nokogiri::HTML5(response.body).at_css('form[action="/settings"]').css("input[name]:not([type=file])")
+                       .to_h { |field| [ field["name"], field["value"] ] }
+      post "/organizations/#{beta.id}/switch"
+
+      expect {
+        post "/settings", params: fields.merge("organization[name]" => "Інша назва")
+      }.not_to change { beta.reload.attributes }
+
+      expect(response).to have_http_status(:conflict)
+    end
+
     # [ARCH.57] На `billing_email` ідуть листи про критичні тривоги, тож «хто й коли змінив» мусить бути видно.
     # У рядку — лише НАЗВИ полів: адреса — персональне, а журнал не переписується.
     describe "the trail in the organization's journal" do

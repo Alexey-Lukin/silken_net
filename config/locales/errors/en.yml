@@ -56,6 +56,8 @@ en:
     api:
       bad_request: The request was missing something the Citadel needs. Go back and try again.
       bad_request_title: Malformed Request
+      context_changed: This page was opened for another organization, and you are now working in “%{organization}”. Nothing was done — check the context and open the page again.
+      context_changed_title: Context Changed
       forbidden: Insufficient privileges for this evolution.
       forbidden_title: Access Denied
       internal: Core fault in the Ocean. Notify the Architect.

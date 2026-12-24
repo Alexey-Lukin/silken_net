@@ -4,13 +4,15 @@
 module Firmwares
   class Index < ApplicationComponent
     # `current_user` — лише для видимості завантаження: сторінку читає admin, а `new`/`create` стоять під
-    # `authorize_super_admin!`. Дефолт `nil` fail-CLOSED (04_04 §6.4).
-    def initialize(firmwares:, inventory_stats:, pagy:, active_ota_gateways: [], current_user: nil)
+    # `authorize_super_admin!`. `organization` — чий ліс розгортає кнопка: наказ без неї адресата не має.
+    # Обидва дефолти `nil` fail-CLOSED (04_04 §6.4).
+    def initialize(firmwares:, inventory_stats:, pagy:, active_ota_gateways: [], current_user: nil, organization: nil)
       @firmwares = firmwares
       @inventory_stats = inventory_stats
       @pagy = pagy
       @active_ota_gateways = active_ota_gateways
       @current_user = current_user
+      @organization = organization
     end
 
     def view_template
@@ -126,15 +128,18 @@ module Firmwares
         td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { moment_label(firmware.created_at) }
 
         td(class: "p-4 text-right") do
-          # [UI.7] `button_to`, не рукописна `<form>` — див. ноту у `firmwares/row.rb`.
+          next unless @organization
+
+          # [UI.7] `button_to`, не рукописна `<form>`.
           # [UI.20] Імʼя — видимий текст (WCAG 2.5.3); версія — sr-only, не `aria-label`.
           # ⚠️ Знадобиться мітка `button_to` — `aria: { label: }`, не `aria_label:`: вкладений
           # хеш він розкладає сам, а плаский kwarg поїхав би в розмітку як є.
           button_to(
             deploy_firmware_path(firmware),
             method: :post,
+            params: { organization_id: @organization.id }, # `verify_page_organization!`
             class: "text-gaia-primary-strong hover:text-gaia-text-strong border border-gaia-border hover:border-gaia-primary-strong px-4 py-1 uppercase text-mini tracking-widest transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong",
-            data: { turbo_confirm: t("firmwares.row.confirm", version: firmware.version) }
+            data: { turbo_confirm: t("firmwares.row.confirm", version: firmware.version, organization: @organization.name) }
           ) do
             plain t("firmwares.row.order_evolution")
             span(class: "sr-only") { " v#{firmware.version}" }
