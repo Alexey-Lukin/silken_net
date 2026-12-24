@@ -98,6 +98,12 @@ RSpec.describe "partition-key discipline [S6.16]" do # rubocop:disable RSpec/Des
         calls: 1, model: "EthereumAnchor",
         why: "ethereum_anchors НЕ партиційована (db/structure.sql) — plain .reload тут коректний",
         back: :none
+      },
+      "app/services/factory_flashing/session.rb" => {
+        calls: 1, model: "FactoryFlashingSession",
+        why: "factory_flashing_sessions НЕ партиційована (db/structure.sql) — після відкату інстанс " \
+             "тримає незбережені зміни, і `with_lock` без перечитування відмовляється брати рядок",
+        back: :none
       }
     }
   end

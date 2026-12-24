@@ -490,11 +490,13 @@ module Api
       # Номер тривоги лісник вписує й руками, з паперового бланка: одрук вертає форму з усім
       # введеним і поміткою біля поля, а не 404 на її місці. 🔴 Чужа й неіснуюча тривога дають
       # ТУ САМУ відповідь — різниця була б оракулом існування. Решту помилок збирає `validate`:
-      # `save` після відмови не кличеться, бо він стер би цю.
+      # `save` після відмови не кличеться, бо він стер би цю. Помилки самого номера з `validate`
+      # відкидаються: модель читає й чужу тривогу, тож її «належить іншому дереву» і є тим оракулом.
       def linked_alert_within_organization?(record)
         return true if record.ews_alert_id.blank? || acting_organization!.ews_alerts.exists?(id: record.ews_alert_id)
 
         record.validate
+        record.errors.delete(:ews_alert_id)
         record.errors.add(:ews_alert_id, :not_found_in_organization)
         false
       end

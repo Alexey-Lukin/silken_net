@@ -802,7 +802,10 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       it "не відрізняє чужу тривогу від неіснуючої" do
         absent, foreign = [ absent_id, foreign_id ].map do |id|
-          form_after(:post, "/maintenance_records", id).at_css("main").to_html.gsub(id.to_s, "N")
+          page = form_after(:post, "/maintenance_records", id)
+          # Лише значення поля: заміна номера по всій сторінці зачепила б і «150.00» за номера 15.
+          page.at_css("input[name='maintenance_record[ews_alert_id]']")["value"] = "N"
+          page.at_css("main").to_html
         end
 
         expect(foreign).to eq(absent)
