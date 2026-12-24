@@ -699,7 +699,24 @@ RSpec.describe MaintenanceRecord, type: :model do
   end
 
   describe "#hardware_pulse_confirmed?" do
-    let(:record) { create(:maintenance_record, performed_at: 1.hour.ago) }
+    let(:record) { create(:maintenance_record, performed_at: 3.hours.ago) }
+
+    # 🔴 `last_seen_at` — мить, коли СЕРВЕР прийняв кадр, а Королева тримає кадри дерев до годинного
+    # флашу. Кадр, переданий до ремонту, приходив після нього й «підтверджував» вузол, який мовчить.
+    it "refuses a frame the Queen may have been holding since before the visit" do
+      record.update_columns(performed_at: 30.minutes.ago)
+      record.maintainable.update!(last_seen_at: 10.minutes.ago)
+
+      expect(record.hardware_pulse_confirmed?).to be false
+    end
+
+    # Королева штампується власним флашем — у неї затримки немає.
+    it "takes a gateway's pulse as it is" do
+      gateway = create(:gateway, last_seen_at: 10.minutes.ago)
+
+      expect(create(:maintenance_record, maintainable: gateway, performed_at: 30.minutes.ago)
+        .hardware_pulse_confirmed?).to be true
+    end
 
     it "confirms when the unit pulsed after the maintenance" do
       record.maintainable.update!(last_seen_at: 10.minutes.ago)
@@ -707,7 +724,7 @@ RSpec.describe MaintenanceRecord, type: :model do
     end
 
     it "refuses when the last pulse predates the maintenance" do
-      record.maintainable.update!(last_seen_at: 2.hours.ago)
+      record.maintainable.update!(last_seen_at: 4.hours.ago)
       expect(record.hardware_pulse_confirmed?).to be false
     end
 
@@ -895,6 +912,27 @@ RSpec.describe MaintenanceRecord, type: :model do
       draft = create(:maintenance_record, user: author)
 
       expect(draft.update(notes: "Corrected by the author before any signature.")).to be true
+    end
+  end
+
+  # [UI.7] «Залізо підтвердило» сказано про конкретний вузол і конкретний час. Доти позначка
+  # переживала їх зміну, а кнопку повторної звірки сторінка на такому записі вже ховала.
+  describe "the hardware verdict falls with what it was about" do
+    let(:record) { create(:maintenance_record, :hardware_verified, performed_at: 26.hours.ago) }
+
+    it "drops the flag when the moment or the target is corrected" do
+      other = create(:maintenance_record, :hardware_verified)
+      record.update!(performed_at: 1.minute.ago)
+      other.update!(maintainable: create(:tree))
+
+      expect(record.reload.hardware_verified).to be(false)
+      expect(other.reload.hardware_verified).to be(false)
+    end
+
+    it "keeps it through an edit of anything else" do
+      record.update!(notes: "Reworded, the visit stays the same.")
+
+      expect(record.reload.hardware_verified).to be(true)
     end
   end
 

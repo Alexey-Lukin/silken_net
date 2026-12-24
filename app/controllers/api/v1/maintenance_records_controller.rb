@@ -278,7 +278,8 @@ module Api
       # контракт §25a: ключ відповіді сам називає гілку).
       def verify
         unless @record.hardware_pulse_confirmed?
-          message = I18n.t("flash.maintenance.hardware_pulse_missing")
+          message = I18n.t("flash.maintenance.hardware_pulse_missing",
+                           minutes: (MaintenanceRecord::QUEEN_HOLD_S / 60.0).ceil)
           respond_to do |format|
             format.json { render json: { error: message }, status: :unprocessable_content }
             format.html { redirect_to maintenance_record_path(@record), error: message }

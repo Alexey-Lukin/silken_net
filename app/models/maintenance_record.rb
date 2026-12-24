@@ -188,7 +188,12 @@ class MaintenanceRecord < ApplicationRecord
 # читає свіп, а друге збереження в тій самій транзакції її не стирає.
 HEALING_INPUTS = %w[action_type maintainable_type maintainable_id ews_alert_id].freeze
 before_save -> { self.healing_pending = true }, if: -> { new_record? || changed.intersect?(HEALING_INPUTS) }
+# [UI.7] Позначка «залізо підтвердило» сказана про конкретний вузол і час роботи: змінилось щось із
+# них — звірку проходять наново (`verify`).
+before_update -> { self.hardware_verified = false },
+              if: -> { changed.intersect?(%w[performed_at maintainable_type maintainable_id]) }
 after_commit :trigger_ecosystem_healing!, on: %i[create update], if: :healing_pending?
+
 
 # [UI.4] Продюсер стрічки подій дашборда — дописаний за зразком
 # `EwsAlert#broadcast_org_refresh`, бо саме з цих доменів `fetch_recent_events` збирає
@@ -411,11 +416,19 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
   # несуть `last_seen_at`). Предикат на моделі, не в контролері — `insert_all`
   # валідацій не питає, тож писач мусить мати змогу спитати ТЕ САМЕ до запису
   # (та сама підстава, що `Actuator#can_sustain?`).
+  #
+  # 🔴 `last_seen_at` дерева — мить ПРИЙОМУ кадру сервером, а часу передачі кадр не несе: Королева
+  # тримає його до флашу. Тож дереву рахується лише пульс, пізніший за роботу на найдовше таке
+  # тримання; шлюз штампується власним флашем і затримки не має. ⚠️ Стеля: обрив звʼязку Королеви
+  # довший за один флаш — кадри з її кешу й тоді можуть бути старші за роботу.
+  QUEEN_HOLD_S = Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S +
+                 Downlink::PendingQueueService::FLUSH_SESSION_BUDGET_S
+
   def hardware_pulse_confirmed?
     return false if performed_at.blank?
 
     pulse = maintainable&.last_seen_at
-    pulse.present? && pulse > performed_at
+    pulse.present? && pulse > performed_at + (maintainable.is_a?(Tree) ? QUEEN_HOLD_S : 0)
   end
 
   # ⚖️ [SEC.37, founder 2026-10-25] Дім питання «у якій зоні читати й друкувати момент цього

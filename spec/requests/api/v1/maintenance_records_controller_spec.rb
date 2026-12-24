@@ -397,7 +397,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         maintainable: own_tree,
         user: forester,
         action_type: :inspection,
-        performed_at: 1.hour.ago,
+        performed_at: 3.hours.ago,
         notes: "Checking all sensor connectors for corrosion damage."
       )
     end
@@ -417,7 +417,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     # половини guard-гілки; пін на НАСЛІДОК (прапорець не мутував), не лише на
     # статус, і на ТОЧНИЙ ключ `error` (контракт §25a: рядок = guard-гілка).
     it "refuses verification when the unit never pulsed after the maintenance" do
-      own_tree.update!(last_seen_at: 2.hours.ago)
+      own_tree.update!(last_seen_at: 4.hours.ago)
       patch "/maintenance_records/#{record.id}/verify",
             headers: headers, as: :json
       expect(response).to have_http_status(:unprocessable_content)
@@ -431,7 +431,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       patch "/maintenance_records/#{record.id}/verify",
             headers: headers.except("Accept").merge("Accept" => "text/html")
       expect(response).to redirect_to(maintenance_record_path(record))
-      expect(flash[:error]).to eq(I18n.t("flash.maintenance.hardware_pulse_missing"))
+      expect(flash[:error]).to eq(I18n.t("flash.maintenance.hardware_pulse_missing", minutes: 65))
       expect(record.reload.hardware_verified).to be false
     end
 
@@ -498,7 +498,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         maintainable: own_tree,
         user: other_forester,
         action_type: :inspection,
-        performed_at: 1.hour.ago,
+        performed_at: 3.hours.ago,
         notes: "Routine inspection that needs admin verification override."
       )
 
@@ -1109,6 +1109,7 @@ end
 
       # Дзеркало: `verify` змісту не торкається (свідчить залізо), порожня правка — теж.
       it "leaves the admin eligible after a verify and after an edit that changed nothing" do
+        record.update_columns(performed_at: 3.hours.ago)
         own_tree.update!(last_seen_at: 1.minute.ago)
         patch "/maintenance_records/#{record.id}/verify", headers: admin_headers, as: :json
         edit({ notes: record.notes }, admin_headers)

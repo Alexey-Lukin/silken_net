@@ -33,7 +33,7 @@ lv:
       already_attested: Šo ierakstu jau apstiprinājusi cita persona — parakstu nepārraksta.
       attested: Apstiprināts ar otru acu pāri.
       content_changed: Ieraksts mainīts pēc tā atvēršanas — paraksts nav uzlikts. Pārskatiet jauno saturu un apstipriniet vēlreiz.
-      hardware_pulse_missing: Mezgls pēc šīs apkopes vēl nav ziņojis — verifikācijai vispirms nepieciešams impulss no aparatūras.
+      hardware_pulse_missing: 'Mezgls pēc šīs apkopes vēl nav ziņojis — verifikācijai vispirms nepieciešams impulss no aparatūras. Kokam tas tiek ieskaitīts ne agrāk kā %{minutes} min pēc darba: līdz tam Karaliene varēja nodot kadru, kas pārraidīts vēl pirms tā.'
       hardware_verified: Aparatūras stāvoklis verificēts. STM32 impulss apstiprināts.
       idempotency_required: JSON apkopes ierakstu iesniegšanai nepieciešama Idempotency-Key galvene.
       invalid_date: 'Nederīgs ISO8601 datums: %{value}.'
