@@ -6,7 +6,9 @@ uk:
       errors_title: 'Ініціалізація не вдалася:'
       fields:
         cluster: Призначення сектору (Кластер)
+        cluster_prompt: "— Оберіть сектор —"
         family: Біологічна родина
+        family_prompt: "— Оберіть вид дерева —"
         hardware_uid: ID фізичного кристала (Hardware UID)
         hardware_uid_placeholder: 00E4...BF12
         latitude: Широта

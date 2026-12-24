@@ -8,7 +8,7 @@ module Api
 
       # --- ТЕРМІНАЛ ІНІЦІАЦІЇ ---
       def new
-        @clusters = acting_organization!.clusters
+        @clusters = acting_organization!.clusters.alphabetical
         # [ВИПРАВЛЕНО: Unbounded Query]: Використовуємо alphabetical скоуп замість .all.
         # TreeFamily — довідник видів (~100-1000 записів), але .all не має ORDER BY
         # та не обмежує вибірку. alphabetical забезпечує детермінований порядок.
@@ -249,7 +249,7 @@ module Api
       # модельна валідація, інакше вона для лісника виглядає інакшим класом події.
       # `status:` параметризовано, бо ці гілки не 422 (409 / 404).
       def render_new_with_errors(message: nil, status: :unprocessable_content)
-        @clusters = acting_organization!.clusters
+        @clusters = acting_organization!.clusters.alphabetical
         @families = TreeFamily.alphabetical
         @device ||= Tree.new
         @device.errors.add(:base, message) if message
@@ -259,7 +259,8 @@ module Api
           component: Provisioning::New.new(
             clusters: @clusters,
             families: @families,
-            device: @device
+            device: @device,
+            values: provisioning_params.to_h
           ),
           # [SEC.25] Без цього Turbo викидав відповідь, і форма з помилками
           # валідації виглядала для лісника як мертва кнопка «Provision».

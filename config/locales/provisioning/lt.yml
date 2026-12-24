@@ -6,7 +6,9 @@ lt:
       errors_title: 'Inicijavimas nepavyko:'
       fields:
         cluster: Sektoriaus priskyrimas (klasteris)
+        cluster_prompt: "— Pasirinkite sektorių —"
         family: Biologinė šeima
+        family_prompt: "— Pasirinkite medžio rūšį —"
         hardware_uid: Fizinis kristalo ID (aparatūros UID)
         hardware_uid_placeholder: 00E4...BF12
         latitude: Platuma

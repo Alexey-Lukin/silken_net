@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 module Provisioning
   class New < ApplicationComponent
-    def initialize(clusters:, families:, device: nil)
+    # @param values [Hash] надіслане з форми, що не пройшла. Саме параметри, а не `device:`:
+    #   у ранніх гілках контролера (невалідний чи зайнятий UID, чужий кластер) пристрою ще
+    #   немає. 🔴 Без них форма вертається з ПЕРШИМИ рядками списків, і дерево мовчки лягає
+    #   не в той сектор і не під ту породу — а правки чи видалення дерева застосунок не має.
+    def initialize(clusters:, families:, device: nil, values: {})
       @clusters = clusters
       @families = families
       @device = device
+      @values = values.to_h.symbolize_keys
     end
 
     def view_template
@@ -23,27 +28,34 @@ module Provisioning
 
           div(class: "grid grid-cols-1 md:grid-cols-2 gap-8") do
             field_container(f, :hardware_uid, t(".fields.hardware_uid")) do
-              f.text_field :hardware_uid, class: input_classes, placeholder: t(".fields.hardware_uid_placeholder"), required: true
+              f.text_field :hardware_uid, value: @values[:hardware_uid], class: input_classes, placeholder: t(".fields.hardware_uid_placeholder"), required: true
             end
 
             field_container(f, :device_type, t(".fields.node_class")) do
-              f.select :device_type, [ [ t(".fields.soldier"), "tree" ], [ t(".fields.queen"), "gateway" ] ], {}, class: input_classes
+              f.select :device_type, [ [ t(".fields.soldier"), "tree" ], [ t(".fields.queen"), "gateway" ] ],
+                       { selected: @values[:device_type] }, class: input_classes
             end
 
             field_container(f, :cluster_id, t(".fields.cluster")) do
-              f.collection_select :cluster_id, @clusters, :id, :name, {}, class: input_classes
+              f.collection_select :cluster_id, @clusters, :id, :name,
+                                  { selected: @values[:cluster_id], prompt: t(".fields.cluster_prompt") },
+                                  class: input_classes, required: true
             end
 
+            # Без `required`: Королева породи не має, і браузер не пустив би її форму. Для
+            # Солдата порожню породу відхиляє модель — 422, і введене лишається на місці.
             field_container(f, :family_id, t(".fields.family")) do
-              f.collection_select :family_id, @families, :id, :name, {}, class: input_classes
+              f.collection_select :family_id, @families, :id, :name,
+                                  { selected: @values[:family_id], prompt: t(".fields.family_prompt") },
+                                  class: input_classes
             end
 
             field_container(f, :latitude, t(".fields.latitude")) do
-              f.text_field :latitude, class: input_classes, placeholder: t(".fields.latitude_placeholder"), required: true
+              f.text_field :latitude, value: @values[:latitude], class: input_classes, placeholder: t(".fields.latitude_placeholder"), required: true
             end
 
             field_container(f, :longitude, t(".fields.longitude")) do
-              f.text_field :longitude, class: input_classes, placeholder: t(".fields.longitude_placeholder"), required: true
+              f.text_field :longitude, value: @values[:longitude], class: input_classes, placeholder: t(".fields.longitude_placeholder"), required: true
             end
           end
 

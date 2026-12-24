@@ -97,6 +97,28 @@ RSpec.describe Provisioning::New do
     end
   end
 
+  # Перший рядок списку — не вибір людини: доки сектор і вид не названо, форма каже
+  # «оберіть», а не мовчки підставляє найближчий за абеткою.
+  describe "unchosen lists" do
+    let(:page) { Nokogiri::HTML5.fragment(html) }
+
+    it "opens on the prompt, not on the first sector" do
+      select = page.at_css("select[name='provisioning[cluster_id]']")
+
+      expect(select["required"]).to be_present
+      expect(select.at_css("option")["value"]).to eq("")
+      expect(select.css("option[selected]")).to be_empty
+    end
+
+    # Королева виду не має — `required` тут не пустив би її форму в браузері.
+    it "opens the species on the prompt without demanding it from a Queen" do
+      select = page.at_css("select[name='provisioning[family_id]']")
+
+      expect(select["required"]).to be_nil
+      expect(select.at_css("option")["value"]).to eq("")
+    end
+  end
+
   describe "submit button" do
     it "renders BIND HARDWARE TO MATRIX button" do
       expect(html).to include("BIND HARDWARE TO MATRIX")

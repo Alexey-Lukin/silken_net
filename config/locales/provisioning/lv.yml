@@ -6,7 +6,9 @@ lv:
       errors_title: 'Iniciācija neizdevās:'
       fields:
         cluster: Sektora piesaiste (klasteris)
+        cluster_prompt: "— Izvēlieties sektoru —"
         family: Bioloģiskā dzimta
+        family_prompt: "— Izvēlieties koka sugu —"
         hardware_uid: Fiziskais kristāla ID (aparatūras UID)
         hardware_uid_placeholder: 00E4...BF12
         latitude: Platuma grādi

@@ -6,7 +6,9 @@ en:
       errors_title: 'Initiation Failed:'
       fields:
         cluster: Sector Assignment (Cluster)
+        cluster_prompt: "— Select a sector —"
         family: Biological Family
+        family_prompt: "— Select a tree species —"
         hardware_uid: Physical Crystal ID (Hardware UID)
         hardware_uid_placeholder: 00E4...BF12
         latitude: Latitude

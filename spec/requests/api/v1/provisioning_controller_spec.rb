@@ -339,6 +339,67 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Форма, що вертається порожньою, мовчки переставляє списки на перші рядки — і дерево
+    # реєструється не в тому секторі й не під тією породою, а правки чи видалення дерева
+    # застосунок не має. Тому міряємо ПОВЕРНУТІ значення, а не статус; обрані тут рядки —
+    # другі за абеткою, інакше «перший зі списку» збігся б із надісланим.
+    describe "повертає введене після відмови" do
+      let!(:near_cluster) { create(:cluster, organization: organization, name: "Alfa sector") }
+      let!(:chosen_cluster) { create(:cluster, organization: organization, name: "Sigma sector") }
+      let!(:near_family) { create(:tree_family, name: "Alder") }
+      let!(:chosen_family) { create(:tree_family, name: "Oak") }
+
+      def register_form(**overrides)
+        post "/provisioning/register",
+             params: { provisioning: { hardware_uid: "00E4AABBCCDD112233445566", device_type: "tree",
+                                       cluster_id: chosen_cluster.id, family_id: chosen_family.id,
+                                       latitude: "49.4285", longitude: "32.0620" }.merge(overrides) },
+             headers: html_headers
+        Nokogiri::HTML5(response.body)
+      end
+
+      def field_value(page, name) = page.at_css("input[name='provisioning[#{name}]']")["value"]
+
+      def selected_value(page, name)
+        page.at_css("select[name='provisioning[#{name}]'] option[selected]")&.[]("value")
+      end
+
+      it "після модельної валідації — координата з комою" do
+        page = register_form(latitude: "56,95")
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(field_value(page, "hardware_uid")).to eq("00E4AABBCCDD112233445566")
+        expect(field_value(page, "latitude")).to eq("56,95")
+        expect(field_value(page, "longitude")).to eq("32.0620")
+        expect(selected_value(page, "device_type")).to eq("tree")
+        expect(selected_value(page, "cluster_id")).to eq(chosen_cluster.id.to_s)
+        expect(selected_value(page, "family_id")).to eq(chosen_family.id.to_s)
+      end
+
+      it "у ранній гілці, де пристрою ще не збудовано, — короткий UID" do
+        page = register_form(hardware_uid: "NOT24HEX")
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(field_value(page, "hardware_uid")).to eq("NOT24HEX")
+        expect(selected_value(page, "cluster_id")).to eq(chosen_cluster.id.to_s)
+        expect(selected_value(page, "family_id")).to eq(chosen_family.id.to_s)
+      end
+
+      it "тип вузла не стрибає з Королеви на Солдата" do
+        page = register_form(hardware_uid: "INVALIDUID", device_type: "gateway", family_id: "")
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(selected_value(page, "device_type")).to eq("gateway")
+      end
+
+      it "необрана порода Солдата — відмова з поясненням, а не перша зі списку" do
+        expect { register_form(family_id: "") }.not_to change(Tree, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.body).to include(Tree.human_attribute_name(:tree_family))
+      end
+    end
+
     # [SEC.25 Ф4] Три ранні гілки `#register` віддавали голий JSON. Пін саме на
     # ФОРМУ відповіді, не на статус: статуси не змінювались, тож пін на них лишався
     # б зеленим і на зламаній поверхні. Наявні приклади цих гілок форсують
