@@ -96,7 +96,7 @@ module Api
             format.html { redirect_to account_security_path, status: :see_other, security: t("account_security.mfa.disabled") }
           end
         else
-          # [S6.21] Увімкнення йде ЛИШЕ setup-флоу (секрет + verify свіжого коду):
+          # [S6.21] Увімкнення йде ЛИШЕ setup-флоу (секрет + пароль і verify свіжого коду):
           # сліпе підняття прапорця тут було б поверненням заявки без механізму —
           # рівно того, що 501-гейт і закривав до появи verify-on-login.
           respond_to do |format|
@@ -156,7 +156,7 @@ module Api
       # ✅ [S6.21] 501-гейт «mfa_not_implemented» ЗНЯТО 2026-08-20 разом із появою
       # verify-on-login (`MfaChallengesController`) — рівно так, як його контракт
       # і вимагав. Увімкнення тепер має механізм і йде setup-флоу
-      # (`MfaSetupsController`: секрет → QR → verify → прапорець), тож enable-гілка
+      # (`MfaSetupsController`: секрет → QR → пароль і verify → прапорець), тож enable-гілка
       # `toggle_mfa` шле туди, а не піднімає прапорець сліпо.
 
       # [SEC.25] Один дім посадки для валідаційних відмов форми пароля: та сама

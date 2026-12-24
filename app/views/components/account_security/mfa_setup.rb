@@ -10,7 +10,7 @@ module AccountSecurity
   # значень, які ми самі щойно створили (секрет — Base32 власного провижну).
   class MfaSetup < ApplicationComponent
     # @param user  [User]        власник setup-флоу (секрет уже спровижнений)
-    # @param error [String, nil] помилка ПОТОЧНОГО сабміту verify-коду (422)
+    # @param error [String, nil] помилка ПОТОЧНОГО сабміту — пароля чи коду (422)
     def initialize(user:, error: nil)
       @user = user
       @error = error

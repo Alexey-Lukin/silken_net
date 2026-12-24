@@ -3,7 +3,7 @@
 
 module Api
   module V1
-    # [S6.21] Setup-флоу TOTP: провижн секрета → QR/URI → verify-код → активація.
+    # [S6.21] Setup-флоу TOTP: провижн секрета → QR/URI → пароль і verify-код → активація.
     #
     # Прапорець `otp_required_for_login` піднімається ЛИШЕ тут і ЛИШЕ після того,
     # як користувач довів володіння authenticator-ом (verify свіжого коду) і паролем —

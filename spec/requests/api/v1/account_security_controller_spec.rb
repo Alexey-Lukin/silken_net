@@ -35,7 +35,7 @@ RSpec.describe Api::V1::AccountSecurityController, type: :request do
   # =========================================================================
   describe "PATCH /account_security/mfa" do
     # ✅ [S6.21] Enable через toggle НЕ піднімає прапорець і після білда: тепер
-    # він шле в setup-флоу (секрет + verify), бо сліпе увімкнення лишилось би
+    # він шле в setup-флоу (секрет + пароль і verify), бо сліпе увімкнення лишилось би
     # заявкою без доведеного володіння автентифікатором.
     it "sends the enable direction into the setup flow without raising the flag" do
       patch "/account_security/mfa", headers: headers, as: :json

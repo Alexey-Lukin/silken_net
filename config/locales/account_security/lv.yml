@@ -12,10 +12,10 @@ lv:
       already_enabled: MFA jau ir ieslēgta.
       confirm_label: Pašreizējais kods no lietotnes
       invalid_code: Kods nesakrita. Pārbaudiet lietotni un mēģiniet vēlreiz.
-      scan_hint: Noskenējiet QR kodu ar autentifikatora lietotni un ievadiet pašreizējo kodu, lai aktivizētu.
+      scan_hint: Noskenējiet QR kodu ar autentifikatora lietotni, pēc tam ievadiet konta paroli un pašreizējo kodu, lai aktivizētu.
       secret_label: Noslēpums manuālai ievadei
       title: Autentifikatora pievienošana
-      use_setup_flow: MFA ieslēgšana notiek caur iestatīšanas plūsmu (noslēpums + koda pārbaude).
+      use_setup_flow: MFA ieslēgšana notiek caur iestatīšanas plūsmu (noslēpums + konta parole + koda pārbaude).
     password:
       current_invalid: Pašreizējā parole ir nepareiza.
       mismatch: Paroles nesakrīt.
