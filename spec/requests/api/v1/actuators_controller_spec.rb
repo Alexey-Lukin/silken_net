@@ -532,5 +532,16 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(target).to eq("actuator_#{own_actuator.id}")
       expect(response.body).to include(%(id="#{target}"))
     end
+
+    # Протокол реагування може поставити новий наказ за хвилину після зупинки — кнопка мусить
+    # пережити власне натискання, інакше другий STOP можливий лише після перезавантаження.
+    it "лишає «Аварійну зупинку» на картці після першого STOP" do
+      post "/actuators/#{own_actuator.id}/execute",
+           params: { action_payload: "STOP", duration_seconds: 1 },
+           headers: headers.merge("Accept" => "text/vnd.turbo-stream.html")
+
+      form = Nokogiri::HTML.fragment(response.body[%r{<template>(.*)</template>}m, 1]).at_css("form")
+      expect(form["action"]).to eq("/actuators/#{own_actuator.id}/execute?action_payload=STOP&duration_seconds=1")
+    end
   end
 end

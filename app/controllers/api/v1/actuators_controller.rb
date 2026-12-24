@@ -184,9 +184,12 @@ module Api
             render json: response_body, status: :accepted
           end
           format.turbo_stream do
+            # ⛔ Без `.call`: картка ховає «Аварійну зупинку», коли не має view-контексту
+            # (шлях воркерного броадкасту), тож перше ж натискання STOP забирало кнопку.
+            # Сам компонент turbo-rails рендерить через `render_in` — із контекстом запиту.
             render turbo_stream: turbo_stream.replace(
               "actuator_#{@actuator.id}",
-              Actuators::Card.new(actuator: @actuator, last_command: @command).call
+              Actuators::Card.new(actuator: @actuator, last_command: @command)
             )
           end
           # 🔴 [SEC.25] Гілка ВІДМОВИ вище відповідала браузеру, а гілка УСПІХУ — ні:
