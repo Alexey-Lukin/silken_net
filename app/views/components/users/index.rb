@@ -53,7 +53,11 @@ module Users
         td(class: "p-4") do
           div(class: "flex items-center gap-3") do
             div(class: "h-8 w-8 rounded-full bg-gaia-surface-sunken border border-gaia-primary flex items-center justify-center text-gaia-primary-strong font-bold") { user.first_name&.first || user.email_address.first }
-            span(class: "text-gaia-text-strong") { "#{user.first_name} #{user.last_name}" }
+            a(
+              href: user_path(user),
+              class: "text-gaia-text-strong hover:text-gaia-primary-strong transition-colors " \
+                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+            ) { user.full_name }
           end
         end
         td(class: "p-4") do
@@ -78,7 +82,7 @@ module Users
             class: "text-gaia-primary-strong hover:text-gaia-text-strong transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
           ) do
             plain t(".table.view_logs")
-            span(class: "sr-only") { " #{user.first_name} #{user.last_name}" }
+            span(class: "sr-only") { " #{user.full_name}" }
           end
         end
       end

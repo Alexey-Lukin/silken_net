@@ -22,6 +22,7 @@ lt:
       cancel: Atšaukti
       evidence:
         attach_photos: Pridėti nuotraukas
+        chosen_lost: 'Pasirinktos nuotraukos neišsaugotos: %{number}. Pasirinkite jas dar kartą.'
         heading: Įrodymų protokolas // Nuotraukos
         hint: Reikalinga remontui ir montavimui. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 nuotraukų · iš viso iki 100 MB vienu kartu, likusias pridėkite vėliau, redaguodami įrašą
       ews_association: EWS įspėjimo sąsaja (neprivaloma)
@@ -47,10 +48,7 @@ lt:
       submit:
         create: Išsaugoti matricoje
         update: Atnaujinti įrašą
-      target_id: Taikinio ID
-      target_type: Taikinio tipas
-      type_gateway: Šliuzas
-      type_tree: Medis
+      target: Medis arba šliuzas — DID ar UID
     index:
       filter:
         by_aria: Filtruoti pagal %{type}

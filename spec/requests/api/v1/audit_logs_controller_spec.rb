@@ -153,8 +153,8 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
   end
 
   describe "GET /audit_logs with pagination" do
-    # 🔴 [TEST.12 вісь D] Усі три доти міряли `:ok`, тобто ПАРА «clamp до 1» +
-    # «clamp до 100» не розрізняла «затискач працює» від «затискача немає взагалі» —
+    # 🔴 [TEST.12 вісь D] Усі три доти міряли `:ok`, тобто ПАРА «нижня межа» +
+    # «верхня межа» не розрізняла «затискач працює» від «затискача немає взагалі» —
     # обидва входи віддають 200 у будь-якому разі. Затиснуте значення спостережне
     # прямо у відповіді (`pagy_metadata` несе `limit:`), тож пін на нього і є
     # найдешевшим чесним виміром — без нього потрібен був би 101 запис у фікстурі.
@@ -164,10 +164,15 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
       expect(response.parsed_body["pagy"]["limit"]).to eq(1)
     end
 
-    it "clamps limit to minimum of 1" do
-      get "/audit_logs", params: { limit: 0 }, headers: admin_headers, as: :json
-      expect(response).to have_http_status(:ok)
-      expect(response.parsed_body["pagy"]["limit"]).to eq(1)
+    it "falls back to the default when limit is not a positive number" do
+      limits = Prosopite.pause do
+        [ "limit=0", "limit=-5", "limit=abc", "limit[]=5" ].map do |query|
+          get "/audit_logs?#{query}", headers: admin_headers.merge("Accept" => "application/json")
+          response.parsed_body.dig("pagy", "limit")
+        end
+      end
+
+      expect(limits).to all(eq(50))
     end
 
     it "clamps limit to maximum of 100" do

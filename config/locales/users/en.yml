@@ -17,7 +17,6 @@ en:
       access:
         command_execution: Command Execution
         full: Full
-        limited: Limited
         organization: Home Organization
       activity:
         last_sync: Last Sync

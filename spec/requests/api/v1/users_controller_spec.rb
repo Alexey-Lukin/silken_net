@@ -53,6 +53,17 @@ RSpec.describe Api::V1::UsersController, type: :request do
         expect(response.body).to include(audit_logs_path(user_id: extra_user.id))
         expect(response.body).not_to include('href="#"')
       end
+
+      # Імен модель не вимагає, а стирання акаунта їх знімає: рядок без імені й без адреси адмін не впізнає.
+      it "identifies a crew member without a name by the address, in the row and for a screen reader" do
+        extra_user.update!(first_name: nil, last_name: nil)
+
+        get "/users", headers: admin_headers.merge("Accept" => "text/html")
+
+        row = Nokogiri::HTML5(response.body).css("tbody tr").find { |tr| tr.to_s.include?("user_id=#{extra_user.id}") }
+        expect(row.at_css("td").text).to include(extra_user.email_address)
+        expect(row.at_css(".sr-only").text).to include(extra_user.email_address)
+      end
     end
 
     it "returns 403 for non-admin users" do
@@ -98,6 +109,16 @@ RSpec.describe Api::V1::UsersController, type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(extra_user.email_address)
+      end
+
+      it "titles the profile of a member without a name by the address" do
+        extra_user.update!(first_name: nil, last_name: nil)
+
+        get "/users/#{extra_user.id}", headers: admin_headers
+
+        page = Nokogiri::HTML5(response.body)
+        expect(page.at_css("title").text).to include(extra_user.email_address)
+        expect(page.at_css("h2").text).to eq(extra_user.email_address)
       end
 
       # 🔒 [SEC.36, ⚖️ founder 2026-11-04] Пін у ТОЧЦІ ДІЇ: компонентна спека сама передає

@@ -126,8 +126,12 @@ module Api
         # Обслуговування — за ЦІЛЛЮ, як журнал: роботу на залізі організації подає й людина з іншої домівки
         # (super_admin, що перемкнувся, заводський оператор), а стертий за GDPR автор домівки не має зовсім.
         # Порядок: тривога — за миттю, коли про неї сказали (`EwsAlert.latest_first`), візит — за часом роботи.
+        # «Аварійна відповідь під загрозою» має власні місця: це наслідок пожежі, одна дає їх кілька, і в спільній трійці
+        # вони витісняли б вогонь на сусідній ділянці.
+        alerts = org.ews_alerts.includes(:cluster).latest_first
         [
-          org.ews_alerts.includes(:cluster).latest_first.limit(3),
+          alerts.where.not(alert_type: :emergency_response_undeliverable).limit(3),
+          alerts.alert_type_emergency_response_undeliverable.limit(2),
           MaintenanceRecord.where(maintainable: [ org.trees, org.gateways ])
                            .includes(:user)
                            .order(performed_at: :desc, id: :desc).limit(3)

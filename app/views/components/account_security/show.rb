@@ -50,7 +50,8 @@ module AccountSecurity
 
           render_rotate_codes_form
 
-          form_with(url: account_security_mfa_path, method: :patch, class: "space-y-4") do |f|
+          # `namespace` на обох MFA-формах: поле з тим самим імʼям є і в сусідніх, а підпис веде в перший такий id.
+          form_with(url: account_security_mfa_path, method: :patch, namespace: :disable, class: "space-y-4") do |f|
             if @user.password_digest.present?
               div(class: "space-y-2") do
                 label(for: f.field_id(:current_password),
@@ -82,7 +83,7 @@ module AccountSecurity
     # Гілка без поля лишається дзеркалом контролерного гарда: акаунт без
     # `password_digest` сьогодні не народжується, тож вона недосяжна.
     def render_rotate_codes_form
-      form_with(url: mfa_recovery_codes_path, method: :post, class: "space-y-4") do |f|
+      form_with(url: mfa_recovery_codes_path, method: :post, namespace: :rotate, class: "space-y-4") do |f|
         if @user.password_digest.present?
           div(class: "space-y-2") do
             label(for: f.field_id(:current_password),

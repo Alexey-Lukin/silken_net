@@ -18,7 +18,7 @@ module Api
         @logs = @logs.by_action(filters[:action_type])
         @logs = @logs.by_user(filters[:user_id])
 
-        @pagy, @logs = pagy(@logs, limit: params.fetch(:limit, 50).to_i.clamp(1, 100))
+        @pagy, @logs = pagy(@logs, limit: 50, client_limit: 100)
 
         respond_to do |format|
           format.json do

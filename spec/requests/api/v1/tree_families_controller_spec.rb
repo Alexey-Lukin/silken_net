@@ -59,6 +59,37 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
       end
     end
 
+    # Довідник порід спільний, ліс — ні: лічильник по всій платформі казав адмінові й хибне число про свій ліс,
+    # і розмір чужого парку.
+    describe "population of a species" do
+      before do
+        Prosopite.pause do
+          own = create(:cluster, organization: organization)
+          create(:tree, cluster: own, tree_family: scots_pine)
+          create(:tree, cluster: own, tree_family: scots_pine, status: :removed)
+          create_list(:tree, 2, cluster: create(:cluster), tree_family: scots_pine)
+        end
+      end
+
+      def populations_for(user)
+        get "/tree_families", headers: { "Authorization" => "Bearer #{user.generate_token_for(:api_access)}" }, as: :json
+        response.parsed_body["data"].to_h { |family| [ family["name"], family["trees_count"] ] }
+      end
+
+      it "counts the living trees of the viewer's own organization, on the page and in JSON" do
+        expect(populations_for(admin)).to eq("Scots Pine" => 1, "Common Oak" => 0)
+
+        get "/tree_families", headers: headers
+        rows = Nokogiri::HTML5(response.body).css("tbody tr").map { |row| row.css("td")[1].text }
+        expect(rows).to eq([ "0 Soldiers", "1 Soldier" ])
+      end
+
+      it "counts the whole platform only for a super admin outside any organization" do
+        expect(populations_for(create(:user, :super_admin, organization: nil))).to include("Scots Pine" => 3)
+        expect(populations_for(create(:user, :admin, organization: nil))).to include("Scots Pine" => 0)
+      end
+    end
+
     it "returns 403 for non-admin users" do
       get "/tree_families", headers: subscriber_headers, as: :json
       expect(response).to have_http_status(:forbidden)

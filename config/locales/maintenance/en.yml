@@ -22,6 +22,7 @@ en:
       cancel: Cancel
       evidence:
         attach_photos: Attach Photos
+        chosen_lost: 'Chosen photos not saved: %{number}. Choose them again.'
         heading: Evidence Protocol // Photos
         hint: Required for repair and installation. JPEG/PNG/WebP/HEIC · max 20 MB · max 10 photos · up to 100 MB in total per save, the rest in the next edit
       ews_association: EWS Alert Association (Optional)
@@ -47,10 +48,7 @@ en:
       submit:
         create: Commit to Matrix
         update: Update Record
-      target_id: Target ID
-      target_type: Target Type
-      type_gateway: Gateway
-      type_tree: Tree
+      target: Tree or gateway — DID or UID
     index:
       filter:
         by_aria: Filter by %{type}

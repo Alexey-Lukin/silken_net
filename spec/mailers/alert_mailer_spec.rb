@@ -51,6 +51,20 @@ RSpec.describe AlertMailer, type: :mailer do
         expect(body).not_to include("Coordinates:")
       end
 
+      # «Королеви не чути» — виїзд до самої Королеви, а центр ділянки від неї за кілометри.
+      it "sends the reader to the Queen the alert names" do
+        cluster.update!(geojson_polygon: { "type" => "Polygon",
+                                           "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] })
+        queen = create(:gateway, cluster: cluster, latitude: 49.41123, longitude: 31.82456)
+        silent = create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                                    message_key: "queen_silent",
+                                    message_params: { "uid" => queen.uid, "silent_for_min" => 90, "last_seen_at" => "2026-12-17T11:30:00Z" })
+        text = described_class.with(alert: silent).critical_notification.body.decoded
+
+        expect(text).to include("Node: #{queen.uid}", "Coordinates: 49.41123, 31.82456")
+        expect(text).not_to include("Cluster centre:")
+      end
+
       it "renders a cluster-level alert without a node line or invented coordinates" do
         cluster.update!(geojson_polygon: nil)
         clusterwide = create(:ews_alert, cluster: cluster, tree: nil, severity: :critical,

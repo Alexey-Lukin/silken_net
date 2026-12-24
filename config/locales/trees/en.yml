@@ -58,6 +58,7 @@ en:
         supply_sub: MCU rail, VREFINT-calibrated
         supply_voltage: Supply Voltage
       headings:
+        active_alerts: Active Alerts
         biometrics: Live Node Telemetry
         deployment_matrix: Deployment Matrix
         hardware_vault: Hardware Security Vault

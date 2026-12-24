@@ -22,6 +22,7 @@ lv:
       cancel: Atcelt
       evidence:
         attach_photos: Pievienot fotogrāfijas
+        chosen_lost: 'Izvēlētās fotogrāfijas nav saglabātas: %{number}. Izvēlieties tās vēlreiz.'
         heading: Pierādījumu protokols // Fotogrāfijas
         hint: Nepieciešams remontam un uzstādīšanai. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 fotogrāfijas · kopā līdz 100 MB vienā reizē, pārējās pievienojiet vēlāk, rediģējot ierakstu
       ews_association: EWS brīdinājuma asociācija (pēc izvēles)
@@ -47,10 +48,7 @@ lv:
       submit:
         create: Saglabāt matricā
         update: Atjaunināt ierakstu
-      target_id: Mērķa ID
-      target_type: Mērķa veids
-      type_gateway: Vārteja
-      type_tree: Koks
+      target: Koks vai vārteja — DID vai UID
     index:
       filter:
         by_aria: Filtrēt pēc %{type}

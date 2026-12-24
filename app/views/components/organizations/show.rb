@@ -36,11 +36,13 @@ module Organizations
 
     private
 
+    def acting_here? = @acting_organization&.id == @organization.id
+
     # Дзеркало клітинки реєстру: маркер, коли вже тут, кнопка — коли ні.
     # [UI.11] `turbo: "false"` знято разом із причиною — деталь у дзеркалі
     # (`organizations/index.rb`).
     def render_context_action
-      if @acting_organization&.id == @organization.id
+      if acting_here?
         span(
           aria_current: "true",
           class: "text-mini uppercase tracking-widest text-gaia-primary-strong border border-gaia-border-strong px-3 py-1"
@@ -115,7 +117,8 @@ module Organizations
                 th(scope: "col", class: "p-4") { t(".clusters.sector_name") }
                 th(scope: "col", class: "p-4") { t(".clusters.vitality") }
                 th(scope: "col", class: "p-4") { t(".clusters.population") }
-                th(scope: "col", class: "p-4 text-right") { t(".clusters.matrix") }
+                # Сектор відкривається лише в контексті своєї організації; поки не перемкнулись, посилання вело б у 404.
+                th(scope: "col", class: "p-4 text-right") { t(".clusters.matrix") } if acting_here?
               end
             end
             tbody(class: "divide-y divide-gaia-border") do
@@ -141,6 +144,8 @@ module Organizations
                     end
                   end
                   td(class: "p-4 text-gaia-text-subtle") { t(".clusters.soldiers_count", count: cluster.total_active_trees) }
+                  next unless acting_here?
+
                   td(class: "p-4 text-right") do
                     a(
                       href: cluster_path(cluster),

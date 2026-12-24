@@ -64,8 +64,8 @@ module Alerts
           # [ARCH.31] Адресу будує ПРОДЮСЕР — рядок рендериться ще й через `.call`
           # (turbo_stream `alerts#resolve`), де маршрут-хелпера немає. На самій
           # сторінці тривоги той самий рядок їде без `detail_href`.
-          render Alerts::Row.new(alert: alert, current_user: @current_user,
-                                 detail_href: alert_path(alert))
+          render Alerts::Row.new(alert: alert, current_user: @current_user, detail_href: alert_path(alert),
+                                 tree_href: (tree_path(alert.tree) if alert.tree))
         end
       end
     end
@@ -85,17 +85,24 @@ module Alerts
           p(class: "text-xs text-gaia-text-muted mt-1") { t(".subtitle") }
         end
         div(class: "flex flex-wrap gap-2") do
+          # Рівень — окрема вісь: решту фільтрів (кластер, статус) чип лишає, а скидає їх усі `FilterNotice` нижче.
           a(
-            href: alerts_path,
+            href: alerts_path(**@filters.except(:severity)),
             class: filter_link_classes
           ) { t(".filter_all") }
           FILTER_SEVERITIES.each do |s|
             a(
-              href: alerts_path(severity: s),
+              href: alerts_path(**@filters, severity: s),
               aria_current: (@filters[:severity] == s ? "true" : nil),
               class: filter_link_classes
             ) { t("alerts.index.filter_#{s}") }
           end
+          # Єдиний вхід до закритих: помилково погашену тривогу інакше не знайти.
+          a(
+            href: alerts_path(**@filters, status: "resolved"),
+            aria_current: (@filters[:status] == "resolved" ? "true" : nil),
+            class: filter_link_classes
+          ) { t(".filter_closed") }
         end
       end
     end

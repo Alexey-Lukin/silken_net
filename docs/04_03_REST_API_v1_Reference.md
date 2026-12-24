@@ -300,9 +300,9 @@ POST /api/v1/auth/m2m_token
 
 | Query-параметр | Тип | За замовчуванням | Опис |
 |---|---|---|---|
-| `page` | Integer | 1 | Номер сторінки |
+| `page` | Integer | 1 | Номер сторінки. За останньою: JSON — порожній `data` (кінець списку), браузер — редирект на останню |
 
-> **Розмір сторінки клієнт не обирає** — `?limit=` Pagy ігнорує (`client_limit` не задано): 20 записів, `maintenance_records#index` — 50, `maintenance_records#photos` — 6. Виняток — `/audit_logs`, який читає `?limit=` сам (1..100, за замовчуванням 50).
+> **Розмір сторінки клієнт не обирає** — `?limit=` Pagy ігнорує (`client_limit` не задано): 20 записів, `maintenance_records#index` — 50, `maintenance_records#photos` — 6. Виняток — `/audit_logs` (`client_limit` = 100): 1..100, а без числа чи з нулем — 50; цей розмір лишається і в посиланнях сторінок, і в редиректі на останню.
 
 Відповідь містить об'єкт `pagy`:
 
@@ -559,11 +559,11 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 23 | GET | `/clusters/:id` | `clusters#show` | 🔑 Auth | Деталі кластера |
 | 24 | GET | `/clusters/:cluster_id/trees` | `trees#index` | 🔑 Auth | Дерева кластера |
 | 25 | GET | `/clusters/:cluster_id/actuators` | `actuators#index` | 🌿 Forester | Актуатори кластера |
-| 26 | GET | `/trees/:id` | `trees#show` | 🔑 Auth | Паспорт дерева (солдата) |
+| 26 | GET | `/trees/:id` | `trees#show` | 🔑 Auth | Паспорт дерева (солдата); JSON — ще останній вимір і добові інсайти семи останніх діб |
 | 27 | GET | `/trees/:id/chronicle` | `trees#chronicle` | 🔑 Auth | Цифровий життєпис дерева (HTML Turbo Frame / JSON) |
 | 28 | GET | `/trees/:id/telemetry` | `telemetry#tree_history` | 🔑 Auth | Телеметрія дерева |
 | **🧬 Біологічні Константи** | | | | | |
-| 29 | GET | `/tree_families` | `tree_families#index` | 👑 Admin | Список порід дерев |
+| 29 | GET | `/tree_families` | `tree_families#index` | 👑 Admin | Список порід дерев. Довідник спільний, `trees_count` — ні: живі дерева породи в організації запиту; усю платформу лічить лише super_admin поза контекстом |
 | 30 | GET | `/tree_families/:id` | `tree_families#show` | 👑 Admin | Деталі породи |
 | 31 | GET | `/tree_families/new` | `tree_families#new` | 👑👑 SuperAdmin | Форма нової породи |
 | 32 | POST | `/tree_families` | `tree_families#create` | 👑👑 SuperAdmin | Створити породу |
@@ -575,11 +575,11 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 37 | GET | `/gateways/:id/telemetry` | `telemetry#gateway_history` | 🔑 Auth | **Читання** збереженої телеметрії Gateway (Dashboard). ⚠️ **[ARCH.77]** Той самий шлях, інший метод: `POST` цього ж `/gateways/:id/telemetry` — машинний HTTP-uplink, §4.2 row 38. |
 | 39 | GET | `/telemetry/live` | `telemetry#live` | 🔑 Auth | Live-стрім телеметрії (HTML/Turbo) |
 | **⚙️ Актуатори** | | | | | |
-| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + історія команд |
+| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + 20 останніх наказів; JSON — `history`, а скільки їх усього — `history_total` |
 | 48 | POST | `/actuators/:id/execute` | `actuators#execute` | 🌿 Forester | Виконати команду на актуаторі |
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |
-| 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки |
+| 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки, остання завантажена — перша (за `id`, віссю анти-відкату, а не за рядком версії) |
 | 51 | GET | `/firmwares/new` | `firmwares#new` | 👑👑 SuperAdmin | Форма завантаження прошивки |
 | 52 | POST | `/firmwares` | `firmwares#create` | 👑👑 SuperAdmin | Завантажити нову прошивку |
 | 53 | GET | `/firmwares/inventory` | `firmwares#inventory` | 👑 Admin | Статистика версій на пристроях |
@@ -591,7 +591,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 58 | PATCH | `/alerts/:id/claim` | `alerts#claim` | 🌿 Forester | [E.20] Узяти тривогу на себе («хто зараз на гачку» — окремо від `resolved_by`, «хто закрив»). Претензія ЛИШЕ на нічию: **409** якщо її вже взяв інший, **409** якщо тривогу закрито. Повтор ВЛАСНОЇ претензії — no-op: `assigned_at` НЕ зсувається, бо саме ним міряють приєднання лісника до інциденту (формула — [`04_01 §7`](04_01_Data_Models_and_Entities); вироку, що читав її як сигнал Категорії A, з W2 немає — [`05_05 §2`](05_05_Slashing_and_Risk_Policy)) |
 | 59 | PATCH | `/alerts/:id/release` | `alerts#release` | 🌿 Forester | [E.20] Відпустити тривогу. Право ширше за право взяти — сам виконавець **АБО** admin+, інакше один хибний клік замикав би тривогу на людині назавжди (стан без виходу). Чужа без цього права → **403** (стан коректний, бракує ПРАВА — на відміну від 409 вище) |
 | 60 | GET | `/maintenance_records` | `maintenance_records#index` | 🌿 Forester | Журнал технічного обслуговування. Query: `?action_type=`, `?verified=1`, `?pending_attestation=1`, `?maintainable_type=`, `?maintainable_id=`, `?from=<ISO8601>`, `?to=<ISO8601>`. Дата без часу — доба ділянки кожного запису, обидві межі включно; з часом — точна мить. Невалідні `from`/`to` → `400 Bad Request` (`flash.maintenance.invalid_date`). ⊕ **[E.20] `pending_attestation=1`** — черга заявок на біомасу без другої пари очей (`MaintenanceRecord.awaiting_attestation`): єдина поверхня, з якої лісник бачить заявки, що ЩЕ рятує підпис. Доти такої вибірки не існувало ніде, і провал тракту адресував лише ops-а числом у Sidekiq DeadSet. |
-| 61 | GET | `/maintenance_records/new` | `maintenance_records#new` | 🌿 Forester | Форма нового запису. ⊕ [SEC.37] Зону ділянки друкує лише для цілі власної організації; без відомої (чи з чужою) ціллю поле часу порожнє, «зараз» не підставляється |
+| 61 | GET | `/maintenance_records/new` | `maintenance_records#new` | 🌿 Forester | Форма нового запису. Ціль — номером пристрою (DID чи UID), який форма друкує і для цілі з посилання (`?maintainable_type=&maintainable_id=`). ⊕ [SEC.37] І номер, і зону ділянки друкує лише для цілі власної організації; без відомої (чи з чужою) ціллю поле часу порожнє, «зараз» не підставляється |
 | 62 | POST | `/maintenance_records` | `maintenance_records#create` | 🌿 Forester | Створити запис обслуговування. ⊕ [SEC.37, ⚖️ founder 2026-10-25] `performed_at` без зони читається в зоні ДІЛЯНКИ цілі (`clusters.time_zone`), після IDOR-гарда; зі зсувом (`Z`, `+03:00`) — абсолютний ([`04_01 §7`](04_01_Data_Models_and_Entities)). ⊕ [UI.18] Повтор того самого подання — наявний запис, не другий (§5.11) |
 | 63 | GET | `/maintenance_records/:id` | `maintenance_records#show` | 🌿 Forester | Деталі запису. JSON несе `content_version` (її вимагає `PATCH …/attest`) і `edited_by` — хто, крім автора, правив зміст |
 | 64 | GET | `/maintenance_records/:id/edit` | `maintenance_records#edit` | 🌿 Forester | Форма редагування запису (HTML). **Тільки автор або admin+** |
@@ -604,7 +604,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | **⊙ Оракул (AI Insights)** | | | | | |
 | 70 | GET | `/oracle_visions` | `oracle_visions#index` | 🌿 Forester | AI-прогнози (прогноз емісії SCC знято зрізом W1) |
 | **🔔 Сповіщення** | | | | | |
-| 76 | GET | `/notifications/settings` | `notifications#settings` | 🔑 Auth | Поточні канали сповіщень |
+| 76 | GET | `/notifications/settings` | `notifications#settings` | 🔑 Auth | Поточні канали сповіщень. Сторінка каже адресата прямо: лист — лише про критичну тривогу й лише на `billing_email` організації (саму адресу бачить адмін); `channels.email` у JSON — власна адреса людини, на неї йде тільки скидання пароля |
 | **📊 Звіти** | | | | | |
 | 77 | GET | `/reports` | `reports#index` | 🔑 Auth | Зведена аналітика організації |
 | **🧠 Налаштування** | | | | | |
@@ -635,7 +635,11 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 >
 > **Рефлекс для наступного свіпу:** перш ніж назвати маршрут «бекенд без UI», спитай, чи він
 > оголошений як API-поверхня ТУТ. Інвентар, що міряє лише «чи є `*_path` у `app/views/`»,
-> завищує борг за побудовою — задокументований ендпоінт дверей не потребує.
+> завищує борг за побудовою — задокументований ендпоінт дверей не потребує. ⊕ [2026-12-24] І той
+> самий греп борг ЗАНИЖУЄ: хелпер у пагінації самої недосяжної сторінки теж «є», тож до списку дерев,
+> паспорта дерева й «Аварійної зупинки» не вело жодне посилання. Двері міряють так, як ходить людина, —
+> посиланнями від дашборда: `spec/requests/api/v1/page_doors_spec.rb`. Поза ним лишаються фрейми, файли,
+> сторінки входу й таблиця вище.
 
 ### 4.2 Машинний контур (`/api/v1`)
 
@@ -1141,8 +1145,9 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 
 | Параметр | Тип | Опис |
 |---|---|---|
-| `maintenance_record[maintainable_type]` | String | `"Tree"` або `"Gateway"` |
-| `maintenance_record[maintainable_id]` | Integer | ID пристрою |
+| `maintenance_record[maintainable_identifier]` | String | Ціль номером пристрою: DID дерева (`SNET-…`) або UID шлюзу (`SNET-Q-…`), регістр і пробіли скраю байдужі. Так її називає форма: id рядка лісникові не друкує жоден екран, а сусіднє число мовчки поставило б роботу іншому дереву. Номер, якого в організації немає, → **422** на цьому полі, однаковий для чужого й неіснуючого |
+| `maintenance_record[maintainable_type]` | String | `"Tree"` або `"Gateway"` — разом із `maintainable_id`, коли клієнт має саме id (без `maintainable_identifier`) |
+| `maintenance_record[maintainable_id]` | Integer | ID рядка пристрою; чужий → **404**, неіснуючий → **422** |
 | `maintenance_record[action_type]` | String | Тип дії (напр. `installation`, `repair`, `inspection`) |
 | `maintenance_record[notes]` | String | Опис виконаних робіт |
 | `maintenance_record[performed_at]` | DateTime | Час виконання |
@@ -1210,7 +1215,7 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 
 Список іде за миттю, коли про тривогу сказали, найсвіжіша перша: це `created_at`, а для нового вогню, записаного в рядок незакритої старої тривоги, — мить його оголошення (`EwsAlert#announced_at`, [`04_01 §7`](04_01_Data_Models_and_Entities); окремим полем не віддається). `occurred_at` — час самої події; у пожежі, чий кадр перечекав відмову бази, він старший за рядок, тож порядку не задає.
 
-Форма рядка — `AlertBlueprint` (той самий вигляд віддають `GET /alerts/:id` і ключ `alert` у відповідях `resolve`/`claim`/`release`; перелік і стеля — шапка блупринта). Тип координат залежить від гілки: координати дерева — `numeric`-колонки, тож у JSON це **рядки** (BigDecimal серіалізується рядком); у кластерної тривоги без дерева `tree` = `null`, а `coordinates` — центр кластера **числами** (Float із полігона), або `null`, якщо полігона немає. ⛔ JSONB блобом не віддається: `message` — оголошений рендер `message_key` + `message_params`, а `resolution_log` не віддається зовсім (його текстовий рендер, разом із нотатками оператора, — хроніка дерева, `GET /trees/:id/chronicle`).
+Форма рядка — `AlertBlueprint` (той самий вигляд віддають `GET /alerts/:id` і ключ `alert` у відповідях `resolve`/`claim`/`release`; перелік і стеля — шапка блупринта). Тип координат залежить від гілки: координати дерева, а в тривоги про шлюз чи актуатор на ньому — самої Королеви, яку вона називає, — `numeric`-колонки, тож у JSON це **рядки** (BigDecimal серіалізується рядком); без них (кластерна тривога, вузол без координат) `coordinates` — центр кластера **числами** (Float із полігона), або `null`, якщо полігона немає. У тривоги без дерева `tree` = `null`. ⛔ JSONB блобом не віддається: `message` — оголошений рендер `message_key` + `message_params`, а `resolution_log` не віддається зовсім (його текстовий рендер, разом із нотатками оператора, — хроніка дерева, `GET /trees/:id/chronicle`).
 
 ---
 

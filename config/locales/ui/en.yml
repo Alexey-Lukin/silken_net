@@ -5,9 +5,11 @@ en:
       actions:
         acting_organization_switched: Organization context switched
         actuator_bulk_cancelled: Actuator queue cancelled
+        attestation_key_registered: Attestation key registered
         factory_flash: Factory flash
         firmware_deploy_ordered: Firmware deploy ordered
         firmware_uploaded: Firmware uploaded
+        hardware_key_recovered: Hardware key recovered
         hardware_key_rotated: Hardware key rotated
         maintenance_photo_purged: Evidence photo purged
         organization_settings_changed: Organization settings changed
@@ -15,6 +17,7 @@ en:
         system_parameter_changed: System parameter changed
         tree_family_changed: Tree family changed
         tree_family_created: Tree family created
+        user_anonymized: User anonymized
         user_role_changed: User role changed
       transitions:
         actuator_command: Command → %{state}
@@ -32,8 +35,11 @@ en:
       confirm_remove: Remove this photo from the evidence record?
       remove_photo: 'Remove photo: %{filename}'
       view_photo: 'View photo: %{filename}'
+    position:
+      not_set: not set yet
     relative_time:
       ago: "%{time} ago"
+    shown: "%{shown} of %{total} shown"
     skeleton:
       loading: Loading…
     status:

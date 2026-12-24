@@ -5,6 +5,7 @@ lv:
       maintenance: "🔧 %{action}: veica %{user}"
       system_pulse: "● Sistēmas impulss konstatēts"
       threat: "⚠ Draudi: %{type} %{cluster}"
+      threat_closed: "✓ Aizvērts: %{type} %{cluster}"
       unknown_cluster: Nezināms
     home:
       feed:

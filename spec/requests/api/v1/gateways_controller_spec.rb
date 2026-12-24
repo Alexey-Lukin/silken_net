@@ -167,7 +167,7 @@ RSpec.describe Api::V1::GatewaysController, type: :request do
 
       get "/gateways/#{own_gateway.id}", headers: html_headers
 
-      grid = Nokogiri::HTML5(response.body).css("[role='img'][title^='SNET-']").map { |node| node["title"] }
+      grid = Nokogiri::HTML5(response.body).css("a[title^='SNET-']").map { |node| node["title"] }
       expect(grid).to eq([ threatened.did, first.did ])
       expect(grid).not_to include(second.did)
     end

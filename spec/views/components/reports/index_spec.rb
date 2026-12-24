@@ -12,7 +12,7 @@ RSpec.describe Reports::Index do
 
   # 🔴 **Фікстура ліпилась із того, що компонент ЧИТАЄ, а не з того, що
   # контролер ПЕРЕДАЄ — і пропущений ключ ховав не хибне значення, а ЦІЛУ
-  # ГІЛКУ.** `ReportsController` кладе ВІСІМ ключів, мок оголошував шість:
+  # ГІЛКУ.** Контролер клав більше ключів, ніж оголошував мок:
   # бракувало `clusters_measured`/`clusters_total`, тож
   # `measurement_coverage(nil, nil)` віддавав `nil`, і підпис покриття
   # [ARCH.84] не рендерився в ЖОДНОМУ прикладі файлу. Так само недосяжною була
@@ -23,7 +23,7 @@ RSpec.describe Reports::Index do
   # ЗНАЧЕНЬ і про повноту набору мовчало.
   # Середнє — з хвостом, як його віддає `AVG`: на рівному 0.88 сирий дріб від округленого не відрізнити.
   def build_summary(monitored_trees: 300, health_score: 0.8733333333333334,
-                    total_clusters: 7, under_threat: false,
+                    total_clusters: 7, under_threat: false, clusters_heard: 7,
                     clusters_measured: 5, clusters_total: 7)
     {
       monitored_trees: monitored_trees,
@@ -31,7 +31,8 @@ RSpec.describe Reports::Index do
       health_score: health_score,
       clusters_measured: clusters_measured,
       clusters_total: clusters_total,
-      under_threat: under_threat
+      under_threat: under_threat,
+      clusters_heard: clusters_heard
     }
   end
 
@@ -73,8 +74,12 @@ RSpec.describe Reports::Index do
       expect(html).to include("Sectors")
     end
 
-    it "renders Threat Level as CLEAR when no threat" do
-      expect(html).to include("CLEAR")
+    # «Чисто» було б вироком: відсутність критичної тривоги каже лише те, що каже, і лише про сектори, які чути.
+    it "claims no critical threats only on the strength of the sectors that are heard" do
+      expect(html).to include("Threat Level: NO CRITICAL THREATS\"")
+      expect(render_component(organization: org, summary: build_summary(clusters_heard: 3)))
+        .to include("Threat Level: NO CRITICAL THREATS heard 3 of 7")
+      expect(render_component(organization: org, summary: build_summary(clusters_heard: 0))).to include("Threat Level: NO SIGNAL\"")
     end
 
     it "renders Threat Level as ACTIVE when under_threat is true" do

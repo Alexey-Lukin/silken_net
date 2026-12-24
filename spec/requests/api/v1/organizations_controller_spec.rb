@@ -166,6 +166,23 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       expect(response.parsed_body["data"].map { |c| c["id"] }).to include(other_cluster.id)
     end
 
+    # Сектор відкривається лише в контексті своєї організації: до перемикання його рядок вів у 404.
+    it "веде в сектори чужого клану лише після перемикання" do
+      sector_doors = lambda do
+        Prosopite.pause { get "/organizations/#{other_organization.id}", headers: { "Accept" => "text/html" } }
+        Nokogiri::HTML5(response.body).css("a[href^='/clusters/']").map { |link| link["href"] }
+      end
+
+      expect(sector_doors.call).to be_empty
+      expect(response.body).to include(other_cluster.name)
+
+      post "/organizations/#{other_organization.id}/switch", as: :json
+      expect(sector_doors.call).to eq([ "/clusters/#{other_cluster.id}" ])
+
+      get "/clusters/#{other_cluster.id}", headers: { "Accept" => "text/html" }
+      expect(response).to have_http_status(:ok)
+    end
+
     it "лишає слід у журналі організації, КУДИ входять — синхронно, до мутації сесії" do
       expect {
         post "/organizations/#{other_organization.id}/switch", as: :json

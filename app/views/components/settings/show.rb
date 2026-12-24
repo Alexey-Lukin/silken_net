@@ -3,8 +3,10 @@
 
 module Settings
   class Show < ApplicationComponent
-    def initialize(organization:)
+    # @param logo_lost [Boolean] відхилене подання несло файл: поле файлу назад не заповнюється
+    def initialize(organization:, logo_lost: false)
       @organization = organization
+      @logo_lost = logo_lost
     end
 
     def view_template
@@ -122,6 +124,7 @@ module Settings
             span(class: "text-tiny text-gaia-primary-strong font-mono") { t(".fields.current_logo", filename: stored.filename) }
           end
         end
+        p(class: "text-tiny text-status-warning-accent") { t(".fields.logo_lost") } if @logo_lost
         input(
           id: "organization_logo",
           type: "file",

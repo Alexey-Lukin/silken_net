@@ -5,9 +5,11 @@ lv:
       actions:
         acting_organization_switched: Pārslēgts organizācijas konteksts
         actuator_bulk_cancelled: Komandu rinda atcelta
+        attestation_key_registered: Queen atestācijas atslēga reģistrēta
         factory_flash: Rūpnīcas programmēšana
         firmware_deploy_ordered: Programmaparatūras izvietošanas rīkojums
         firmware_uploaded: Programmaparatūra augšupielādēta
+        hardware_key_recovered: Aparatūras atslēga atgūta
         hardware_key_rotated: Aparatūras atslēga rotēta
         maintenance_photo_purged: Pierādījuma fotogrāfija dzēsta
         organization_settings_changed: Organizācijas iestatījumi mainīti
@@ -15,6 +17,7 @@ lv:
         system_parameter_changed: Sistēmas parametrs mainīts
         tree_family_changed: Koku sugas konstantes mainītas
         tree_family_created: Pievienota jauna koku suga
+        user_anonymized: Lietotāja konts dzēsts
         user_role_changed: Lietotāja loma mainīta
       transitions:
         actuator_command: Komanda → %{state}
@@ -32,8 +35,11 @@ lv:
       confirm_remove: Noņemt šo fotogrāfiju no pierādījumu ieraksta?
       remove_photo: 'Noņemt fotogrāfiju: %{filename}'
       view_photo: 'Skatīt fotogrāfiju: %{filename}'
+    position:
+      not_set: vēl nav
     relative_time:
       ago: pirms %{time}
+    shown: redzami %{shown} no %{total}
     skeleton:
       loading: Ielādē…
     status:

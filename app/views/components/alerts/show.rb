@@ -30,16 +30,87 @@ module Alerts
     def view_template
       div(class: "space-y-8") do
         alert_table
-        assignment_panel
+        location_panel
+        closing_panel if @alert.status_resolved?
+        assignment_panel if @alert.status_active? || @alert.assignee
         sop_panel
       end
     end
 
     private
 
-    # [E.20] «Хто зараз на гачку». Доти сторінка вміла показати лише «хто закрив»
-    # (`resolver`), тобто адресата в неї не було взагалі — а Field-Audit саме
-    # адресата й не мав.
+    # Куди їхати. Точку й підпис дає та сама модель, що й листу: центр ділянки за місце вузла не видаємо.
+    def location_panel
+      section(aria_labelledby: "location-heading",
+              class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
+        h3(id: "location-heading", class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".location.title") }
+
+        div(class: "space-y-2 text-compact font-mono text-gaia-text") do
+          location_row(t(".location.sector")) { inline_link(cluster_path(@alert.cluster), @alert.cluster.name) }
+          if @alert.tree
+            location_row(t(".location.node")) { inline_link(tree_path(@alert.tree), @alert.tree.did) }
+          elsif @named_gateway
+            location_row(t(".location.node")) { inline_link(gateway_path(@named_gateway), @named_gateway.uid) }
+          end
+          location_point
+        end
+      end
+    end
+
+    # [SEC.36] До пристрою їдуть, тож йому потрібен метр; центр ділянки в чужий домен їде з тими самими чотирма
+    # знаками, що й зі сторінки сектора (⚖️ 2026-10-24).
+    def location_point
+      device = @alert.located_device
+      point = @alert.coordinates&.map { |degrees| degrees.round(device ? 5 : 4) }
+      return p(class: "text-gaia-text-muted") { t(".location.unknown") } unless point
+
+      location_row(device ? t(".location.coordinates") : t(".location.sector_centre")) { plain point.join(", ") }
+      a(
+        href: "https://www.google.com/maps?q=#{point.join(",")}",
+        target: "_blank", rel: "noopener noreferrer", class: cta_classes
+      ) { t(".location.open_map") }
+    end
+
+    def location_row(label, &)
+      p do
+        span(class: "text-gaia-text-muted") { "#{label}: " }
+        span(&)
+      end
+    end
+
+    def inline_link(href, label)
+      a(href: href, class: "text-gaia-primary-strong underline underline-offset-4 hover:text-gaia-text-strong transition-colors " \
+                           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") { label }
+    end
+
+    # Хто, коли й чому закрив. Протокол нижче обіцяє, що закриття це записує, — а прочитати запис мусить бути де:
+    # помилково закриту пожежу бачить лише той, хто відкриє цю сторінку. Закрив її запис обслуговування — сторінка веде
+    # до нього; двері за роллю, бо нижчій вони вели б у 403 [UI.6].
+    def closing_panel
+      record_id = @alert.closing_record_id
+
+      section(aria_labelledby: "closing-heading",
+              class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
+        h3(id: "closing-heading", class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".closing.title") }
+
+        p(class: "text-compact") do
+          person_at(closer_name(record_id), moment_label(@alert.resolved_at, zone: @alert.cluster&.time_zone))
+        end
+        @alert.resolution_texts.each { |text| p(class: "text-compact text-gaia-text") { text } }
+        if record_id && @current_user&.forest_commander?
+          a(href: maintenance_record_path(record_id), class: cta_classes) { t("maintenance.show_title", id: record_id) }
+        end
+      end
+    end
+
+    # Без імені закриває система — крім запису, який правив ще хтось: хто з людей вписав тривогу, він не памʼятає.
+    def closer_name(record_id)
+      return person_name(@alert.resolver) if @alert.resolver
+
+      record_id ? unknown_person : t(".closing.system")
+    end
+
+    # [E.20] «Хто зараз на гачку» — інша роль, ніж «хто закрив» вище: Field-Audit потребує саме адресата.
     def assignment_panel
       section(aria_labelledby: "assignment-heading",
               class: "border border-gaia-border bg-gaia-surface p-6 space-y-3") do
@@ -58,14 +129,23 @@ module Alerts
         return
       end
 
-      span(class: "text-gaia-text-strong font-bold") { @alert.assignee.full_name }
       # Без гарда на `assigned_at` свідомо: пару (виконавець, час) пише ОДНА
       # операція (`claim!`), тож захисна гілка тут була б мертвим кодом із
       # виглядом обачності — її й спіймала гілкова підлога покриття.
-      span(class: "text-mini text-gaia-text-muted ml-2") do
-        t(".assignment.since", at: moment_label(@alert.assigned_at, zone: @alert.cluster&.time_zone))
-      end
+      person_at(person_name(@alert.assignee),
+                t(".assignment.since", at: moment_label(@alert.assigned_at, zone: @alert.cluster&.time_zone)))
     end
+
+    def person_at(name, moment)
+      span(class: "text-gaia-text-strong font-bold") { name }
+      span(class: "text-mini text-gaia-text-muted ml-2") { moment }
+    end
+
+    def person_name(user)
+      user.name_for(@alert.cluster&.organization_id) || unknown_person
+    end
+
+    def unknown_person = t("trees.chronicle.templates.maintenance.unknown_technician")
 
     # [UI.6] Обидві дії стоять за `authorize_forester!`, тож нижчій ролі кнопки не
     # показуємо — інакше вона обіцяла б дію, якої актор не має, і вмирала б у 403.
@@ -100,8 +180,8 @@ module Alerts
     end
 
     def alert_table
-      div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-        table(class: "w-full text-left border-collapse", role: "table") do
+      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        table(class: "gaia-responsive-table w-full text-left border-collapse", role: "table") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
             tr do
               %w[severity alert_type source message timestamp].each do |col|
@@ -110,7 +190,10 @@ module Alerts
               th(scope: "col", class: "p-4 text-right") { t("alerts.table.command") }
             end
           end
-          tbody { render Alerts::Row.new(alert: @alert, current_user: @current_user) }
+          tbody do
+            render Alerts::Row.new(alert: @alert, current_user: @current_user,
+                                   tree_href: (tree_path(@alert.tree) if @alert.tree))
+          end
         end
       end
     end

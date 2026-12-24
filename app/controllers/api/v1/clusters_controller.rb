@@ -8,6 +8,10 @@ module Api
       # (лише кластери організації запиту — `acting_organization!`; рольового
       # розрізнення полів тут немає)
 
+      # Стелі сторінки кластера. Екран їх оголошує [UI.4]: мовчки обрізане читається як повне.
+      GATEWAY_LIMIT = 50
+      ALERT_LIMIT = 5
+
       # --- СПИСОК СЕКТОРІВ (The Map View / Dashboard Grid) ---
       # GET /clusters
       def index
@@ -29,7 +33,10 @@ module Api
           format.html do
             render_dashboard(
               title: I18n.t("clusters.index_title"),
-              component: Clusters::Grid.new(clusters: @clusters, pagy: @pagy)
+              component: Clusters::Grid.new(
+                clusters: @clusters, pagy: @pagy,
+                heard_ids: Cluster.heard.where(id: @clusters.map(&:id)).ids
+              )
             )
           end
         end
@@ -48,7 +55,7 @@ module Api
 
           # 2. Dashboard Response
           format.html do
-            # [UI.3] `.to_a` — це виконання канон-правила `04_04 §6`, а не мікро-
+            # [UI.3] Масив (`shown_and_total`) — це виконання канон-правила `04_04 §6`, а не мікро-
             # оптимізація: незавантажена relation НЕ Є «попередньо завантаженою в
             # контролері», і компонент платить ЗА КОЖНУ ідіому окремо. Виміряно на
             # цій сторінці: `@gateways` коштували ТРИ запити (`.size` → підзапит
@@ -56,8 +63,10 @@ module Api
             # два. 🔴 Найпідступніша тут `.size`: її радять як безкоштовну заміну
             # `.count`, і вона такою Є — але лише на ЗАВАНТАЖЕНІЙ колекції, а цю
             # умову з місця виклику не видно.
-            @gateways = @cluster.gateways.order(:uid).limit(50).to_a
-            @recent_alerts = @cluster.ews_alerts.unresolved.latest_first.limit(5).to_a
+            @gateways, gateways_total = shown_and_total(@cluster.gateways.order(:uid), GATEWAY_LIMIT)
+            # Спершу критичні: за самим часом стеля ховала пожежу за пʼятьма свіжішими дрібними збоями.
+            @recent_alerts, alerts_total =
+              shown_and_total(@cluster.ews_alerts.unresolved.order(severity: :desc).latest_first, ALERT_LIMIT)
             # [ARCH.84] Підстава під `health_index`: на скількох деревах стоїть це число. Беремо
             # ОСТАННІЙ добовий інсайт — з нього колонку й пораховано. Доби звіту (`reporting_date`)
             # тут не питаємо: вона змінюється опівночі UTC, а колонку перепише лише нічний прохід,
@@ -69,9 +78,13 @@ module Api
               component: Clusters::Show.new(
                 cluster: @cluster,
                 gateways: @gateways,
+                gateways_total: gateways_total,
                 recent_alerts: @recent_alerts,
+                alerts_total: alerts_total,
                 health_measured: @health_insight&.measured_trees,
-                health_total: @health_insight&.total_trees
+                health_total: @health_insight&.total_trees,
+                heard: Cluster.heard.exists?(@cluster.id),
+                current_user: current_user
               )
             )
           end

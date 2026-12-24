@@ -15,11 +15,19 @@ RSpec.describe Views::Shared::UI::ActionBadge do
       end
     end
 
-    it "has a label in every locale for every action it colours" do
-      missing = I18n.available_locales.product(described_class::LITERAL_STYLES.keys)
-                    .reject { |locale, action| I18n.exists?("#{described_class::ACTION_SCOPE}.#{action}", locale) }
+    # Населення — з самих писачів, не з мапи кольорів: дія, якої в мапу не внесли, друкувалась би англійською в кожній
+    # мові й сірим, і мовчки.
+    it "has a label in every locale and a colour for every action the code writes" do
+      written = Rails.root.glob("{app,lib}/**/*.rb").map(&:read)
+                     .grep(/AuditLog\.create!|record_audit_trail!|save_with_trail/)
+                     .flat_map { |source| source.scan(/action:\s+"(\w+)"|_AUDIT_ACTION = "(\w+)"/).flatten.compact }
+                     .uniq.reject { |action| described_class.transition_family(action) }
+      expect(written).to include("user_role_changed", "firmware_uploaded", "factory_flash"), "the scan went blind"
 
-      expect(missing).to be_empty
+      unlabelled = I18n.available_locales.product(written | described_class::LITERAL_STYLES.keys)
+                       .reject { |locale, action| I18n.exists?("#{described_class::ACTION_SCOPE}.#{action}", locale) }
+      expect(unlabelled).to be_empty
+      expect(written - described_class::LITERAL_STYLES.keys).to be_empty
     end
 
     it "falls open to humanize on an unknown action" do

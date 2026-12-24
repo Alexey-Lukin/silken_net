@@ -4,6 +4,7 @@ lt:
     index:
       clear_filter: Rodyti visus aktyvius
       filter_all: visi
+      filter_closed: uždaryti
       filter_critical: kritinis
       filter_low: žemas
       filter_medium: vidutinis
@@ -87,6 +88,17 @@ lt:
         since: nuo %{at}
         title: Atsakingas
         unassigned: Įspėjimo dar niekas nepaėmė
+      closing:
+        system: Sistema
+        title: Uždarymas
+      location:
+        coordinates: Koordinatės
+        node: Mazgas
+        open_map: Atidaryti žemėlapyje →
+        sector: Sektorius
+        sector_centre: Sektoriaus centras
+        title: Kur
+        unknown: 'Koordinačių dar nėra: sektorius žemėlapyje nepažymėtas.'
       sop:
         domain:
           pending: 'Platforma nepateikia šio įspėjimo tipo srities taktikos: ji bus parengta pagal galiojančias civilinės saugos gaires; šio tipo tekstas dar neparašytas.'

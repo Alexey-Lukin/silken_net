@@ -8,21 +8,28 @@ class ClusterItemPreview < Lookbook::Preview
   # @notes A nominal cluster with no active threats.
   def healthy
     cluster = mock_cluster(name: "Черкаський бір", trees: 120, health: 0.94, threats: false)
-    render Clusters::Item.new(cluster: cluster)
+    render Clusters::Item.new(cluster: cluster, heard: true)
   end
 
   # @label Under Threat
   # @notes A cluster with active EWS alerts (red pulsing LED).
   def under_threat
     cluster = mock_cluster(name: "Amazon Sector Alpha", trees: 20, health: 0.45, threats: true)
-    render Clusters::Item.new(cluster: cluster)
+    render Clusters::Item.new(cluster: cluster, heard: true)
   end
 
   # @label Low Health
   # @notes Cluster with degraded health index but no active threats.
   def low_health
     cluster = mock_cluster(name: "Carpathian Ridge", trees: 55, health: 0.32, threats: false)
-    render Clusters::Item.new(cluster: cluster)
+    render Clusters::Item.new(cluster: cluster, heard: true)
+  end
+
+  # @label Silent Sector
+  # @notes Nothing in the sector is heard: neither «no threats» nor a health figure would be a fact.
+  def silent
+    cluster = mock_cluster(name: "Danube Delta", trees: 12, health: nil, threats: false)
+    render Clusters::Item.new(cluster: cluster, heard: false)
   end
 
   # @label Interactive
@@ -32,7 +39,7 @@ class ClusterItemPreview < Lookbook::Preview
   # @param threats toggle "Active threats?"
   def interactive(name: "Preview Cluster", trees: 100, health: 85, threats: false)
     cluster = mock_cluster(name: name, trees: trees.to_i, health: health.to_f / 100, threats: threats)
-    render Clusters::Item.new(cluster: cluster)
+    render Clusters::Item.new(cluster: cluster, heard: true)
   end
 
   private

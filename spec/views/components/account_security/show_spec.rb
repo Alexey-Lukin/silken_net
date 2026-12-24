@@ -43,6 +43,19 @@ RSpec.describe AccountSecurity::Show do
       expect(html_enabled).not_to include("Enable MFA")
     end
 
+    # З MFA поле «поточний пароль» стоїть у трьох формах. За спільного id підпис кожної вів би в поле першої — ротації
+    # запасних кодів: пароль, введений для зміни пароля, викидав би збережений аркуш.
+    it "leads each label into a field of its own form" do
+      enabled = User.new(password_digest: "x", otp_required_for_login: true, recovery_codes: %w[a].to_json)
+      doc = Nokogiri::HTML5.fragment(render_component(user: enabled))
+
+      expect(doc.css('input[name="current_password"]').size).to be > 2
+      strays = doc.css("label[for]").reject do |label|
+        doc.at_css("[id='#{label["for"]}']")&.ancestors("form")&.first == label.ancestors("form").first
+      end
+      expect(strays.map { |label| label["for"] }).to be_empty
+    end
+
     # Дзеркало контролера: власник без `password_digest` (ARCH.69 ⚫ — це НЕ
     # «OAuth-only»; пише його `Gdpr::AnonymizeUserService`) не має секрета для
     # step-up, тож поле пароля в disable-формі для нього НЕ рендериться.

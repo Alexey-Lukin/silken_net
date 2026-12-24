@@ -39,6 +39,31 @@ RSpec.describe Api::V1::NotificationsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Лист про тривогу йде лише на адресу організації і лише про критичну; «Email — Налаштовано» лісник читав як
+    # «розбудять мене». Сама адреса — персональні дані, тож друкуємо її тому, хто її й веде.
+    describe "whom an alert reaches by mail" do
+      let(:organization) { create(:organization, billing_email: "office@lis.example") }
+
+      before { allow(Notifications::DeliveryChannels).to receive(:available).and_return([ :email ]) }
+
+      def page_for(role)
+        viewer = create(:user, role, organization: organization)
+        get "/notifications/settings",
+            headers: { "Authorization" => "Bearer #{viewer.generate_token_for(:api_access)}", "Accept" => "text/html" }
+        Nokogiri::HTML5(response.body).at_css("main").text
+      end
+
+      it "tells a forester that only a critical alert is mailed, and not to him" do
+        expect(page_for(:forester)).to include("Only a critical alert is emailed — to the organization's address",
+                                               "Your own address receives nothing but password resets")
+        expect(page_for(:forester)).not_to include("office@lis.example")
+      end
+
+      it "names the address to the administrator who keeps it" do
+        expect(page_for(:admin)).to include("Organization address: office@lis.example")
+      end
+    end
+
     # ⛔ `it "renders HTML for update_settings error"` ВИДАЛЕНО 2026-09-06 [ARCH.60]
     # разом з екшеном. ⚠️ Приклад ніс ДВІ осі, і обидві названі тут, щоб зникнення
     # було видимим: [SEC.25] «422 — дзеркало JSON-гілки, бо на 200 Turbo відповідь

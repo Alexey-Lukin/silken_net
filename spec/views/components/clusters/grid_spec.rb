@@ -19,7 +19,7 @@ RSpec.describe Clusters::Grid do
   end
 
   let(:clusters) { [ build_cluster(id: 1, name: "Carpathian-Alpha"), build_cluster(id: 2, name: "Danube-Beta") ] }
-  let(:html)     { render_component(clusters: clusters, pagy: mock_pagy(count: 63)) }
+  let(:html)     { render_component(clusters: clusters, pagy: mock_pagy(count: 63), heard_ids: [ 1, 2 ]) }
 
   describe "grid layout" do
     it "renders a grid container" do
@@ -57,7 +57,7 @@ RSpec.describe Clusters::Grid do
 
     it "renders red LED when cluster has active threats" do
       threat_cluster = build_cluster(id: 3, name: "Threat-Cluster", active_threats: true)
-      html = render_component(clusters: [ threat_cluster ], pagy: mock_pagy(count: 63))
+      html = render_component(clusters: [ threat_cluster ], pagy: mock_pagy(count: 63), heard_ids: [ 3 ])
 
       expect(html).to include("bg-status-danger-accent")
       # Другий бік несучий: сама присутність червоного лишається зеленою й тоді,
@@ -66,9 +66,17 @@ RSpec.describe Clusters::Grid do
     end
   end
 
+  it "tells each cluster apart by whether it is heard" do
+    html = render_component(clusters: clusters, pagy: mock_pagy(count: 63), heard_ids: [ 2 ])
+
+    verdicts = Nokogiri::HTML5.fragment(html).css(".group").map(&:text)
+    expect(verdicts.first).to include("Carpathian-Alpha", "No signal")
+    expect(verdicts.last).to include("Danube-Beta", "No critical threats")
+  end
+
   describe "empty state" do
     it "renders empty state message when no clusters" do
-      html = render_component(clusters: [], pagy: mock_pagy(count: 63))
+      html = render_component(clusters: [], pagy: mock_pagy(count: 63), heard_ids: [])
       expect(html).to include("Matrix is empty")
     end
   end

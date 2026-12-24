@@ -12,8 +12,12 @@ lv:
       trees: Koki
     show:
       alerts:
+        empty: Aktīvu brīdinājumu nav.
         heading: Aktīvie draudi
-        nominal: Nav aktīvu draudu. Sektors ir normāls.
+        view_all: Visi sektora brīdinājumi →
+      doors:
+        actuators: Aktuatori un avārijas apturēšana →
+        trees: Sektora koki →
       gateways:
         coordinates: Koordinātas
         empty: Nav izvietotu vārteju
@@ -31,8 +35,6 @@ lv:
         view_on_map: Skatīt kartē →
       header:
         eyebrow: Klastera matrica
-        nominal: Normāls
-        threat_detected: Draudi konstatēti
       vitals:
         active_trees: Aktīvie koki
         env_config: Vides konfigurācija
@@ -43,3 +45,7 @@ lv:
         seismic_sensitivity: Seismiskā jutība
         timezone: Laika zona
     show_title: 'Sektors: %{name}'
+    status:
+      no_critical_threats: Kritisku draudu nav
+      no_signal: Signāla nav
+      threat_detected: Draudi konstatēti

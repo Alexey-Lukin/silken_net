@@ -36,7 +36,14 @@ module Actuators
           # не сирий enum: доти тут стояв англійський технічний токен «water_valve»
           # у локалізованому інтерфейсі всіх чотирьох мов.
           span(class: "text-micro px-2 py-0.5 border border-gaia-border text-gaia-text-muted uppercase font-mono tracking-widest") { @actuator.device_type_label }
-          h4(class: "text-lg font-light text-gaia-text mt-2 tracking-tighter") { @actuator.name }
+          h4(class: "text-lg font-light text-gaia-text mt-2 tracking-tighter") do
+            # Двері до журналу наказів: інакше його бачив би лише той, хто щойно натиснув «Стоп».
+            a(
+              href: actuator_path(@actuator),
+              class: "hover:text-gaia-primary-strong transition-colors " \
+                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong"
+            ) { @actuator.name }
+          end
           p(class: "text-micro text-gaia-text-muted font-mono mt-1") { t(".gateway", uid: @actuator.gateway&.uid) }
         end
         div(class: tokens("h-2 w-2 rounded-full", status_led_class))
@@ -84,11 +91,9 @@ module Actuators
       end
     end
 
+    # ⛔ Без гарда на view-контекст: поза запитом картка падає на маршруті в шапці, і це краще за картку, що мовчки
+    # лишилась без «Аварійної зупинки».
     def render_controls
-      # Route helpers потребують request context (url_options).
-      # При Turbo broadcast з воркера — request context відсутній.
-      return unless respond_to?(:view_context) && view_context.respond_to?(:url_options)
-
       # [UI.14, присуд founder 2026-08-13] Ручна дія тут рівно ОДНА — аварійна
       # зупинка, і вона єдина, що має спостережуваний ефект сьогодні: `STOP` є
       # override-вантажем (`ActuatorCommand::OVERRIDE_COMMANDS`), тож

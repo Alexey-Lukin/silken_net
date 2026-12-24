@@ -566,6 +566,68 @@ RSpec.describe Api::V1::BaseController, type: :request do
     end
   end
 
+  # Закрили єдиний рядок другої сторінки — і чужий екран, що стояв на ній, перечитує ту саму адресу. Порожня таблиця
+  # без посилань читалась там як «тривог немає», коли їх двадцять.
+  describe "сторінка списку за останньою" do
+    let(:organization) { create(:organization) }
+    let(:cluster) { create(:cluster, organization: organization) }
+    let(:tree) { create(:tree, cluster: cluster) }
+    let(:bearer) do
+      { "Authorization" => "Bearer #{create(:user, :super_admin, organization: organization).generate_token_for(:api_access)}" }
+    end
+    let(:html) { bearer.merge("Accept" => "text/html") }
+
+    it "веде браузер на останню з рядками того самого переліку" do
+      Prosopite.pause { create_list(:ews_alert, 20, cluster: cluster, tree: nil, severity: :critical) }
+
+      get "/alerts?severity=critical&page=2", headers: html
+      expect(response).to redirect_to("/alerts?severity=critical&page=1")
+
+      follow_redirect!(headers: html)
+      expect(Nokogiri::HTML5(response.body).css("#alerts_list tr").size).to eq(20)
+    end
+
+    it "так відповідає кожен гортаний список" do
+      paths = %w[/alerts /clusters /firmwares /gateways /maintenance_records /organizations /tree_families /users] +
+              [ "/clusters/#{cluster.id}/trees", "/clusters/#{cluster.id}/actuators" ]
+
+      answers = Prosopite.pause do
+        paths.map { |path| get("#{path}?page=9", headers: html) && response.location&.delete_prefix("http://www.example.com") }
+      end
+
+      expect(answers).to eq(paths.map { |path| "#{path}?page=1" })
+    end
+
+    # Тут розмір сторінки обирає клієнт, і від нього залежить, що таке остання: без нього номер рахували б за одним
+    # розміром, а відкривали за іншим.
+    it "журнал аудиту — з тим самим розміром сторінки" do
+      Prosopite.pause { create_list(:audit_log, 3, organization: organization) }
+
+      get "/audit_logs?limit=2&page=9", headers: html
+      expect(response).to redirect_to("/audit_logs?limit=2&page=2")
+    end
+
+    # Клієнт рахує сторінки сам: порожня відповідь для нього — кінець списку. `*/*` — теж клієнт, не браузер.
+    it "JSON-клієнтові віддає порожню сторінку, як і доти" do
+      [ "application/json", "*/*" ].each do |accept|
+        Prosopite.pause { get "/clusters/#{cluster.id}/trees?page=9", headers: bearer.merge("Accept" => accept) }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to include("data" => [], "pagy" => include("page" => 9, "pages" => 1))
+      end
+    end
+
+    # Фрейм несе id СВОЄЇ сторінки: чужий на її місці Turbo не знайде.
+    it "фрейм фото лишає тим, який просили" do
+      record = create(:maintenance_record, maintainable: tree)
+
+      get "/maintenance_records/#{record.id}/photos?page=2", headers: html
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(%(id="#{Maintenance::PhotoGallery.page_frame_dom_id(record.id, 2)}"))
+    end
+  end
+
   # [SEC.25] Дзеркало блоку вище, на найширшому гарді застосунку: `authenticate_user!`
   # — `before_action` для всього дашборда, тож його форма відмови видима кожному
   # реальному користувачеві, чия сесія протермінувалась.

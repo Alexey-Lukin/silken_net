@@ -227,6 +227,7 @@ RSpec.describe Actuator, type: :model do
       expect(alert).to be_severity_critical
       expect(alert.message).to include(actuator.name)
       expect(alert.message).to include("Test fault")
+      expect(alert.named_gateway).to eq(gateway)
     end
 
     it "does not create an EwsAlert when the actuator has no cluster" do

@@ -4,6 +4,7 @@ en:
     index:
       clear_filter: Show all active
       filter_all: all
+      filter_closed: closed
       filter_critical: critical
       filter_low: low
       filter_medium: medium
@@ -87,6 +88,17 @@ en:
         since: since %{at}
         title: Assignee
         unassigned: Nobody has taken this alert yet
+      closing:
+        system: System
+        title: Closing
+      location:
+        coordinates: Coordinates
+        node: Node
+        open_map: Open on the map →
+        sector: Sector
+        sector_centre: Sector centre
+        title: Where
+        unknown: 'No coordinates yet: the sector is not mapped.'
       sop:
         domain:
           pending: 'The platform does not provide domain tactics for this alert type: they will be derived from current civil-protection guidance; the text for this type is not written yet.'

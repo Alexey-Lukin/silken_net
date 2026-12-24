@@ -126,24 +126,23 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
 
     def returned_digits(page) = page.at_css("input[name='maintenance_record[performed_at]']")["value"]
 
-    { "a number nobody has" => ->(tree) { { maintainable_id: tree.id + 1_000 } },
-      "a blank number" => ->(_tree) { { maintainable_id: "" } },
-      "a gateway under the tree's number" => ->(tree) { { maintainable_type: "Gateway", maintainable_id: tree.id } }
+    { "a number nobody has" => { maintainable_identifier: "SNET-0BADF00D" },
+      "a blank number" => { maintainable_identifier: "" }
     }.each do |name, typo|
       it "keeps the moment through #{name} and the corrected edit" do
-        page = edit(typo.call(tree), "2026-05-20T12:00")
+        page = edit(typo, "2026-05-20T12:00")
 
         expect(response).to have_http_status(:unprocessable_content)
         expect(returned_digits(page)).to eq("2026-05-20T12:00")
         expect(page.text).to include("Asia/Tokyo")
 
-        edit({ maintainable_type: "Tree", maintainable_id: tree.id }, returned_digits(page))
+        edit({ maintainable_identifier: tree.did }, returned_digits(page))
         expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 3, 0, 37))
       end
     end
 
     it "does not answer a cleared time with the current moment" do
-      page = edit({ maintainable_id: tree.id }, "")
+      page = edit({ maintainable_identifier: tree.did }, "")
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(returned_digits(page)).to be_blank
@@ -151,10 +150,10 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
 
     # Дзеркало: цифри, які людина змінила, читаються й друкуються в тій самій зоні.
     it "returns changed digits as typed, too" do
-      digits = returned_digits(edit({ maintainable_id: tree.id + 1_000 }, "2026-05-20T11:00"))
+      digits = returned_digits(edit({ maintainable_identifier: "SNET-0BADF00D" }, "2026-05-20T11:00"))
       expect(digits).to eq("2026-05-20T11:00")
 
-      edit({ maintainable_id: tree.id }, digits)
+      edit({ maintainable_identifier: tree.did }, digits)
       expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 2, 0, 0))
     end
   end
@@ -164,9 +163,9 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
   describe "a new record rejected by the form" do
     before { sign_in_via_form(forester, password: "password12345") }
 
-    def submit(target_id, performed_at)
+    def submit(target_did, performed_at)
       post "/maintenance_records", headers: { "Accept" => "text/html" }, params: {
-        maintenance_record: { maintainable_type: "Tree", maintainable_id: target_id, action_type: "inspection",
+        maintenance_record: { maintainable_identifier: target_did, action_type: "inspection",
                               performed_at: performed_at, notes: "Routine inspection of the node completed." }
       }
       expect(response).to have_http_status(:unprocessable_content)
@@ -177,9 +176,9 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
 
     it "marks the unknown target and leaves the correct time alone" do
       travel_to(Time.utc(2026, 5, 23, 12, 5, 0)) do
-        page = submit(tree.id + 1_000, "2026-05-23T21:00")
+        page = submit("SNET-0BADF00D", "2026-05-23T21:00")
 
-        expect(marked_fields(page)).to eq([ "maintenance_record[maintainable_id]" ])
+        expect(marked_fields(page)).to eq([ "maintenance_record[maintainable_identifier]" ])
         reason = page.at_css("##{page.at_css("[aria-invalid='true']")['aria-describedby']}").text
         expect(reason).to include("no such number")
       end
@@ -188,7 +187,7 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
     # «Зараз» — підказка щойно відкритій формі. У відхиленій воно ставало б часом візиту вже за другим
     # натисканням: лісник бачить заповнене поле й подає вечірню мить замість ранкової роботи.
     it "leaves a forgotten time empty instead of filling in the moment of the second press" do
-      page = submit(tree.id, "")
+      page = submit(tree.did, "")
 
       expect(marked_fields(page)).to eq([ "maintenance_record[performed_at]" ])
       expect(page.at_css("input[name='maintenance_record[performed_at]']")["value"]).to be_blank
@@ -196,7 +195,7 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
 
     it "still refuses a future visit, and prints the limit by the clock of the site" do
       travel_to(Time.utc(2026, 5, 23, 12, 5, 0)) do
-        page = submit(tree.id, "2026-05-23T21:30")
+        page = submit(tree.did, "2026-05-23T21:30")
 
         expect(marked_fields(page)).to eq([ "maintenance_record[performed_at]" ])
         expect(page.css("[role='alert']").text).to include("2026-05-23 21:05:00 +0900")

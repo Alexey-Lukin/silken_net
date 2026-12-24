@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 module Actuators
   class Show < ApplicationComponent
-    def initialize(actuator:, commands:)
+    # @param commands [Array<ActuatorCommand>] найновіші накази, до стелі журналу
+    # @param commands_total [Integer] скільки їх Є [UI.4]
+    def initialize(actuator:, commands:, commands_total:)
       @actuator = actuator
       @commands = commands
+      @commands_total = commands_total
     end
 
     def view_template
@@ -24,7 +27,7 @@ module Actuators
 
           # Реєстр команд
           div(class: "lg:col-span-2 space-y-4") do
-            h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".log_title") }
+            panel_heading(t(".log_title"), @commands.size, @commands_total)
             render_command_table
           end
         end

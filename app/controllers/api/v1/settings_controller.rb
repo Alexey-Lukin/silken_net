@@ -68,7 +68,7 @@ module Api
             format.html do
               render_dashboard(
                 title: I18n.t("settings.show_title"),
-                component: Settings::Show.new(organization: org),
+                component: Settings::Show.new(organization: org, logo_lost: params[:organization][:logo].present?),
                 status: :unprocessable_content
               )
             end

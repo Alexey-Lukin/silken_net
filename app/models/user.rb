@@ -230,8 +230,12 @@ class User < ApplicationRecord
     find_by(email_address: ORACLE_EXECUTIONER_EMAIL)
   end
 
-  def full_name
-    [ first_name, last_name ].compact_blank.join(" ").presence || email_address
+  def full_name = name_for(organization_id)
+
+  # Імʼя для екранів організації `owner_id`. Своїх без імені там впізнають за адресою, а чужої пошти (super_admin, що
+  # перемкнувся; стертий за GDPR) не видають: `nil`, і викликач пише «Невідомий» (скіл `backend` #27).
+  def name_for(owner_id)
+    [ first_name, last_name ].compact_blank.join(" ").presence || (email_address if organization_id == owner_id)
   end
 
   def touch_visit!

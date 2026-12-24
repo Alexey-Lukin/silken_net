@@ -12,8 +12,12 @@ uk:
       trees: Дерева
     show:
       alerts:
+        empty: Активних тривог немає.
         heading: Активні загрози
-        nominal: Жодних загроз. Сектор в нормі.
+        view_all: Усі тривоги сектора →
+      doors:
+        actuators: Актуатори й аварійна зупинка →
+        trees: Дерева сектора →
       gateways:
         coordinates: Координати
         empty: Шлюзи не розгорнуто
@@ -31,8 +35,6 @@ uk:
         view_on_map: Переглянути на карті →
       header:
         eyebrow: Матриця кластера
-        nominal: Норма
-        threat_detected: Загрозу виявлено
       vitals:
         active_trees: Активні дерева
         env_config: Конфігурація середовища
@@ -43,3 +45,7 @@ uk:
         seismic_sensitivity: Сейсмічна чутливість
         timezone: Часовий пояс
     show_title: 'Сектор: %{name}'
+    status:
+      no_critical_threats: Критичних загроз немає
+      no_signal: Сигналу немає
+      threat_detected: Загрозу виявлено

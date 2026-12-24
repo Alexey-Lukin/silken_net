@@ -289,8 +289,7 @@ RSpec.describe TreeChronicle::TextFormatter do
   describe ".maintenance_description" do
     context "with user and notes" do
       let(:record) do
-        mock_user = OpenStruct.new(full_name: "Taras Shevchenko")
-        OpenStruct.new(user: mock_user, notes: "Replaced ADC module")
+        MaintenanceRecord.new(user: User.new(first_name: "Taras", last_name: "Shevchenko"), notes: "Replaced ADC module")
       end
 
       it "includes technician name and notes" do
@@ -302,7 +301,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
     context "without user" do
       let(:record) do
-        OpenStruct.new(user: nil, notes: "Routine check")
+        MaintenanceRecord.new(notes: "Routine check")
       end
 
       it "falls back to Unknown technician" do
@@ -313,8 +312,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
     context "without notes" do
       let(:record) do
-        mock_user = OpenStruct.new(full_name: "Ivan Franko")
-        OpenStruct.new(user: mock_user, notes: nil)
+        MaintenanceRecord.new(user: User.new(first_name: "Ivan", last_name: "Franko"), notes: nil)
       end
 
       it "shows 'No notes' fallback" do
@@ -325,8 +323,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
     context "with empty notes" do
       let(:record) do
-        mock_user = OpenStruct.new(full_name: "Ivan Franko")
-        OpenStruct.new(user: mock_user, notes: "")
+        MaintenanceRecord.new(user: User.new(first_name: "Ivan", last_name: "Franko"), notes: "")
       end
 
       it "shows 'No notes' fallback for blank notes" do
@@ -337,9 +334,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
     context "with very long notes" do
       let(:record) do
-        mock_user = OpenStruct.new(full_name: "Lesya Ukrainka")
-        long_text = "A" * 200
-        OpenStruct.new(user: mock_user, notes: long_text)
+        MaintenanceRecord.new(user: User.new(first_name: "Lesya", last_name: "Ukrainka"), notes: "A" * 200)
       end
 
       it "truncates notes to 120 characters" do

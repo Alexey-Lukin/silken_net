@@ -53,7 +53,6 @@ class TinyMlModel < ApplicationRecord
 
   # --- СКОУПИ ---
   scope :active, -> { where(is_active: true) }
-  scope :latest, -> { order(version: :desc) }
   scope :drifting, -> { where("false_positive_rate > ?", 0.15) }
 
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::

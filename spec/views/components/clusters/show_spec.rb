@@ -13,9 +13,11 @@ RSpec.describe Clusters::Show do
   # падала гучно), тож дефолт живе тут — і рівно тут він чесний: приклади нижче
   # міряють інші осі, а САМУ пару стереже власний `describe` наприкінці файлу.
   # ⚠️ `nil`/`nil` = «інсайту за добу немає», тобто рядок покриття не рендериться —
-  # це і є базовий стан решти прикладів.
-  def render_component(health_measured: nil, health_total: nil, **kwargs)
-    super(health_measured: health_measured, health_total: health_total, **kwargs)
+  # це і є базовий стан решти прикладів. `heard:` — теж обовʼязковий, і стани його тримає `status_spec`.
+  # Списки без зрізу — звичайний випадок цього файлу; зріз судять request-приклади.
+  def render_component(health_measured: nil, health_total: nil, heard: true, **kwargs)
+    totals = { gateways_total: kwargs[:gateways].size, alerts_total: kwargs[:recent_alerts].size }
+    super(health_measured: health_measured, health_total: health_total, heard: heard, **totals, **kwargs)
   end
 
   def build_cluster(id: 1, name: "Carpathian-Alpha", region: "Cherkasy Oblast",
@@ -82,8 +84,9 @@ RSpec.describe Clusters::Show do
       expect(html).to include("Cherkasy Oblast")
     end
 
-    it "shows nominal status when no active threats" do
-      expect(html).to include("Nominal")
+    it "claims no more than what was checked when no active threats" do
+      expect(html).to include("No critical threats")
+      expect(html).not_to match(/nominal/i)
     end
 
     it "shows threat detected when active threats" do
@@ -152,6 +155,12 @@ RSpec.describe Clusters::Show do
       expect(html).to include("QUEEN-01")
     end
 
+    it "says in words that a gateway has no position yet, instead of a lone comma" do
+      page = Nokogiri::HTML5.fragment(render_component(cluster: cluster, gateways: [ mock_gateway(latitude: nil, longitude: nil) ], recent_alerts: []))
+
+      expect(page.css("tbody td")[2].text).to eq("not set yet")
+    end
+
     it "shows empty state when no gateways" do
       html = render_component(cluster: cluster, gateways: [], recent_alerts: [])
       expect(html).to include("No gateways deployed")
@@ -160,7 +169,7 @@ RSpec.describe Clusters::Show do
 
   describe "alerts panel" do
     it "shows empty state when no alerts" do
-      expect(html).to include("No active threats")
+      expect(html).to include("No active alerts")
     end
 
     it "renders alerts_list container for turbo prepend" do
@@ -331,7 +340,7 @@ RSpec.describe Clusters::Show do
     it "raises ArgumentError when cluster does not respond to :name" do
       bad = Object.new
       expect {
-        described_class.new(cluster: bad, gateways: [], recent_alerts: [],
+        described_class.new(cluster: bad, gateways: [], gateways_total: 0, recent_alerts: [], alerts_total: 0, heard: true,
                             health_measured: nil, health_total: nil)
       }.to raise_error(ArgumentError, /cluster must respond to :name/)
     end
@@ -343,7 +352,7 @@ RSpec.describe Clusters::Show do
     # `= nil` — і жоден інший приклад не почервоніє.
     it "refuses to render without the coverage pair — a silent default would read as full measurement" do
       expect {
-        described_class.new(cluster: cluster, gateways: [], recent_alerts: [])
+        described_class.new(cluster: cluster, gateways: [], gateways_total: 0, recent_alerts: [], alerts_total: 0, heard: true)
       }.to raise_error(ArgumentError, /health_measured/)
     end
   end

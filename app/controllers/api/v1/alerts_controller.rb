@@ -48,6 +48,7 @@ module Api
 
         respond_to do |format|
           format.json do
+            EwsAlert.preload_named_gateways(@alerts)
             # [SEC.36] Курований вигляд — стеля й підстава в шапці `AlertBlueprint`.
             render json: {
               data: AlertBlueprint.render_as_hash(@alerts),
@@ -74,6 +75,7 @@ module Api
           format.html do
             # [ARCH.31] Show = рядок у ВАЛІДНІЙ table-обгортці + SOP-панель
             # (доти рендерився голий <tr> поза table — браузер викидав його з DOM).
+            EwsAlert.preload_named_gateways([ @alert ]) # сторінка читає його тричі
             render_dashboard(
               title: I18n.t("alerts.show_title", id: @alert.id),
               component: Alerts::Show.new(alert: @alert, current_user: current_user, named_gateway: @alert.named_gateway)
@@ -108,8 +110,8 @@ module Api
                 # `default_url_options for nil` — 500 на дії оператора. Stream
                 # замінює рядок у РЕЄСТРІ, тож вхід на SOP-сторінку мусить пережити
                 # підтвердження тривоги — саме там, де оператор щойно діяв.
-                Alerts::Row.new(alert: @alert, current_user: current_user,
-                                detail_href: alert_path(@alert)).call
+                Alerts::Row.new(alert: @alert, current_user: current_user, detail_href: alert_path(@alert),
+                                tree_href: (tree_path(@alert.tree) if @alert.tree)).call
               )
             end
           format.html { redirect_to alerts_path, success: I18n.t("flash.alerts.resolved") }

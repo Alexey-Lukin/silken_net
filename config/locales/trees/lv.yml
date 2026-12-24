@@ -58,6 +58,7 @@ lv:
         supply_sub: MCU barošanas šina, VREFINT kalibrēta
         supply_voltage: Barošanas spriegums
       headings:
+        active_alerts: Aktīvie brīdinājumi
         biometrics: Mezgla tiešraides telemetrija
         deployment_matrix: Izvietojuma matrica
         hardware_vault: Aparatūras drošības glabātuve

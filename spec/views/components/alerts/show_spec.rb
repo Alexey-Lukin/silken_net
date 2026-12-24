@@ -7,7 +7,7 @@ require "rails_helper"
 RSpec.describe Alerts::Show do
   # Реальний незбережений запис [TEST.12]: message рендериться через
   # message_key-читач, тож фікстура подає ключ, а не прозу.
-  let(:cluster) { Cluster.new(name: "Sector-7") }
+  let(:cluster) { Cluster.new(id: 7, name: "Sector-7") }
   # `id` присвоєно навмисно: CTA нижче несе його в query-рядку, а на записі без
   # id Rails мовчки викидає nil-параметр — пін став би зеленим на порожньому.
   let(:alert) { build_alert(id: 42) }
@@ -26,6 +26,11 @@ RSpec.describe Alerts::Show do
     it "wraps the row in a real table (a bare <tr> outside <table> is dropped by the browser)" do
       expect(html).to include("<table")
       expect(html).to include("<tbody")
+    end
+
+    # На телефоні рядок мусить складатись у картку, як у реєстрі: інакше текст тривоги й «Закрити» лишаються за краєм.
+    it "stacks the row into a card on a phone, like the index does" do
+      expect(Nokogiri::HTML5.fragment(html).at_css("table")["class"].split).to include("gaia-responsive-table")
     end
 
     it "mirrors the index column headers" do
@@ -210,11 +215,12 @@ RSpec.describe Alerts::Show do
       expect(rendered).to include("/alerts/42/release")
     end
 
-    it "offers nothing on a resolved alert" do
-      rendered = render_for(forester, build_alert(id: 42, status: :resolved))
+    it "offers nothing on a resolved alert, but still says who held it" do
+      rendered = render_for(forester, build_alert(id: 42, status: :resolved, assignee: forester, assigned_at: Time.utc(2026, 8, 24, 9)))
 
-      expect(rendered).to include(I18n.t("alerts.show.assignment.title"))  # панель відрендерилась
+      expect(rendered).to include(I18n.t("alerts.show.assignment.title"), forester.full_name)
       expect(rendered).not_to include("/alerts/42/claim")
+      expect(rendered).not_to include("/alerts/42/release")
     end
 
     it "hides the actions from subscriber and fails closed without an actor" do
@@ -224,6 +230,41 @@ RSpec.describe Alerts::Show do
         expect(rendered).to include(I18n.t("alerts.show.assignment.title"))
         expect(rendered).not_to include("/alerts/42/claim")
       end
+    end
+  end
+
+  describe "closing panel" do
+    def closing_of(actor: nil, **attributes)
+      closed = build_alert(id: 42, status: :resolved, resolved_at: Time.utc(2026, 8, 24, 9), **attributes)
+      rendered = render_component(alert: closed, current_user: actor)
+      Nokogiri::HTML5.fragment(rendered).at_css("section[aria-labelledby='closing-heading']")
+    end
+
+    it "is absent while the alert is active" do
+      expect(html).not_to include("closing-heading")
+    end
+
+    # Порожній `resolver` лишають свіпи, і людини за рядком немає — крім закриття записом, який правив ще хтось.
+    it "names the system when no person closed it, with the reason it left" do
+      closing = closing_of(resolution_log: [ { "key" => "gateway_returned", "params" => { "uid" => "SNET-Q-00000001", "seen_at" => "2026-08-24T09:00:00Z" } } ])
+
+      expect(closing.text).to include("System", "Queen SNET-Q-00000001 is back on the air")
+    end
+
+    # [UI.6] Записи обслуговування читає лише forester+: нижчій ролі двері вели б у 403.
+    it "leads to the record that closed it only those who may open one" do
+      by_record = { resolution_log: [ { "key" => "maintenance_restored", "params" => { "record_id" => 17 } } ] }
+
+      expect(closing_of(actor: build_stubbed(:user, :forester), **by_record).at_css("a")&.[]("href")).to eq("/maintenance_records/17")
+      expect(closing_of(actor: build_stubbed(:user, :subscriber), **by_record).css("a")).to be_empty
+    end
+
+    # Закриває й адмін платформи, що перемкнувся в чужу організацію: імʼя — так, його адреса — ні.
+    it "never prints the address of a person from another organization" do
+      stranger = build_stubbed(:user, :super_admin, first_name: nil, last_name: nil)
+
+      expect(closing_of(resolver: stranger).text).to include("Unknown")
+      expect(closing_of(resolver: stranger).text).not_to include(stranger.email_address)
     end
   end
 

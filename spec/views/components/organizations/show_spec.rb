@@ -181,8 +181,10 @@ RSpec.describe Organizations::Show do
       expect(html).to include("w-16 h-1 bg-gaia-surface-sunken")
     end
 
-    it "renders the Open Matrix link" do
-      expect(html).to include("Open Matrix →")
+    it "leads into a sector from inside its organization" do
+      page = Nokogiri::HTML5.fragment(render_component(organization: org, clusters: clusters, performance: performance, acting_organization: org))
+
+      expect(page.at_css("a[href='/clusters/1']").text).to include("Open Matrix →")
     end
   end
 

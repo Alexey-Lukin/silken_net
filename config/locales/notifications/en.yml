@@ -6,9 +6,11 @@ en:
         configured: Configured
         email: "📧 Email"
         heading: Active Channels
+        mail_address: 'Organization address: %{address}'
+        mail_rule: Only a critical alert is emailed — to the organization's address, kept by its administrator. The rest appear on this site only. Your own address receives nothing but password resets.
         not_configured: Not configured
         push: "🔔 Push"
         unavailable: Channel unavailable
       heading: "🔔 Neural Web — Notification Channels"
-      subtitle: Configure notification channels — where to deliver alerts and events.
+      subtitle: How the platform reports alerts, and to whom.
     settings_title: Notification Channels

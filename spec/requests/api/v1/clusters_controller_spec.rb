@@ -132,6 +132,32 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Німій від народження техніці тривоги не буде ніколи: обидва сторожі відкидають `last_seen_at NULL`. Тож «тривог
+    # немає» про сектор, якого не чути, — не вирок, а мовчання.
+    describe "the verdict on a sector nobody can hear" do
+      let(:verdicts) { [ "/clusters", "/clusters/#{own_cluster.id}" ].map { |path| verdict_on(path) } }
+
+      def verdict_on(path)
+        get path, headers: html_headers
+        Nokogiri::HTML5(response.body).at_css("main").text
+      end
+
+      it "says there is no signal instead of calling the sector normal" do
+        create(:tree, cluster: own_cluster, last_seen_at: nil)
+        create(:gateway, cluster: own_cluster, last_seen_at: nil)
+
+        expect(verdicts).to all(include("No signal"))
+        expect(verdicts.join).not_to match(/nominal|no critical threats/i)
+      end
+
+      it "says only what was checked about a sector that speaks" do
+        create(:tree, cluster: own_cluster, last_seen_at: 1.hour.ago)
+
+        expect(verdicts).to all(include("No critical threats"))
+        expect(verdicts.join).not_to include("No signal")
+      end
+    end
+
     it "keeps a fire that recurred in an old alert among the five latest" do
       create(:ews_alert, :fire_recurred, cluster: own_cluster, created_at: 40.days.ago)
       create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, created_at: 2.days.ago)
@@ -141,6 +167,32 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       rows = Nokogiri::HTML5(response.body).css("#alerts_list > div").map(&:text)
       expect(rows.size).to eq(5)
       expect(rows.first).to include("Fire Detected")
+    end
+
+    # Стеля за самим часом ховала пожежу за пʼятьма дрібними збоями: шапка казала «загрозу виявлено», а знайти її
+    # звідси було ніяк.
+    it "keeps an older fire above newer small faults, names the cut and leads to every alert of the sector" do
+      fire = create(:ews_alert, :fire, cluster: own_cluster, tree: nil, created_at: 3.hours.ago)
+      faults = create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, severity: :low, alert_type: :firmware_fault)
+
+      get "/clusters/#{own_cluster.id}", headers: html_headers
+
+      panel = Nokogiri::HTML5(response.body).at_css("#alerts_list").parent
+      expect(panel.css("#alerts_list > div").map { |row| row["id"] })
+        .to eq([ fire, *faults.last(4).reverse ].map { |alert| "ews_alert_#{alert.id}" })
+      expect(panel.css("#alerts_list a").map { |link| link["href"] }).to include("/alerts/#{fire.id}")
+      expect(panel.text).to include("5 of 6 shown")
+      expect(panel.css("a").map { |link| link["href"] }).to include("/alerts?cluster_id=#{own_cluster.id}")
+    end
+
+    it "counts every Queen of the sector, not only those the table has room for" do
+      Prosopite.pause { create_list(:gateway, 51, cluster: own_cluster) }
+
+      get "/clusters/#{own_cluster.id}", headers: html_headers
+
+      page = Nokogiri::HTML5(response.body)
+      expect(page.css("p").find { |label| label.text == "Queen Gateways" }.next_element.text).to eq("51")
+      expect(page.text).to include("50 of 51 shown")
     end
 
     # 🔴 [ARCH.84] Проводка пари покриття доводиться ЛИШЕ тут: компонентна спека

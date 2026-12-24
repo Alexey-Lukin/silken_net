@@ -227,6 +227,31 @@ RSpec.describe Api::V1::TreesController, type: :request do
     end
   end
 
+  # Двадцять робіт під заголовком читались би як увесь журнал дерева.
+  it "says how many maintenance records the ledger does not show" do
+    tree = create(:tree, cluster: own_cluster)
+    Prosopite.pause { create_list(:maintenance_record, 21, user: user, maintainable: tree) }
+
+    get "/trees/#{tree.id}", headers: html_headers
+
+    expect(response.body).to include("20 of 21 shown")
+  end
+
+  # Сторінку дерева й хроніку читає вся організація власника.
+  it "never shows the address of a nameless technician from another organization" do
+    outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
+    tree = create(:tree, cluster: own_cluster)
+    create_list(:maintenance_record, 2, user: outsider, maintainable: tree)
+
+    get "/trees/#{tree.id}", headers: html_headers
+    ledger = Nokogiri::HTML5(response.body).css("tbody tr td:first-child").map(&:text)
+    get "/trees/#{tree.id}/chronicle", headers: headers, as: :json
+    chronicle = response.parsed_body["data"].pluck("description")
+
+    expect(ledger).to eq([ "Unknown" ] * 2)
+    expect(chronicle).to all(start_with("Technician Unknown"))
+  end
+
   context "with format.html responses" do
     # [UI.3] 🔴 Ліхтар на РОЗМІР колекції, а не декорація навколо smoke-піна.
     # Prosopite сканує КОЖЕН request-приклад (`rails_helper`), але ловить лише
@@ -258,6 +283,28 @@ RSpec.describe Api::V1::TreesController, type: :request do
       # мусить питати те, що сторінка справді виводить, інакше він міряє власну
       # здогадку про розмітку.
       siblings.each { |tree| expect(response.body).to include(tree.did.last(6)) }
+    end
+
+    # Хроніка внизу вантажиться окремим фреймом, а дуга стресу без виміру не малюється: доти сторінка дерева, що
+    # горить, про пожежу не казала нічого.
+    it "says at the top which alerts are active on the tree, the critical one first, and leads to them" do
+      fault = create(:ews_alert, tree: own_tree, cluster: own_cluster, severity: :low, alert_type: :firmware_fault)
+      fire = create(:ews_alert, :fire, tree: own_tree, cluster: own_cluster, created_at: 2.hours.ago)
+      closed = create(:ews_alert, tree: own_tree, cluster: own_cluster, status: :resolved, resolved_at: 1.hour.ago)
+
+      get "/trees/#{own_tree.id}", headers: html_headers
+
+      panel = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='tree-alerts']")
+      expect(panel.css("a").map { |link| [ link["href"], link.text ] })
+        .to eq([ [ "/alerts/#{fire.id}", "Fire Detected" ], [ "/alerts/#{fault.id}", "Firmware Fault" ] ])
+      expect(response.body).not_to include("/alerts/#{closed.id}")
+    end
+
+    it "keeps quiet about alerts when none is active" do
+      get "/trees/#{own_tree.id}", headers: html_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("tree-alerts")
     end
 
     it "renders HTML for show" do

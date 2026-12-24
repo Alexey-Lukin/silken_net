@@ -18,18 +18,19 @@ module Api
       # --- РЕЄСТР ГЕНОМІВ ---
       def index
         @pagy, @families = pagy(TreeFamily.alphabetical)
+        populations = populations_of(@families)
 
         respond_to do |format|
           format.json do
             render json: {
-              data: TreeFamilyBlueprint.render_as_hash(@families, view: :index),
+              data: TreeFamilyBlueprint.render_as_hash(@families, view: :index, populations: populations),
               pagy: pagy_metadata(@pagy)
             }
           end
           format.html do
             render_dashboard(
               title: I18n.t("tree_families.index_title"),
-              component: TreeFamilies::Index.new(families: @families, pagy: @pagy, current_user: current_user)
+              component: TreeFamilies::Index.new(families: @families, populations: populations, pagy: @pagy, current_user: current_user)
             )
           end
         end
@@ -108,6 +109,13 @@ module Api
       end
 
       private
+
+      # Довідник спільний, ліс — ні: лічильник по всій платформі показував би адмінові чужий парк. Не-bang, бо
+      # сторінка безтенантна (ARCH.83): поза контекстом усю платформу бачить лише super_admin.
+      def populations_of(families)
+        trees = acting_organization&.trees || (current_user.super_admin? ? Tree.all : Tree.none)
+        trees.active.where(tree_family: families).group(:tree_family_id).count
+      end
 
       def set_family
         @family = TreeFamily.find(params[:id])

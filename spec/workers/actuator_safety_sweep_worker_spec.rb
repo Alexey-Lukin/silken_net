@@ -222,6 +222,7 @@ RSpec.describe ActuatorSafetySweepWorker, type: :worker do
       expect(alert.cluster_id).to eq(cluster.id)
       expect(alert.message_params["actuator_id"]).to eq(actuator.id)
       expect(alert.message_params["command_id"]).to eq(command.id)
+      expect(alert.named_gateway).to eq(gateway)
     end
 
     it "не дублює алерт по тому самому актуатору при ПОВТОРНОМУ залипанні" do

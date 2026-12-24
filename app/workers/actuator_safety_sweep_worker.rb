@@ -210,7 +210,7 @@ class ActuatorSafetySweepWorker
       alert_type: :actuator_stuck,
       message_key: stop_queued ? "actuator_stuck_stop_queued" : "actuator_stuck",
       message_params: {
-        name: actuator.name, endpoint: actuator.endpoint,
+        uid: actuator.gateway.uid, name: actuator.name, endpoint: actuator.endpoint,
         stuck_for_min: ((Time.current - deadline_for(newest)) / 60).round,
         command_id: newest.id, actuator_id: actuator.id
       }

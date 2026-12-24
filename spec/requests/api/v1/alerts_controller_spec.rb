@@ -128,6 +128,19 @@ RSpec.describe Api::V1::AlertsController, type: :request do
     end
   end
 
+  # Список питає координати кожного рядка, тож шлюзи мусять приїхати одним запитом (Prosopite стереже кожен приклад).
+  it "віддає в списку точку названої Королеви, а не центр ділянки" do
+    queens = create_list(:gateway, 2, cluster: own_cluster, latitude: 49.1, longitude: 31.1)
+    alerts = queens.map do |queen|
+      create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => queen.uid })
+    end
+
+    get "/alerts", headers: headers, as: :json
+
+    rows = response.parsed_body["data"].select { |row| alerts.map(&:id).include?(row["id"]) }
+    expect(rows.map { |row| row["coordinates"].map(&:to_f) }).to eq([ [ 49.1, 31.1 ] ] * 2)
+  end
+
   # 🔒 [SEC.36, ⚖️ founder 2026-11-04] Контракт відповіді — `AlertBlueprint`. Доти п'ять
   # JSON-гілок віддавали сирий `EwsAlert`, з `resolution_log` (нотатки оператора) і
   # `message_params` блобом. Пін — РІВНІСТЬ набору ключів: оголошені Є і сирі колонки
@@ -288,6 +301,15 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(Nokogiri::HTML(response.body).at_css("a[rel=next]")["href"]).to eq("/alerts?page=2&severity=critical")
     end
 
+    # Рівень — інша вісь, ніж кластер: чип, що мовчки скидав кластер, показував би тривоги чужих секторів під тим самим заголовком.
+    it "чипи рівня лишають список у межах того самого кластера" do
+      get "/alerts", params: { cluster_id: own_cluster.id, severity: "medium" }, headers: html_headers
+
+      chips = Nokogiri::HTML5(response.body).css("main a[href^='/alerts?']").map { |chip| Rack::Utils.parse_query(URI(chip["href"]).query) }
+      expect(chips).to include({ "cluster_id" => own_cluster.id.to_s, "severity" => "critical" }, { "cluster_id" => own_cluster.id.to_s })
+      expect(chips).to all(include("cluster_id" => own_cluster.id.to_s))
+    end
+
     it "масив кластерів не звужує список і не каже, що звузив" do
       neighbour = create(:ews_alert, :drought, cluster: create(:cluster, organization: organization))
 
@@ -327,6 +349,126 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       get "/alerts/#{alert.id}", headers: html_headers
 
       expect(response.body).to include("maintainable_id=#{gateway.id}&maintainable_type=Gateway")
+    end
+
+    # Підказка протоколу обіцяє, що закриття записує оператора й час, — а прочитати цей запис не було де.
+    describe "закрита тривога" do
+      before { own_alert.resolve!(user: user, notes: "помилково, пожежі не бачив") }
+
+      it "досяжна з реєстру — і в межах того самого кластера" do
+        get "/alerts", params: { cluster_id: own_cluster.id }, headers: html_headers
+        chip = Nokogiri::HTML5(response.body).css("main a").find { |link| link["href"].include?("status=resolved") }
+        expect(chip).to be_present, "у реєстрі немає входу до закритих тривог"
+
+        get chip["href"], headers: html_headers
+        expect(response.body).to include("/alerts/#{own_alert.id}")
+        expect(Nokogiri::HTML5(response.body).at_css("main a[aria-current='true']")["href"]).to eq(chip["href"])
+      end
+
+      it "каже, хто, коли й чому її закрив, — і не каже, що її ніхто не взяв" do
+        get "/alerts/#{own_alert.id}", headers: html_headers
+
+        closing = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='closing-heading']")
+        expect(closing.text).to include("Dmytro Bondarenko", "помилково, пожежі не бачив",
+                                        SilkenNet::MomentLabel.call(own_alert.resolved_at, zone: own_cluster.time_zone))
+        expect(response.body).not_to include(I18n.t("alerts.show.assignment.unassigned"))
+      end
+
+      # Лісник подав запис, адмін правкою вписав у нього тривогу: хто з двох її закрив, запис не памʼятає — але то люди.
+      it "закриту записом, який правили двоє, системі не приписує, а веде до самого запису" do
+        tree = create(:tree, cluster: own_cluster)
+        fire = create(:ews_alert, :fire, cluster: own_cluster, tree: tree, created_at: 1.day.ago)
+        record = create(:maintenance_record, user: user, maintainable: tree, ews_alert: fire,
+                                             edited_by_ids: [ create(:user, :admin, organization: organization).id ])
+        EcosystemHealingWorker.new.perform(record.id)
+
+        get "/alerts/#{fire.id}", headers: html_headers
+
+        closing = Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='closing-heading']")
+        expect(closing.text).to include("Unknown", "Restored by maintenance (record ##{record.id})")
+        expect(closing.text).not_to include("System")
+        expect(closing.css("a").map { |link| link["href"] }).to eq([ "/maintenance_records/#{record.id}" ])
+      end
+    end
+
+    # Лист і JSON точку вже мали, а людина на сторінці тривоги читала «виряджайте польовий аудит» — без слова, куди.
+    describe "куди їхати" do
+      let(:polygon) { { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] } }
+
+      def place_of(alert)
+        get "/alerts/#{alert.id}", headers: html_headers
+        Nokogiri::HTML5(response.body).at_css("section[aria-labelledby='location-heading']")
+      end
+
+      it "точка дерева — з посиланням на мапу, на саме дерево й на його сектор" do
+        tree = create(:tree, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        place = place_of(create(:ews_alert, :fire, cluster: own_cluster, tree: tree))
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] })
+          .to include("https://www.google.com/maps?q=49.41123,31.82456", "/trees/#{tree.id}", "/clusters/#{own_cluster.id}")
+      end
+
+      it "точка Королеви, яку тривога називає, — з посиланням на неї" do
+        own_cluster.update!(geojson_polygon: polygon)
+        queen = create(:gateway, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => queen.uid }))
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
+      end
+
+      # Поламаний актуатор стоїть на шлюзі: точка є, а патруль їхав би в центр сектора.
+      it "точка шлюзу, на якому стоїть актуатор, — і польовий аудит про нього ж" do
+        own_cluster.update!(geojson_polygon: polygon)
+        queen = create(:gateway, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        create(:actuator, gateway: queen).require_maintenance!("CoAP timeout")
+        fault = EwsAlert.alert_type_hardware_fault.sole
+        place = place_of(fault)
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
+        expect(Nokogiri::HTML5(response.body).css("a").map { |link| link["href"] })
+          .to include("/maintenance_records/new?ews_alert_id=#{fault.id}&maintainable_id=#{queen.id}&maintainable_type=Gateway")
+      end
+
+      # Королева — рухома: перевезли її до іншого клієнта, а `uid` у старій тривозі лишився.
+      it "Королеви, що стоїть тепер в іншій організації, не видає — ні сторінкою, ні списком" do
+        own_cluster.update!(geojson_polygon: polygon)
+        moved = create(:gateway, cluster: create(:cluster, organization: create(:organization)), latitude: 51.5, longitude: 30.5)
+        alert = create(:ews_alert, cluster: own_cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => moved.uid })
+        place = place_of(alert)
+
+        expect(place.text).to include("Sector centre", "49.5, 31.5")
+        expect(place.at_css("a[href^='/gateways/']")).to be_nil
+
+        get "/alerts", headers: headers, as: :json
+        expect(response.parsed_body["data"].find { |row| row["id"] == alert.id }["coordinates"]).to eq([ 49.5, 31.5 ])
+      end
+
+      it "центр ділянки — під власним імʼям, а не як місце події" do
+        own_cluster.update!(geojson_polygon: polygon)
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.text).to include("Sector centre: 49.5, 31.5")
+        expect(place.text).not_to include("Coordinates")
+      end
+
+      # [SEC.36, ⚖️ 2026-10-24] У чужий домен центр кластера їде з чотирма знаками — рівно з тими, що друкує сторінка.
+      it "центр ділянки не точніший за чотири знаки — ні на сторінці, ні в посиланні на мапу" do
+        own_cluster.update!(geojson_polygon: { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.12345, 49.0 ], [ 32.12345, 50.98765 ], [ 31.0, 50.98765 ], [ 31.0, 49.0 ] ] ] })
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.at_css("a[href*='google']")["href"]).to eq("https://www.google.com/maps?q=49.9938,31.5617")
+        expect(place.text).to include("49.9938, 31.5617")
+      end
+
+      it "без жодної точки каже це словами й на мапу не веде" do
+        place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
+
+        expect(place.text).to include("No coordinates yet: the sector is not mapped.")
+        expect(place.at_css("a[href*='google']")).to be_nil
+      end
     end
 
     # Дзеркало піна `telemetry_controller_spec` / `dashboard_controller_spec`:

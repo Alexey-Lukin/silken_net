@@ -12,11 +12,10 @@ en:
       stress: Stress
       vm_error: VM fault
     live_stream:
-      awaiting: Awaiting Starlink Uplink... CoAP:5683 Listening...
-      carrier_label: 'Carrier: Direct-to-Cell'
       header_eyebrow: Neural Link Output
       header_title: Global Telemetry Stream
       idle_since: Last record from %{gateway}
+      nobody_heard: No tree has been heard in the last week
     live_title: Live Telemetry // The Pulse
     table:
       gateway: Queen / Gateway

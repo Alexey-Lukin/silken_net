@@ -81,10 +81,10 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
           expect(placeholder).to include("SNET-Q-00000002", "about 1 hour ago")
         end
 
-        it "keeps awaiting when nobody was heard within the week" do
+        it "says that nobody was heard within the week" do
           heard("SNET-Q-00000001", 8.days)
 
-          expect(placeholder).to include("Awaiting")
+          expect(placeholder).to include("No tree has been heard in the last week")
         end
 
         # Порядок за часом на НАБІР дерев індексу не має, тож заради одного рядка читався б весь тиждень флоту. Ознака в

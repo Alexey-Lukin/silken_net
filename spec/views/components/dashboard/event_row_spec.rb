@@ -35,6 +35,15 @@ RSpec.describe Dashboard::EventRow do
       expect(html).to include("text-status-danger-accent")
     end
 
+    # Червоне «Загроза» над тривогою, яку вже закрили, читалось як пожежа, що триває.
+    it "says a closed alert is closed, in a neutral tone" do
+      event.status = :resolved
+
+      expect(html).to include("Closed: Fire Detected in Carpathian-7")
+      expect(html).not_to include("Threat:")
+      expect(html).not_to include("text-status-danger-accent")
+    end
+
     # Новий вогонь живе в рядку старої тривоги: «місяць тому» казало б про вогонь, що горить зараз.
     it "counts from the event, not from the birth of the row" do
       event.assign_attributes(created_at: 40.days.ago, message_params: { crossed_at: 2.hours.ago.iso8601 })

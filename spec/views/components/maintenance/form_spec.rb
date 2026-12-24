@@ -104,13 +104,11 @@ RSpec.describe Maintenance::Form do
       expect(html).to include("Register Intervention Ritual")
     end
 
-    it "renders the target type select field" do
-      expect(html).to include('name="maintenance_record[maintainable_type]"')
-    end
-
-    it "renders Tree and Gateway as select options" do
-      expect(html).to include("Tree")
-      expect(html).to include("Gateway")
+    # Номер рядка бази не друкує жоден екран лісника — ціль називають номером пристрою.
+    it "names the target by its DID and asks for no database id" do
+      expect(Nokogiri::HTML5.fragment(html).at_css("input[name='maintenance_record[maintainable_identifier]']")["value"])
+        .to eq(record.maintainable.did)
+      expect(html).not_to include("maintenance_record[maintainable_id]")
     end
 
     it "renders the action_type select field" do

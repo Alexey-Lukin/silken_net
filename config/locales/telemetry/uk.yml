@@ -12,11 +12,10 @@ uk:
       stress: Стрес
       vm_error: Збій ПЗ
     live_stream:
-      awaiting: Очікування Starlink Uplink... CoAP:5683 слухає...
-      carrier_label: 'Канал: Direct-to-Cell'
       header_eyebrow: Вихідний нейроканал
       header_title: Глобальний потік телеметрії
       idle_since: Останній запис від %{gateway}
+      nobody_heard: За останній тиждень не почуто жодного дерева
     live_title: Жива телеметрія // Пульс
     table:
       gateway: Королева / Шлюз

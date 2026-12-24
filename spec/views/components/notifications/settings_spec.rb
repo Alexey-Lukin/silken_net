@@ -18,6 +18,11 @@ RSpec.describe Notifications::Settings do
     )
   end
 
+  # Організація — чиї тривоги бачить глядач; її адресата судять власні приклади.
+  def render_component(organization: Organization.new(billing_email: "office@lis.example"), **options)
+    super
+  end
+
   let(:user) { account }
   # [UI.10] Транспорт — факт про ПЛАТФОРМУ, тож він приходить кwargʼом (дім —
   # `Notifications::DeliveryChannels`). Тут його оголошено живим для всіх
@@ -135,6 +140,20 @@ RSpec.describe Notifications::Settings do
       expect(partial).to include(
         %(<span class="text-tiny text-gaia-text-subtle font-mono">🔔 Push</span><span class="text-mini text-gaia-text-subtle uppercase">Not configured</span>)
       )
+    end
+  end
+
+  # Лист іде організації, тож стан рядка судить її адресу, а не власну адресу людини.
+  describe "whose address the email row speaks about" do
+    it "calls mail not configured without an organization, whatever the person's own address" do
+      row = Nokogiri::HTML5.fragment(render_component(user: user, organization: nil, available_channels: [ :email ]))
+                           .at_xpath(".//div[span[contains(text(), 'Email')]]")
+
+      expect(row.text).to include("Not configured")
+    end
+
+    it "explains no recipients while the platform has no transport" do
+      expect(render_component(user: user)).not_to include("Only a critical alert is emailed")
     end
   end
 

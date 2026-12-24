@@ -17,7 +17,6 @@ lv:
       access:
         command_execution: Komandu izpilde
         full: Pilna
-        limited: Ierobežota
         organization: Mājas organizācija
       activity:
         last_sync: Pēdējā sinhronizācija

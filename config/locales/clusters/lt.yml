@@ -12,8 +12,12 @@ lt:
       trees: Medžiai
     show:
       alerts:
+        empty: Aktyvių įspėjimų nėra.
         heading: Aktyvios grėsmės
-        nominal: Nėra aktyvių grėsmių. Sektorius normalus.
+        view_all: Visi sektoriaus įspėjimai →
+      doors:
+        actuators: Aktuatoriai ir avarinis stabdymas →
+        trees: Sektoriaus medžiai →
       gateways:
         coordinates: Koordinatės
         empty: Nėra įdiegtų šliuzų
@@ -31,8 +35,6 @@ lt:
         view_on_map: Žiūrėti žemėlapyje →
       header:
         eyebrow: Klasterio matrica
-        nominal: Normalus
-        threat_detected: Aptikta grėsmė
       vitals:
         active_trees: Aktyvūs medžiai
         env_config: Aplinkos konfigūracija
@@ -43,3 +45,7 @@ lt:
         seismic_sensitivity: Seisminis jautrumas
         timezone: Laiko juosta
     show_title: 'Sektorius: %{name}'
+    status:
+      no_critical_threats: Kritinių grėsmių nėra
+      no_signal: Signalo nėra
+      threat_detected: Aptikta grėsmė

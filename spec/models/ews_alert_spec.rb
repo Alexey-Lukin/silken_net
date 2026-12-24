@@ -597,6 +597,23 @@ RSpec.describe EwsAlert, type: :model do
       expect(coords).to eq([ 50.0, 30.0 ])
     end
 
+    # Королеву тривога називає `uid`, а стоїть вона за кілометри від центру ділянки.
+    describe "an alert about a Queen" do
+      let(:cluster) { create(:cluster, geojson_polygon: { "type" => "Polygon", "coordinates" => [ [ [ 31.0, 49.0 ], [ 32.0, 49.0 ], [ 32.0, 50.0 ], [ 31.0, 50.0 ] ] ] }) }
+      let(:queen) { create(:gateway, cluster: cluster, latitude: 49.1, longitude: 31.1) }
+      let(:alert) { create(:ews_alert, cluster: cluster, tree: nil, alert_type: :queen_offline, message_params: { "uid" => queen.uid }) }
+
+      it "points at the Queen, not at the middle of the sector" do
+        expect(alert.coordinates).to eq([ queen.latitude, queen.longitude ])
+      end
+
+      it "falls back to the middle of the sector while the Queen has no position" do
+        queen.update!(latitude: nil, longitude: nil)
+
+        expect(alert.coordinates).to eq([ 49.5, 31.5 ])
+      end
+    end
+
     # 🔴 [ARCH.82] Доти тут стояло `[0.0, 0.0]` «щоб не ламати Leaflet.js» — і
     # три піни цементували це як контракт. Нульова точка не є відсутністю: (0,0)
     # — Гвінейська затока. Ціна не косметична: координати віддає `AlertBlueprint`,

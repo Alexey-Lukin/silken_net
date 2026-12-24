@@ -17,7 +17,6 @@ lt:
       access:
         command_execution: Komandų vykdymas
         full: Pilna
-        limited: Ribota
         organization: Namų organizacija
       activity:
         last_sync: Paskutinė sinchronizacija

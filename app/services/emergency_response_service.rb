@@ -352,7 +352,7 @@ class EmergencyResponseService
     dedup = { actuator_id: actuator.id }
     dedup = { **dedup, ews_alert_id: alert.id, occurred_at: alert.occurred_at.utc.iso8601 } if per_event
     record_undeliverable(alert, key, dedup: dedup,
-                                     params: { name: actuator.name, endpoint: actuator.endpoint, **measurements })
+                                     params: { uid: actuator.gateway.uid, name: actuator.name, endpoint: actuator.endpoint, **measurements })
   end
 
   # [ARCH.75] Не-дія цілого КРОКУ протоколу. Дедуп ключується на `device_type`, бо

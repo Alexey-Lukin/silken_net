@@ -5,6 +5,7 @@ en:
       maintenance: "🔧 %{action}: by %{user}"
       system_pulse: "● System pulse detected"
       threat: "⚠ Threat: %{type} in %{cluster}"
+      threat_closed: "✓ Closed: %{type} in %{cluster}"
       unknown_cluster: Unknown
     home:
       feed:

@@ -91,14 +91,9 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
-  # Імʼя автора для екранів власника заліза. Свого без імені впізнають за адресою, а чужий (super_admin, що
-  # перемкнувся) і стертий за GDPR дістають `nil`: `full_name` віддав би клієнтові чужу пошту (скіл `backend` #27).
-  def technician_name
-    return if user.nil?
-    return user.full_name if user.organization_id == maintainable&.cluster&.organization_id
-
-    [ user.first_name, user.last_name ].compact_blank.join(" ").presence
-  end
+  # Імена автора й редакторів запису — для екранів власника заліза (`User#name_for`).
+  def name_of(person) = person&.name_for(maintainable&.cluster&.organization_id)
+  def technician_name = name_of(user)
 
   # Рік, набраний двома цифрами, приходить як 0026, а журнал друкує той самий «24.12.26». Межа стала:
   # валідації біжать на кожне збереження, і ковзна зробила б старі записи незасвідчуваними.
@@ -533,7 +528,7 @@ after_commit :broadcast_maintenance_signal, on: %i[create update]
 private
 
 # СИГНАЛ, а не рядок: стрічка дашборда — похідний міжсутнісний рейтинг, тож
-# `prepend` дав би неправильне ДІЄСЛОВО (кап-3 на тип і зріз-8 не шануються), а
+# `prepend` дав би неправильне ДІЄСЛОВО (стелі запитів і спільний зріз не шануються), а
 # заміна контейнера тягла б locale-залежний payload у стрім, спільний для всіх
 # глядачів організації (`04_04 §8.1б`).
 #

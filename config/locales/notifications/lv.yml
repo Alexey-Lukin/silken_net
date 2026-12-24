@@ -6,9 +6,11 @@ lv:
         configured: Konfigurēts
         email: "📧 E-pasts"
         heading: Aktīvie kanāli
+        mail_address: 'Organizācijas adrese: %{address}'
+        mail_rule: Pa e-pastu nosūta tikai kritisku brīdinājumu — uz organizācijas adresi, ko uztur administrators. Pārējie redzami tikai šajā vietnē. Uz jūsu personīgo adresi pienāk vienīgi paroles atiestatīšana.
         not_configured: Nav konfigurēts
         push: "🔔 Push"
         unavailable: Kanāls nav pieejams
       heading: "🔔 Neirālais tīkls — Paziņojumu kanāli"
-      subtitle: Konfigurēt paziņojumu kanālus — kur piegādāt brīdinājumus un notikumus.
+      subtitle: Kā platforma ziņo par brīdinājumiem un kam.
     settings_title: Paziņojumu kanāli

@@ -46,9 +46,8 @@ module Api
         # [UI.3] `includes(:user)` — сторінка друкує автора КОЖНОЇ з двадцяти
         # команд (`cmd.user`), тож без прелоаду це двадцять запитів;
         # виміряно 2026-08-19: чотири команди давали пʼять `SELECT users`.
-        # `.to_a` — бо компонент читає колекцію ДВІЧІ (`.first` для картки, потім
-        # `.each` для історії), і на relation це два однакових SELECT'и.
-        @commands = @actuator.commands.includes(:user).order(created_at: :desc, id: :desc).limit(20).to_a
+        @commands, commands_total =
+          shown_and_total(@actuator.commands.includes(:user).order(created_at: :desc, id: :desc), 20)
 
         respond_to do |format|
           # [SEC.36 2026-09-06] `history` доти віддавав СИРІ моделі — усі 17 колонок
@@ -79,13 +78,14 @@ module Api
                   error_message: cmd.error_message,
                   expires_at: cmd.expires_at
                 }
-              end
+              end,
+              history_total: commands_total
             }
           end
           format.html do
             render_dashboard(
               title: I18n.t("actuators.show_title", device_type: @actuator.device_type_label.upcase),
-              component: Actuators::Show.new(actuator: @actuator, commands: @commands)
+              component: Actuators::Show.new(actuator: @actuator, commands: @commands, commands_total: commands_total)
             )
           end
         end

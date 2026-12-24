@@ -11,6 +11,7 @@ lv:
         locale: E-pasta valoda
         locale_unset: Noklusējuma
         logo: Organizācijas logotips
+        logo_lost: Izvēlētais fails nav saglabāts. Izvēlieties failu vēlreiz.
         org_name: Organizācijas nosaukums
       heading: "🧠 Smadzeņu karte — Organizācijas iestatījumi"
       metadata:

@@ -60,6 +60,7 @@ uk:
         supply_sub: Шина MCU, калібрування VREFINT
         supply_voltage: Напруга живлення
       headings:
+        active_alerts: Активні тривоги
         biometrics: Жива телеметрія вузла
         deployment_matrix: Матриця розгортання
         hardware_vault: Апаратне сховище безпеки

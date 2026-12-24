@@ -1068,6 +1068,82 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Номера рядка бази лісникові не друкує жоден екран, а сусіднє число мовчки ставило роботу сусідньому дереву —
+    # і «Демонтаж» знімав би з флоту не те. Чужий номер мусить дати дослівно ту саму відповідь, що й неіснуючий.
+    describe "ціль названо номером пристрою" do
+      def submit(identifier, method: :post, path: "/maintenance_records")
+        public_send(method, path, headers: html_headers, params: {
+          submission_key: "the form with #{identifier}",
+          maintenance_record: {
+            maintainable_identifier: identifier, action_type: "inspection", performed_at: "2026-05-23T10:00",
+            notes: "Bark intact, sensor head reseated on the north side."
+          }
+        })
+        Nokogiri::HTML5(response.body)
+      end
+
+      def target_field(page) = page.at_css("input[name='maintenance_record[maintainable_identifier]']")
+
+      it "кладе запис на дерево з цим DID і на шлюз із цим UID, хоч як номер набрано" do
+        gateway = create(:gateway, cluster: own_cluster)
+
+        targets = Prosopite.pause do
+          [ " #{own_tree.did.downcase} ", gateway.uid ].map do |identifier|
+            submit(identifier)
+            MaintenanceRecord.last.maintainable
+          end
+        end
+
+        expect(targets).to eq([ own_tree, gateway ])
+      end
+
+      it "не відрізняє чужого номера від неіснуючого, а набраного не губить" do
+        absent, foreign = Prosopite.pause do
+          [ "SNET-0BADF00D", other_tree.did ].map do |did|
+            page = submit(did)
+            expect(response).to have_http_status(:unprocessable_content)
+
+            field = target_field(page)
+            expect(field["value"]).to eq(did)
+            expect(page.at_css("##{field['aria-describedby']}").text).to include("no such number")
+            # Лише те, чим подання й мусять різнитись: набраний номер і ключ форми.
+            field["value"] = page.at_css("input[name=submission_key]")["value"] = "N"
+            page.at_css("main").to_html
+          end
+        end
+
+        expect(foreign).to eq(absent)
+        expect(MaintenanceRecord.count).to eq(1)
+      end
+
+      it "переставляє запис на названий правкою пристрій, а одрук лишає його де був" do
+        second = create(:tree, cluster: own_cluster)
+        path = "/maintenance_records/#{record.id}"
+
+        page = Prosopite.pause { submit("SNET-0BADF00D", method: :patch, path: path) }
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(target_field(page)["value"]).to eq("SNET-0BADF00D")
+        expect(record.reload.maintainable).to eq(own_tree)
+
+        Prosopite.pause { submit(second.did, method: :patch, path: path) }
+        expect(record.reload.maintainable).to eq(second)
+      end
+
+      it "форма називає дерево з посилання й запису, а чужого не називає" do
+        named = Prosopite.pause do
+          [ "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{own_tree.id}",
+            "/maintenance_records/#{record.id}/edit",
+            "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{other_tree.id}" ].map do |path|
+            get path, headers: html_headers
+            target_field(Nokogiri::HTML5(response.body))["value"]
+          end
+        end
+
+        expect(named).to eq([ own_tree.did, own_tree.did, nil ])
+        expect(response.body).not_to include(other_tree.did)
+      end
+    end
+
     it "renders photos pagination page" do
       get "/maintenance_records/#{record.id}/photos", headers: html_headers
       expect(response).to have_http_status(:ok)
@@ -1110,6 +1186,37 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(MaintenanceRecord.last.photos.blobs.pluck(:filename)).to eq([ "field.jpg" ])
     end
 
+    # Поле файлу браузер назад не заповнює, тож форма верталась уже без кадрів і мовчала: виправлений огляд
+    # лягав без доказу, який людина щойно прикріпила.
+    describe "форма, відхилена разом із фото" do
+      def evidence_after(method, path, photos)
+        public_send(method, path, headers: html_headers, params: { maintenance_record: {
+          maintainable_identifier: own_tree.did, action_type: "inspection", performed_at: "2026-05-23T10:00",
+          notes: "short", photos: photos
+        } })
+        expect(response).to have_http_status(:unprocessable_content)
+        Nokogiri::HTML5(response.body).at_css("#photo_upload_section").text
+      end
+
+      def frames(count)
+        Array.new(count) { |i| Rack::Test::UploadedFile.new(StringIO.new("frame #{i}"), "image/jpeg", original_filename: "#{i}.jpg") }
+      end
+
+      # Порожній рядок браузер шле завжди (приховане поле `multiple`), і фото він не є.
+      it "каже, скільки їх треба обрати знову, — і в новому записі, і в правці" do
+        lost = Prosopite.pause do
+          [ evidence_after(:post, "/maintenance_records", [ "", *frames(2) ]),
+            evidence_after(:patch, "/maintenance_records/#{record.id}", [ "", *frames(1) ]) ]
+        end
+
+        expect(lost).to match([ include("Chosen photos not saved: 2"), include("Chosen photos not saved: 1") ])
+      end
+
+      it "без фото не каже нічого" do
+        expect(evidence_after(:post, "/maintenance_records", [ "" ])).not_to include("not saved")
+      end
+    end
+
     # [E.20] Round-trip лінка з SOP-панелі тривоги. Компонентна спека доводить, що
     # `Alerts::Show` будує ЦЕЙ query — вона рендерить повз маршрутизатор і повз
     # контролер, тож не бачить, чи параметри взагалі доїжджають у форму. Пін
@@ -1126,7 +1233,7 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("value=\"#{alert.id}\"")
-      expect(response.body).to include("value=\"#{own_tree.id}\"")
+      expect(response.body).to include("value=\"#{own_tree.did}\"")
     end
 
     it "re-renders the form with visible reasons when create fails" do
@@ -1576,6 +1683,17 @@ end
 
         get "/maintenance_records/#{record.id}", headers: auditor_headers, as: :json
         expect(response.parsed_body["edited_by"].map { |u| u["full_name"] }).to eq([ admin.full_name ])
+      end
+
+      it "never prints the address of a nameless editor from another organization" do
+        outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
+        record.update_columns(edited_by_ids: [ outsider.id ])
+
+        get "/maintenance_records/#{record.id}", headers: auditor_headers.merge("Accept" => "text/html")
+        label = I18n.t("maintenance.show.metadata.edited_by")
+
+        expect(Nokogiri::HTML5(response.body).at_xpath("//span[starts-with(., '#{label}')]/following-sibling::span").text).to eq("Unknown")
+        expect(response.body).not_to include(outsider.email_address)
       end
 
       it "tells the editor why the attest button is gone, and warns before the edit" do

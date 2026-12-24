@@ -8,10 +8,12 @@ uk:
         health_score: Індекс здоров'я
         health_score_sub: Індекс
         sectors: Сектори
+        sectors_heard: чути %{heard} з %{total}
         sectors_sub: Кластери
         threat_active: АКТИВНА
-        threat_clear: ЧИСТО
         threat_level: Рівень загрози
+        threat_no_signal: СИГНАЛУ НЕМАЄ
+        threat_none_critical: КРИТИЧНИХ НЕМАЄ
       organization: 'Організація:'
       subtitle: 'Зведена звітність для клієнтів: екологічні аудити.'
       title: "📊 Архів — Центр звітів"

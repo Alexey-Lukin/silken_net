@@ -22,6 +22,7 @@ uk:
       cancel: Скасувати
       evidence:
         attach_photos: Прикріпити фото
+        chosen_lost: 'Вибраних фото не збережено: %{number}. Оберіть їх ще раз.'
         heading: Протокол доказів // Фото
         hint: Обов'язково для ремонту та монтажу. JPEG/PNG/WebP/HEIC · макс 20 МБ · макс 10 фото · разом до 100 МБ за раз, решту — наступною правкою
       ews_association: Прив'язка до EWS-тривоги (необов'язково)
@@ -47,10 +48,7 @@ uk:
       submit:
         create: Зберегти в матрицю
         update: Оновити запис
-      target_id: ID цілі
-      target_type: Тип цілі
-      type_gateway: Шлюз
-      type_tree: Дерево
+      target: Дерево або шлюз — DID чи UID
     index:
       filter:
         by_aria: Фільтрувати за %{type}

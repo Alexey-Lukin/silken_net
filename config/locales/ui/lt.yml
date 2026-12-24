@@ -5,9 +5,11 @@ lt:
       actions:
         acting_organization_switched: Perjungtas organizacijos kontekstas
         actuator_bulk_cancelled: Komandų eilė atšaukta
+        attestation_key_registered: Queen atestavimo raktas užregistruotas
         factory_flash: Gamyklinis programavimas
         firmware_deploy_ordered: Mikroprograminės įrangos diegimo užsakymas
         firmware_uploaded: Mikroprograminė įranga įkelta
+        hardware_key_recovered: Aparatūros raktas atkurtas
         hardware_key_rotated: Aparatūros raktas rotuotas
         maintenance_photo_purged: Įrodymo nuotrauka ištrinta
         organization_settings_changed: Organizacijos nustatymai pakeisti
@@ -15,6 +17,7 @@ lt:
         system_parameter_changed: Sistemos parametras pakeistas
         tree_family_changed: Medžių rūšies konstantos pakeistos
         tree_family_created: Pridėta nauja medžių rūšis
+        user_anonymized: Naudotojo paskyra ištrinta
         user_role_changed: Naudotojo vaidmuo pakeistas
       transitions:
         actuator_command: Komanda → %{state}
@@ -32,8 +35,11 @@ lt:
       confirm_remove: Pašalinti šią nuotrauką iš įrodymų įrašo?
       remove_photo: 'Pašalinti nuotrauką: %{filename}'
       view_photo: 'Peržiūrėti nuotrauką: %{filename}'
+    position:
+      not_set: dar nėra
     relative_time:
       ago: prieš %{time}
+    shown: rodoma %{shown} iš %{total}
     skeleton:
       loading: Kraunama…
     status:

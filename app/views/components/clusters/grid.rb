@@ -3,16 +3,18 @@
 
 module Clusters
   class Grid < ApplicationComponent
-    def initialize(clusters:, pagy:)
+    # @param heard_ids [Array<Integer>] кого з них чути зараз (`Cluster.heard`) — один запит на сторінку, не EXISTS на картку
+    def initialize(clusters:, pagy:, heard_ids:)
       @clusters = clusters
       @pagy = pagy
+      @heard_ids = heard_ids
     end
 
     def view_template
       if @clusters.any?
         div(class: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6") do
           @clusters.each do |cluster|
-            render Clusters::Item.new(cluster: cluster)
+            render Clusters::Item.new(cluster: cluster, heard: @heard_ids.include?(cluster.id))
           end
         end
 
