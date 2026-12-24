@@ -111,6 +111,57 @@ RSpec.describe "Maintenance record — site time zone [SEC.37]", type: :request 
     expect(record.reload.performed_at).to eq(Time.utc(2026, 5, 20, 3, 0, 0))
   end
 
+  # Межа-день — доба ДІЛЯНКИ запису, як і час, що сторінка друкує: доти дата ставала північчю UTC, тож
+  # `from=to=<день>` віддавав порожнечу, а будь-який діапазон мовчки губив останній день.
+  describe "a day-only journal filter" do
+    let(:kyiv_tree) do
+      create(:tree, cluster: create(:cluster, organization: organization, time_zone: "Europe/Kyiv"))
+    end
+
+    def visit_at(target, moment)
+      create(:maintenance_record, user: forester, maintainable: target, performed_at: moment).id
+    end
+
+    def ids_for(filter)
+      get "/maintenance_records", params: filter, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      response.parsed_body["data"].map { |r| r["id"] }
+    end
+
+    # Токіо +9, Київ улітку +3: ті самі 23 травня починаються й кінчаються в різні миті.
+    it "returns the whole day of each record's own site" do
+      inside = [ visit_at(tree, Time.utc(2026, 5, 22, 15, 30)), visit_at(tree, Time.utc(2026, 5, 23, 14, 30)),
+                 visit_at(kyiv_tree, Time.utc(2026, 5, 22, 21, 30)), visit_at(kyiv_tree, Time.utc(2026, 5, 23, 20, 30)) ]
+      visit_at(tree, Time.utc(2026, 5, 22, 14, 30))
+      visit_at(tree, Time.utc(2026, 5, 23, 15, 30))
+      visit_at(kyiv_tree, Time.utc(2026, 5, 22, 20, 30))
+      visit_at(kyiv_tree, Time.utc(2026, 5, 23, 21, 30))
+
+      expect(ids_for(from: "2026-05-23", to: "2026-05-23")).to match_array(inside)
+    end
+
+    it "covers gateways and combines with the other filters" do
+      gateway = create(:gateway, cluster: cluster)
+      visit = visit_at(gateway, Time.utc(2026, 5, 23, 14, 30))
+      visit_at(tree, Time.utc(2026, 5, 23, 14, 30))
+
+      expect(ids_for(to: "2026-05-23", maintainable_type: "Gateway", maintainable_id: gateway.id)).to eq([ visit ])
+    end
+
+    it "keeps a bound with a time exact" do
+      visit = visit_at(tree, Time.utc(2026, 5, 23, 10, 0))
+      visit_at(tree, Time.utc(2026, 5, 23, 10, 1))
+
+      expect(ids_for(to: "2026-05-23T10:00:00Z")).to eq([ visit ])
+    end
+
+    it "answers an organization without a site with an empty journal" do
+      Cluster.where(organization: organization).delete_all
+
+      expect(ids_for(to: "2026-05-23")).to be_empty
+    end
+  end
+
   describe "the new-record form" do
     let(:html_headers) { headers.merge("Accept" => "text/html") }
 

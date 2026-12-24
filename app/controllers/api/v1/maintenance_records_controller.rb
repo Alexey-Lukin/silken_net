@@ -42,13 +42,21 @@ module Api
         if params[:from].present?
           parsed_from = parse_iso8601_filter(params[:from])
           return render(json: { error: I18n.t("flash.maintenance.invalid_date", value: params[:from]) }, status: :bad_request) if parsed_from.nil?
-          @records = @records.where("performed_at >= ?", parsed_from)
+          @records = if day_only?(params[:from])
+            within_site_days(@records) { |zone| parsed_from.to_date.in_time_zone(zone).. }
+          else
+            @records.where("performed_at >= ?", parsed_from)
+          end
         end
 
         if params[:to].present?
           parsed_to = parse_iso8601_filter(params[:to])
           return render(json: { error: I18n.t("flash.maintenance.invalid_date", value: params[:to]) }, status: :bad_request) if parsed_to.nil?
-          @records = @records.where("performed_at <= ?", parsed_to)
+          @records = if day_only?(params[:to])
+            within_site_days(@records) { |zone| ...parsed_to.to_date.next_day.in_time_zone(zone) }
+          else
+            @records.where("performed_at <= ?", parsed_to)
+          end
         end
 
         @pagy, @records = pagy(@records, limit: 50)
@@ -373,11 +381,27 @@ module Api
       # НАД ЧУЖИМИ записами, тобто тихо віддавав би не ті рядки.
       #
       # ⚠️ Він же приймає дату-без-часу (`2026-05-23` → північ у зоні застосунку),
-      # чого `Time.iso8601` не вміє — тобто фільтр за днем працює лише в цій формі.
+      # чого `Time.iso8601` не вміє — тобто фільтр за днем працює лише в цій формі. Межею сама ця
+      # північ не стає: день читає `within_site_days`.
       def parse_iso8601_filter(raw)
         Time.zone.iso8601(raw.to_s)
       rescue ArgumentError
         nil
+      end
+
+      def day_only?(raw)
+        !Date._iso8601(raw.to_s).key?(:hour)
+      end
+
+      # День без часу — доба ДІЛЯНКИ запису, та сама зона, в якій сторінка друкує момент [SEC.37], тож
+      # у кожної зони організації межа своя. Блок дістає зону й віддає проміжок.
+      def within_site_days(records)
+        clusters = acting_organization!.clusters
+        by_zone = clusters.distinct.pluck(:time_zone).map do |zone|
+          records_on(clusters.where(time_zone: zone)).where(performed_at: yield(zone))
+        end
+
+        records.where(id: by_zone.reduce(MaintenanceRecord.none, :or).select(:id))
       end
 
       # [AUTHZ FIX]: Forester could edit/verify another forester's maintenance
@@ -410,13 +434,17 @@ module Api
 
       # Обмежуємо доступ до записів лише організацією поточного користувача
       def organization_scoped_records
-        org_cluster_ids = acting_organization!.clusters.select(:id)
+        records_on(acting_organization!.clusters)
+      end
+
+      def records_on(clusters)
+        cluster_ids = clusters.select(:id)
 
         MaintenanceRecord.where(
           "(maintainable_type = 'Tree' AND maintainable_id IN (?)) OR " \
           "(maintainable_type = 'Gateway' AND maintainable_id IN (?))",
-          Tree.where(cluster_id: org_cluster_ids).select(:id),
-          Gateway.where(cluster_id: org_cluster_ids).select(:id)
+          Tree.where(cluster_id: cluster_ids).select(:id),
+          Gateway.where(cluster_id: cluster_ids).select(:id)
         )
       end
 
