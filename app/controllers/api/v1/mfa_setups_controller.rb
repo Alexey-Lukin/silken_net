@@ -66,14 +66,16 @@ module Api
       # GET /account_security/mfa_recovery_codes
       #
       # [S6.21] Показ РІВНО РАЗ: `session.delete` читає і знімає маркер одним
-      # рухом, тож повторний GET (закладка, Back, чуже плече) редиректить на
-      # екран безпеки. Не flash (сесійний cookie — не місце секретам) і не
+      # рухом, тож повторний GET (закладка, чуже плече) редиректить на екран
+      # безпеки. «Назад» до сервера не йде — його тримають `no_store` (кеш
+      # браузера) і `turbo_temporary` на списку (знімок Turbo). Не flash (сесійний cookie — не місце секретам) і не
       # постійна секція show (набір у БД plaintext — постійний показ розширює
       # вікно плеча); повторний показ існує лише як ротація НОВОГО набору (POST).
       def recovery_codes
         return redirect_to account_security_path, status: :see_other unless current_user.mfa_enabled?
         return redirect_to account_security_path, status: :see_other unless session.delete(:mfa_codes_reveal)
 
+        no_store
         render_dashboard(
           title: t("account_security.recovery_codes.title"),
           component: AccountSecurity::RecoveryCodes.new(codes: current_user.parsed_recovery_codes)
@@ -113,7 +115,9 @@ module Api
 
       private
 
+      # `no_store`: на сторінці секрет другого фактора, а кеш браузера показав би його й після активації.
       def render_setup_page(error: nil, status: :ok)
+        no_store
         render_dashboard(
           title: t("account_security.mfa_setup.title"),
           component: AccountSecurity::MfaSetup.new(user: current_user, error: error),

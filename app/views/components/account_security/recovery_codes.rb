@@ -45,8 +45,9 @@ module AccountSecurity
       end
     end
 
+    # `turbo_temporary`: «Назад» малює сторінку зі знімка Turbo, сервера не питаючи, — тож у знімок коди потрапити не сміють.
     def render_codes
-      ul(class: "grid grid-cols-2 gap-3") do
+      ul(class: "grid grid-cols-2 gap-3", data: { turbo_temporary: true }) do
         @codes.each do |code|
           li(class: "p-3 border border-gaia-border bg-gaia-surface-sunken " \
                     "font-mono text-sm text-gaia-text-strong tracking-[0.2em] text-center") { code }

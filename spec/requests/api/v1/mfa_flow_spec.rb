@@ -26,6 +26,7 @@ RSpec.describe "MFA flow", type: :request do
 
       follow_redirect!
       expect(response.body).to include("otpauth://").or include("svg")
+      expect(response.headers["cache-control"]).to eq("no-store")
 
       user.reload
       expect(user.otp_secret).to be_present
@@ -243,8 +244,10 @@ RSpec.describe "MFA flow", type: :request do
       # Ліхтар на популяцію: пін «кожен код у тілі» вакуумний на порожньому наборі.
       expect(codes.size).to eq(10)
       codes.each { |code| expect(response.body).to include(code) }
+      # Кеш браузера копії не тримає; знімок Turbo стереже `recovery_codes_once_spec`.
+      expect(response.headers["cache-control"]).to eq("no-store")
 
-      # Показ РІВНО РАЗ: маркер знято першим рендером — закладка/Back мовчить.
+      # Показ РІВНО РАЗ: маркер знято першим рендером — повторний запит кодів не дає.
       get "/account_security/mfa_recovery_codes"
       expect(response).to redirect_to("/account_security")
     end
