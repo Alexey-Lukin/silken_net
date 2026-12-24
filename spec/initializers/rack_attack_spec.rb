@@ -27,6 +27,14 @@ RSpec.describe "Rack::Attack", type: :request do
     Prosopite.resume if defined?(Prosopite)
   end
 
+  def session_cookie = cookies.get_cookie(Rails.application.config.session_options[:key]).raw
+
+  def sign_in_from(address, user = create(:user, password: "password12345", organization: create(:organization)))
+    post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => address }
+    expect(response).to have_http_status(:redirect)
+    user
+  end
+
   # -----------------------------------------------------------------------
   # SAFELIST
   # -----------------------------------------------------------------------
@@ -111,15 +119,6 @@ RSpec.describe "Rack::Attack", type: :request do
     describe "for people who have signed in" do
       let(:office) { "203.0.113.20" }
 
-      def sign_in_from(address)
-        user = create(:user, password: "password12345", organization: create(:organization))
-        post "/login", params: { email: user.email_address, password: "password12345" }, headers: { "REMOTE_ADDR" => address }
-      end
-
-      def key_for(session)
-        Rack::Attack::Request.new("rack.session" => session, "rack.input" => StringIO.new).signed_in_key
-      end
-
       it "counts them apart from the address they share" do
         sign_in_from(office)
         301.times { get "/login", headers: { "REMOTE_ADDR" => office } }
@@ -133,7 +132,7 @@ RSpec.describe "Rack::Attack", type: :request do
       it "still has a ceiling for one session" do
         sign_in_from(office)
         rule = Rack::Attack.throttles["req/session"]
-        key = key_for(session.to_h)
+        key = Rack::Attack::Request.new("rack.session" => session, "rack.input" => StringIO.new).signed_in_key
         rule.limit.times { Rack::Attack.cache.count("req/session:#{key}", rule.period) }
 
         get "/login", headers: { "REMOTE_ADDR" => office }
@@ -141,10 +140,33 @@ RSpec.describe "Rack::Attack", type: :request do
         expect(response).to have_http_status(:too_many_requests)
       end
 
-      # Стара cookie несе той самий user_id, тож без солі нею можна було б вичерпати ліміт того, хто змінив пароль.
+      # Копія cookie живе в того, хто її вкрав, і після зміни пароля: спільний із власником лічильник давав би їй
+      # тримати його кабінет закритим.
       it "does not let a revoked cookie spend the owner's limit" do
-        expect(key_for({ "user_id" => 7, "ps" => "нова" })).not_to eq(key_for({ "user_id" => 7, "ps" => "стара" }))
-        expect(key_for({})).to be_nil
+        sign_in_from(office)
+        stolen = session_cookie
+        patch "/account_security/password", headers: { "REMOTE_ADDR" => office },
+          params: { current_password: "password12345", new_password: "new-password12345", new_password_confirmation: "new-password12345" }
+        expect(response).to have_http_status(:redirect)
+        own = session_cookie # банка cookie тут одна: відповідь злодієві затерла б у ній cookie власника
+
+        11.times { patch "/account_security/password", headers: { "REMOTE_ADDR" => "198.51.100.1", "HTTP_COOKIE" => stolen } }
+        expect(response).to have_http_status(:too_many_requests)
+        patch "/account_security/password", params: { current_password: "wrong" }, headers: { "REMOTE_ADDR" => office, "HTTP_COOKIE" => own }
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      # Копія чинної cookie ділить лічильник із власником, доки він не ввійде наново: тоді його кабінет знову його.
+      it "gives the owner a fresh limit with a fresh sign-in" do
+        user = sign_in_from(office)
+        11.times { patch "/account_security/password", headers: { "REMOTE_ADDR" => office } }
+        expect(response).to have_http_status(:too_many_requests)
+
+        reset!
+        sign_in_from(office, user)
+        patch "/account_security/password", headers: { "REMOTE_ADDR" => office }
+        expect(response).to have_http_status(:unprocessable_content)
       end
     end
 
@@ -197,13 +219,14 @@ RSpec.describe "Rack::Attack", type: :request do
     end
 
     it "counts a signed-in reader by session, not by the office address" do
-      env = { "PATH_INFO" => "/telemetry/live", "REMOTE_ADDR" => "5.6.7.9", "rack.input" => StringIO.new }
-      keys = [ 1, 2 ].map do |id|
-        Rack::Attack.throttles["telemetry/uid"].block.call(Rack::Attack::Request.new(env.merge("rack.session" => { "user_id" => id })))
-      end
+      sign_in_from("5.6.7.9")
+      (limit + 1).times { get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.9" } }
+      expect(response).to have_http_status(:too_many_requests)
 
-      expect(keys.uniq.size).to eq(2)
-      expect(keys).not_to include("5.6.7.9")
+      reset!
+      sign_in_from("5.6.7.9")
+      get "/telemetry/live", headers: { "REMOTE_ADDR" => "5.6.7.9" }
+      expect(response).to have_http_status(:ok)
     end
 
     it "buckets by X-Gateway-UID when present and falls back to the IP" do
