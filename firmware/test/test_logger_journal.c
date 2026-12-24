@@ -1648,9 +1648,11 @@ static int console_visit_fixture(void)
 
 /* ── тік власного циклу (logger_run.h): руки — підставна плата з WUT, псом і календарем ──────────
  * Сон кінчається на сітці автоперезавантаження (мить армінгу + k × період), а не через 25 с від
- * засинання: вимір триває, і саме так запізнюється тік на платі. Пса рахуємо найдовшим проміжком. */
+ * засинання: вимір триває, і саме так запізнюється тік на платі. Пса рахуємо найдовшим проміжком: сам
+ * він тут не кусає, тож голод понад його найдовше вікно і є скид. */
+#define DOG_MAX_S 36u   /* 4096 × 256 тактів LSI на нижньому краю паспорта, 29.5 кГц (DS13105 Table 64) */
 typedef struct {
-    uint32_t t, dog_at, dog_gap, armed_at, period, meas_s, dead_from, dead_to;
+    uint32_t t, dog_at, dog_gap, armed_at, period, meas_s, dead_from, dead_to, stop_at;
     int      arms, arm_fails, slept, slept_unarmed, waited, measured;
     char     log[32];
 } RunFx;
@@ -1662,7 +1664,13 @@ static void rx_dog(void *io)
     f->dog_at = f->t;
     rx_log(f, 'D');
 }
-static uint32_t rx_now(void *io) { RunFx *f = io; return (f->t >= f->dead_from && f->t < f->dead_to) ? 0u : f->t; }
+static uint32_t rx_hunger(const RunFx *f) { return f->t - f->dog_at > f->dog_gap ? f->t - f->dog_at : f->dog_gap; }
+static uint32_t rx_now(void *io)
+{
+    const RunFx *f = io;
+    if (f->stop_at && f->t >= f->stop_at) return f->stop_at;   /* такту немає: секунда та сама, не нуль */
+    return (f->t >= f->dead_from && f->t < f->dead_to) ? 0u : f->t;
+}
 static void rx_measure(void *io, LogCMeas *m)
 {
     RunFx *f = io;
@@ -1724,18 +1732,40 @@ TEST(test_run_never_sleeps_unarmed_and_keeps_measuring_awake)
     ASSERT_EQ(f.waited, 100);
     ASSERT_EQ(f.arms, 101);                                   /* вдалося — більше не чіпає */
     ASSERT_EQ(f.slept, 300);
-    ASSERT_TRUE(f.dog_gap <= 31u);
+    ASSERT_TRUE(rx_hunger(&f) <= 31u);
     dump(&j);
     ASSERT_TRUE(D.n >= 5);
+    for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
+}
+
+TEST(test_run_stopped_calendar_starves_the_dog)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u, .stop_at = T0, .arm_fails = 1000 };   /* кварц став до армінгу: WUT без такту теж */
+    LogRun r; LogRun_Init(&r);
+    for (int i = 0; i < 3; i++) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_TRUE(rx_hunger(&f) > DOG_MAX_S);
+}
+
+TEST(test_run_refused_arming_starves_the_dog_within_a_day_and_keeps_the_series)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .dog_at = T0, .meas_s = 1u, .arm_fails = 100000 };  /* календар іде, а таймер — ні */
+    LogRun r; LogRun_Init(&r);
+    while (rx_hunger(&f) <= DOG_MAX_S && f.t < T0 + 7u * 86400u) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_TRUE(f.t >= T0 + 86400u && f.t < T0 + 86400u + CAD_S);
+    dump(&j);
+    ASSERT_EQ(D.n, 48);                                       /* доба наяву — у Flash; 49-й вимір — половина в RAM */
     for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
 }
 
 TEST(test_run_unreadable_calendar_is_not_a_time)
 {
     LogJ j = run_journal();
-    RunFx f = { .t = T0, .meas_s = 1u, .dead_from = T0 + 2u * CAD_S - 60u, .dead_to = T0 + 2u * CAD_S + 60u };
+    RunFx f = { .t = T0, .meas_s = 1u, .dead_from = T0 + 2u * CAD_S, .dead_to = T0 + 2u * CAD_S + TICK };   /* один тік */
     LogRun r; LogRun_Init(&r);
     while (f.t < T0 + 6u * CAD_S + 100u) LogRun_Tick(&r, &j, &RX, &f);
+    ASSERT_TRUE(rx_hunger(&f) <= 31u);
     ASSERT_EQ(f.measured, 7);                                 /* мітка 2 — із запізненням, не загублена */
     LogJ_Record(&j, T0 + 7u * CAD_S, 1, 0);                   /* пара до сьомого виміру */
     dump(&j);
@@ -1751,7 +1781,7 @@ TEST(test_run_season_keeps_the_grid_and_feeds_the_dog)
     while (f.measured < 180 * 48) LogRun_Tick(&r, &j, &RX, &f);
     ASSERT_EQ(f.arms, 1);
     ASSERT_EQ(f.waited, 0);
-    ASSERT_TRUE(f.dog_gap <= 31u);
+    ASSERT_TRUE(rx_hunger(&f) <= 31u);
     dump(&j);
     ASSERT_EQ(D.n, 180 * 48);
     for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
@@ -1995,6 +2025,8 @@ int main(int argc, char **argv)
     RUN(test_cycle_season_on_ticks_keeps_the_journal_grid_without_a_gap_anchor);
     RUN(test_run_tick_order_measures_before_first_sleep_and_arms_once);
     RUN(test_run_never_sleeps_unarmed_and_keeps_measuring_awake);
+    RUN(test_run_stopped_calendar_starves_the_dog);
+    RUN(test_run_refused_arming_starves_the_dog_within_a_day_and_keeps_the_series);
     RUN(test_run_unreadable_calendar_is_not_a_time);
     RUN(test_run_season_keeps_the_grid_and_feeds_the_dog);
     RUN(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold);

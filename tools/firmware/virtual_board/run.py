@@ -35,6 +35,7 @@ BENCH = REPO / "firmware/scripts/bench"
 CYCLE, SELFTEST, LOGGER, GATED, QUARTZ, TORN = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse", "_torn"))
 UTC0 = 1_798_848_000.0          # 2027-01-02: годинник «ноутбука» біля віртуальної плати
 CADENCE_S = 1800                # LOGC_CADENCE_S: вимір що 30 хв
+SLEEP_MIN = 99                  # %: частка часу в Stop 2; наяву логер — вікно консолі, старт і частки секунди на тік
 TEMP_CENTI, POT = 2140, 27518   # що показують датчики моделі без сценарію; журнал пише кроком 0.5 °C
 TEMP_C = "21.5"
 PERIPH = "ADC|AES|DBGMCU|EXTI|FLASH|GPIO|I2C|IWDG|PWR|RCC|RNG|RTC|SYSCFG|TAMP|USART"
@@ -72,6 +73,7 @@ class Board:
         self.p = subprocess.Popen([str(exe), str(elf), "-i", *args], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.t, self.rx = 0.0, b""
+        self.sleeps = elf.stem in (CYCLE, QUARTZ)      # образ із власним циклом: поза вікном консолі мусить спати
         self.lost = self.halted = self.resets = self.violations = self.flash_ops = 0
 
     def cmd(self, line: str) -> bytes:
@@ -244,34 +246,42 @@ def scene_torn(d: Path, build: Path) -> list[str]:
 
 
 def scene_cuts(d: Path, build: Path) -> list[str]:
-    """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві."""
-    bad = []
+    """Обрив живлення на КОЖНІЙ операції Flash від відкриття сторінки: історія ціла, епох дві, журнал пише далі."""
+    bad, torn = [], set()
     split = bench("08_logger_readout")
-    for op in range(5):
-        for part in ("0.1", "0.6"):
-            b = Board(d / "vboard", build / f"{CYCLE}.elf", "--seed", str(op + 3))
-            if op:                               # op = 0 рве першу ж операцію чистого журналу
+    # Частка обірваного запису: 0.1 — dw ще стертий, 0.6 — ліг цілим, 0.3 — недописаний, і за одних насінь він читається
+    # помилкою ECC, а за інших — сміттям без неї
+    for op in range(8):                          # 0 стирання · 1 заголовок · 2 якір старту · 3 пара; з 4-ї — після візиту
+        for part, seed in (("0.1", op + 3), ("0.3", 1), ("0.3", 4), ("0.3", 8), ("0.6", op + 3)):
+            b = Board(d / "vboard", build / f"{CYCLE}.elf", "--seed", str(seed))
+            if op > 3:
                 b.run(2 * CADENCE_S + 120)
-            before = capture(b)[1] if op else []
-            b.cmd(f"cut {max(op - 1, 0)} {part}")
+            before = capture(b)[1] if op > 3 else []
+            b.cmd(f"cut {op - 4 if op > 3 else op} {part}")
             for _ in range(12):
                 b.run(CADENCE_S)
                 if b.lost:
                     break
-            here = f"операція {op}, частка {part}"
+            here = f"операція {op}, частка {part}, насіння {seed}"
             if not b.lost:
                 bad.append(f"{here}: обриву не сталось")
+            torn.add(b.flash_ops - 1)            # справжній номер обірваної операції, не той, що просили
             b.cmd("por 3")
+            at_cut = len(rows(capture(b)[1]))    # лічба — від обриву, не від візиту: до № 7 лягають ще дві пари
             b.run(4 * CADENCE_S + 300)
             rc, lines, said = capture(b)
             if rc:
                 bad.append(f"{here}: зчитування — код {rc}: {said.strip()[-160:]}")
             if gone := [x for x in map(tuple, rows(before)) if x not in set(map(tuple, rows(lines)))]:
                 bad.append(f"{here}: з історії зникло вимірів — {len(gone)}")
+            if (fresh := len(rows(lines)) - at_cut) < 4:                         # чотири каденси по обриві — дві пари
+                bad.append(f"{here}: нових вимірів {fresh} — після обриву журнал не пише")
             epochs = split.split_epochs(split.parse_capture("\n".join(lines))["dump"]["records"])
             if len(epochs) > 2:
                 bad.append(f"{here}: епох живлення {len(epochs)}, а втрата одна")
             bad += done(b)
+    if torn != set(range(8)):
+        bad.append(f"обірвано операції Flash № {sorted(torn)}, а не кожну від 0 до 7")
     return bad
 
 
@@ -319,11 +329,26 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
             bad.append(f"{where}: `capture` про відмову кварцу " + ("мовчить" if source == "2" else "каже даремно"))
         return b.t - (int(status[-1][1]) - r.CAL0)
 
+    def armed(b: Board) -> bool:
+        """RTC_CR.WUTE — чи армовано таймер пробудження: без нього логер не спить."""
+        return bool(int(b.cmd("r32 40002818").split()[-1], 16) & 0x400)
+
     # LSI на верхньому краї паспорта (DS13105 Table 64): календар від нього втік би за добу на 1.5 год
     b = Board(d / "vboard", elf, "--lsi", "34000")
     b.run(86400)
     if (late := visit(b, "доба на кварці", "1", 1, 48)) > 5:
         bad.append(f"доба на кварці: календар розійшовся з часом на {late:.0f} с")
+    bad += done(b)
+
+    # Скиди живому кварцу часу не коштують: мокрий порт чи зайвий RST інакше виводив би годинник за ±200 ppm зчитувача
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    for _ in range(300):
+        b.cmd("nrst")
+        b.run(0.15)                                              # HAL_RTC_Init — за ≈ 0.05 с від скиду
+    b.run(3700)
+    if (late := visit(b, "300 скидів поспіль", "1", 1, 4)) > 5:
+        bad.append(f"300 скидів поспіль: календар відстав на {late:.0f} с")
     bad += done(b)
 
     # Паспорт дає лише типові 2 с старту (DS13105 Table 60): повільнішому кварцу — увесь LSE_STARTUP_TIMEOUT
@@ -355,6 +380,10 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     b.cmd("w32 58000090 8118")
     b.run(0.01)
     b.cmd("w32 58000090 811c")
+    b.rx = b.cmd("send Q")                                       # і далі плати не чіпають: скидає її пес
+    b.run(45)
+    if b",2\n" not in b.rx:
+        bad.append("проба відмови (RUNBOOK 4.1): за 45 с після `Q` банера з `2` немає")
     visit(b, "кварц погашено через SWD", "2", 2, 28)
     bad += done(b)
 
@@ -369,6 +398,57 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
             bad.append(f"{stop}: скидів після відмови — {b.resets - 1}, а має вистачити одного укусу пса")
         visit(b, f"кварц став посеред доби {stop}", "2", 2, 48)
         bad += done(b)
+
+    # Кварц став до армінгу таймера: домен щойно скинуто, тож армінг іде й без такту (WUTWF = 1, RM0461 §30.6.4) —
+    # плата засинає, і скидає її пес
+    b = Board(d / "vboard", elf)
+    b.run(4)                                                     # кварц став на вікні консолі
+    b.cmd("lse 0")
+    b.run(20)                                                    # вікно вже скінчилось, а пес іще не кусав
+    if not armed(b):
+        bad.append("кварц став на вікні консолі першого старту: таймера не армовано — плата лишилась наяву")
+    b.run(7180)
+    if b.resets != 2:
+        bad.append(f"кварц став на вікні консолі першого старту: скидів — {b.resets - 1}, а не один")
+    visit(b, "кварц став на вікні консолі першого старту", "2", 1, 4)
+    bad += done(b)
+
+    # Те саме на візиті: таймер уже був армований, WUTE пережив скид, і без такту HAL його не переармує — сну немає.
+    # Календар стоїть — пес голодний: один укус, і плата спить уже на LSI
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    b.cmd("nrst")
+    b.run(3)
+    b.cmd("lse 0")
+    b.run(20)
+    if armed(b):
+        bad.append("кварц став на вікні консолі візиту: таймер переармовано без такту, а WUTWF чекає на такт (RM0461 §30.3.9)")
+    b.run(7180)
+    if b.resets != 3:
+        bad.append(f"кварц став на вікні консолі візиту: скидів після RST — {b.resets - 2}, а не один")
+    visit(b, "кварц став на вікні консолі візиту", "2", 2, 6)
+    bad += done(b)
+
+    # Кварц затнувся рівно на армінг — WUTE вже погашено, а WUTWF, якому треба ≈ 4 мс такту, ще в дорозі, — і ожив,
+    # доки пес чекає: ні скиду, ні нової епохи, і плата знову спить
+    b = Board(d / "vboard", elf)
+    b.run(3700)
+    b.cmd("nrst")
+    b.run(5)                                                     # вікно консолі
+    for _ in range(5000):
+        b.run(0.001)
+        if not armed(b):
+            break
+    else:
+        bad.append("кварц затнувся на армінг: за 10 с після RST таймера ніхто не переармовував")
+    b.cmd("lse 0")
+    b.run(10)
+    b.cmd("lse 32768")
+    b.run(7200)
+    if b.resets != 2:
+        bad.append(f"кварц затнувся на армінг: скидів після RST — {b.resets - 2}, а не жодного")
+    visit(b, "кварц затнувся на армінг", "1", 1, 6)
+    bad += done(b)
 
     # Просідання VDD: домен живий, кварц розгойдується наново. Чи стоїть доти LSERDY, довідник не каже — тож обидва.
     # Епох дві: BOR — теж «живлення», і зчитувач ділить на ньому з обережності; цілість календаря судить відставання
@@ -418,14 +498,11 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
 
 
 def scene_control(d: Path, build: Path) -> list[str]:
-    """Контроль самої моделі: зіпсований образ МУСИТЬ бути видно. Обробник WUT не гасить WUTF."""
-    elf = ElfImage(build / f"{CYCLE}.elf")
-    start, size = elf.sym["HAL_RTCEx_WakeUpTimerIRQHandler"]
-    at = elf.offset(start & ~1)
-    hits = [i for i in range(at, at + size, 2) if struct.unpack_from("<H", elf.raw, i)[0] & 0xFFC0 == 0x65C0]
-    if len(hits) != 1:                           # str rX, [rY, #0x5c] — запис у RTC_SCR
-        return [f"у HAL_RTCEx_WakeUpTimerIRQHandler записів у SCR — {len(hits)}, а чекали один: онови контроль"]
-    struct.pack_into("<H", elf.raw, hits[0], 0xBF00)
+    """Контроль самих сцен: зіпсований образ МУСИТЬ бути видно — WUTF, якого не гасять, і сон, що не глибокий."""
+    bad = []
+    elf = ElfImage(build / f"{CYCLE}.elf")       # str rX, [rY, #0x5c] — запис у RTC_SCR
+    if not spoil(elf, "HAL_RTCEx_WakeUpTimerIRQHandler", (0xFFC0,), (0x65C0,)):
+        return ["у HAL_RTCEx_WakeUpTimerIRQHandler запис у SCR не один: онови контроль"]
     with tempfile.NamedTemporaryFile(suffix=".elf") as f:
         f.write(elf.raw)
         f.flush()
@@ -433,7 +510,30 @@ def scene_control(d: Path, build: Path) -> list[str]:
         b.run(120)
         resets = b.resets
         b.close()
-    return [] if resets > 1 else ["плата з невгашеним WUTF живе без укусу пса — модель осліпла"]
+    if resets <= 1:
+        bad.append("плата з невгашеним WUTF живе без укусу пса — модель осліпла")
+
+    elf = ElfImage(build / f"{CYCLE}.elf")       # orr.w rX, rY, #4 — SLEEPDEEP у SCB_SCR
+    if not spoil(elf, "HAL_PWREx_EnterSTOP2Mode", (0xFFF0, 0xF0FF), (0xF040, 0x0004)):
+        return [*bad, "у HAL_PWREx_EnterSTOP2Mode SLEEPDEEP ставлять не раз: онови контроль"]
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / f"{CYCLE}.elf").write_bytes(elf.raw)
+        if not any(x.startswith("сон:") for x in scene_day(d, Path(t))):
+            bad.append("плата, що за добу жодного разу не лягла в Stop 2, пройшла сцену day")
+    return bad
+
+
+def spoil(elf: ElfImage, func: str, mask: tuple[int, ...], want: tuple[int, ...]) -> bool:
+    """Забити nop-ами єдине місце функції, де півслова під маскою дають want; не єдине — False."""
+    start, size = elf.sym[func]
+    at = elf.offset(start & ~1)
+    n = len(mask)
+    hits = [i for i in range(at, at + size - 2 * n + 2, 2)
+            if all(h & m == w for h, m, w in zip(struct.unpack_from(f"<{n}H", elf.raw, i), mask, want, strict=True))]
+    if len(hits) != 1:
+        return False
+    struct.pack_into(f"<{n}H", elf.raw, hits[0], *[0xBF00] * n)
+    return True
 
 
 def judge_rows(rc: int, lines: list[str], said: str, want: int) -> list[str]:
@@ -451,15 +551,19 @@ def judge_rows(rc: int, lines: list[str], said: str, want: int) -> list[str]:
 
 
 def done(b: Board) -> list[str]:
-    """Спільний вирок кожної сцени: плата жива, довідника не порушено."""
+    """Спільний вирок кожної сцени: плата жива, довідника не порушено, а логер із власним циклом спав."""
     halted, violations = b.halted, b.violations
     log = b.close()
     if halted:
         return ["плата зупинилась: " + log.strip()[-300:]]
-    if not violations:
-        return []
-    kinds = sorted(set(re.findall(r"ПОРУШЕННЯ: (.*)", log)))
-    return [f"порушень довідника — {violations}: " + " · ".join(kinds[:4])]
+    bad = []
+    if violations:
+        kinds = sorted(set(re.findall(r"ПОРУШЕННЯ: (.*)", log)))
+        bad.append(f"порушень довідника — {violations}: " + " · ".join(kinds[:4]))
+    share = float(re.findall(r"Stop2=\d+ \(([\d.]+)%", log)[-1])
+    if b.sleeps and b.t > 600 and share < SLEEP_MIN:       # коротший прогін — саме вікно консолі
+        bad.append(f"сон: у Stop 2 — {share:.1f} % із {b.t:.0f} с, а має бути ≥ {SLEEP_MIN}")
+    return bad
 
 
 SCENES = {n[6:]: f for n, f in list(globals().items()) if n.startswith("scene_")}
