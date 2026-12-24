@@ -91,12 +91,17 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
   end
 
   # [INF.17] Кінця потоку UDP не має, тож без `-T` socat лишає по процесу на кожну пару адреса:порт, яку будь-коли бачив.
-  # Нижня межа — розмова самої Королеви: коротший строк обривав би відповідь, на яку вона ще чекає.
-  it "frees the relay's process once a conversation is over, and not before the Queen gives up on it" do
-    idle   = REPO_ROOT.join("terraform/compute.tf").read[/^ExecStart=.*socat -T (\d+) UDP4-LISTEN:/, 1]
+  # Строк стоїть між двома межами. Знизу — розмова самої Королеви: коротший обривав би відповідь, на яку вона ще чекає.
+  # Згори — процеси юніта: systemd дає йому 15 % від threads-max, на 2 ГБ анкера ≈ 2300, і на цій межі виходить сам слухач,
+  # а одна чужа адреса під hashlimit набирає сплеск + темп × строк.
+  it "frees the relay's process after the Queen's conversation and before one address can exhaust the unit" do
+    script = REPO_ROOT.join("terraform/compute.tf").read
+    idle   = script[/^ExecStart=.*socat -T (\d+) UDP4-LISTEN:/, 1].to_i
     budget = REPO_ROOT.join("firmware/queen/sim7070_coap.h").read[/#define COAP_CONV_BUDGET_MS\s+(\d+)u/, 1]
+    rate, burst = script.match(/--hashlimit-upto (\d+)\/sec --hashlimit-burst (\d+) --hashlimit-mode srcip/).captures.map(&:to_i)
 
-    expect(idle.to_i).to be > Integer(budget) / 1000
+    expect(idle).to be > Integer(budget) / 1000
+    expect(burst + rate * idle).to be < 2300
   end
 
   # [INF.17] На кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові: журнал без стелі заповнює диск.
