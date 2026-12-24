@@ -28,6 +28,7 @@ en:
       emergency_response_unrecorded: 'Emergency command for actuator ‘%{name}’ (%{endpoint}) was RECEIVED by the gateway — its echo confirmed it — but the platform could not record the delivery: the actuator record or the command itself fails validation. The command has been removed from the queue; until the record is fixed, every next command for this actuator will meet the same fate.'
       entropy_pre_stress: "🎲 PRE-STRESS SIGNAL: Z-distribution entropy of cluster %{cluster_name} dropped to %{entropy_score} (threshold: %{threshold}). Analysis of %{sample_count} measurements over the last 24 hours points to homogenisation of tree responses — forest stress may be starting."
       fire_detected: "🔥 CATASTROPHE: Temperature %{temperature_c}°C (threshold: %{fire_limit}). Fire risk!"
+      fire_recurred: "🔥 CATASTROPHE AGAIN: Temperature %{temperature_c}°C (threshold: %{fire_limit}) — the threshold was crossed anew at %{crossed_at}, while the previous alert of this node is still open. Fire risk!"
       firmware_fault: "⚙️ FIRMWARE FAULT: mruby VM error / device unprovisioned — re-flash/OTA required. DID: %{did}"
       firmware_reverted: "⏮️ FIRMWARE REVERTED: node on embedded baseline, OTA version %{burned_version} burned — re-issue only with a version above it. DID: %{did}"
       fraud_telemetry_detected: "⚠️ DCI DIVERGENCE: device and server Lorenz state disagreed for %{target_date}. A signal to investigate, not a fraud verdict."

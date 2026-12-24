@@ -28,6 +28,7 @@ lt:
       emergency_response_unrecorded: 'Avarinę komandą pavarai „%{name}“ (%{endpoint}) vartai GAVO — tai patvirtino aidas, — tačiau platforma negalėjo užfiksuoti pristatymo: pavaros arba pačios komandos įrašas nepraeina patikros. Komanda pašalinta iš eilės; kol įrašas nepataisytas, tas pats ištiks kiekvieną kitą šios pavaros komandą.'
       entropy_pre_stress: "🎲 PRIEŠSTRESINIS SIGNALAS: klasterio %{cluster_name} Z pasiskirstymo entropija nukrito iki %{entropy_score} (slenkstis: %{threshold}). %{sample_count} matavimų analizė per pastarąsias 24 valandas rodo medžių atsakų homogenizaciją — galima miško streso pradžia."
       fire_detected: "🔥 KATASTROFA: Temperatūra %{temperature_c}°C (slenkstis: %{fire_limit}). Gaisro rizika!"
+      fire_recurred: "🔥 VĖL KATASTROFA: Temperatūra %{temperature_c}°C (slenkstis: %{fire_limit}) — slenkstis vėl peržengtas %{crossed_at}, o ankstesnis šio mazgo įspėjimas dar neuždarytas. Gaisro rizika!"
       firmware_fault: "⚙️ PROGRAMINĖS ĮRANGOS GEDIMAS: mruby VM klaida / įrenginys neaprūpintas — reikalingas re-flash/OTA. DID: %{did}"
       firmware_reverted: "⏮️ PROGRAMINĖ ĮRANGA ATSTATYTA: mazgas ant embedded bazės, OTA versija %{burned_version} sudeginta — pakartotinis išleidimas tik su aukštesne versija. DID: %{did}"
       fraud_telemetry_detected: "⚠️ DCI NEATITIKIMAS: įrenginio ir serverio Lorenzo būsena nesutapo už %{target_date}. Tai signalas patikrinti, o ne sukčiavimo verdiktas."

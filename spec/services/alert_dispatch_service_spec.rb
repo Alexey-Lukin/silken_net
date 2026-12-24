@@ -511,6 +511,67 @@ end
     end
   end
 
+  # 🔴 Дедуп міряє СТАН, а пожежа — подія: тривога, яку взяли й не закрили місяць тому, ковтала новий вогонь на тому ж
+  # дереві — ні листа, ні сирени. Рядки справжні: перетин читає попередній кадр із БД.
+  describe "a new fire on a tree whose old fire alert is still open" do
+    let!(:old_fire) do
+      create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: 30.days.ago, notification_pending: false)
+    end
+
+    before { restore_broadcasts!(:alert_notify) } # після `let!`: стара тривога власного сповіщення тут не ставить
+
+    def frame(celsius, at: Time.current) = create(:telemetry_log, tree: tree, temperature_c: celsius, created_at: at)
+
+    it "repeats the protocol and the notification, and the open alert now tells about the new crossing" do
+      frame(20, at: 1.hour.ago)
+
+      expect { described_class.analyze_and_trigger!(frame(78)) }.not_to change(EwsAlert, :count)
+
+      expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
+      expect(AlertNotificationWorker).to have_received(:perform_async).with(old_fire.id).once
+      expect(old_fire.reload).to have_attributes(status: "active", message_key: "fire_recurred")
+      I18n.with_locale(:en) { expect(old_fire.message).to include("78", Time.current.utc.to_date.iso8601) }
+    end
+
+    it "treats continuous burning as the same fire" do
+      frame(78, at: 1.hour.ago)
+
+      described_class.analyze_and_trigger!(frame(80))
+
+      expect(EmergencyResponseService).not_to have_received(:call)
+      expect(old_fire.reload.message_key).to eq("fire_detected")
+    end
+
+    # Кадр без вимірюваної температури (сентинел, паніка) вогню не гасить: суддя — останній ВИМІРЯНИЙ.
+    it "looks past a frame that did not measure the temperature" do
+      frame(78, at: 2.hours.ago)
+      frame(nil, at: 1.hour.ago)
+
+      described_class.analyze_and_trigger!(frame(80))
+
+      expect(EmergencyResponseService).not_to have_received(:call)
+    end
+
+    it "calls again when nothing was measured recently — silence is not proof of the same fire" do
+      frame(78, at: 5.days.ago)
+
+      described_class.analyze_and_trigger!(frame(80))
+
+      expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
+    end
+
+    # Протокол важить більше за лист: відмова Redis сирени не забирає, а мітка лишає лист свіпові.
+    it "issues the protocol even when Redis refuses the notification, and leaves the letter to the sweep" do
+      frame(20, at: 1.hour.ago)
+      allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError, "redis down")
+
+      expect { described_class.analyze_and_trigger!(frame(78)) }.to raise_error(RedisClient::CannotConnectError)
+
+      expect(EmergencyResponseService).to have_received(:call).with(old_fire).once
+      expect(old_fire.reload.notification_pending).to be(true)
+    end
+  end
+
   # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій
   # виносив виняток повз аварійну відповідь, а наступний кадр — уже дубль: сирену й клапан не замовляв ніхто,
   # доки тривогу не закриє людина. Лист дожене `AlertNotificationSweepWorker`, відповіді не доганяв ніхто.

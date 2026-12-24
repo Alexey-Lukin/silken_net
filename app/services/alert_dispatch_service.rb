@@ -100,7 +100,8 @@ class AlertDispatchService
         cluster: cluster, tree: tree,
         alert_type: :fire_detected,
         message_key: "fire_detected",
-        message_params: { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit }
+        message_params: { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit },
+        on_duplicate: -> { repeat_fire_alarm!(telemetry_log, fire_limit) }
       )
       return
     end
@@ -177,7 +178,9 @@ class AlertDispatchService
   # `message_key` + `message_params` замість готового рядка: алерт народжується
   # у воркері, де локалі глядача не існує, тож фраза мусить збиратись у момент
   # показу (дім механізму — `EwsAlert#message`, ключі — `alerts.messages.*`).
-  private_class_method def self.create_and_dispatch_alert!(cluster:, tree:, alert_type:, message_key:, message_params: {})
+  # `on_duplicate` — що зробити, коли активна тривога цього типу вже стоїть, а тиша минула.
+  private_class_method def self.create_and_dispatch_alert!(cluster:, tree:, alert_type:, message_key:, message_params: {},
+                                                           on_duplicate: nil)
     # --- ⚡ [ОПТИМІЗАЦІЯ]: SILENCE FILTER ---
     # Rails.cache замість SQL .exists?, щоб не "вбити" Postgres на кожній тривозі.
     # ⚠️ Прод-стор тут Solid Cache (PostgreSQL), НЕ Redis — заголовок казав інакше.
@@ -250,6 +253,7 @@ class AlertDispatchService
     Rails.cache.write(silence_key, true, expires_in: 5.minutes)
     if alert.nil?
       Rails.logger.info "🔕 [EWS DEDUP] #{alert_type} | #{tree.did}: активний алерт цього типу вже є — дубль не створюємо, тишу поновлено."
+      on_duplicate&.call
       return
     end
 
@@ -263,5 +267,25 @@ class AlertDispatchService
     # у чергу ПІСЛЯ commit транзакції. Явний виклик тут був:
     # 1) Дублюючим (подвійний enqueue)
     # 2) Небезпечним при виклику з TelemetryUnpackerService#commit_telemetry (всередині transaction)
+  end
+
+  # 🔴 Пожежа — подія, а не стан: липнева тривога, яку взяли й не закрили, ковтала серпневий вогонь на тому ж дереві —
+  # ні листа, ні сирени, ні сліду вище за info. Другого рядка бути не може (один активний на вузол), а закрити старий —
+  # справа людини, тож рядок каже про НОВИЙ перетин, а протокол і сповіщення йдуть удруге. Безперервне горіння — дубль.
+  # ⚠️ Ціна: капсула, що коливається довкола порога, кличе на кожному перетині — рівно як і без відкритої тривоги.
+  private_class_method def self.repeat_fire_alarm!(telemetry_log, fire_limit)
+    return unless telemetry_log.temperature_crossed_since_previous_frame?(fire_limit)
+
+    tree = telemetry_log.tree
+    tree.ews_alerts.status_active.alert_type_fire_detected.find_each do |alert|
+      # Мітка — ДО протоколу: якщо Redis відмовить нижче, лист дожене `AlertNotificationSweepWorker`.
+      alert.update!(message_key: "fire_recurred", notification_pending: true,
+                    message_params: { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
+                                      crossed_at: telemetry_log.created_at.utc.iso8601 })
+      Rails.logger.warn "🔥 [EWS ALERT] fire_detected | #{tree.did}: новий перетин порога при незакритій тривозі " \
+                        "##{alert.id} — протокол і сповіщення йдуть удруге."
+      EmergencyResponseService.call(alert)
+      alert.dispatch_notifications!
+    end
   end
 end

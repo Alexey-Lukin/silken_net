@@ -181,6 +181,14 @@ class TelemetryLog < ApplicationRecord
     previous != reset_cause
   end
 
+  # Гарячий кадр на дереві з відкритою пожежною тривогою: той самий вогонь чи новий ПЕРЕТИН порога? Судить попередній
+  # кадр із ВИМІРЯНОЮ температурою; немає його у вікні — теж перетин: помилка в цей бік коштує зайвого листа, в інший — тиші.
+  def temperature_crossed_since_previous_frame?(limit)
+    previous = TelemetryLog.where(tree_id: tree_id, created_at: (created_at - PREVIOUS_FRAME_WINDOW)...created_at)
+                           .where.not(temperature_c: nil).order(created_at: :desc).pick(:temperature_c)
+    previous.nil? || previous < limit
+  end
+
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
   # SELF-HEALING INTELLIGENCE (Recovery Protocols)
   # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
