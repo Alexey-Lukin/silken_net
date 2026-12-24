@@ -45,6 +45,22 @@ RSpec.describe Auditable do
       expect(attrs["auditable_id"]).to eq(org.id)
     end
 
+    # Черга `low` остання в строгому порядку, тож рядок лягає в журнал коли завгодно після дії — а хеш
+    # запечатує мітку назавжди.
+    it "stamps the row with the moment of the action, not of the queue drain" do
+      org = create(:organization)
+      human = create(:user, organization: org)
+      acted_at = Time.utc(2026, 12, 24, 10, 0, 0, 123_456)
+
+      travel_to(acted_at, with_usec: true) do
+        host.record_audit_trail!(action: "probe", organization_id: org.id, auditable: nil, user_id: human.id)
+      end
+      travel_to(acted_at + 2.days) { AuditLogWorker.drain }
+
+      expect(AuditLog.where(action: "probe").sole.created_at).to eq(acted_at)
+      expect(AuditLog.verify_chain_integrity(org.id)).to eq(valid: true, verified_count: 1)
+    end
+
     it "skips with a WARN when no actor is resolvable (chain requires a user)" do
       oracle.sessions.destroy_all
       oracle.destroy!
@@ -85,6 +101,18 @@ RSpec.describe Auditable do
       host.record_audit_trail!(action: "probe", organization_id: 7, auditable: nil, user_id: human.id)
 
       expect(AuditLogWorker.jobs.last["args"].first["metadata"]).to be_empty
+    end
+
+    # Синхронний рядок цього хука не проходить, тож мітку ставить сам — і вона мусить лягти ДО хешу.
+    it "несе мітку й на рядку, записаному синхронно" do
+      org = create(:organization)
+      Current.acting_organization_id = org.id
+      Current.home_organization_id = org.id + 1
+
+      log = AuditLog.create!(action: "probe", organization: org, user: human, metadata: { note: "x" })
+
+      expect(log.reload.metadata).to eq("note" => "x", "acting_organization_id" => org.id)
+      expect(AuditLog.verify_chain_integrity(org.id)[:valid]).to be(true)
     end
 
     # Sidekiq `Current` не виставляє: відсутність мітки має читатись як «системна

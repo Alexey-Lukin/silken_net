@@ -224,6 +224,7 @@ POST /api/v1/auth/m2m_token
 | 404 Not Found | `error` | `"Tree не знайдено в матриці лісу."` |
 | 400 Bad Request | `error` | `"Відсутній обов'язковий параметр: provisioning"` |
 | 409 Conflict | `error` | `"Пристрій з UID ... вже зареєстрований в системі."` |
+| 409 Conflict (контекст, §3.1) | `error` + `code: "context_changed"` | `"Цю сторінку відкрито для іншої організації, а зараз ви працюєте в «...»."` |
 | 422 Unprocessable | `errors` | `["Name can't be blank", ...]` |
 | 422 Unprocessable (CSRF) | `error` + `code: "csrf_token"` | `"Ця сторінка застаріла. Оновіть її й повторіть дію."` |
 | 429 Too Many Requests | `error` | `"Забагато спроб входу. Спробуйте через хвилину."` |
@@ -323,8 +324,8 @@ POST /api/v1/auth/m2m_token
 |---|---|---|
 | `subscriber` | Читач (роль за замовчуванням) | Читання даних своєї організації — рядки 🔑 Auth у §4 |
 | `forester` | Лісник | + Provisioning, Actuators, Maintenance Records, Oracle Visions. Метод `forest_commander?` (User) охоплює `forester` + `admin` + `super_admin` |
-| `admin` | Адміністратор організації | + Firmwares, TreeFamilies (лише читання; зміни — `super_admin`), Settings, AuditLogs, SystemHealth, Users |
-| `super_admin` | Суперадміністратор | + Organizations (реєстр усіх організацій) + перемикання acting-організації + системний аудит-ланцюг. **Дані бачить рівно тієї організації, в контексті якої працює** — як і всі. |
+| `admin` | Адміністратор організації | + Firmwares (каталог, інвентар, розгортання у власному лісі; завантаження — `super_admin`), TreeFamilies (лише читання; зміни — `super_admin`), Settings, AuditLogs, SystemHealth, Users |
+| `super_admin` | Суперадміністратор | + Organizations (реєстр усіх організацій) + перемикання acting-організації + системний аудит-ланцюг + зміни спільних довідників (породи дерев, каталог прошивок). **Дані бачить рівно тієї організації, в контексті якої працює** — як і всі. |
 
 Формула «`admin` ∪ `super_admin`» має ОДИН дім — `User#admin_or_above?`. Її читають три
 споживачі: `authorize_admin!` (`BaseController`), приватні предикати `ApplicationPolicy`
@@ -383,6 +384,7 @@ Pundit, тобто або skip-list на всю асоціативну част�
 | Передача в Pundit | `pundit_user` → `UserContext` (пара «користувач + організація»); `ApplicationPolicy` розпаковує й тримає `user` справжнім `User` |
 | Гард відсутньої організації | `acting_organization!` кидає в ТОЧЦІ ЧИТАННЯ → 422 `code: "no_organization"` (JSON) або Phlex-сторінка (HTML) |
 | Перемикання | `POST /organizations/:id/switch` — super_admin-only, сесійний запит (Bearer → 403) |
+| Форма, що діє на ВСЮ організацію | Несе `organization_id` своєї сторінки; `verify_page_organization!` на розбіжність із контекстом → 409 `code: "context_changed"`, без поля (Bearer) пропускає |
 
 🔴 **Чому контекст несе ЛИШЕ організацію, а `user` лишається справжнім `User`.** Природна
 форма обгортки — `delegate_missing_to :user` — виміряна як **шкідлива** і відкинута до коду:
@@ -401,6 +403,11 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 Це заразом прибрало три різні поведінки одного сімейства сторінок, що були до Ф2:
 422 з HTML · 200 з фальшивим порожнім станом · 500 з JSON-блобом у браузері (§2.2).
 
+**Форма, що діє на всю організацію, несе її id.** Контекст живе в cookie, спільному для всіх
+вкладок, тож сторінка, відкрита до перемикання, показує одну організацію, а запит із неї йде в
+іншу. Форми з кластером чи записом рятує їхній власний id (чужий → 404); розгортання прошивки
+(незворотне) і налаштування такого id не мали, тому шлють `organization_id` явно.
+
 🔴 **Периметр самого контракту — тобто РЕСУРСИ, до яких він не застосовний** (виміряно
 перебором 2026-08-13, [ARCH.83](00_07_Action_Plan_Tracker) — усі виклики
 `acting_organization!` у дереві; ⚠️ живий лічильник бери грепом, не звідси: присуд того ж
@@ -410,7 +417,9 @@ webhook'и, обидва auth-шляхи, `m2m_auth`, платформені) �
 `tree_families`. **Читач такого ресурсу
 `acting_organization!` кликати НЕ повинен** — зразок форми: `tree_families#index`
 (`pagy(TreeFamily.alphabetical)`), так само `system_health`, обидва під
-`authorize_admin!`.
+`authorize_admin!`. **Писач спільного довідника — лише `super_admin`**, бо `admin` є роллю однієї
+організації, а радіус тут глобальний (підстава — скіл `backend` #84):
+породи дерев і завантаження прошивки. Розгортання прошивки — дія у власному лісі, воно лишається адмінові.
 
 ⚖️ **ПРИСУД founder'а 2026-08-13: третього, «першокласного» платформеного стану НЕ
 заводимо** — ні явного токена, ні перемикання В платформу. Причина виміряна: обидві
@@ -474,8 +483,8 @@ super_admin **з** організацією далі дістає 200 (інак�
 **Перемикання — привілейована дія**, тож лишає слід **синхронно й до мутації сесії**
 (`AuditLog.create!`, не `record_async!`: черга дала б лише порядок виклику), у журналі
 тієї організації, **куди** входять. Дії, виконані з перемкнутого контексту, несуть
-мітку `acting_organization_id` у `metadata` (⊕ `actor_home_organization_id` знято 2026-11-04, ⚖️ SEC.36 — id чужого тенанта) — її ставить
-`Auditable` за `Current.switched_context?` ([`04_01 §5`](04_01_Data_Models_and_Entities)).
+мітку `acting_organization_id` у `metadata` (⊕ `actor_home_organization_id` знято 2026-11-04, ⚖️ SEC.36 — id чужого тенанта) — її ставлять
+`Auditable` (слід через чергу) і сам `AuditLog` (синхронний рядок) за `Current.switched_context?` ([`04_01 §5`](04_01_Data_Models_and_Entities)).
 
 ⚠️ **Що acting-org НЕ закриває — і чого епоха тут свідомо НЕ робить.** Підписане ім'я
 Turbo-стріму детерміноване й без TTL, а ActionCable підписку не ре-авторизує, тож
@@ -568,8 +577,8 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |
 | 50 | GET | `/firmwares` | `firmwares#index` | 👑 Admin | Список версій прошивки |
-| 51 | GET | `/firmwares/new` | `firmwares#new` | 👑 Admin | Форма завантаження прошивки |
-| 52 | POST | `/firmwares` | `firmwares#create` | 👑 Admin | Завантажити нову прошивку |
+| 51 | GET | `/firmwares/new` | `firmwares#new` | 👑👑 SuperAdmin | Форма завантаження прошивки |
+| 52 | POST | `/firmwares` | `firmwares#create` | 👑👑 SuperAdmin | Завантажити нову прошивку |
 | 53 | GET | `/firmwares/inventory` | `firmwares#inventory` | 👑 Admin | Статистика версій на пристроях |
 | 54 | POST | `/firmwares/:id/deploy` | `firmwares#deploy` | 👑 Admin | Запустити OTA-оновлення |
 | **⚠️ Тривоги та Обслуговування** | | | | | |
@@ -597,7 +606,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 77 | GET | `/reports` | `reports#index` | 🔑 Auth | Зведена аналітика організації |
 | **🧠 Налаштування** | | | | | |
 | 80 | GET | `/settings` | `settings#show` | 👑 Admin | Налаштування організації |
-| 81 | PATCH | `/settings` | `settings#update` | 👑 Admin | Оновити налаштування |
+| 81 | PATCH | `/settings` | `settings#update` | 👑 Admin | Оновити налаштування. Форма несе `organization_id` своєї сторінки: інший контекст → `409` (§3.1) |
 | **👁️ Аудит** | | | | | |
 | 82 | GET | `/audit_logs` | `audit_logs#index` | 👑 Admin | Журнал дій (AuditLog). Query: `?user_id=`, `?action_type=`, `?limit=` (1..100, default 50). ⚠️ HTML-гілка мусить **проводити активні фільтри у в'ю** (`filters:`): інакше пагінація губить їх на сторінці 2, тихо повертаючи повний журнал, а відфільтрована видача візуально невідрізнима від повної — порожній результат читається як «журнал порожній» ([UI.7]). Те саме вʼяже кожен список із фільтрами — `/alerts` і `/maintenance_records`; форма одна, [`04_04`](04_04_Phlex_UI_and_Tailwind) «Пагінація (Pagy)». Вхід із UI — «View logs» у [`Users::Index`](04_04_Phlex_UI_and_Tailwind); аудиторії збігаються (обидві сторони `admin_or_above?`), тож роле-гейт на лінку не потрібен. |
 | 83 | GET | `/audit_logs/:id` | `audit_logs#show` | 👑 Admin | Деталі події аудиту |
@@ -1006,6 +1015,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 |---|---|---|
 | `cluster_id` | Integer | ID кластера (якщо відсутній — оновлення для всього лісу = усі кластери організації). **MUST належати організації caller-а** — інакше `404 Not Found` (запобігає cross-tenant OTA-розгортанню). |
 | `target_type` | String | `"Tree"` або `"Gateway"` **тільки** (allow-list `DEPLOY_TARGET_TYPES`). Інші значення → `400 Bad Request` з `flash.firmwares.invalid_target_type`. Суперечність із `firmware.target_hardware_type` → `400` з `flash.firmwares.target_type_mismatch` (human-error guard). |
+| `organization_id` | Integer | Організація сторінки, з якої наказано (шле кнопка `/firmwares`). Розійшлась із контекстом запиту → `409` `code: "context_changed"` (§3.1); без поля — контекст запиту |
 | `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта |
 
 **Success Response `202 Accepted`:**
@@ -1016,17 +1026,20 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
   "target": "Кластер #7",
   "canary_percentage": 10,
   "dispatched_gateways": 3,
-  "skipped_clusters": []
+  "skipped_clusters": [],
+  "skipped_gateways": [{ "uid": "SNET-Q-0000000B", "cluster_id": 7, "reason": "faulty" }]
 }
 ```
 
-HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери й причину кожного (`flash.firmwares.skip_reasons.*`): не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+`skipped_gateways` — шлюзи кластерів, що отримали наказ, непридатні на мить самого наказу (`reason`: `maintenance` · `faulty` · `updating` · `no_address` — ще не виходив у мережу). Версію для кластера вже спалено, тож саме її вони не дістануть ніколи — потрібен новий запис прошивки, а кладе його лише `super_admin` (§5.8). Решта канарки сюди не входить: її лишено свідомо (`canary_percentage`).
 
-**Rejected Response `422 Unprocessable Content`** — жодного шлюзу не відправлено: усі цільові кластери відсіяні anti-rollback guard'ом (`reason: "rollback"` — версія ≤ high-water, слот спалений при попередньому dispatch: «фікс завжди НОВИЙ запис»), не мають eligible-шлюзів (`reason: "no_gateways"` — hiwater такому кластеру НЕ палиться) та/або не пройшли гард ери [FW.66 S4] (`reason: "wire_era_mismatch"` — ера контракту ≠ ера Королев когорти з їхнього останнього пульсу; `"no_era_pulse"` — Королева когорти ще не надіслала свіжого пульсу; hiwater не палиться). Текст `error` — за першою причиною в порядку `oversized_firmware` → `rollback` → ери (`flash.firmwares.deployment_era_mismatch`) → `deployment_no_targets`; повний перелік — `skipped_clusters`:
+HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери з причиною кожного (`flash.firmwares.skip_reasons.*`) і Королев, що лишились без наказу: у кожному переліку не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+
+**Rejected Response `422 Unprocessable Content`** — жодного шлюзу не відправлено: прошивка не для кожного Солдата кластера (`reason: "not_for_every_soldier"` — тип не `Tree`, не названий, або контракт однієї породи: іншого OTA-шляху, ніж бродкаст Солдатам, немає), або всі цільові кластери відсіяні anti-rollback guard'ом (`reason: "rollback"` — версія ≤ high-water, слот спалений при попередньому dispatch: «фікс завжди НОВИЙ запис»), не мають eligible-шлюзів (`reason: "no_gateways"` — hiwater такому кластеру НЕ палиться) та/або не пройшли гард ери [FW.66 S4] (`reason: "wire_era_mismatch"` — ера контракту ≠ ера Королев когорти з їхнього останнього пульсу; `"no_era_pulse"` — Королева когорти ще не надіслала свіжого пульсу; hiwater не палиться). Текст `error` — за першою причиною в порядку `not_for_every_soldier` → `oversized_firmware` → `rollback` → ери (`flash.firmwares.deployment_era_mismatch`) → `deployment_no_targets`; повний перелік — `skipped_clusters`:
 
 ```json
 {
-  "error": "OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Створіть новий запис прошивки.",
+  "error": "OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Потрібен новий запис прошивки — його завантажує адміністратор платформи.",
   "skipped_clusters": [{ "id": 7, "name": "Sector 7", "reason": "rollback" }]
 }
 ```
@@ -1035,17 +1048,19 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 
 ### 5.8 POST `/firmwares` — Завантаження Нової Прошивки
 
-**Доступ:** Роль `admin`.  
+**Доступ:** Роль `super_admin` — каталог спільний для всіх організацій (§3.1).  
 **Content-Type:** `multipart/form-data`
 
 | Параметр | Тип | Опис |
 |---|---|---|
 | `firmware[version]` | String | Версія (напр. `"1.4.2"`) |
-| `firmware[binary_file]` | File | Бінарний файл прошивки (макс. 20 МБ) |
-| `firmware[target_hardware_type]` | String | `"Tree"` або `"Gateway"` (allow-list `BioContractFirmware::HARDWARE_TYPES`) — **єдине** поле цільового заліза, і саме його шле форма завантаження |
-| `firmware[tree_family_id]` | Integer | Прив'язка до породи (опційно) |
+| `firmware[binary_file]` | File | Бінарний файл прошивки. Межа — 256 КБ, половина `BioContractFirmware::MAX_BYTECODE_SIZE` (hex удвічі довший); більший → `422` ще до читання |
+| `firmware[target_hardware_type]` | String | `"Tree"` або `"Gateway"` (allow-list `BioContractFirmware::HARDWARE_TYPES`) — **єдине** поле цільового заліза. Розгорнути можна лише `"Tree"` (§5.7), і форма завантаження пропонує тільки його |
+| `firmware[tree_family_id]` | Integer | Прив'язка до породи (опційно). Такий контракт не розгортається: OTA адресує кластер, а не породу (§5.7) |
 | `firmware[wire_era]` | String | **Обовʼязковий** — `"ecb"` або `"ccm"` (`BioContractFirmware::WIRE_ERAS`): ера дроту, під яку зібрано байткод (точка входу контракту, [FW.66 S4]); дефолту немає, без нього — `422`. Форма завантаження шле його полем без попереднього вибору |
-| `firmware[bytecode_payload]` | String (HEX) | Альтернатива `binary_file`: hex-encoded bytecode. Розмір обмежено до `MAX_BYTECODE_PAYLOAD_HEX_SIZE = 2 × MAX_FIRMWARE_SIZE` (40 MB hex = 20 MB binary). |
+| `firmware[bytecode_payload]` | String (HEX) | Альтернатива `binary_file`: hex-encoded bytecode. Довжину судить модель: до `BioContractFirmware::MAX_BYTECODE_SIZE` (512 КБ hex = 256 КБ binary), інакше `422` з `errors` |
+
+⚠️ `201` ще не означає, що прошивку можна розгорнути. Запис без `target_hardware_type`, для `"Gateway"`, для однієї породи чи понад стелю збирання (§5.7) приймається, але `deploy` відхилить його завжди, а номер версії він займає назавжди: `version` унікальна на всю платформу, маршруту видалення немає. На `/firmwares` у такого рядка замість кнопки розгортання стоїть причина.
 
 **Success Response `201 Created`:**
 

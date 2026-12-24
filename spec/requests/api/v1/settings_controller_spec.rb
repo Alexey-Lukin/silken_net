@@ -154,6 +154,63 @@ RSpec.describe Api::V1::SettingsController, type: :request do
         .to be > response.body.index('id="flash_polite"')
     end
 
+    # 🔴 [SEC.25] Форма налаштувань id організації не несла: перемкнувшись у сусідній вкладці, super_admin
+    # зберігав адресу листів одного клану іншому, і рятувала лише унікальність назви.
+    it "refuses a form opened for the organization the operator has since left" do
+      beta = create(:organization)
+      sign_in_via_form(create(:user, :super_admin, organization: organization), password: "password12345")
+      get "/settings"
+      fields = Nokogiri::HTML5(response.body).at_css('form[action="/settings"]').css("input[name]:not([type=file])")
+                       .to_h { |field| [ field["name"], field["value"] ] }
+      post "/organizations/#{beta.id}/switch"
+
+      expect {
+        post "/settings", params: fields.merge("organization[name]" => "Інша назва")
+      }.not_to change { beta.reload.attributes }
+
+      expect(response).to have_http_status(:conflict)
+    end
+
+    # [ARCH.57] На `billing_email` ідуть листи про критичні тривоги, тож «хто й коли змінив» мусить бути видно.
+    # У рядку — лише НАЗВИ полів: адреса — персональне, а журнал не переписується.
+    describe "the trail in the organization's journal" do
+      it "says who changed which fields, never the values" do
+        patch "/settings",
+              headers: admin_headers,
+              params: { organization: { name: organization.name, billing_email: "new@example.org", locale: "" } },
+              as: :json
+
+        trail = AuditLog.sole
+        expect(trail).to have_attributes(action: "organization_settings_changed", user_id: admin_user.id,
+                                         organization_id: organization.id, auditable: organization)
+        expect(trail.metadata).to eq("fields" => [ "billing_email" ])
+      end
+
+      it "names the logo too" do
+        patch "/settings",
+              headers: admin_headers,
+              params: { organization: { logo: Rack::Test::UploadedFile.new(StringIO.new("fake"), "image/png", original_filename: "l.png") } }
+
+        expect(AuditLog.sole.metadata).to eq("fields" => [ "logo" ])
+      end
+
+      it "is not written when nothing changed or nothing was saved" do
+        patch "/settings", headers: admin_headers, params: { organization: { name: organization.name } }, as: :json
+        patch "/settings", headers: admin_headers, params: { organization: { name: "" } }, as: :json
+
+        expect(AuditLog.count).to eq(0)
+      end
+
+      it "stands or falls with the change itself" do
+        allow(AuditLog).to receive(:create!).and_raise(ActiveRecord::StatementInvalid, "journal is down")
+
+        patch "/settings", headers: admin_headers, params: { organization: { name: "Без сліду" } }, as: :json
+
+        expect(response).to have_http_status(:internal_server_error)
+        expect(organization.reload.name).not_to eq("Без сліду")
+      end
+    end
+
     it "updates AI sensitivity" do
       patch "/settings",
             headers: admin_headers,
@@ -222,6 +279,32 @@ RSpec.describe Api::V1::SettingsController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["organization"]["logo_filename"]).to eq("logo.png")
+    end
+  end
+
+  # [SEC.27] Форма пропонувала SVG, якого модель не приймає, і після відмови друкувала відхилений файл
+  # «поточним»: `logo.attached?` істинний і для вкладення, якого не збережено.
+  describe "PATCH /settings with a logo the model refuses" do
+    let(:svg) { Rack::Test::UploadedFile.new(StringIO.new("<svg/>"), "image/svg+xml", original_filename: "refused.svg") }
+
+    def refuse_svg
+      patch "/settings", params: { organization: { logo: svg } }, headers: admin_headers.merge("Accept" => "text/html")
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it "does not print the refused file as the current logo" do
+      refuse_svg
+
+      expect(response.body).not_to include("refused.svg")
+    end
+
+    it "keeps printing the logo that is actually stored" do
+      organization.logo.attach(io: StringIO.new("png"), filename: "stored.png", content_type: "image/png")
+
+      refuse_svg
+
+      expect(response.body).to include(I18n.t("settings.show.fields.current_logo", filename: "stored.png"))
+      expect(response.body).not_to include("refused.svg")
     end
   end
 

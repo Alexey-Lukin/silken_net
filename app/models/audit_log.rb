@@ -26,6 +26,11 @@ class AuditLog < ApplicationRecord
   # першому ж повторному `save` (валідація бачить уже шифротекст).
 
   # --- КОЛБЕКИ ---
+  # Замок ланцюга — ПЕРШИМ, ще до печатки: народжуючи ключ, вона пише рядок людини (`lock_chain!`).
+  before_create { self.class.lock_chain!(organization_id) }
+  # [SEC.25 Ф2] Мітку «виконавець прийшов ззовні» синхронний рядок ставить собі сам, ПЕРЕД хешем: шляхові
+  # через чергу її кладе `Auditable#with_acting_context`, бо у воркері `Current` порожній.
+  before_create :mark_acting_context
   # ⚖️ [SEC.18 форма B — crypto-shredding, founder 2026-11-04] ip/ua шифруються ключем
   # СУБʼЄКТА (актора `user_id` — це його запит і його адреса) ДО хешу: ланцюг хешує
   # ШИФРОТЕКСТ, тож знищення ключа (`Gdpr::AnonymizeUserService`) стирає дані, не
@@ -72,6 +77,17 @@ class AuditLog < ApplicationRecord
     AuditLogWorker.perform_async(attrs.deep_stringify_keys)
   end
 
+  # Замок одного ланцюга до кінця транзакції: хеш рядка спирається на попередній, тож писачі одного ланцюга йдуть по
+  # черзі, а різних — не чекають одне одного. Системний ланцюг (`nil`) має ключ 0.
+  # 🔴 Береться ПЕРШИМ, до змін у рядку організації чи людини: INSERT журналу просить обидва по зовнішніх ключах, і хто
+  # тримав би їх, чекаючи на замок, стояв би навхрест із тим, хто вже пише під ним, — Postgres обриває одного з двох.
+  def self.lock_chain!(organization_id)
+    Prosopite.pause if defined?(Prosopite) # повторюється на кожен рядок навмисно, як і в `compute_chain_hash`
+    connection.execute("SELECT pg_advisory_xact_lock(#{CHAIN_LOCK_NS}, #{organization_id.to_i})")
+  ensure
+    Prosopite.resume if defined?(Prosopite)
+  end
+
   # ---------------------------------------------------------------------------
   # Hot-Path: масовий запис через insert_all (один INSERT замість N)
   # Chain hashes обчислюються послідовно per organization перед вставкою.
@@ -85,20 +101,16 @@ class AuditLog < ApplicationRecord
     end
 
     transaction do
+      rows_by_org = rows.group_by { |r| r["organization_id"] }
+      rows_by_org.each_key { |org_id| lock_chain!(org_id) }
+
       # [SEC.18] Та сама печатка, що `before_create :seal_subject_pii`, і так само ДО
       # хешу — `insert_all` колбеків не кличе, тож без цього рядка bulk писав би ip/ua
       # відкритим текстом у ланцюг, який уже не переписати.
       users = User.where(id: rows.pluck("user_id").uniq).index_by(&:id)
       rows.each { |row| seal_pii!(row, users.fetch(row["user_id"])) }
 
-      rows_by_org = rows.group_by { |r| r["organization_id"] }
-
       rows_by_org.each do |org_id, org_rows|
-        # Advisory lock per organization — паралельні org'и не блокуються
-        connection.execute(
-          "SELECT pg_advisory_xact_lock(#{CHAIN_LOCK_NS}, #{org_id.to_i})"
-        )
-
         previous_hash = where(organization_id: org_id)
                           .order(id: :desc)
                           .pick(:chain_hash) || GENESIS_HASH
@@ -272,6 +284,14 @@ class AuditLog < ApplicationRecord
     nil
   end
 
+  # ⛔ [SEC.36] Лише на рядок ТІЄЇ організації, в контексті якої діють: під час перемикання запит ще
+  # тримає попередню, і її id ліг би в незмінний журнал нової.
+  def mark_acting_context
+    return unless Current.switched_context? && organization_id == Current.acting_organization_id
+
+    self.metadata = metadata.merge("acting_organization_id" => organization_id)
+  end
+
   def seal_subject_pii
     sealed = attributes.slice(*PII_COLUMNS)
     self.class.seal_pii!(sealed, user)
@@ -287,20 +307,13 @@ class AuditLog < ApplicationRecord
   end
 
   def compute_chain_hash
-    # Advisory lock per organization запобігає race condition
-    # при конкурентних записах (Sidekiq workers).
-    # Prosopite.pause: ці запити виконуються в before_create колбеку і є
-    # навмисно повторюваними (один раз на кожен новий запис у ланцюзі).
+    # Prosopite.pause: запит голови виконується в before_create колбеку і є
+    # навмисно повторюваним (один раз на кожен новий запис у ланцюзі).
     Prosopite.pause if defined?(Prosopite)
 
     # [ARCH.57] created_at входить у payload → фіксуємо ДО хешування, щоб значення
     # в хеші гарантовано збіглося зі збереженим (незалежно від порядку AR-колбеків).
     self.created_at ||= Time.current
-
-    # nil.to_i = 0 → глобальний (org-less) ланцюг має власний lock-ключ.
-    self.class.connection.execute(
-      "SELECT pg_advisory_xact_lock(#{CHAIN_LOCK_NS}, #{organization_id.to_i})"
-    )
 
     previous_hash = self.class
                       .where(organization_id: organization_id)

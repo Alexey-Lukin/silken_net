@@ -367,6 +367,42 @@ module Api
         switched || current_user.organization
       end
 
+      # [SEC.25] Форма, що діє на ВСЮ організацію, несе `organization_id` своєї сторінки. Контекст
+      # super_admin'а живе в cookie, спільному для вкладок: натиснуте під назвою одного клану поїхало б в
+      # інший, а інші форми від цього рятує власний id кластера чи запису (чужий → 404).
+      # Без поля звіряти нічого: Bearer-клієнт контексту перегляду не має.
+      def verify_page_organization!
+        page_organization = params[:organization_id].presence
+        return if page_organization.nil? || page_organization.to_s == acting_organization!.id.to_s
+
+        respond_to do |format|
+          format.json do
+            render json: { error: I18n.t("errors.api.context_changed", organization: acting_organization!.name),
+                           code: "context_changed" }, status: :conflict
+          end
+          format.html do
+            render_error_page(:context_changed_title, :context_changed, status: :conflict,
+                              organization: acting_organization!.name)
+          end
+        end
+      end
+
+      # [ARCH.57] Зберегти разом зі слідом «хто й що змінив» — однією транзакцією (скіл `backend` #41).
+      # У слід ідуть лише НАЗВИ полів: значення буває персональним, а рядок журналу не переписується.
+      # `organization: nil` — системний ланцюг, дім спільних довідників. Нічого не змінилось — сліду немає.
+      def save_with_trail(record, action:, organization:)
+        record.class.transaction do
+          AuditLog.lock_chain!(organization&.id) # до `save`: нова назва тримає рядок організації, якого просить решта писачів
+          saved = record.save
+          fields = record.saved_changes.keys.without("id", "created_at", "updated_at") + record.attachment_changes.keys
+          if saved && fields.any?
+            AuditLog.create!(user: current_user, organization: organization, action: action, auditable: record,
+                             ip_address: request.remote_ip, user_agent: request.user_agent, metadata: { fields: fields })
+          end
+          saved
+        end
+      end
+
       # JSON клієнти отримують 422 з машинно-читабельним кодом помилки.
       # HTML клієнти бачать стилізовану Phlex-сторінку всередині AuthLayout
       # (узгоджено з docs/04_04_Phlex_UI_and_Tailwind.md — UI лише через Phlex).
@@ -580,12 +616,12 @@ module Api
 
       # Один дім HTML-половини для рендерерів, що ведуть у дашборд-шаблон: глядач
       # автентифікований, тож навігація йому чесна й корисна.
-      def render_error_page(title_key, message_key, status:)
+      def render_error_page(title_key, message_key, status:, **interpolation)
         render_dashboard(
           title: I18n.t("errors.api.#{title_key}"),
           component: Errors::Page.new(
             heading: I18n.t("errors.api.#{title_key}"),
-            message: I18n.t("errors.api.#{message_key}"),
+            message: I18n.t("errors.api.#{message_key}", **interpolation),
             tone: :warning
           ),
           status: status

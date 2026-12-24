@@ -15,6 +15,13 @@ RSpec.describe Views::Shared::UI::ActionBadge do
       end
     end
 
+    it "has a label in every locale for every action it colours" do
+      missing = I18n.available_locales.product(described_class::LITERAL_STYLES.keys)
+                    .reject { |locale, action| I18n.exists?("#{described_class::ACTION_SCOPE}.#{action}", locale) }
+
+      expect(missing).to be_empty
+    end
+
     it "falls open to humanize on an unknown action" do
       expect(described_class.label("future_unknown_action")).to eq("Future unknown action")
     end

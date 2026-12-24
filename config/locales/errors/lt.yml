@@ -56,6 +56,8 @@ lt:
     api:
       bad_request: Užklausai trūksta to, ko reikia Citadelei. Grįžkite ir bandykite dar kartą.
       bad_request_title: Netaisyklinga užklausa
+      context_changed: Šis puslapis atvertas kitai organizacijai, o dabar dirbate „%{organization}“ kontekste. Nieko neatlikta — patikrinkite kontekstą ir atverkite puslapį iš naujo.
+      context_changed_title: Kontekstas pasikeitė
       forbidden: Nepakankamos privilegijos šiai evoliucijai.
       forbidden_title: Prieiga uždrausta
       internal: Branduolio gedimas Vandenyne. Pranešte Architektui.

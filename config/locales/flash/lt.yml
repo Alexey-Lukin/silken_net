@@ -20,16 +20,21 @@ lt:
     firmwares:
       deployment_dispatched: Diegimo užsakymas v%{version} įtrauktas į eilę — Queen šliuzai jį paims kitame poll užklausime.
       deployment_era_mismatch: 'OTA atmesta: kontrakto ryšio era (ECB/CCM) nesutampa su klasterio Queen era, arba Queen dar neatsiuntė pulso, iš kurio skaitoma era.'
+      deployment_left_out: 'Be užsakymo liko Queen šliuzų: %{skipped} — %{list}. Šios versijos jie nebegaus — reikia naujo mikroprograminės įrangos įrašo, jį įkelia platformos administratorius.'
       deployment_no_targets: 'OTA atmesta: nėra tinkamų šliuzų diegimui.'
+      deployment_not_for_every_soldier: 'OTA atmesta: kontraktą girdi kiekvienas klasterio Soldier, o ši mikroprograminė įranga skirta kitai aparatūrai arba vienai rūšiai, arba jos tipas nenurodytas. Reikia naujo įrašo, skirto Soldier, — jį įkelia platformos administratorius.'
       deployment_oversized: 'OTA atmesta: mikroprograminė įranga viršija surinkimo lubas — Queen (16 gabalų x 512 B = 8 KB) arba Soldier (72 LoRa gabalai, apie 0,8 KB).'
-      deployment_rejected_stale: 'OTA atmesta: versija neviršija klasterio aukščiausios žymos (anti-rollback). Sukurkite naują mikroprograminės įrangos įrašą.'
-      deployment_skipped: 'Užsakymą gavo šliuzų: %{gateways}; praleista klasterių: %{skipped} — %{list}.'
+      deployment_reached: 'Užsakymą gavo šliuzų: %{gateways}.'
+      deployment_rejected_stale: 'OTA atmesta: versija neviršija klasterio aukščiausios žymos (anti-rollback). Reikia naujo mikroprograminės įrangos įrašo — jį įkelia platformos administratorius.'
+      deployment_skipped: 'Praleista klasterių: %{skipped} — %{list}.'
       deployment_skipped_more: ir dar %{number}
-      file_too_large: Failo dydis viršija %{limit} MB limitą.
+      file_too_large: Failo dydis viršija %{limit} KB limitą.
+      gateway_without_address: dar nebuvo prisijungęs
       invalid_target_type: 'target_type turi būti vienas iš: %{allowed}.'
       skip_reasons:
         no_era_pulse: Queen dar neatsiuntė pulso, iš kurio skaitoma era
         no_gateways: nėra tinkamų Queen šliuzų
+        not_for_every_soldier: mikroprograminė įranga skirta ne kiekvienam klasterio Soldier
         oversized_firmware: mikroprograminė įranga viršija surinkimo lubas
         rollback: versija ne aukštesnė už jau išsiųstą
         wire_era_mismatch: kontrakto era nesutampa su Queen era

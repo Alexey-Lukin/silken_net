@@ -115,10 +115,13 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
     end
 
     it "POST /firmwares creates firmware" do
+      super_admin = create(:user, :super_admin, organization: organization)
+
       expect {
         post "/firmwares",
              params: { firmware: { version: "6.0.0", bytecode_payload: "AABB0011", wire_era: "ecb" } },
-             headers: { "Authorization" => "Bearer #{admin_token}", "Accept" => "application/json" }
+             headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}",
+                        "Accept" => "application/json" }
       }.to change(BioContractFirmware, :count).by(1)
 
       expect(response).to have_http_status(:created)

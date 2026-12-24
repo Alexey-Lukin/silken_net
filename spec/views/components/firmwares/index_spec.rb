@@ -36,8 +36,13 @@ RSpec.describe Firmwares::Index do
       expect(html).to include("Available Binary Evolutions")
     end
 
-    it "renders the upload new firmware link" do
-      expect(html).to include("+ Inject New Code")
+    # Каталог спільний: `new`/`create` — лише super_admin. Без актора посилання немає ні в кого.
+    it "renders the upload link for super_admin and hides it by default" do
+      platform = render_component(firmwares: firmwares, inventory_stats: mock_inventory_stats,
+                                  pagy: mock_pagy(count: 2, last: 1), current_user: build_stubbed(:user, :super_admin))
+
+      expect(platform).to include("+ Inject New Code")
+      expect(html).not_to include("+ Inject New Code")
     end
 
     it "renders table column headers" do
@@ -60,8 +65,34 @@ RSpec.describe Firmwares::Index do
       expect(cells).to include("abcdef1234567890")
     end
 
-    it "renders firmware rows with deploy button" do
-      expect(html).to include("Order Evolution →")
+    # Кнопка розгортає на весь ліс організації, тож підтвердження називає саме її; без організації наказ
+    # адресата не має — і кнопки немає.
+    it "renders the deploy button of an organization and names it in the confirmation" do
+      organization = build_stubbed(:organization, name: "Клан Альфа")
+      rendered = render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats,
+                                  pagy: mock_pagy(last: 1), organization: organization)
+      form = Nokogiri::HTML5.fragment(rendered).at_css("form")
+
+      expect(form.at_css("button").text).to include("Order Evolution →")
+      expect(form.at_css("button")["data-turbo-confirm"]).to include("v1.4.2", "Клан Альфа")
+      expect(form.at_css('input[name="organization_id"]')["value"]).to eq(organization.id.to_s)
+      expect(html).not_to include("Order Evolution →")
+    end
+
+    # Таку прошивку диспетчер відхилить завжди, тож кнопка вела б просто у відмову. Ні породи, ні стелі збирання рядок не
+    # показує — тому на місці кнопки стоїть причина.
+    { "for the Queen herself" => [ { target_hardware_type: "Gateway" }, "not_for_every_soldier" ],
+      "for hardware nobody named" => [ { target_hardware_type: nil }, "not_for_every_soldier" ],
+      "for a single species" => [ { tree_family_id: 7 }, "not_for_every_soldier" ],
+      "above the assembly ceiling" => [ { bytecode_payload: "01" * 800 }, "oversized_firmware" ] }.each do |which, (attrs, reason)|
+      it "gives the reason instead of the deploy button to a firmware #{which}" do
+        rendered = render_component(firmwares: [ build_stubbed(:bio_contract_firmware, **attrs) ], inventory_stats: mock_inventory_stats,
+                                    pagy: mock_pagy(last: 1), organization: build_stubbed(:organization))
+        command = Nokogiri::HTML5.fragment(rendered).css("tbody td").last
+
+        expect(command.at_css("form")).to be_nil
+        expect(command.text.strip).to eq(I18n.t("flash.firmwares.skip_reasons.#{reason}"))
+      end
     end
 
     # Прошивка, завантажена без бінара (лише `bytecode_payload`), хеша не має —
@@ -154,7 +185,10 @@ RSpec.describe Firmwares::Index do
   end
 
   describe "accessibility" do
-    let(:html) { render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats, pagy: mock_pagy(last: 1)) }
+    let(:html) do
+      render_component(firmwares: [ mock_firmware ], inventory_stats: mock_inventory_stats, pagy: mock_pagy(last: 1),
+                       current_user: build_stubbed(:user, :super_admin))
+    end
 
     it "renders table with role=table" do
       expect(html).to include('role="table"')

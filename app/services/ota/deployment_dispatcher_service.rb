@@ -32,49 +32,66 @@ module Ota
     SOLDIER_REREQUEST_MAX_CHUNKS = 72
 
     SkippedCluster = Struct.new(:id, :name, :reason)
-    Result = Struct.new(:dispatched_gateways, :skipped_clusters, keyword_init: true) do
+    SkippedGateway = Struct.new(:uid, :cluster_id, :reason)
+    # `skipped_gateways` — лише непридатні шлюзи кластерів, що ОТРИМАЛИ наказ; решта канарки сюди не входить:
+    # її лишено свідомо, а не через ваду.
+    Result = Struct.new(:dispatched_gateways, :skipped_clusters, :skipped_gateways, keyword_init: true) do
       def dispatched? = dispatched_gateways.positive?
     end
 
     def self.call(**kwargs) = new(**kwargs).call
 
-    def initialize(firmware:, organization:, cluster_id: nil, canary_percentage: 100)
-      @firmware = firmware
-      @organization = organization
-      @cluster_id = cluster_id
-      @canary_percentage = canary_percentage.to_i.clamp(1, 100)
+    # Вада самої прошивки — та сама для кожного кластера, тож судиться раз і до спалення версії. Цей самий вирок читає
+    # таблиця прошивок: кнопка розгортання на такій завжди вела б у відмову.
+    def self.firmware_rejection(firmware)
+      return "not_for_every_soldier" unless for_every_soldier?(firmware)
+      return "oversized_firmware" unless fits_assembly?(firmware)
+
+      nil
     end
 
-    def call
-      if (skipped = oversized_rejection)
-        return Result.new(dispatched_gateways: 0, skipped_clusters: skipped)
-      end
-
-      cohort_uids, skipped = plan_and_burn_hiwater!
-
-      # Оживлення read-live шва: TelemetryUnpackerService#latest_tree_firmware_id
-      # читає .active — без активації check_firmware_mismatch! лишається no-op.
-      @firmware.deploy_globally!(percentage: @canary_percentage) if cohort_uids.any?
-
-      Result.new(dispatched_gateways: cohort_uids.size, skipped_clusters: skipped)
+    # Контракт чує кожен Солдат, що чує Королеву, — адресувати одну породу чи саму Королеву OTA не вміє:
+    # така прошивка дісталась би не тим деревам, а лічильник розбіжності й далі звіряв би їх зі старою.
+    private_class_method def self.for_every_soldier?(firmware)
+      firmware.target_hardware_type == BioContractFirmware::OTA_HARDWARE_TYPE && firmware.tree_family_id.nil?
     end
-
-    private
 
     # [FW.60] 16-чанк/8КБ-гейт: manifest дешевий (lazy-packages не
     # матеріалізуються), total_chunks = чисті bytecode-чанки 0x99 —
     # трейлер печатки 0x9B живе поза Queen-bitmap'ом і стелі не їсть.
     # [FW.67] Друга й третя стелі — Солдата: lora_total_chunks того самого wire-потоку проти
     # `ota_buffer` (93) і проти бітмапи перезапиту 0x55 (72).
-    def oversized_rejection
-      manifest = OtaPackagerService.prepare(
-        @firmware, chunk_size: OtaChunkable::CHUNK_SIZE
-      )[:manifest]
-      return nil if manifest[:total_chunks] <= QUEEN_MAX_BYTECODE_CHUNKS &&
-                    manifest[:lora_total_chunks] <= [ SOLDIER_MAX_LORA_CHUNKS, SOLDIER_REREQUEST_MAX_CHUNKS ].min
+    private_class_method def self.fits_assembly?(firmware)
+      manifest = OtaPackagerService.prepare(firmware, chunk_size: OtaChunkable::CHUNK_SIZE)[:manifest]
 
-      target_clusters.map { |c| SkippedCluster.new(c.id, c.name, "oversized_firmware") }
+      manifest[:total_chunks] <= QUEEN_MAX_BYTECODE_CHUNKS &&
+        manifest[:lora_total_chunks] <= [ SOLDIER_MAX_LORA_CHUNKS, SOLDIER_REREQUEST_MAX_CHUNKS ].min
     end
+
+    def initialize(firmware:, organization:, actor:, cluster_id: nil, canary_percentage: 100)
+      @firmware = firmware
+      @organization = organization
+      @actor = actor
+      @cluster_id = cluster_id
+      @canary_percentage = canary_percentage.to_i.clamp(1, 100)
+    end
+
+    def call
+      if (reason = self.class.firmware_rejection(@firmware))
+        skipped = target_clusters.map { |c| SkippedCluster.new(c.id, c.name, reason) }
+        return Result.new(dispatched_gateways: 0, skipped_clusters: skipped, skipped_gateways: [])
+      end
+
+      cohort_uids, skipped, unfit = plan_and_burn_hiwater!
+
+      # Оживлення read-live шва: TelemetryUnpackerService#latest_tree_firmware_id
+      # читає .active — без активації check_firmware_mismatch! лишається no-op.
+      @firmware.deploy_globally!(percentage: @canary_percentage) if cohort_uids.any?
+
+      Result.new(dispatched_gateways: cohort_uids.size, skipped_clusters: skipped, skipped_gateways: unfit)
+    end
+
+    private
 
     # У одній транзакції: lock цільових кластерів → відсів rollback/порожніх →
     # canary-когорта per-cluster → hiwater-бамп + pending_firmware_id-таргет
@@ -82,13 +99,13 @@ module Ota
     # лишає когорту без таргета при спаленому hiwater).
     def plan_and_burn_hiwater!
       cohort_uids = []
+      burned_ids = []
       skipped = []
+      unfit = []
 
       Cluster.transaction do
         clusters = target_clusters.lock.order(:id).to_a
-        # Одним запитом на весь ліс, а не по одному на кластер: кнопка `/firmwares` розгортає саме так.
-        deployable = Gateway.ota_deployable.where(cluster_id: clusters.map(&:id)).order(:id)
-                            .pluck(:cluster_id, :uid).group_by(&:first).transform_values { |rows| rows.map(&:last) }
+        fleet = fleet_snapshot(clusters.map(&:id))
 
         clusters.each do |cluster|
           if cluster.ota_version_hiwater >= @firmware.id
@@ -96,7 +113,8 @@ module Ota
             next
           end
 
-          uids = canary_cohort(deployable.fetch(cluster.id, []))
+          deployable, left_out = fleet.fetch(cluster.id, []).partition(&:deployable)
+          uids = canary_cohort(deployable.map(&:uid))
           if uids.empty?
             skipped << SkippedCluster.new(cluster.id, cluster.name, "no_gateways")
             next
@@ -124,10 +142,35 @@ module Ota
           cluster.gateways.where(uid: uids)
                  .update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
           cohort_uids.concat(uids)
+          burned_ids << cluster.id
+          unfit.concat(left_out) # версію кластера спалено, тож саме її вони вже не дістануть
         end
+
+        record_order!(burned_ids, cohort_uids.size) if burned_ids.any?
       end
 
-      [ cohort_uids, skipped ]
+      [ cohort_uids, skipped, unfit.map { |gateway| skipped_gateway(gateway) } ]
+    end
+
+    # Шлюзи всього лісу ОДНИМ запитом — і придатні, і ні. Доки кампанія пакується, стан шлюзу рухають poll і пульс:
+    # за двома запитами той, хто повернувся в стрій між ними, не потрапив би ні в когорту, ні у відсіяні.
+    def fleet_snapshot(cluster_ids)
+      deployable = Gateway.arel_table[:id].in(Gateway.ota_deployable.select(:id).arel).as("deployable")
+
+      Gateway.where(cluster_id: cluster_ids).order(:id).select(:cluster_id, :uid, :state, deployable).group_by(&:cluster_id)
+    end
+
+    # У робочому стані відсіяти могла лише адреса.
+    def skipped_gateway(gateway)
+      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "no_address" : gateway.state)
+    end
+
+    # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,
+    # тож рядок про неї мусить лягти разом із нею (скіл `backend` #41).
+    def record_order!(cluster_ids, gateways)
+      AuditLog.create!(user: @actor, organization: @organization, action: "firmware_deploy_ordered", auditable: @firmware,
+                       metadata: { firmware_version: @firmware.version, canary_percentage: @canary_percentage,
+                                   cluster_ids: cluster_ids, gateways: gateways })
     end
 
     # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера контракту ⟷ ера Королев: ера Королеви —

@@ -178,6 +178,14 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
       expect(created.bark_thickness).to be_nil
     end
 
+    # [ARCH.57] Довідник спільний для всіх організацій, тож слід іде в системний ланцюг.
+    it "writes into the system journal who added the species" do
+      post "/tree_families", params: valid_params, headers: headers
+
+      expect(AuditLog.sole).to have_attributes(action: "tree_family_created", user_id: super_admin.id, organization_id: nil,
+                                               auditable: TreeFamily.find_by!(name: "Silver Birch"))
+    end
+
     context "when as JSON" do
       it "returns 201 with JSON body on success" do
         post "/tree_families", params: valid_params, headers: headers, as: :json
@@ -257,6 +265,18 @@ RSpec.describe Api::V1::TreeFamiliesController, type: :request do
 
       expect(response).to redirect_to(tree_family_path(scots_pine))
       expect(scots_pine.reload.name).to eq("Updated Pine")
+    end
+
+    # Поріг пожежної тривоги всієї породи міняє саме ця форма. Порожні поля, які вона шле, змінами не є.
+    it "writes into the system journal who changed which fields" do
+      patch "/tree_families/#{scots_pine.id}",
+            params: { tree_family: { name: "Updated Pine", bark_thickness: "", foliage_density: "" } },
+            headers: headers
+
+      trail = AuditLog.sole
+      expect(trail).to have_attributes(action: "tree_family_changed", user_id: super_admin.id,
+                                       organization_id: nil, auditable: scots_pine)
+      expect(trail.metadata).to eq("fields" => [ "name" ])
     end
 
     it "re-renders form with invalid params" do

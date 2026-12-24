@@ -26,7 +26,7 @@ module Auditable
   # ⚠️ [SEC.18] Печатка ключем субʼєкта стоїть на `create!`, тобто ПІСЛЯ черги: цей
   # async-шлях везе ip/ua відкритим текстом в аргументах Sidekiq-джоби (Redis, а при
   # збої — retry/dead-набори). Сьогодні жоден виклик їх сюди не передає; request-
-  # контекст пише синхронним `AuditLog.create!` (обидва наявні писачі так і роблять).
+  # контекст пише синхронним `AuditLog.create!` (скіл `backend` #41).
   def record_audit_trail!(action:, organization_id:, auditable: self, user_id: nil,
                           ip_address: nil, user_agent: nil, metadata: {})
     actor_id = user_id || Auditable.system_actor_id
@@ -45,7 +45,9 @@ module Auditable
         auditable_id: auditable&.id,
         ip_address: ip_address,
         user_agent: user_agent,
-        metadata: with_acting_context(metadata)
+        metadata: with_acting_context(metadata),
+        # Мить ДІЇ: воркер дійде до рядка коли завгодно пізніше, а хеш запечатає мітку назавжди.
+        created_at: Time.current.iso8601(6)
       }
     )
   end
@@ -58,8 +60,9 @@ module Auditable
   # лежить окремим записом, і зшивати його з дією довелося б руками по часу.
   #
   # Мітка ставиться ТУТ, а не в п'ятьох названих екшенах, бо перелік «записуючих
-  # дій» дрейфує з кожним новим ендпоінтом, а цей хук — єдиний спільний шов усіх
-  # привілейованих мутацій.
+  # дій» дрейфує з кожним новим ендпоінтом, а цей хук — спільний шов усіх мутацій,
+  # чий слід іде через чергу. Синхронний рядок ставить її сам
+  # (`AuditLog#mark_acting_context`): у воркері `Current` уже порожній.
   #
   # Порожньо для системних шляхів: Sidekiq `Current` не виставляє, тож відсутність
   # мітки читається як «системна дія», а не як загублений слід.

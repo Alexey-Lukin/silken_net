@@ -6,10 +6,15 @@ lt:
         acting_organization_switched: Perjungtas organizacijos kontekstas
         actuator_bulk_cancelled: Komandų eilė atšaukta
         factory_flash: Gamyklinis programavimas
+        firmware_deploy_ordered: Mikroprograminės įrangos diegimo užsakymas
+        firmware_uploaded: Mikroprograminė įranga įkelta
         hardware_key_rotated: Aparatūros raktas rotuotas
         maintenance_photo_purged: Įrodymo nuotrauka ištrinta
+        organization_settings_changed: Organizacijos nustatymai pakeisti
         stream_epoch_rotated: Srauto epochos rotacija
         system_parameter_changed: Sistemos parametras pakeistas
+        tree_family_changed: Medžių rūšies konstantos pakeistos
+        tree_family_created: Pridėta nauja medžių rūšis
         user_role_changed: Naudotojo vaidmuo pakeistas
       transitions:
         actuator_command: Komanda → %{state}

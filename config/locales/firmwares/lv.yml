@@ -8,7 +8,6 @@ lv:
       era_ecb: ECB — Lorenz, calculate_state
       era_label: Sakaru ēra (līguma ieejas punkts)
       submit: APSTIPRINĀT EVOLŪCIJU
-      target_gateway: Queen (vārteja)
       target_label: Mērķa aparatūras arhitektūra
       target_tree: Soldier (koks)
       version_label: Evolūcijas versija
@@ -37,7 +36,7 @@ lv:
       title: Jauna koda injekcija
     new_title: Augšupielādēt jaunu evolūciju
     row:
-      confirm: Inicializēt evolūciju uz v%{version} izvēlētajai aparatūrai?
+      confirm: Inicializēt evolūciju uz v%{version} visā organizācijas „%{organization}” mežā? Rīkojums ir neatgriezenisks.
       not_available: Nav
       order_evolution: Pasūtīt evolūciju →
       version: v%{version}

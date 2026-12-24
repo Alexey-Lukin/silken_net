@@ -13,6 +13,9 @@ class BioContractFirmware < ApplicationRecord
 
   # Допустимі типи обладнання для прошивки
   HARDWARE_TYPES = %w[Tree Gateway].freeze
+  # Єдиний тип, якому OTA вміє доставити прошивку: її шлях — бродкаст Королеви Солдатам, а саму Королеву
+  # не оновлює ніщо. Читають форма завантаження й диспетчер.
+  OTA_HARDWARE_TYPE = "Tree"
 
   # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера дроту, під яку зібрано контракт: ECB-міст
   # кличе `calculate_state` (9 аргументів), CCM — власну точку входу з 14 байтами plaintext. C-міст
@@ -52,11 +55,8 @@ class BioContractFirmware < ApplicationRecord
   # Межа довжини — бо версія їде у flash, тобто в cookie сесії (дзеркало `Organization#name`).
   validates :version, presence: true, uniqueness: true, length: { maximum: 120 }
 
-  # Строга HEX-валідація (Case-insensitive)
-  validates :bytecode_payload, presence: true, format: {
-    with: /\A([a-fA-F0-9]{2})+\z/,
-    message: :must_be_even_length_hex
-  }
+  validates :bytecode_payload, presence: true
+  validate :bytecode_payload_is_whole_hex_bytes
 
   # [DB Bloat Protection]: Обмежуємо розмір HEX-пейлоаду (512KB HEX ≈ 256KB binary)
   validates :bytecode_payload, length: { maximum: MAX_BYTECODE_SIZE,
@@ -172,6 +172,14 @@ class BioContractFirmware < ApplicationRecord
   class IntegrityError < StandardError; end
 
   private
+
+  # ⛔ Не повертати до виразу з групою під повтором (`(\h\h)+`): він тримає в памʼяті стан кожної пари символів —
+  # близько гігабайта на 8 МБ рядка, тобто один файл міг покласти процес разом із сусідами по хосту.
+  def bytecode_payload_is_whole_hex_bytes
+    return if bytecode_payload.blank?
+
+    errors.add(:bytecode_payload, :must_be_even_length_hex) if bytecode_payload.length.odd? || bytecode_payload.match?(/\H/)
+  end
 
   # Обчислення SHA-256 хешу бінарного вмісту прошивки
   def compute_binary_sha256

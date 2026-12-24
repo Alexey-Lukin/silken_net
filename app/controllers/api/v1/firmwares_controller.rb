@@ -4,23 +4,21 @@
 module Api
   module V1
     class FirmwaresController < BaseController
-      # Тільки Адміни мають право втручатися в еволюцію коду
+      # Адмін розгортає прошивку у ВЛАСНОМУ лісі, а завантажує її лише платформа: каталог спільний для
+      # всіх організацій, тож завантажене одним адміном розгортав би в себе адмін будь-якої іншої.
       before_action :authorize_admin!
+      before_action :authorize_super_admin!, only: [ :new, :create ]
+      before_action :verify_page_organization!, only: :deploy
 
-      # Максимальний розмір прошивки (20 МБ) для захисту від перевантаження RAM
-      MAX_FIRMWARE_SIZE = 20.megabytes
-      # Hex-encoded payload guard: 20 MB binary == 40 MB hex string.
-      # Without this an attacker bypassing the file upload could POST
-      # bytecode_payload directly and exhaust RAM/disk.
-      MAX_BYTECODE_PAYLOAD_HEX_SIZE = 2 * MAX_FIRMWARE_SIZE
+      # Межа файлу — межа моделі (hex удвічі довший за бінар): більшого вона не прийме, тож і читати його в памʼять нічого.
+      MAX_FIRMWARE_SIZE = BioContractFirmware::MAX_BYTECODE_SIZE / 2
 
-      # Allow-list of canonical target hardware classes — matches the docs
-      # (04_03 §5.7). Its only consumer is `Ota::DeploymentDispatcherService`,
-      # reached from `#deploy` in this controller.
+      # Значення `target_type` — запобіжника від плутанини в `#deploy` (04_03 §5.7). Чи прошивку взагалі є кому
+      # доставити, судить диспетчер — за типом самої прошивки.
       DEPLOY_TARGET_TYPES = %w[Tree Gateway].freeze
 
       # Flash їде в cookie-сесії (межа 4 КБ, понад — `CookieOverflow` замість сторінки), а назва
-      # кластера довжини не має, тож перелік пропущених стискається по обох осях.
+      # кластера довжини не має, тож кожен перелік пропущених стискається по обох осях.
       MAX_SKIPPED_IN_FLASH = 5
       MAX_CLUSTER_NAME_IN_FLASH = 40
 
@@ -76,7 +74,9 @@ module Api
                 firmwares: @firmwares,
                 inventory_stats: @inventory_stats,
                 pagy: @pagy,
-                active_ota_gateways: @active_ota_gateways
+                active_ota_gateways: @active_ota_gateways,
+                current_user: current_user,
+                organization: org
               )
             )
           end
@@ -110,29 +110,15 @@ module Api
           binary_data = uploaded_file.read
           @firmware.bytecode_payload = binary_data.unpack1("H*").upcase
         elsif params[:firmware][:bytecode_payload].present?
-          # [SIZE BYPASS FIX]: Without this branch a client could skip the
-          # multipart upload (and its MAX_FIRMWARE_SIZE check) by submitting
-          # `firmware[bytecode_payload]` directly. Hex is 2× the binary size,
-          # so cap accordingly. We also assign through the typed setter rather
-          # than mass-assignment so the value goes through model validations.
-          hex_payload = params[:firmware][:bytecode_payload].to_s
-          if hex_payload.bytesize > MAX_BYTECODE_PAYLOAD_HEX_SIZE
-            # ⚠️ [SEC.25 Ф4] Ця гілка свідомо лишається JSON-only, на відміну від
-            # сусідньої: поля `bytecode_payload` у формі НЕМАЄ — вона рендерить лише
-            # version/target_hardware_type/binary_file, — тож браузер сюди не доходить
-            # у принципі, і HTML-гілка була б мертвим кодом із дня написання. Це
-            # API-обхід multipart-ліміту, і він API-шляхом і лишається.
-            render json: { error: I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.megabyte) }, status: :unprocessable_content
-            return
-          end
-          @firmware.bytecode_payload = hex_payload
+          # Прямий hex — API-шлях, у формі поля немає; довжину судить сама модель.
+          @firmware.bytecode_payload = params[:firmware][:bytecode_payload].to_s
         end
 
-        if @firmware.save
+        if save_with_trail(@firmware, action: "firmware_uploaded", organization: nil)
           respond_to do |format|
             format.json do
               # `only:` несучий: голий `@firmware` серіалізує ВСІ колонки, тобто
-              # повертає завантажений `bytecode_payload` (до 40 МБ hex) назад клієнту.
+              # повертає завантажений `bytecode_payload` назад клієнту.
               # Набір дзеркалить `index` і контракт `04_03 §5.8`.
               render json: {
                 message: I18n.t("flash.firmwares.uploaded", version: @firmware.version),
@@ -210,6 +196,7 @@ module Api
         result = Ota::DeploymentDispatcherService.call(
           firmware: @firmware,
           organization: acting_organization!,
+          actor: current_user,
           cluster_id: cluster_id,
           canary_percentage: canary_percentage
         )
@@ -222,7 +209,8 @@ module Api
                 target: cluster_id ? I18n.t("flash.firmwares.target_cluster", id: cluster_id) : I18n.t("flash.firmwares.target_all"),
                 canary_percentage: canary_percentage,
                 dispatched_gateways: result.dispatched_gateways,
-                skipped_clusters: skipped_clusters_json(result)
+                skipped_clusters: skipped_clusters_json(result),
+                skipped_gateways: result.skipped_gateways.map(&:to_h)
               }, status: :accepted
             end
             format.html do
@@ -230,9 +218,11 @@ module Api
             end
           end
         else
-          # Нічого не затаргечено: oversized-гейт [FW.60] / anti-rollback / нема цілей.
+          # Нічого не затаргечено: не та прошивка / oversized-гейт [FW.60] / anti-rollback / нема цілей.
           reason_key =
-            if result.skipped_clusters.any? { |sc| sc.reason == "oversized_firmware" }
+            if result.skipped_clusters.any? { |sc| sc.reason == "not_for_every_soldier" }
+              "deployment_not_for_every_soldier"
+            elsif result.skipped_clusters.any? { |sc| sc.reason == "oversized_firmware" }
               "deployment_oversized"
             elsif result.skipped_clusters.any? { |sc| sc.reason == "rollback" }
               "deployment_rejected_stale"
@@ -281,7 +271,7 @@ module Api
       # споживача», яку цей пункт і лікує). JSON-половина віддає той самий текст у
       # незмінній формі `{ error: … }` — контракт API не зрушено.
       def render_oversized_upload
-        message = I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.megabyte)
+        message = I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.kilobyte)
 
         respond_to do |format|
           format.json { render json: { error: message }, status: :unprocessable_content }
@@ -297,20 +287,34 @@ module Api
       end
 
       # Кнопка на `/firmwares` розгортає на ВЕСЬ ліс (`cluster_id` не передає), тож частковий успіх —
-      # штатний випадок: без переліку пропущених кампанія, що минула пів лісу, читалась повною.
+      # штатний випадок: без переліку пропущених кластерів і Королев кампанія, що минула пів лісу, читалась повною.
       def deployment_notice(result)
-        notice = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
-        skipped = result.skipped_clusters
-        return notice if skipped.empty?
-
-        list = skipped.first(MAX_SKIPPED_IN_FLASH).map do |sc|
+        dispatched = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
+        clusters = skipped_sentence("deployment_skipped", result.skipped_clusters) do |sc|
           "#{sc.name.truncate(MAX_CLUSTER_NAME_IN_FLASH)} (#{I18n.t("flash.firmwares.skip_reasons.#{sc.reason}")})"
         end
-        rest = skipped.size - list.size
-        list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
+        gateways = skipped_sentence("deployment_left_out", result.skipped_gateways) do |gateway|
+          "#{gateway.uid} (#{gateway_reason_label(gateway.reason)})"
+        end
+        return dispatched unless clusters || gateways
 
-        "#{notice} " + I18n.t("flash.firmwares.deployment_skipped", gateways: result.dispatched_gateways,
-                                                                    skipped: skipped.size, list: list.join(", "))
+        reached = I18n.t("flash.firmwares.deployment_reached", gateways: result.dispatched_gateways)
+        [ dispatched, reached, clusters, gateways ].compact.join(" ")
+      end
+
+      def skipped_sentence(key, items, &)
+        return if items.empty?
+
+        list = items.first(MAX_SKIPPED_IN_FLASH).map(&)
+        rest = items.size - list.size
+        list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
+        I18n.t("flash.firmwares.#{key}", skipped: items.size, list: list.join(", "))
+      end
+
+      def gateway_reason_label(reason)
+        return I18n.t("flash.firmwares.gateway_without_address") if reason == "no_address"
+
+        Views::Shared::UI::StatusBadge.label(reason)
       end
 
       def skipped_clusters_json(result)

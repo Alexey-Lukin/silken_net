@@ -3,11 +3,11 @@
 
 FactoryBot.define do
   factory :bio_contract_firmware do
-    sequence(:version) { |n| "#{n}.0.0" }
+    sequence(:version) { |n| "0.0.#{n}" } # не «N.0.0»: такі версії зашиті у спеках, і збіг валив би їх за порядком
     bytecode_payload { "AABBCCDD" }
     wire_era { "ecb" }
     is_active { false }
-    target_hardware_type { nil }
+    target_hardware_type { "Tree" } # те, що шле форма; без типу диспетчер не розгортає
     tree_family { nil }
     compatible_hardware_versions { [] }
 

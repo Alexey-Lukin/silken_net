@@ -102,16 +102,12 @@ module BrowserContourRegistry
     # гейтом) — один лінк перетворює запис на must-fix.
     LATENT = {
       "app/controllers/api/v1/firmwares_controller.rb#deploy" => {
-        why:  "три гарди за target_type/cluster_id, а обидві форми деплою шлють лише CSRF-токен",
-        back: "у формі зʼявиться бодай одне з цих полів"
+        why:  "три гарди за target_type/cluster_id, а форма деплою шле лише CSRF-токен і organization_id",
+        back: "у формі зʼявиться target_type або cluster_id"
       },
       "app/controllers/api/v1/firmwares_controller.rb#inventory" => {
         why:  "лінка на inventory_firmwares_path немає ніде; панель годується @inventory_stats з #index",
         back: "перший лінк на inventory_firmwares_path"
-      },
-      "app/controllers/api/v1/firmwares_controller.rb#create" => {
-        why:  "обхід multipart-ліміту через bytecode_payload — поля немає у формі",
-        back: "поле bytecode_payload зʼявиться у формі"
       },
       "app/controllers/api/v1/telemetry_controller.rb#tree_history" => {
         why:  "графік історії; споживача (лінк чи fetch) не існує",

@@ -24,7 +24,7 @@
 ### 1.2 Кодові імена `Queen`/`Soldier` — ФАКТИЧНА конвенція корпусу (не чиста, є винятки)
 
 - **`Queen`:** lv/lt тримають англійське кодове імʼя (аудит вирівняв `flash` 2026-08-21); виняток — `alerts.resolutions.gateway_returned`, де lv/lt кажуть загальним словом «Vārteja» / «Šliuzas». uk перекладає завжди («Королева»).
-- **`Soldier`:** lv/lt перекладають («karavīrs» / «karys»), але лишають англійське «Soldier» там, де дерево — ціль прошивки: `firmwares.*`, `provisioning.new.fields.soldier`, `flash.firmwares.deployment_oversized`. uk перекладає завжди.
+- **`Soldier`:** lv/lt перекладають («karavīrs» / «karys»), але лишають англійське «Soldier» там, де дерево — ціль прошивки: `firmwares.*`, `provisioning.new.fields.soldier`, `flash.firmwares.*`. uk перекладає завжди.
 - **`Oracle`:** lv/lt тримають англійське в заголовках (`oracle_visions.index_title`, `navigation.*.oracle_visions`) і перекладають у прозі `alerts` («Orākula» / «Orakulo»).
 
 Це спостережена, не приписана конвенція; яку форму канонізувати — §4.1.
@@ -143,7 +143,7 @@
 
 Аудит дав напрямок 2026-08-21: «programinė įranga» — це *software*, тож firmware — «mikroprograminė įranga». Сьогодні корпус тримає обидві форми:
 
-- «mikroprograminė įranga» — `alerts.messages.queen_ota_stuck`, `flash.firmwares.{deployment_oversized,deployment_rejected_stale,target_type_mismatch}`, `navigation.breadcrumb.segments.firmwares`;
+- «mikroprograminė įranga» — `alerts.messages.queen_ota_stuck`, `flash.firmwares.*`, `navigation.breadcrumb.segments.firmwares`, `ui.action_badge.actions.firmware_*`;
 - «programinė įranga» — `alerts.messages.{firmware_fault,firmware_reverted,gateway_reset_fault,soldier_reset_fault}`, `alerts.types.{firmware_canary_trip,firmware_fault,firmware_reverted}`, `firmwares.index_title`, `gateways.show.config.firmware_version`, `navigation.items.firmware_ota`.
 
 ### 4.12 batch — uk транслітерує, lv/lt перекладають

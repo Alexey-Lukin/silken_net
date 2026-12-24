@@ -41,9 +41,11 @@ class Organization < ApplicationRecord
   # а не inline, але сам список тримаємо рівно з тих типів, які vips
   # обробляє як растр — логотипу вектор не потрібен, він іде через `url_for`
   # без variant'а.
+  # Перелік читає й форма налаштувань (`accept`): рукописний другий пропонував SVG і ховав WebP.
+  LOGO_CONTENT_TYPES = %w[image/jpeg image/png image/webp].freeze
   has_one_attached :logo
   validates :logo,
-            content_type: { in: %w[image/jpeg image/png image/webp] },
+            content_type: { in: LOGO_CONTENT_TYPES },
             size: { less_than: 5.megabytes }
 
   # --- НОРМАЛІЗАЦІЯ ---

@@ -8,7 +8,6 @@ lt:
       era_ecb: ECB — Lorenz, calculate_state
       era_label: Ryšio era (kontrakto įėjimo taškas)
       submit: PATVIRTINTI EVOLIUCIJĄ
-      target_gateway: Queen (šliuzas)
       target_label: Tikslinė aparatūros architektūra
       target_tree: Soldier (medis)
       version_label: Evoliucijos versija
@@ -38,7 +37,7 @@ lt:
       title: Naujo kodo injekcija
     new_title: Įkelti naują evoliuciją
     row:
-      confirm: Inicijuoti evoliuciją iki v%{version} pasirinktai aparatūrai?
+      confirm: Inicijuoti evoliuciją iki v%{version} visame organizacijos „%{organization}“ miške? Užsakymas neatšaukiamas.
       not_available: Nėra
       order_evolution: Užsakyti evoliuciją →
       version: v%{version}

@@ -85,8 +85,10 @@ RSpec.describe Firmwares::Form do
       Nokogiri::HTML5.fragment(html).css(%(select[name="firmware[#{select_name}]"] option)).map { |o| o["value"] }
     end
 
-    it "пропонує рівно ті значення цільового заліза, які приймає модель" do
-      expect(option_values("target_hardware_type")).to match_array(BioContractFirmware::HARDWARE_TYPES)
+    # Вужче за модель свідомо: Королеву OTA не оновлює, і прошивку з її типом диспетчер не розгорне.
+    it "пропонує лише те цільове залізо, якому OTA вміє доставити контракт" do
+      expect(option_values("target_hardware_type")).to eq([ "Tree" ])
+      expect(BioContractFirmware::HARDWARE_TYPES).to include("Tree")
     end
 
     # ⚖️ [FW.66 S4] Ера — властивість байткоду: поле без попереднього вибору (порожній варіант
@@ -101,10 +103,6 @@ RSpec.describe Firmwares::Form do
 
     it "renders the Tree (Soldier) hardware option" do
       expect(html).to include("Soldier (Tree)")
-    end
-
-    it "renders the Gateway (Queen) hardware option" do
-      expect(html).to include("Queen (Gateway)")
     end
 
     it "renders the submit button" do

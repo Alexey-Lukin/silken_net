@@ -42,6 +42,31 @@ RSpec.describe BioContractFirmware, type: :model do
       end
     end
 
+    # 🔴 Вираз із групою під повтором тримає стан КОЖНОЇ пари символів: виміряно, 8 МБ hex — близько гігабайта піку
+    # проти нуля в пошуку одного зайвого символу. Пік зсередини спеки не зміряти, тож пін — на саму форму перевірки.
+    describe "the HEX check" do
+      it "carries no regular expression that walks the payload pair by pair" do
+        regexps = described_class.validators_on(:bytecode_payload).filter_map { |validator| validator.options[:with] }
+
+        expect(regexps).to be_empty
+      end
+
+      it "still refuses anything but whole bytes, wherever the stranger stands" do
+        verdicts = [ "ZZBB", "AABZ", "AABB\n", "AA BB", "0x12", "ABC" ].map do |payload|
+          build(:bio_contract_firmware, bytecode_payload: payload).tap(&:valid?).errors[:bytecode_payload]
+        end
+
+        expect(verdicts).to all(contain_exactly(a_string_including("even-length HEX")))
+        expect(build(:bio_contract_firmware, bytecode_payload: "aAbB09fF")).to be_valid
+      end
+
+      it "leaves an empty payload to the presence rule alone" do
+        errors = build(:bio_contract_firmware, bytecode_payload: "").tap(&:valid?).errors
+
+        expect(errors[:bytecode_payload]).to eq([ I18n.t("errors.messages.blank") ])
+      end
+    end
+
     describe "bytecode_payload size limit" do
       it "rejects payload exceeding 512 KB (256 KB binary)" do
         oversized = build(:bio_contract_firmware, bytecode_payload: "AA" * (256.kilobytes + 1))
@@ -317,7 +342,7 @@ RSpec.describe BioContractFirmware, type: :model do
 
     it "treats untyped (nil) firmware as its own kenosis lane — it neither kills nor is killed by typed releases" do
       tree_fw = create(:bio_contract_firmware, :active, :for_tree)
-      untyped_fw = create(:bio_contract_firmware)
+      untyped_fw = create(:bio_contract_firmware, target_hardware_type: nil)
 
       untyped_fw.deploy_globally!(percentage: 100)
 
