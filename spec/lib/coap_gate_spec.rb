@@ -174,6 +174,47 @@ RSpec.describe CoapGate do
       expect(CoapGate::REPLY_CACHE[gateway.uid]).to be_nil
     end
 
+    # [ARCH.75 · ARCH.109] Мітка «прийшла по накази»: MAC свіжості не несе, тож живості вона не рухає.
+    describe "мітка poll-а" do
+      let(:gateway) { create(:gateway, state: :faulty, last_seen_at: 3.hours.ago.change(usec: 0)) }
+      let(:now) { Time.current.change(usec: 0) }
+
+      before do
+        allow(Downlink::PendingQueueService).to receive_messages(poll_reply: "ENVELOPE".b, ota_chunk_reply: "CHUNK".b)
+        allow(CoapServerPdu).to receive_messages(build_content: "REPLY205".b, build_ack: "ACK401".b)
+      end
+
+      def receive_poll(from: poll_result(uid: gateway.uid), at: now)
+        allow(CoapServerPdu).to receive(:handle_telemetry_datagram).and_return(from)
+        described_class.handle_datagram(data: "x", gateway_ip: gateway_ip, timestamp: at)
+        gateway.reload
+      end
+
+      it "чинний HMAC ставить її моментом poll-а і не чіпає ні живості, ні стану" do
+        expect(receive_poll).to have_attributes(last_poll_at: now, last_seen_at: 3.hours.ago.change(usec: 0), state: "faulty")
+      end
+
+      it "без чинного MAC мітки немає" do
+        allow(Downlink::PullMac).to receive(:authentic?).and_return(false)
+
+        expect(receive_poll.last_poll_at).to be_nil
+      end
+
+      it "ota-фетч її не ставить — черги наказів він не забирає" do
+        chunk = result(status: :ota_chunk_fetch, gateway_uid: gateway.uid)
+        allow(chunk).to receive_messages(request: request, query: { "ch" => "1" })
+
+        expect(receive_poll(from: chunk).last_poll_at).to be_nil
+      end
+
+      # Повтор останнього poll-а віддає кеш відповіді, тож мітку він не освіжає.
+      it "повтор тієї самої датаграми її не рухає" do
+        receive_poll
+
+        expect(receive_poll(at: now + 1.hour).last_poll_at).to eq(now)
+      end
+    end
+
     it "порожня derivation (нема KEYC) → 4.04" do
       gateway = create(:gateway)
       allow(Downlink::PendingQueueService).to receive(:poll_reply).and_return(nil)

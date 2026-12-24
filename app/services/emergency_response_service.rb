@@ -60,8 +60,8 @@ class EmergencyResponseService
     # приписувала операторові власну недоробку. Той самий клас, що вже коштував у
     # `Notifications::DeliveryChannels`: станів ТРИ, а не два.
     #
-    # 🔴 Живість шлюза питаємо ОДНИМ домом — `Gateway#online?` (SQL-двійник
-    # `Gateway.online` тут більше не потрібен, бо набір уже в памʼяті). Доти стояло
+    # 🔴 Досяжність шлюза питаємо ОДНИМ домом — `Gateway#reachable?`: доведена живість або
+    # свіжий poll, бо наказ забирає саме poll (ARCH.109). Доти стояло
     # рукописне `1.hour.ago..`: при провіжінених 3600 с чесне вікно предиката = 72 хв,
     # тож аварійна відповідь мовчки ПРОПУСКАЛА шлюз, який решта застосунку бачить
     # справним. ⚠️ Попередні знахідки цього класу всі були у вʼю-шарі, і саме тому
@@ -132,10 +132,10 @@ class EmergencyResponseService
   # недоступності, і саме тому звіт нижче рахує їх окремо. Шлюз на обслуговуванні
   # сюди свідомо НЕ входить: його відмова поактуаторна (`deliverable?`), інакше
   # частково обслужений крок лишав би такий клапан без наказу мовчки.
-  # ⚠️ `Actuator#offline?` (стан самого пристрою) ⊥ `Gateway#online?` (тиша шлюза) —
-  # одне слово, два доми; плутати їх тут коштувало б мовчазного пропуску.
+  # ⚠️ `Actuator#offline?` (стан самого пристрою) ⊥ `Gateway#reachable?` (чи прийде шлюз по
+  # наказ) — плутати їх тут коштувало б мовчазного пропуску.
   private_class_method def self.fit?(actuator) = actuator.idle? || actuator.active?
-  private_class_method def self.available?(actuator) = fit?(actuator) && actuator.gateway.online?
+  private_class_method def self.available?(actuator) = fit?(actuator) && actuator.gateway.reachable?
 
   private_class_method def self.dispatch_commands(actuators, command_code, duration:, relevance:, alert:)
     return if actuators.empty?
@@ -218,7 +218,8 @@ class EmergencyResponseService
 
     # ⊕ [ARCH.75, ⚖️ founder 2026-10-24] І `faulty`, що ще в межах вікна живості
     # (`available?` вище його пропускає): втрату звʼязку вже оголошено, і наказ за ним
-    # лише чекав би прибиральника. Межа — `Gateway::COMMAND_REFUSING_STATES`.
+    # лише чекав би прибиральника. Межа — `Gateway#refuses_commands?` (`faulty`, що далі
+    # поллить, наказ забере — її вона не зачіпає).
     if actuator.gateway.refuses_commands?
       key = actuator.gateway.faulty? ? "emergency_response_gateway_faulty" : "emergency_response_gateway_maintenance"
       report_undeliverable(alert, actuator, key)
@@ -305,7 +306,7 @@ class EmergencyResponseService
       alert, "emergency_response_all_unavailable",
       dedup: { device_type: device_type },
       params: { installed: installed.size,
-                silent_gateway: installed.count { !_1.gateway.online? },
+                silent_gateway: installed.count { !_1.gateway.reachable? },
                 out_of_service: installed.count { !fit?(_1) } }
     )
   end

@@ -737,7 +737,8 @@ CREATE TABLE public.gateways (
     last_attested_at timestamp without time zone,
     helium_dev_eui character varying,
     ota_started_at timestamp with time zone,
-    pending_firmware_id bigint
+    pending_firmware_id bigint,
+    last_poll_at timestamp(6) without time zone
 );
 
 
@@ -3443,6 +3444,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261224140000'),
 ('20261221120000'),
 ('20261218100100'),
 ('20261218100000'),

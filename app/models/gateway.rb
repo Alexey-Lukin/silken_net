@@ -208,6 +208,14 @@ class Gateway < ApplicationRecord
 
   scope :ready_for_commands, -> { idle.online }
 
+  # [ARCH.75 · ARCH.109] Королева прийшла по накази: свіжий poll із чинним HMAC під її KEYC (пише `CoapGate`). ⛔ Живості
+  # він НЕ доводить і `last_seen_at` не рухає: MAC poll-а свіжості не несе (шапка `Downlink::PullMac`), тож його повтор
+  # гасив би сторож тиші над мертвою Королевою. Вікно — те саме, що в живості (poll іде слідом за флашем), але без
+  # латентності `uplink`: мітку ставить сам демон у мить poll-а.
+  # ⚠️ Стеля: двома перехопленими poll-ами навперемін мітку можна тримати свіжою й за мертвою Королевою — її накази
+  # тоді чекають, доки повтори тривають, а `queen_offline` горить (ціна й межі — `04_01`, рядок `polling?`).
+  scope :polling, -> { where(last_poll_at: LIVENESS_WINDOW_S.seconds.ago..) }
+
   # [SEC.20] Придатний для OTA-кампанії: є куди слати (ip) + не в сервісних
   # станах + НЕ у своїй кампанії (updating): Queen тримає один глобальний
   # OTA-буфер — campaign-id (FW.60) знає лише курсор фетчу, а збірка чанків і
@@ -223,10 +231,13 @@ class Gateway < ApplicationRecord
   # судить, тож наказ за ним, якщо шлюз змовкне, помер би без сліду; `faulty` уже оголосив
   # втрату звʼязку, навіть коли вікно живості ще не сплило (HeliumSos), і його pending
   # добиває прибиральник. `updating` одиночному наказу не заважає.
+  # ⊕ [ARCH.75 · ARCH.109] Виняток один: `faulty`, що далі поллить. Присуд — про втрачений звʼязок, а Королева без чинного
+  # підпису QATT стає `faulty`, не втративши його: живості без доказу немає, та по накази вона приходить. SOS через
+  # Helium мітку знімає (`HeliumSosWorker`), тож випадок, який присуд назвав, лишається відмовою.
   COMMAND_REFUSING_STATES = %w[maintenance faulty].freeze
 
   def refuses_commands?
-    state.in?(COMMAND_REFUSING_STATES)
+    state.in?(COMMAND_REFUSING_STATES) && !(faulty? && polling?)
   end
 
   # --- МЕТОДИ (Intelligence) ---
@@ -268,6 +279,16 @@ class Gateway < ApplicationRecord
     return false if last_seen_at.nil?
 
     last_seen_at >= self.class.liveness_window_now_s.seconds.ago
+  end
+
+  # Мітка poll-а свіжа — дзеркало `scope :polling`.
+  def polling?
+    last_poll_at.present? && last_poll_at >= LIVENESS_WINDOW_S.seconds.ago
+  end
+
+  # Чи є кому забрати наказ: доведена живість АБО свіжий poll. Питання «чи жива» — `online?`, і це різні питання.
+  def reachable?
+    online? || polling?
   end
 
   # Розрахунок наступного вікна зв'язку (Projected Pulse)

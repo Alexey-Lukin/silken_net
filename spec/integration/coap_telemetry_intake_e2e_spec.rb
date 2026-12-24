@@ -111,6 +111,54 @@ RSpec.describe "CoAP intake e2e: Queen PDU grammar → Rails pipeline", type: :i
     expect(gateway.reload.last_attested_at).to be_present
   end
 
+  # 🔴 [ARCH.75 · ARCH.109] Живість рухає лише доказ, тож Королева, чий ключ підпису розійшовся з реєстром або в нього не
+  # потрапив, за вікно стає `faulty`, хоч щогодини приходить по накази з чинним HMAC. Присуд «наказ мертвий, коли
+  # Королева faulty» був про тишу, а не про неї: доти свіп гасив їй чергу, і протокол не замовляв сирени.
+  describe "Королева без чинного підпису, що далі поллить" do
+    let(:signing_seed) { SecureRandom.hex(32) }
+    let!(:siren) { create(:actuator, :fire_siren, gateway: gateway) }
+    let!(:queued) { create(:actuator_command, actuator: create(:actuator, :water_valve, gateway: gateway), command_payload: "OPEN_VALVE") }
+
+    before do
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to)
+      CoapGate::REPLY_CACHE.clear
+    end
+
+    def rejected_heartbeat!
+      body = [ 0x02, Time.current.to_i, 1 ].pack("CNN") + [ 0, 20, 190, 12, 0, 0, 22, 0 ].pack("C8") + OpenSSL::Random.random_bytes(16)
+      message = UnpackTelemetryWorker::QATT_DOMAIN_TAG + [ gateway.uid.bytesize ].pack("C") + gateway.uid.b + body
+      envelope = body + [ Ed25519Crypto::SigningService.sign(signing_seed, message) ].pack("H*")
+      UnpackTelemetryWorker.new.perform(Base64.strict_encode64(envelope), "10.7.0.7", gateway.uid, Time.current.utc.iso8601)
+    end
+
+    # Справжня датаграма GET poll/<uid>?fw=0&m=… — крізь ту саму Браму, що й у демона.
+    def poll!(mid)
+      mac = Downlink::PullMac.hex(keyc: key_record.coap_binary_key, route: "poll", uid: gateway.uid, mid: mid, raw_query: [ "fw=0" ])
+      options = CoapClient.encode_option(11, "poll") + CoapClient.encode_option(0, gateway.uid) +
+                CoapClient.encode_option(4, "fw=0") + CoapClient.encode_option(0, "m=#{mac}")
+      CoapGate.handle_datagram(data: [ 0x40, 0x01, mid ].pack("CCn") + options, gateway_ip: "10.7.0.7")
+    end
+
+    { "ключ розійшовся з реєстром" => -> { Ed25519Crypto::SigningService.generate_keypair[:public_key_hex] },
+      "ключ прошито, але не зареєстровано" => -> { nil } }.each do |why, registered|
+      it "#{why}: шлюз faulty, але черга ціла і сирена доїжджає наступним poll-ом" do
+        key_record.update!(ed25519_public_key_hex: registered.call)
+        gateway.update_column(:last_seen_at, 3.hours.ago)
+
+        rejected_heartbeat!
+        poll!(0x0101)
+        GatewayStalenessSweepWorker.new.perform
+        EmergencyResponseService.call(create(:ews_alert, :fire, cluster: cluster))
+        poll!(0x0102)
+
+        expect(gateway.reload).to be_faulty # poll живості не доводить — сторож тиші горить, як і має
+        expect(EwsAlert.unresolved.alert_type_queen_offline.count).to eq(1)
+        expect(queued.reload).not_to be_status_failed
+        expect(siren.commands.sole).to have_attributes(command_payload: "ACTIVATE_SIREN", status: "sent")
+      end
+    end
+  end
+
   it "не пускає в конвеєр сміття: RST замість ACK → Королева тримає кеш" do
     truncated = CoapClient.build_put(
       message_id: 0x00FF,

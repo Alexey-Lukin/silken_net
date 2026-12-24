@@ -231,6 +231,27 @@ RSpec.describe EmergencyResponseService do
       expect(raised.message_params).to include("actuator_id" => valve.id)
     end
 
+    # ⊕ [ARCH.75 · ARCH.109] `faulty` без тиші: підпис Королеви не сходиться, тож живості немає, але по накази вона
+    # приходить щогодини з чинним HMAC. Відмовити їй — лишити пожежу без сирени за живою Королевою.
+    it "routes through a silent faulty gateway that still polls for commands" do
+      polling = create(:gateway, :offline, cluster: cluster, state: :faulty, last_poll_at: 5.minutes.ago)
+      valve = create(:actuator, :water_valve, gateway: polling, state: :idle)
+
+      expect { described_class.call(alert) }.to change(ActuatorCommand.where(actuator: valve), :count).by(2)
+      expect(EwsAlert.where(message_key: %w[emergency_response_gateway_faulty emergency_response_all_unavailable])).to be_empty
+    end
+
+    # Звіт про неслужений крок лічить МОВЧАЗНІ шлюзи — Королева, що поллить, до них не належить.
+    it "does not count a polling gateway as silent when its actuator is out of service" do
+      polling = create(:gateway, :offline, cluster: cluster, state: :faulty, last_poll_at: 5.minutes.ago)
+      create(:actuator, :water_valve, gateway: polling, state: :maintenance_needed)
+
+      described_class.call(alert)
+
+      expect(EwsAlert.find_by!(message_key: "emergency_response_all_unavailable").message_params)
+        .to include("installed" => 1, "silent_gateway" => 0, "out_of_service" => 1)
+    end
+
     # Межа присуду — `maintenance` і `faulty` (`Gateway::COMMAND_REFUSING_STATES`): шлюз,
     # що оновлює прошивку, свіп тиші судить, тож аварійні накази він отримує, як і раніше.
     it "still routes through a gateway that is updating firmware" do

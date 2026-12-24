@@ -83,6 +83,21 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     end
   end
 
+  # [ARCH.75 · ARCH.109] Шлюз несправний за тишею, але далі поллить — наказ він забере. Окремо від блоку нижче свідомо:
+  # той глушить `dispatch_to_edge!`, а предмет тут — що наказ цей крок ПЕРЕЖИВАЄ, а не гасне «Актуатор недоступний».
+  describe "POST /actuators/:id/execute behind a silent faulty gateway that still polls" do
+    it "accepts the command and leaves it queued for the next poll" do
+      own_gateway.update_columns(state: Gateway.states.fetch("faulty"), last_seen_at: 3.hours.ago, last_poll_at: 5.minutes.ago)
+
+      post "/actuators/#{own_actuator.id}/execute",
+           params: { action_payload: "OPEN_VALVE", duration_seconds: 30 },
+           headers: headers.merge("Idempotency-Key" => SecureRandom.uuid), as: :json
+
+      expect(response).to have_http_status(:accepted)
+      expect(own_actuator.commands.sole).to be_status_issued
+    end
+  end
+
   describe "POST /actuators/:id/execute" do
     before do
       silence_side_effects!(:actuator_dispatch)

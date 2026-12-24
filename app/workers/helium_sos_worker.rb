@@ -58,6 +58,9 @@ class HeliumSosWorker
     # Функціонально шлюз offline для бекенда (батчів не буде) — не чекаємо
     # 5-хв sweeper'а. maintenance не чіпаємо (людина вже поруч).
     gateway.report_fault! if gateway.may_report_fault? && !gateway.maintenance?
+    # [ARCH.75, ⚖️ founder 2026-10-24] Крик «uplink-у немає» новіший за попередній poll, тож мітка poll-а наказів за
+    # такою Королевою не тримає. Наступний справжній poll поставить її знову.
+    gateway.update_column(:last_poll_at, nil)
 
     create_sos_alert(gateway, sos, reported_at)
     SilkenNet::Metrics::HELIUM_SOS_RECEIVED_TOTAL.increment(labels: { outcome: "accepted" })

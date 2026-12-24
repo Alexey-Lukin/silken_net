@@ -474,6 +474,21 @@ describe "недоставні накази на мертвому шлюзі [AR
     expect { sweep }.not_to(change { command.reload.status })
   end
 
+  # ⊕ [ARCH.109] `faulty` буває й без тиші: Королева, чий підпис не сходиться, живості не доводить, але щогодини приходить
+  # по накази з чинним HMAC. Її черга не мертва — поки свіжа мітка poll-а.
+  it "НЕ чіпає наказ Королеви, що faulty, але далі поллить, — і гасить його, щойно poll-и вщухли" do
+    gateway = live_gateway
+    command = command_on(gateway)
+    go_silent!(gateway)
+    gateway.update_columns(last_poll_at: 10.minutes.ago)
+
+    expect { sweep }.not_to(change { command.reload.status })
+    expect(gateway.reload).to be_faulty
+
+    gateway.update_columns(last_poll_at: (Gateway::LIVENESS_WINDOW_S + 60).seconds.ago)
+    expect { described_class.new.perform }.to change { command.reload.status }.from("issued").to("failed")
+  end
+
   # `pending` = issued+sent; наказ, що вже дійшов, термінувати нема за що.
   it "НЕ чіпає наказ, який Королева вже підтвердила" do
     gateway = live_gateway

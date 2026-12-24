@@ -148,6 +148,14 @@ RSpec.describe Actuator, type: :model do
       end
     end
 
+    # [ARCH.75 · ARCH.109] Без чинного підпису живість не рухається, але poll із чинним HMAC наказ забере.
+    it "returns true behind a silent faulty gateway that still polls for commands" do
+      gateway  = create(:gateway, :offline, state: :faulty, last_poll_at: 5.minutes.ago)
+      actuator = create(:actuator, gateway: gateway, state: :idle)
+
+      expect(actuator.ready_for_deployment?).to be true
+    end
+
     it "returns true when idle and gateway is online and not updating" do
       gateway  = create(:gateway, :online)
       actuator = create(:actuator, gateway: gateway, state: :idle)

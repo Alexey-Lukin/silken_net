@@ -144,6 +144,10 @@ module CoapGate
       return CoapServerPdu.build_ack(request, code: CoapServerPdu::CODE_UNAUTHORIZED)
     end
 
+    # [ARCH.75 · ARCH.109] «Прийшла по накази» (`Gateway#polling?`): свіп не гасить їй черги, і протокол замовляє сирену,
+    # навіть коли підпис її батчів не сходиться й живості вона не доводить. Лише poll — ota-фетч черги не забирає.
+    gateway.update_column(:last_poll_at, timestamp) if result.status == :downlink_poll
+
     envelope =
       if result.status == :downlink_poll
         Downlink::PendingQueueService.poll_reply(gateway: gateway, query: result.query)

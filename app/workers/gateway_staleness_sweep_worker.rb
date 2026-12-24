@@ -23,7 +23,7 @@
 #      підміна прошивки/деградація L1. Поки лише метрика+лог (алерт-тип
 #      додамо, коли L1 стане mandatory — свідома стеля, 00_07 ARCH.54).
 #   4. [ARCH.59] Королева, залипла в `:updating` → finish_update! + алерт.
-#   5. [ARCH.75] накази до `faulty`-Королеви → `failed` (див. нижче).
+#   5. [ARCH.75] накази до `faulty`-Королеви, що не поллить → `failed` (див. нижче).
 class GatewayStalenessSweepWorker
   include Sidekiq::Job
   # alerts(2): народжує life-safety сигнали EWS — вище за critical(3)-slash
@@ -222,10 +222,15 @@ class GatewayStalenessSweepWorker
   # хвилину до обриву звʼязку, згорить, хоч пристрій ожив би згодом. Це
   # свідомий обмін — «висить вічно й блокує канал» гірше за «згорів при обриві»,
   # а для протокольних наказів чесний строк дає їхній власний `expires_at`.
+  #
+  # ⊕ [ARCH.109] Крім Королеви, що далі поллить (`Gateway.polling`): без чинного підпису вона теж стає `faulty`, але
+  # черга її не мертва — по неї приходять. ⚠️ Ціна: poll іде слідом за флашем, тож чергу справді мертвої Королеви
+  # може прибрати не той прохід, що оголосив її `faulty`, а наступний.
   def reap_undeliverable_commands
     count = 0
+    dead = Gateway.faulty.where.not(id: Gateway.polling)
 
-    ActuatorCommand.pending.joins(actuator: :gateway).merge(Gateway.faulty).find_each do |command|
+    ActuatorCommand.pending.joins(actuator: :gateway).merge(dead).find_each do |command|
       command.fail!("🛑 [ARCH.75] Королева недосяжна (faulty) — наказ не буде доставлено")
       ActuatorCommandWorker.broadcast_command_state_static(command)
       count += 1

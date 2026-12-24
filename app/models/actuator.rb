@@ -152,8 +152,8 @@ class Actuator < ApplicationRecord
 
     # [ARCH.75, ⚖️ founder 2026-10-24] Межа шлюза — та сама, що в ERS: `maintenance`/`faulty`
     # ні, `updating` так. Доти було дзеркально навпаки — обслуговування приймалось,
-    # оновлення відкидалось.
-    gateway.online? && !gateway.refuses_commands?
+    # оновлення відкидалось. `reachable?`, не `online?`: наказ забирає poll (ARCH.109).
+    gateway.reachable? && !gateway.refuses_commands?
   end
 
   # Backward-compatible wrappers для існуючих Workers

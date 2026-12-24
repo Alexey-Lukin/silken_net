@@ -34,6 +34,17 @@ RSpec.describe HeliumSosWorker, type: :worker do
     expect(alert.message).to include(gateway.uid, "starlink_down", "vcap=11800 mV")
   end
 
+  # [ARCH.75, ⚖️ founder 2026-10-24] Втрату звʼязку Королева оголосила сама, тож poll, давніший за крик, наказів за нею
+  # не тримає: без цього свіжа мітка скасувала б саме той випадок, який присуд назвав.
+  it "знімає мітку poll-а: крик «uplink-у немає» новіший за попередній poll" do
+    gateway.update_columns(last_poll_at: 5.minutes.ago)
+
+    described_class.new.perform(gateway.helium_dev_eui, sos_payload)
+
+    expect(gateway.reload.last_poll_at).to be_nil
+    expect(gateway.refuses_commands?).to be(true)
+  end
+
   it "ідемпотентний: SOS-ретрансміт не плодить другий алерт" do
     described_class.new.perform(gateway.helium_dev_eui, sos_payload)
 

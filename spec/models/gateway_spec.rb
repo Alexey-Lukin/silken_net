@@ -236,6 +236,38 @@ RSpec.describe Gateway, type: :model do
     end
   end
 
+  # [ARCH.75 · ARCH.109] Мітка poll-а — не живість: вона каже лише, що чергу наказів є кому забрати.
+  describe "the poll mark — who still collects commands" do
+    let(:silent_since) { (Gateway::LIVENESS_WINDOW_S + 300).seconds.ago }
+
+    def queen(state:, polled:, seen: silent_since)
+      create(:gateway, state: state, last_seen_at: seen, last_poll_at: polled)
+    end
+
+    it "keeps a faulty Queen that still polls reachable, without calling it online" do
+      polling = queen(state: :faulty, polled: 5.minutes.ago)
+
+      expect(polling).to be_polling.and be_reachable
+      expect(polling.refuses_commands?).to be(false)
+      expect(polling).not_to be_online
+    end
+
+    it "lets the mark expire on the liveness window — then faulty means what it did" do
+      fresh = queen(state: :faulty, polled: (Gateway::LIVENESS_WINDOW_S - 60).seconds.ago)
+      stale = queen(state: :faulty, polled: silent_since)
+      never = queen(state: :faulty, polled: nil)
+
+      expect([ fresh, stale, never ].map(&:refuses_commands?)).to eq([ false, true, true ])
+      expect([ fresh, stale, never ].map(&:reachable?)).to eq([ true, false, false ])
+      expect(described_class.polling).to contain_exactly(fresh) # SQL-двійник предиката
+    end
+
+    # ⚖️ founder 2026-09-27: обслуговування веде людина, і poll цього не скасовує.
+    it "never lifts the maintenance refusal" do
+      expect(queen(state: :maintenance, polled: 1.minute.ago, seen: Time.current).refuses_commands?).to be(true)
+    end
+  end
+
   describe "scopes" do
     it ".online returns gateways seen within threshold" do
       online_gw = create(:gateway, config_sleep_interval_s: 300, last_seen_at: 1.minute.ago)
