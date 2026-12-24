@@ -74,6 +74,7 @@ static int mock_program(void *io, uint32_t byte_off, uint64_t v)
     if (f->die_after_programs == 0) return 0; /* power-cut: dw лишився FF */
     if (f->die_after_programs > 0) f->die_after_programs--;
     uint32_t dw = byte_off / 8u;
+    if (f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] != 0xFFFFFFFFFFFFFFFFull) return 0; /* PROGERR: удруге не пишуть */
     f->mem[dw / MOCK_PAGE_DWS][dw % MOCK_PAGE_DWS] = v;
     f->program_count++;
     return 1;
@@ -257,10 +258,11 @@ TEST(test_powercut_after_fini_before_erase) {
 TEST(test_torn_record_skipped_scan_continues) {
     fresh_mount();
     ASSERT_TRUE(FlashKv_Put32(&kv, 0x11, 1u));
-    /* Сміття поза API (бітфліп чи порваний dw з узгодженим ECC): валідний
-     * запис ПІСЛЯ сміття все одно читається */
-    flash.mem[0][3] = 0x1234567890ABCDEFull;
-    ASSERT_TRUE(FlashKv_Put32(&kv, 0x12, 2u)); /* піде у dw4? ні — кур'єр... */
+    /* Скид посеред запису лишив сміття з узгодженим ECC: старт ставить курсор ЗА ним,
+     * і валідний запис після сміття читається */
+    flash.mem[0][kv.write_idx] = 0x1234567890ABCDEFull;
+    ASSERT_TRUE(FlashKv_Mount(&kv, &mock_ops, &flash, MOCK_PAGE_DWS));
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x12, 2u));
     FlashKv kv2;
     ASSERT_TRUE(FlashKv_Mount(&kv2, &mock_ops, &flash, MOCK_PAGE_DWS));
     uint32_t v = 0;
@@ -282,6 +284,21 @@ TEST(test_powercut_during_put_record_invisible) {
     uint32_t v = 0;
     ASSERT_TRUE(FlashKv_Get32(&kv2, 0x21, &v));
     ASSERT_EQ(v, 1u); /* попереднє покоління значення живе */
+}
+
+/* Відмова без скиду: dw лишився недописаним, і вдруге його не програмують. Курсор мусить піти далі —
+ * інакше кожен наступний запис (межа лічильника кадрів, версія OTA) падав би сюди до самого скиду. */
+TEST(test_failed_put_does_not_block_the_next_one) {
+    fresh_mount();
+    uint16_t at = kv.write_idx;
+    flash.die_after_programs = 0;
+    ASSERT_FALSE(FlashKv_Put32(&kv, 0x14, 1u));
+    flash.die_after_programs = -1;
+    flash.mem[0][at] = 0x0123456789ABCDEFull;  /* сміття недописаного dw */
+    ASSERT_TRUE(FlashKv_Put32(&kv, 0x14, 2u));
+    uint32_t v = 0;
+    ASSERT_TRUE(FlashKv_Get32(&kv, 0x14, &v));
+    ASSERT_EQ(v, 2u);
 }
 
 /* [FW.70 · ARCH.28] Скид посеред програмування лишає dw, що на WL читається з ECC double
@@ -750,6 +767,7 @@ int main(void)
     RUN(test_powercut_after_fini_before_erase);
     RUN(test_torn_record_skipped_scan_continues);
     RUN(test_powercut_during_put_record_invisible);
+    RUN(test_failed_put_does_not_block_the_next_one);
     RUN(test_unreadable_record_skipped_cursor_moves_past);
     RUN(test_unreadable_compact_fini_page_not_authoritative);
 

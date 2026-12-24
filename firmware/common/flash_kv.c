@@ -188,10 +188,10 @@ int FlashKv_Put32(FlashKv *kv, uint8_t key, uint32_t val)
     if (!kv) return 0;
     if (key < FLASH_KV_KEY_MIN || key > FLASH_KV_KEY_MAX) return 0;
     if (kv->write_idx >= kv->page_dws) return 0; /* FULL — спершу Compact */
-    if (!kv->ops->program_dw(kv->io, kv_off(kv, kv->active, kv->write_idx),
-                             kv_pack_rec(key, val))) return 0;
-    kv->write_idx++;
-    return 1;
+    /* Курсор рухається й на відмові (як logj_put журналу): dw міг лишитись недописаним, а вдруге на WL
+     * його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце до скиду. */
+    const uint32_t off = kv_off(kv, kv->active, kv->write_idx++);
+    return kv->ops->program_dw(kv->io, off, kv_pack_rec(key, val)) ? 1 : 0;
 }
 
 uint16_t FlashKv_FreeSlots(const FlashKv *kv)
