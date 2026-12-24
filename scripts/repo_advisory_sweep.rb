@@ -29,7 +29,9 @@
 # Форми діапазону, на яких спотикались чернетки (усі пінить `--selftest`): повний діапазон
 # («>= 3.1.0, <= 3.7.0») · голий нижній край із межею лише в `patched_versions` · `patched_versions`
 # із власним оператором («>= 3.2.0» — парсити число, не поле) · вільний текст у діапазоні (не
-# «поза діапазоном», а «не розібрано») · платформний суфікс версії в локу.
+# «поза діапазоном», а «не розібрано») · платформний суфікс версії в локу · кома як «АБО»: перелік
+# точних версій, кілька верхніх меж чи кілька виправлених — по одній на гілку випуску. І форми
+# рядка пакета: екосистема порожня чи «gem», імʼя з великої літери чи порожнє.
 #
 #   ruby scripts/repo_advisory_sweep.rb                 # чинний Gemfile.lock
 #   ruby scripts/repo_advisory_sweep.rb <lock>          # будь-який лок (кеш відповідей — у tmp)
@@ -66,33 +68,49 @@ def lock_specs(text)
   specs
 end
 
-def version_of(field)
-  num = field.to_s[/\d+(?:\.[0-9A-Za-z]+)*/]
-  num && Gem::Version.new(num)
-rescue ArgumentError
-  nil
+def versions_in(field)
+  field.to_s.scan(/\d+(?:\.[0-9A-Za-z]+)*/).map { |num| Gem::Version.new(num) }
 end
 
 # Чи версія в діапазоні GHSA: true · false · :unparsed (діапазон, який не розібрано, — не «поза
-# діапазоном»). Голий нижній край — верх дає перша виправлена версія.
+# діапазоном»).
 def in_range?(version, range, patched)
   v = Gem::Version.new(version)
-  # Кома і пробіл перед оператором — обидва «І» («>=3.1.0 <3.1.5»); префікс `v` — частина письма, не версії.
+  # Межі ділить кома або пробіл перед оператором («>=3.1.0 <3.1.5»); префікс `v` — частина письма, не версії.
   conds = range.to_s.split(",").flat_map { |c| c.strip.split(/\s+(?=[<>=])/) }.reject(&:empty?)
   parsed = conds.map { |c| c.match(/\A(<=|>=|<|>|=)?\s*v?(\d+(?:\.(?![xX](?:\.|\z))[0-9A-Za-z]+)*)\z/)&.captures }
   return :unparsed if parsed.empty? || parsed.any?(&:nil?)
 
-  ok = parsed.all? do |op, num|
+  met = parsed.map do |op, num|
     bound = Gem::Version.new(num)
     { "<" => v < bound, "<=" => v <= bound, ">" => v > bound, ">=" => v >= bound }.fetch(op, v == bound)
   end
-  return false unless ok
+  sides = parsed.map { |op, _| (op || "=")[0] }
+  return met.any? if sides.all?("=")
+  return false if met.none?
 
-  if conds.none? { |c| c.start_with?("<") }
-    fixed = version_of(patched)
-    return false if fixed && v >= fixed
+  unless met.all?
+    # Кома — «І» лише в парі «низ, верх»; дві межі одного боку — це дві гілки випуску, і версію,
+    # що лягла не в усі, судять очі.
+    pair = sides.none?("=") && sides.uniq == sides
+    return pair ? false : :unparsed
   end
-  true
+  return true if sides.include?("<")
+
+  # Голий нижній край: верх дають виправлені версії, по одній на гілку випуску.
+  fixed = versions_in(patched)
+  return true if fixed.empty? || v < fixed.min
+
+  v >= fixed.max ? false : :unparsed
+end
+
+# Екосистему й імʼя пакета мейнтейнер пише від руки (порожньо, «gem», «Rack»), тож рядок відкидає
+# лише НАЗВАНЕ чуже: невпізнане написання мусить дійти до розбору, а не зникнути зі звіту.
+FOREIGN_ECOSYSTEMS = %w[actions c++ composer erlang go maven npm nuget pecl pip pub rust swift].freeze
+
+def about_gem?(package, gem)
+  name = package["name"].to_s
+  !FOREIGN_ECOSYSTEMS.include?(package["ecosystem"].to_s.downcase) && (name.empty? || name.casecmp?(gem))
 end
 
 def cached(key)
@@ -165,8 +183,8 @@ def sweep(lock_text)
       next if adv["state"] && adv["state"] != "published"
 
       Array(adv["vulnerabilities"]).each do |vul|
-        pkg = vul["package"] || {}
-        next unless pkg["ecosystem"].to_s.casecmp?("rubygems") && pkg["name"] == gem
+        next unless about_gem?(vul["package"] || {}, gem)
+
         verdict = in_range?(version, vul["vulnerable_version_range"], vul["patched_versions"])
         next unless verdict
 
@@ -221,6 +239,20 @@ def selftest!
     "префікс v (oj, 12-13)" => in_range?("3.17.8", "< v3.17.2", "3.17.2") == false,
     "wildcard-гілка «5.x» — не розібрано, кома там «АБО» (puma, 12-13)" =>
       in_range?("8.1.4", "<= 4.3.7, 5.x <= 5.3.0", "4.3.8, 5.3.1") == :unparsed,
+    "перелік точних версій — «АБО» (rotp)" =>
+      in_range?("6.2.1", "6.2.1, 6.2.2", "6.3.0") == true && in_range?("6.3.0", "6.2.1, 6.2.2", "6.3.0") == false,
+    "голий нижній край, виправлено в кількох гілках (rails)" =>
+      %w[6.1.0 7.1.3.3 7.2.0].map { |v| in_range?(v, ">= 6.1.0", "6.1.7.8, 7.0.8.4, 7.1.3.4, 7.2.0.beta2") } ==
+      [ true, :unparsed, false ],
+    "кілька верхніх меж — гілки (uri)" =>
+      %w[0.12.4 1.0.3 1.0.4].map { |v| in_range?(v, "<= 0.12.4, <= 0.13.2, <= 1.0.3", "0.12.5, 0.13.3, 1.0.4") } ==
+      [ true, :unparsed, false ],
+    "рядок пакета, писаний від руки, — наш" =>
+      [ [ "", "activestorage" ], [ "gem", "Rack" ], [ "rubygems", "" ], [ "rubygems", "puma" ] ].zip(%w[activestorage rack rexml puma])
+        .all? { |(eco, name), gem| about_gem?({ "ecosystem" => eco, "name" => name }, gem) },
+    "чужа екосистема чи інший гем того самого репо — ні" =>
+      [ [ "npm", "trix" ], [ "npm", "" ], [ "rubygems", "actionview" ] ]
+        .none? { |eco, name| about_gem?({ "ecosystem" => eco, "name" => name }, "trix") },
     "переїхале репо — кандидат github.io (sidekiq-scheduler, 12-13)" =>
       repo_candidates(%w[https://github.com/moove-it/sidekiq-scheduler https://sidekiq-scheduler.github.io/sidekiq-scheduler/]) ==
       %w[moove-it/sidekiq-scheduler sidekiq-scheduler/sidekiq-scheduler]
