@@ -36024,7 +36024,7 @@
     "reading": "the gap is measured to the pair's FARTHER element ((2h)'s convention); per lane the B_r window at the realistic gap is [the weakest unit's need there, the strongest unit's field cap at the nearer element], both at the corner's reference temperatures; a grade band [lo, hi] holds a gap when lo ≥ the need and hi ≤ the cap; `gap_window_mm` is that set solved. A window exists exactly when P ≤ `cap_lane_mm` at the spread (hi/lo)·e^{2πδ/P} − 1 (δ the element split) — the zero-spread cap is necessary, not sufficient. The main line is met over every combination of the corners' inputs; the named lanes are the two corners only"
   },
   "second_readings": {
-    "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts what they conclude beside the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a multipole tape gives is not read: a verdict stands only where both forms give it",
+    "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts the numbers they conclude with beside the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a multipole tape gives is not read: a verdict stands only where both forms give it, and `turned` lists every one they do not both give",
     "session_blocks_field": {
       "br_T": 1.24,
       "gap_mm": 3.0,
@@ -36095,8 +36095,17 @@
               "adverse": 2.2681672658554755
             }
           },
+          "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": {
+            "kind": 50.36175846024589,
+            "adverse": 32.40177733980128
+          },
           "holds": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36109,6 +36118,10 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36119,14 +36132,21 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36139,6 +36159,11 @@
               ]
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36151,14 +36176,23 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36171,6 +36205,11 @@
               ]
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36183,6 +36222,9 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [
                 "REFeB_sintered"
               ],
@@ -36191,10 +36233,16 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36207,6 +36255,11 @@
               ]
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36219,6 +36272,10 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36229,10 +36286,16 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36245,6 +36308,11 @@
               ]
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36257,6 +36325,10 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36267,12 +36339,18 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             }
           },
           "holds_with_unwrap_floor": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36284,6 +36362,10 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36294,18 +36376,26 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36318,18 +36408,28 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36342,6 +36442,9 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [
                 "REFeB_sintered"
               ],
@@ -36350,14 +36453,21 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -36368,6 +36478,10 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36378,14 +36492,21 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -36396,6 +36517,10 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36406,6 +36531,7 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             }
@@ -36422,10 +36548,221 @@
             "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 2.7994436956479793,
             "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 2.9254476590481993
           },
-          "sensor_table_t_min_mm_where_held_with_unwrap_floor": {
-            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 2.8311846522233677,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 2.7994436956479736,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 2.9254476590482
+          "sensor_table_t_min_mm_where_held_offset_only": {
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g3": 1.8309458659927347,
+            "TMAG5273A1 x_y REFeB_sintered:kind:g3": 2.0150050032653137,
+            "TMAG5273A1 x_y REFeB_sintered:adverse:g3": 2.268167265855477,
+            "TMAG5273A1 x_y RE2Co17:isothermal:g3": 3.2427295207051636,
+            "TMAG5273A1 x_y RE2Co17:kind:g3": 3.4433375881378954,
+            "TMAG5273A1 x_y RE2Co17:adverse:g3": 3.5688666954430164,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g3": 1.8309458659927347,
+            "TMAG5273A1 x_z REFeB_sintered:kind:g3": 2.0150050032653137,
+            "TMAG5273A1 x_z REFeB_sintered:adverse:g3": 2.268167265855477,
+            "TMAG5273A1 x_z RE2Co17:isothermal:g3": 3.2427295207051636,
+            "TMAG5273A1 x_z RE2Co17:kind:g3": 3.4433375881378954,
+            "TMAG5273A1 x_z RE2Co17:adverse:g3": 3.5688666954430164,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g3": 1.7975364232654798,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g4": 4.18577696731833,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g3": 1.8759078698609923,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g4": 4.4435131817547795,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g3": 1.9773795019225706,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g4": 4.794143828153471,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g3": 2.918252426229188,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g4": 9.862031762137114,
+            "TMAG5273A2 x_y RE2Co17:kind:g3": 2.9671141396365037,
+            "TMAG5273A2 x_y RE2Co17:kind:g4": 10.322125659396763,
+            "TMAG5273A2 x_y RE2Co17:adverse:g3": 3.008065619258554,
+            "TMAG5273A2 x_y RE2Co17:adverse:g4": 10.74324012791057,
+            "TMAG5273A2 x_y RECo5:isothermal:g3": 4.509259116862781,
+            "TMAG5273A2 x_y RECo5:kind:g3": 4.6562012143755265,
+            "TMAG5273A2 x_y RECo5:adverse:g3": 4.78389735385715,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g3": 1.7975364232654798,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g4": 4.18577696731833,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g3": 1.8759078698609923,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g4": 4.4435131817547795,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g3": 1.9773795019225706,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g4": 4.794143828153471,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g3": 2.918252426229188,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g4": 9.862031762137114,
+            "TMAG5273A2 x_z RE2Co17:kind:g3": 2.9671141396365037,
+            "TMAG5273A2 x_z RE2Co17:kind:g4": 10.322125659396763,
+            "TMAG5273A2 x_z RE2Co17:adverse:g3": 3.008065619258554,
+            "TMAG5273A2 x_z RE2Co17:adverse:g4": 10.74324012791057,
+            "TMAG5273A2 x_z RECo5:isothermal:g3": 4.509259116862781,
+            "TMAG5273A2 x_z RECo5:kind:g3": 4.6562012143755265,
+            "TMAG5273A2 x_z RECo5:adverse:g3": 4.78389735385715,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g3": 0.9508752875372194,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g4": 1.9077037263972596,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g3": 0.9470788924526324,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g4": 1.8990260838590396,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g3": 0.9616703106520612,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g4": 1.932436355144794,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g3": 1.362621270096951,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g4": 2.9192151809419316,
+            "TMAG5170A1 x_y RE2Co17:kind:g3": 1.3607892512486597,
+            "TMAG5170A1 x_y RE2Co17:kind:g4": 2.9143666836233746,
+            "TMAG5170A1 x_y RE2Co17:adverse:g3": 1.3669155405164148,
+            "TMAG5170A1 x_y RE2Co17:adverse:g4": 2.930593876068274,
+            "TMAG5170A1 x_y RECo5:isothermal:g3": 1.774986994558761,
+            "TMAG5170A1 x_y RECo5:isothermal:g4": 4.113558265328638,
+            "TMAG5170A1 x_y RECo5:kind:g3": 1.7714455599997359,
+            "TMAG5170A1 x_y RECo5:kind:g4": 4.102291599945799,
+            "TMAG5170A1 x_y RECo5:adverse:g3": 1.783307176827591,
+            "TMAG5170A1 x_y RECo5:adverse:g4": 4.140108076524136,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g3": 0.6896887040444388,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g4": 1.3337368520945523,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g3": 0.6871332769621479,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g4": 1.328337791599993,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g3": 0.6969465328399894,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g4": 1.349092565466082,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g3": 0.9576765500668483,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g4": 1.9232761970709673,
+            "TMAG5170A1 x_z RE2Co17:kind:g3": 0.9565240424034845,
+            "TMAG5170A1 x_z RE2Co17:kind:g4": 1.9206349718373508,
+            "TMAG5170A1 x_z RE2Co17:adverse:g3": 0.9603766553084033,
+            "TMAG5170A1 x_z RE2Co17:adverse:g4": 1.9294679161435617,
+            "TMAG5170A1 x_z RECo5:isothermal:g3": 1.2081906146866916,
+            "TMAG5170A1 x_z RECo5:isothermal:g4": 2.5222558845068765,
+            "TMAG5170A1 x_z RECo5:kind:g3": 1.2061138983817474,
+            "TMAG5170A1 x_z RECo5:kind:g4": 2.517072286186392,
+            "TMAG5170A1 x_z RECo5:adverse:g3": 1.2130645736222456,
+            "TMAG5170A1 x_z RECo5:adverse:g4": 2.5344369470171046,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g3": 1.2699001696075343,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g4": 2.6781053681691644,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g3": 1.2643659912798872,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g4": 2.6639824354937893,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g3": 1.285660611023727,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g4": 2.7184867154100663,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g3": 1.8985096867316635,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g4": 4.519888050131938,
+            "TMAG5170A2 x_y RE2Co17:kind:g3": 1.895576812381052,
+            "TMAG5170A2 x_y RE2Co17:kind:g4": 4.509923581239824,
+            "TMAG5170A2 x_y RE2Co17:adverse:g3": 1.905389578603811,
+            "TMAG5170A2 x_y RE2Co17:adverse:g4": 4.54332637218083,
+            "TMAG5170A2 x_y RECo5:isothermal:g3": 2.5959583927828733,
+            "TMAG5170A2 x_y RECo5:isothermal:g4": 7.560465157573876,
+            "TMAG5170A2 x_y RECo5:kind:g3": 2.589619125551784,
+            "TMAG5170A2 x_y RECo5:kind:g4": 7.523904684209858,
+            "TMAG5170A2 x_y RECo5:adverse:g3": 2.6108782009991605,
+            "TMAG5170A2 x_y RECo5:adverse:g4": 7.647503371120468,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g3": 0.9845761929853283,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g4": 1.9852024872600278,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g3": 0.9806080001103341,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g4": 1.9760332581382225,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g3": 0.9958614838678131,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g4": 2.0113440962956117,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g3": 1.4169373049603518,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g4": 3.0645863592458,
+            "TMAG5170A2 x_z RE2Co17:kind:g3": 1.4150045361299297,
+            "TMAG5170A2 x_z RE2Co17:kind:g4": 3.059358712624053,
+            "TMAG5170A2 x_z RE2Co17:adverse:g3": 1.4214680623145632,
+            "TMAG5170A2 x_z RE2Co17:adverse:g4": 3.076857054251768,
+            "TMAG5170A2 x_z RECo5:isothermal:g3": 1.8541935715920999,
+            "TMAG5170A2 x_z RECo5:isothermal:g4": 4.371020177398172,
+            "TMAG5170A2 x_z RECo5:kind:g3": 1.8504188799893213,
+            "TMAG5170A2 x_z RECo5:kind:g4": 4.358504897118993,
+            "TMAG5170A2 x_z RECo5:adverse:g3": 1.8630631463123148,
+            "TMAG5170A2 x_z RECo5:adverse:g4": 4.400528215766528,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g3": 2.504561638336634,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g4": 7.05578048489463,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g3": 2.6359328721547937,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g4": 7.796912593021173,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g3": 2.8100616157689875,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g4": 8.971070546631674,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g3": 4.724349267103923,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g3": 4.844441235768706,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g3": 4.947296114384901,
+            "TMAG5170A2_300mT x_y RECo5:isothermal:g3": 14.24185587572051,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g3": 2.504561638336634,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g4": 7.05578048489463,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g3": 2.6359328721547937,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g4": 7.796912593021173,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g3": 2.8100616157689875,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g4": 8.971070546631674,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g3": 4.724349267103923,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g3": 4.844441235768706,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g3": 4.947296114384901,
+            "TMAG5170A2_300mT x_z RECo5:isothermal:g3": 14.24185587572051,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g3": 1.7191211179198813,
+            "TMAG3001A1 x_y REFeB_sintered:kind:g3": 1.8956417307279079,
+            "TMAG3001A1 x_y REFeB_sintered:adverse:g3": 2.1329616258926754,
+            "TMAG3001A1 x_y RE2Co17:isothermal:g3": 2.970152321527037,
+            "TMAG3001A1 x_y RE2Co17:kind:g3": 3.1423708714858236,
+            "TMAG3001A1 x_y RE2Co17:adverse:g3": 3.247759836816233,
+            "TMAG3001A1 x_y RECo5:isothermal:g3": 7.044708318071918,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g3": 1.7191211179198813,
+            "TMAG3001A1 x_z REFeB_sintered:kind:g3": 1.8956417307279079,
+            "TMAG3001A1 x_z REFeB_sintered:adverse:g3": 2.1329616258926754,
+            "TMAG3001A1 x_z RE2Co17:isothermal:g3": 2.970152321527037,
+            "TMAG3001A1 x_z RE2Co17:kind:g3": 3.1423708714858236,
+            "TMAG3001A1 x_z RE2Co17:adverse:g3": 3.247759836816233,
+            "TMAG3001A1 x_z RECo5:isothermal:g3": 7.044708318071918,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g3": 1.5428498485758906,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g4": 3.4143944476115493,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g3": 1.535622594188069,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g4": 3.3938027230941707,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g3": 1.5634607042773816,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g4": 3.4734791409165395,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g3": 2.4016504181276197,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g4": 6.538037621593594,
+            "TMAG3001A2 x_y RE2Co17:kind:g3": 2.3974496606813442,
+            "TMAG3001A2 x_y RE2Co17:kind:g4": 6.517894226034542,
+            "TMAG3001A2 x_y RE2Co17:adverse:g3": 2.411512441460141,
+            "TMAG3001A2 x_y RE2Co17:adverse:g4": 6.58561481103796,
+            "TMAG3001A2 x_y RECo5:isothermal:g3": 3.4666046815802414,
+            "TMAG3001A2 x_y RECo5:kind:g3": 3.4562441261871246,
+            "TMAG3001A2 x_y RECo5:adverse:g3": 3.4910458852690947,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g3": 1.5428498485758906,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g4": 3.4143944476115493,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g3": 1.535622594188069,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g4": 3.3938027230941707,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g3": 1.5634607042773816,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g4": 3.4734791409165395,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g3": 2.4016504181276197,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g4": 6.538037621593594,
+            "TMAG3001A2 x_z RE2Co17:kind:g3": 2.3974496606813442,
+            "TMAG3001A2 x_z RE2Co17:kind:g4": 6.517894226034542,
+            "TMAG3001A2 x_z RE2Co17:adverse:g3": 2.411512441460141,
+            "TMAG3001A2 x_z RE2Co17:adverse:g4": 6.58561481103796,
+            "TMAG3001A2 x_z RECo5:isothermal:g3": 3.4666046815802414,
+            "TMAG3001A2 x_z RECo5:kind:g3": 3.4562441261871246,
+            "TMAG3001A2 x_z RECo5:adverse:g3": 3.4910458852690947,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 0.6158295682164643,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g4": 1.1792488693365122,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 0.613596729980911,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g4": 1.1746280247620813,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 0.6221691651287474,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g4": 1.1923842094138615,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 0.847906484791934,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g4": 1.6759813822895138,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 0.8469173203484802,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g4": 1.6737910738656099,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 0.8502236041818729,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g4": 1.6811147770972061,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g3": 1.0610584709304496,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g4": 2.164289655596937,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g3": 1.0593068038082043,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g4": 2.1601367276419072,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g3": 1.0651685392997092,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g4": 2.1740436353747894,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g3": 0.6158295682164643,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g4": 1.1792488693365122,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g3": 0.613596729980911,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g4": 1.1746280247620813,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g3": 0.6221691651287474,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g4": 1.1923842094138615,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g3": 0.847906484791934,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g4": 1.6759813822895138,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g3": 0.8469173203484802,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g4": 1.6737910738656099,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g3": 0.8502236041818729,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g4": 1.6811147770972061,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g3": 1.0610584709304496,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g4": 2.164289655596937,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g3": 1.0593068038082043,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g4": 2.1601367276419072,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g3": 1.0651685392997092,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g4": 2.1740436353747894
           },
           "sensor_table_gap_mm_at_t10_REFeB": {
             "TMAG5273A1 x_y": {
@@ -36589,17 +36926,10 @@
               "TMAG6180-Q1_RTCAL_DE kind:size_limit:spread_band_ends"
             ]
           },
-          "held_at_3mm_but_unreachable": [
-            "TLE493D-P3B6_comp x_y"
-          ],
           "no_reachable_gap_even_at_t10": [
             "TLE493D-P3B6_comp x_y"
           ],
           "end_on_tilt_helps": [],
-          "linearity_3mm_reachable": [
-            "TMAG3001A1 x_y",
-            "TMAG3001A1 x_z"
-          ],
           "t_min_mm_at_the_package_gap_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "favourable_end": {
@@ -36691,8 +37021,17 @@
               "adverse": 1.419724647684956
             }
           },
+          "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": {
+            "kind": null,
+            "adverse": 145.7615783723585
+          },
           "holds": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36705,6 +37044,11 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36717,14 +37061,21 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36737,6 +37088,11 @@
               ]
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36749,6 +37105,10 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36759,10 +37119,16 @@
               ]
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36775,6 +37141,11 @@
               ]
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36787,6 +37158,11 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36799,10 +37175,16 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36815,6 +37197,11 @@
               ]
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36827,6 +37214,11 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36839,10 +37231,18 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36855,6 +37255,11 @@
               ]
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36867,6 +37272,11 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36879,12 +37289,18 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             }
           },
           "holds_with_unwrap_floor": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5"
+              ],
               "kind": [
                 "RECo5"
               ],
@@ -36893,6 +37309,11 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36905,18 +37326,25 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -36927,6 +37355,10 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -36937,14 +37369,19 @@
               ]
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5"
+              ],
               "kind": [
                 "RECo5"
               ],
@@ -36953,6 +37390,11 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36965,18 +37407,26 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g2": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -36989,18 +37439,28 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g2": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37013,6 +37473,9 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             }
@@ -37032,13 +37495,257 @@
             "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 2.9783271905298063,
             "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 3.0153902584779404
           },
-          "sensor_table_t_min_mm_where_held_with_unwrap_floor": {
-            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 1.5046789570513384,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 1.4956800329619826,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 1.5305228054132007,
-            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 2.989314637053623,
-            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 2.9783271905298108,
-            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 3.0153902584779337
+          "sensor_table_t_min_mm_where_held_offset_only": {
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g3": 1.239888904713976,
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g4": 4.6247901848498145,
+            "TMAG5273A1 x_y REFeB_sintered:kind:g3": 1.316544787418292,
+            "TMAG5273A1 x_y REFeB_sintered:adverse:g3": 1.4197246476849563,
+            "TMAG5273A1 x_y RE2Co17:isothermal:g3": 1.8772958996844116,
+            "TMAG5273A1 x_y RE2Co17:kind:g3": 1.925072957549387,
+            "TMAG5273A1 x_y RE2Co17:adverse:g3": 1.9563313871317014,
+            "TMAG5273A1 x_y RECo5:isothermal:g3": 2.6607825934726064,
+            "TMAG5273A1 x_y RECo5:kind:g3": 2.8192433162982944,
+            "TMAG5273A1 x_y RECo5:adverse:g3": 2.92218540607202,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g3": 1.239888904713976,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g4": 4.6247901848498145,
+            "TMAG5273A1 x_z REFeB_sintered:kind:g3": 1.316544787418292,
+            "TMAG5273A1 x_z REFeB_sintered:adverse:g3": 1.4197246476849563,
+            "TMAG5273A1 x_z RE2Co17:isothermal:g3": 1.8772958996844116,
+            "TMAG5273A1 x_z RE2Co17:kind:g3": 1.925072957549387,
+            "TMAG5273A1 x_z RE2Co17:adverse:g3": 1.9563313871317014,
+            "TMAG5273A1 x_z RECo5:isothermal:g3": 2.6607825934726064,
+            "TMAG5273A1 x_z RECo5:kind:g3": 2.8192433162982944,
+            "TMAG5273A1 x_z RECo5:adverse:g3": 2.92218540607202,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g3": 1.236373532913947,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g4": 2.5929921682738746,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g3": 1.2825769503352586,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g4": 2.7105668524510187,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g3": 1.3414816429798389,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g4": 2.8634803909636437,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g3": 1.8397613216926847,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g4": 4.323305153648687,
+            "TMAG5273A2 x_y RE2Co17:kind:g3": 1.8633480925030816,
+            "TMAG5273A2 x_y RE2Co17:kind:g4": 4.401478543546984,
+            "TMAG5273A2 x_y RE2Co17:adverse:g3": 1.8829477413567406,
+            "TMAG5273A2 x_y RE2Co17:adverse:g4": 4.46720021606329,
+            "TMAG5273A2 x_y RECo5:isothermal:g3": 2.5012733329508823,
+            "TMAG5273A2 x_y RECo5:isothermal:g4": 7.038464419886878,
+            "TMAG5273A2 x_y RECo5:kind:g3": 2.5520245271552824,
+            "TMAG5273A2 x_y RECo5:kind:g4": 7.3120185093440035,
+            "TMAG5273A2 x_y RECo5:adverse:g3": 2.5948252203669835,
+            "TMAG5273A2 x_y RECo5:adverse:g4": 7.553911604620519,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g3": 1.236373532913947,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g4": 2.5929921682738746,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g3": 1.2825769503352586,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g4": 2.7105668524510187,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g3": 1.3414816429798389,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g4": 2.8634803909636437,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g3": 1.8397613216926847,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g4": 4.323305153648687,
+            "TMAG5273A2 x_z RE2Co17:kind:g3": 1.8633480925030816,
+            "TMAG5273A2 x_z RE2Co17:kind:g4": 4.401478543546984,
+            "TMAG5273A2 x_z RE2Co17:adverse:g3": 1.8829477413567406,
+            "TMAG5273A2 x_z RE2Co17:adverse:g4": 4.46720021606329,
+            "TMAG5273A2 x_z RECo5:isothermal:g3": 2.5012733329508823,
+            "TMAG5273A2 x_z RECo5:isothermal:g4": 7.038464419886878,
+            "TMAG5273A2 x_z RECo5:kind:g3": 2.5520245271552824,
+            "TMAG5273A2 x_z RECo5:kind:g4": 7.3120185093440035,
+            "TMAG5273A2 x_z RECo5:adverse:g3": 2.5948252203669835,
+            "TMAG5273A2 x_z RECo5:adverse:g4": 7.553911604620519,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g3": 0.6969621214383322,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g4": 1.3491255812712948,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g3": 0.6943742628630082,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g4": 1.3436466537743998,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g3": 0.7043122943741643,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g4": 1.3647092884071836,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g3": 0.968593297089552,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g4": 1.9483429821968326,
+            "TMAG5170A1 x_y RE2Co17:kind:g3": 0.9674240724517705,
+            "TMAG5170A1 x_y RE2Co17:kind:g4": 1.9456540145779928,
+            "TMAG5170A1 x_y RE2Co17:adverse:g3": 0.9713326032077797,
+            "TMAG5170A1 x_y RE2Co17:adverse:g4": 1.9546467821522548,
+            "TMAG5170A1 x_y RECo5:isothermal:g3": 1.2229647189991113,
+            "TMAG5170A1 x_y RECo5:isothermal:g4": 2.559246310253945,
+            "TMAG5170A1 x_y RECo5:kind:g3": 1.2208541591828896,
+            "TMAG5170A1 x_y RECo5:kind:g4": 2.5539497975753664,
+            "TMAG5170A1 x_y RECo5:adverse:g3": 1.2279182321205928,
+            "TMAG5170A1 x_y RECo5:adverse:g4": 2.571693407768363,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g3": 0.5153247302372654,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g4": 0.9740199081565669,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g3": 0.5135113810975424,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g4": 0.9703678805879011,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g3": 0.5204710913993261,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g4": 0.9843941163859292,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g3": 0.7015944470330875,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g4": 1.3589431292208523,
+            "TMAG5170A1 x_z RE2Co17:kind:g3": 0.7008098230141538,
+            "TMAG5170A1 x_z RE2Co17:kind:g4": 1.3572793144722874,
+            "TMAG5170A1 x_z RE2Co17:adverse:g3": 0.7034321175780324,
+            "TMAG5170A1 x_z RE2Co17:adverse:g4": 1.3628414211941275,
+            "TMAG5170A1 x_z RECo5:isothermal:g3": 0.8688038324804525,
+            "TMAG5170A1 x_z RECo5:isothermal:g4": 1.722409979578259,
+            "TMAG5170A1 x_z RECo5:kind:g3": 0.867444901445955,
+            "TMAG5170A1 x_z RECo5:kind:g4": 1.719381702235081,
+            "TMAG5170A1 x_z RECo5:adverse:g3": 0.8719914042448483,
+            "TMAG5170A1 x_z RECo5:adverse:g4": 1.7295182327023757,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g3": 0.9089780997639431,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g4": 1.8125147647591446,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g3": 0.9053915059092525,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g4": 1.8044245682611444,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g3": 0.9191745915329551,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g4": 1.8355646713049207,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g3": 1.2957867866635957,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g4": 2.7445593416264504,
+            "TMAG5170A2 x_y RE2Co17:kind:g3": 1.2940755401066386,
+            "TMAG5170A2 x_y RE2Co17:kind:g4": 2.7401462173682796,
+            "TMAG5170A2 x_y RE2Co17:adverse:g3": 1.2997976130826183,
+            "TMAG5170A2 x_y RE2Co17:adverse:g4": 2.754914122872698,
+            "TMAG5170A2 x_y RECo5:isothermal:g3": 1.6786226167001315,
+            "TMAG5170A2 x_y RECo5:isothermal:g4": 3.813958100948996,
+            "TMAG5170A2 x_y RECo5:kind:g3": 1.6753551703104796,
+            "TMAG5170A2 x_y RECo5:kind:g4": 3.804044031963456,
+            "TMAG5170A2 x_y RECo5:adverse:g3": 1.6862976708965718,
+            "TMAG5170A2 x_y RECo5:adverse:g4": 3.837306683972666,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g3": 0.7198675087570777,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g4": 1.397797959319468,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g3": 0.7171767339403483,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g4": 1.392063590148405,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g3": 0.7275107565384799,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g4": 1.4141110164086736,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g3": 1.0031002599082555,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g4": 2.0281630871251863,
+            "TMAG5170A2 x_z RE2Co17:kind:g3": 1.0018776259995443,
+            "TMAG5170A2 x_z RE2Co17:kind:g4": 2.0253195460592828,
+            "TMAG5170A2 x_z RE2Co17:adverse:g3": 1.0059648156512215,
+            "TMAG5170A2 x_z RE2Co17:adverse:g4": 2.034829801532323,
+            "TMAG5170A2 x_z RECo5:isothermal:g3": 1.2698374358303453,
+            "TMAG5170A2 x_z RECo5:isothermal:g4": 2.677945110452886,
+            "TMAG5170A2 x_z RECo5:kind:g3": 1.2676180259119976,
+            "TMAG5170A2 x_z RECo5:kind:g4": 2.672277904806635,
+            "TMAG5170A2 x_z RECo5:adverse:g3": 1.275046841865978,
+            "TMAG5170A2 x_z RECo5:adverse:g4": 2.6912657774903024,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g3": 1.631143797971616,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g4": 3.671391205841165,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g3": 1.6991388250672599,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g4": 3.876564249229029,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g3": 1.786750649479077,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g4": 4.151129325558416,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g3": 2.5750153224255943,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g4": 7.440609633822214,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g3": 2.6147016068044135,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g4": 7.67003650241903,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g3": 2.647863478371259,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g4": 7.869550183617491,
+            "TMAG5170A2_300mT x_y RECo5:isothermal:g3": 3.7964324313321596,
+            "TMAG5170A2_300mT x_y RECo5:kind:g3": 3.901366230260943,
+            "TMAG5170A2_300mT x_y RECo5:adverse:g3": 3.991402146491422,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g3": 1.631143797971616,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g4": 3.671391205841165,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g3": 1.6991388250672599,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g4": 3.876564249229029,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g3": 1.786750649479077,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g4": 4.151129325558416,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g3": 2.5750153224255943,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g4": 7.440609633822214,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g3": 2.6147016068044135,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g4": 7.67003650241903,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g3": 2.647863478371259,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g4": 7.869550183617491,
+            "TMAG5170A2_300mT x_z RECo5:isothermal:g3": 3.7964324313321596,
+            "TMAG5170A2_300mT x_z RECo5:kind:g3": 3.901366230260943,
+            "TMAG5170A2_300mT x_z RECo5:adverse:g3": 3.991402146491422,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g3": 1.1722700489633815,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g4": 4.338680822505587,
+            "TMAG3001A1 x_y REFeB_sintered:kind:g3": 1.2489739468685432,
+            "TMAG3001A1 x_y REFeB_sintered:adverse:g3": 1.3493496293941358,
+            "TMAG3001A1 x_y RE2Co17:isothermal:g3": 1.7615556412464388,
+            "TMAG3001A1 x_y RE2Co17:kind:g3": 1.8074779277138973,
+            "TMAG3001A1 x_y RE2Co17:adverse:g3": 1.8368330632964434,
+            "TMAG3001A1 x_y RECo5:isothermal:g3": 2.466236281946827,
+            "TMAG3001A1 x_y RECo5:kind:g3": 2.6096443877444178,
+            "TMAG3001A1 x_y RECo5:adverse:g3": 2.7009838453934574,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g3": 1.1722700489633815,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g4": 4.338680822505587,
+            "TMAG3001A1 x_z REFeB_sintered:kind:g3": 1.2489739468685432,
+            "TMAG3001A1 x_z REFeB_sintered:adverse:g3": 1.3493496293941358,
+            "TMAG3001A1 x_z RE2Co17:isothermal:g3": 1.7615556412464388,
+            "TMAG3001A1 x_z RE2Co17:kind:g3": 1.8074779277138973,
+            "TMAG3001A1 x_z RE2Co17:adverse:g3": 1.8368330632964434,
+            "TMAG3001A1 x_z RECo5:isothermal:g3": 2.466236281946827,
+            "TMAG3001A1 x_z RECo5:kind:g3": 2.6096443877444178,
+            "TMAG3001A1 x_z RECo5:adverse:g3": 2.7009838453934574,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g3": 1.0819179868143791,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g4": 2.2139341411770825,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g3": 1.0774381635866785,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g4": 2.2032427279681177,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g3": 1.0946641542670958,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g4": 2.2444434186157776,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g3": 1.5767259105054405,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g4": 3.5117928317297,
+            "TMAG3001A2 x_y RE2Co17:kind:g3": 1.5744829448929851,
+            "TMAG3001A2 x_y RE2Co17:kind:g4": 3.505298564595473,
+            "TMAG3001A2 x_y RE2Co17:adverse:g3": 1.5819849736176193,
+            "TMAG3001A2 x_y RE2Co17:adverse:g4": 3.5270454983377086,
+            "TMAG3001A2 x_y RECo5:isothermal:g3": 2.092101701565527,
+            "TMAG3001A2 x_y RECo5:isothermal:g4": 5.216760516707526,
+            "TMAG3001A2 x_y RECo5:kind:g3": 2.08758122781777,
+            "TMAG3001A2 x_y RECo5:kind:g4": 5.199528333335469,
+            "TMAG3001A2 x_y RECo5:adverse:g3": 2.1027288486916524,
+            "TMAG3001A2 x_y RECo5:adverse:g4": 5.257470269097595,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g3": 1.0819179868143791,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g4": 2.2139341411770825,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g3": 1.0774381635866785,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g4": 2.2032427279681177,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g3": 1.0946641542670958,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g4": 2.2444434186157776,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g3": 1.5767259105054405,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g4": 3.5117928317297,
+            "TMAG3001A2 x_z RE2Co17:kind:g3": 1.5744829448929851,
+            "TMAG3001A2 x_z RE2Co17:kind:g4": 3.505298564595473,
+            "TMAG3001A2 x_z RE2Co17:adverse:g3": 1.5819849736176193,
+            "TMAG3001A2 x_z RE2Co17:adverse:g4": 3.5270454983377086,
+            "TMAG3001A2 x_z RECo5:isothermal:g3": 2.092101701565527,
+            "TMAG3001A2 x_z RECo5:isothermal:g4": 5.216760516707526,
+            "TMAG3001A2 x_z RECo5:kind:g3": 2.08758122781777,
+            "TMAG3001A2 x_z RECo5:kind:g4": 5.199528333335469,
+            "TMAG3001A2 x_z RECo5:adverse:g3": 2.1027288486916524,
+            "TMAG3001A2 x_z RECo5:adverse:g4": 5.257470269097595,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 0.46262900057675993,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g4": 0.8686020828409553,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 0.46102675510229657,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g4": 0.8654195576675175,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 0.4671752378884248,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g4": 0.8776394708421273,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 0.6262274678252363,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g4": 1.200804953324715,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 0.625542463686482,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g4": 1.1993829432427574,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 0.6278316810320591,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g4": 1.2041362227810497,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g3": 0.7714025032811962,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g4": 1.5084964672446377,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g3": 0.770229138659462,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g4": 1.5059573918702762,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g3": 0.7741543821676184,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g4": 1.514454787705924,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g3": 0.46262900057675993,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g4": 0.8686020828409553,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g3": 0.46102675510229657,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g4": 0.8654195576675175,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g3": 0.4671752378884248,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g4": 0.8776394708421273,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g3": 0.6262274678252363,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g4": 1.200804953324715,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g3": 0.625542463686482,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g4": 1.1993829432427574,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g3": 0.6278316810320591,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g4": 1.2041362227810497,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g3": 0.7714025032811962,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g4": 1.5084964672446377,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g3": 0.770229138659462,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g4": 1.5059573918702762,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g3": 0.7741543821676184,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g4": 1.514454787705924
           },
           "sensor_table_gap_mm_at_t10_REFeB": {
             "TMAG5273A1 x_y": {
@@ -37205,16 +37912,9 @@
               "TMAG6180-Q1_RTCAL_DE kind:size_limit:spread_band_ends"
             ]
           },
-          "held_at_3mm_but_unreachable": [
-            "TLE493D-P3B6_comp x_y"
-          ],
           "no_reachable_gap_even_at_t10": [],
           "end_on_tilt_helps": [
             "TLE493D-P3B6_comp x_y"
-          ],
-          "linearity_3mm_reachable": [
-            "TMAG3001A1 x_y",
-            "TMAG3001A1 x_z"
           ],
           "t_min_mm_at_the_package_gap_REFeB": {
             "TLE493D-P3B6_comp x_y": {
@@ -37309,8 +38009,17 @@
               "adverse": 2.291144313406637
             }
           },
+          "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": {
+            "kind": 50.36175846024589,
+            "adverse": 30.577773913587045
+          },
           "holds": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37323,6 +38032,10 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37333,14 +38046,21 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37353,6 +38073,11 @@
               ]
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37365,14 +38090,23 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37385,6 +38119,11 @@
               ]
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37397,6 +38136,9 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [
                 "REFeB_sintered"
               ],
@@ -37405,10 +38147,16 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37421,6 +38169,11 @@
               ]
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37433,6 +38186,10 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37443,10 +38200,16 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37459,6 +38222,11 @@
               ]
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37471,6 +38239,10 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37481,12 +38253,18 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             }
           },
           "holds_with_unwrap_floor": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37498,6 +38276,10 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37508,18 +38290,26 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37532,18 +38322,28 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37555,6 +38355,9 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [
                 "REFeB_sintered"
               ],
@@ -37563,14 +38366,21 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -37581,6 +38391,10 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37591,14 +38405,21 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -37609,6 +38430,10 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37619,6 +38444,7 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             }
@@ -37635,10 +38461,221 @@
             "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 2.7994436956479793,
             "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 2.925447659048201
           },
-          "sensor_table_t_min_mm_where_held_with_unwrap_floor": {
-            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 2.8311846522233677,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 2.7994436956479736,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 2.9254476590482024
+          "sensor_table_t_min_mm_where_held_offset_only": {
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g3": 1.8309458659927347,
+            "TMAG5273A1 x_y REFeB_sintered:kind:g3": 2.0150050032653137,
+            "TMAG5273A1 x_y REFeB_sintered:adverse:g3": 2.291144313406638,
+            "TMAG5273A1 x_y RE2Co17:isothermal:g3": 3.2427295207051636,
+            "TMAG5273A1 x_y RE2Co17:kind:g3": 3.4433375881378954,
+            "TMAG5273A1 x_y RE2Co17:adverse:g3": 3.582282580072771,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g3": 1.8309458659927347,
+            "TMAG5273A1 x_z REFeB_sintered:kind:g3": 2.0150050032653137,
+            "TMAG5273A1 x_z REFeB_sintered:adverse:g3": 2.291144313406638,
+            "TMAG5273A1 x_z RE2Co17:isothermal:g3": 3.2427295207051636,
+            "TMAG5273A1 x_z RE2Co17:kind:g3": 3.4433375881378954,
+            "TMAG5273A1 x_z RE2Co17:adverse:g3": 3.582282580072771,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g3": 1.7975364232654798,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g4": 4.18577696731833,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g3": 1.8759078698609923,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g4": 4.4435131817547795,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g3": 1.9773795019225706,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g4": 4.794143828153471,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g3": 2.918252426229188,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g4": 9.862031762137114,
+            "TMAG5273A2 x_y RE2Co17:kind:g3": 2.9671141396365037,
+            "TMAG5273A2 x_y RE2Co17:kind:g4": 10.322125659396763,
+            "TMAG5273A2 x_y RE2Co17:adverse:g3": 3.008065619258554,
+            "TMAG5273A2 x_y RE2Co17:adverse:g4": 10.74324012791057,
+            "TMAG5273A2 x_y RECo5:isothermal:g3": 4.509259116862781,
+            "TMAG5273A2 x_y RECo5:kind:g3": 4.6562012143755265,
+            "TMAG5273A2 x_y RECo5:adverse:g3": 4.78389735385715,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g3": 1.7975364232654798,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g4": 4.18577696731833,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g3": 1.8759078698609923,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g4": 4.4435131817547795,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g3": 1.9773795019225706,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g4": 4.794143828153471,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g3": 2.918252426229188,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g4": 9.862031762137114,
+            "TMAG5273A2 x_z RE2Co17:kind:g3": 2.9671141396365037,
+            "TMAG5273A2 x_z RE2Co17:kind:g4": 10.322125659396763,
+            "TMAG5273A2 x_z RE2Co17:adverse:g3": 3.008065619258554,
+            "TMAG5273A2 x_z RE2Co17:adverse:g4": 10.74324012791057,
+            "TMAG5273A2 x_z RECo5:isothermal:g3": 4.509259116862781,
+            "TMAG5273A2 x_z RECo5:kind:g3": 4.6562012143755265,
+            "TMAG5273A2 x_z RECo5:adverse:g3": 4.78389735385715,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g3": 0.9508752875372194,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g4": 1.9077037263972596,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g3": 0.9470788924526324,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g4": 1.8990260838590396,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g3": 0.9616703106520614,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g4": 1.9324363551447943,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g3": 1.362621270096951,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g4": 2.9192151809419316,
+            "TMAG5170A1 x_y RE2Co17:kind:g3": 1.3607892512486597,
+            "TMAG5170A1 x_y RE2Co17:kind:g4": 2.9143666836233746,
+            "TMAG5170A1 x_y RE2Co17:adverse:g3": 1.3669155405164148,
+            "TMAG5170A1 x_y RE2Co17:adverse:g4": 2.9305938760682726,
+            "TMAG5170A1 x_y RECo5:isothermal:g3": 1.774986994558761,
+            "TMAG5170A1 x_y RECo5:isothermal:g4": 4.113558265328638,
+            "TMAG5170A1 x_y RECo5:kind:g3": 1.7714455599997359,
+            "TMAG5170A1 x_y RECo5:kind:g4": 4.102291599945799,
+            "TMAG5170A1 x_y RECo5:adverse:g3": 1.783307176827591,
+            "TMAG5170A1 x_y RECo5:adverse:g4": 4.1401080765239815,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g3": 0.6896887040444388,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g4": 1.3337368520945523,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g3": 0.6871332769621479,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g4": 1.328337791599993,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g3": 0.6969465328399894,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g4": 1.349092565466077,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g3": 0.9576765500668483,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g4": 1.9232761970709673,
+            "TMAG5170A1 x_z RE2Co17:kind:g3": 0.9565240424034845,
+            "TMAG5170A1 x_z RE2Co17:kind:g4": 1.9206349718373508,
+            "TMAG5170A1 x_z RE2Co17:adverse:g3": 0.9603766553084033,
+            "TMAG5170A1 x_z RE2Co17:adverse:g4": 1.9294679161435617,
+            "TMAG5170A1 x_z RECo5:isothermal:g3": 1.2081906146866916,
+            "TMAG5170A1 x_z RECo5:isothermal:g4": 2.5222558845068765,
+            "TMAG5170A1 x_z RECo5:kind:g3": 1.2061138983817474,
+            "TMAG5170A1 x_z RECo5:kind:g4": 2.517072286186392,
+            "TMAG5170A1 x_z RECo5:adverse:g3": 1.2130645736222456,
+            "TMAG5170A1 x_z RECo5:adverse:g4": 2.5344369470171046,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g3": 1.2699001696075343,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g4": 2.6781053681691644,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g3": 1.2643659912798872,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g4": 2.6639824354937893,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g3": 1.285660611023727,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g4": 2.718486715410066,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g3": 1.8985096867316635,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g4": 4.519888050131938,
+            "TMAG5170A2 x_y RE2Co17:kind:g3": 1.895576812381052,
+            "TMAG5170A2 x_y RE2Co17:kind:g4": 4.509923581239824,
+            "TMAG5170A2 x_y RE2Co17:adverse:g3": 1.905389578603811,
+            "TMAG5170A2 x_y RE2Co17:adverse:g4": 4.543326372180832,
+            "TMAG5170A2 x_y RECo5:isothermal:g3": 2.5959583927828733,
+            "TMAG5170A2 x_y RECo5:isothermal:g4": 7.560465157573876,
+            "TMAG5170A2 x_y RECo5:kind:g3": 2.589619125551784,
+            "TMAG5170A2 x_y RECo5:kind:g4": 7.523904684209858,
+            "TMAG5170A2 x_y RECo5:adverse:g3": 2.6108782009991605,
+            "TMAG5170A2 x_y RECo5:adverse:g4": 7.647503371120475,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g3": 0.9845761929853283,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g4": 1.9852024872600278,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g3": 0.9806080001103341,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g4": 1.9760332581382225,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g3": 0.9958614838678131,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g4": 2.0113440962956117,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g3": 1.4169373049603518,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g4": 3.0645863592458,
+            "TMAG5170A2 x_z RE2Co17:kind:g3": 1.4150045361299297,
+            "TMAG5170A2 x_z RE2Co17:kind:g4": 3.059358712624053,
+            "TMAG5170A2 x_z RE2Co17:adverse:g3": 1.4214680623145632,
+            "TMAG5170A2 x_z RE2Co17:adverse:g4": 3.076857054251768,
+            "TMAG5170A2 x_z RECo5:isothermal:g3": 1.8541935715920999,
+            "TMAG5170A2 x_z RECo5:isothermal:g4": 4.371020177398172,
+            "TMAG5170A2 x_z RECo5:kind:g3": 1.8504188799893213,
+            "TMAG5170A2 x_z RECo5:kind:g4": 4.358504897118993,
+            "TMAG5170A2 x_z RECo5:adverse:g3": 1.8630631463123148,
+            "TMAG5170A2 x_z RECo5:adverse:g4": 4.400528215766528,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g3": 2.504561638336634,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g4": 7.05578048489463,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g3": 2.6359328721547937,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g4": 7.796912593021173,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g3": 2.8100616157689875,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g4": 8.971070546631674,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g3": 4.724349267103923,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g3": 4.844441235768706,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g3": 4.947296114384901,
+            "TMAG5170A2_300mT x_y RECo5:isothermal:g3": 14.24185587572051,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g3": 2.504561638336634,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g4": 7.05578048489463,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g3": 2.6359328721547937,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g4": 7.796912593021173,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g3": 2.8100616157689875,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g4": 8.971070546631674,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g3": 4.724349267103923,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g3": 4.844441235768706,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g3": 4.947296114384901,
+            "TMAG5170A2_300mT x_z RECo5:isothermal:g3": 14.24185587572051,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g3": 1.7191211179198813,
+            "TMAG3001A1 x_y REFeB_sintered:kind:g3": 1.8956417307279079,
+            "TMAG3001A1 x_y REFeB_sintered:adverse:g3": 2.1549984843979573,
+            "TMAG3001A1 x_y RE2Co17:isothermal:g3": 2.970152321527037,
+            "TMAG3001A1 x_y RE2Co17:kind:g3": 3.1423708714858236,
+            "TMAG3001A1 x_y RE2Co17:adverse:g3": 3.2591231820379933,
+            "TMAG3001A1 x_y RECo5:isothermal:g3": 7.044708318071918,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g3": 1.7191211179198813,
+            "TMAG3001A1 x_z REFeB_sintered:kind:g3": 1.8956417307279079,
+            "TMAG3001A1 x_z REFeB_sintered:adverse:g3": 2.1549984843979573,
+            "TMAG3001A1 x_z RE2Co17:isothermal:g3": 2.970152321527037,
+            "TMAG3001A1 x_z RE2Co17:kind:g3": 3.1423708714858236,
+            "TMAG3001A1 x_z RE2Co17:adverse:g3": 3.2591231820379933,
+            "TMAG3001A1 x_z RECo5:isothermal:g3": 7.044708318071918,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g3": 1.5428498485758906,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g4": 3.4143944476115493,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g3": 1.535622594188069,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g4": 3.3938027230941707,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g3": 1.5634607042773816,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g4": 3.4734791409165395,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g3": 2.4016504181276197,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g4": 6.538037621593594,
+            "TMAG3001A2 x_y RE2Co17:kind:g3": 2.3974496606813442,
+            "TMAG3001A2 x_y RE2Co17:kind:g4": 6.517894226034542,
+            "TMAG3001A2 x_y RE2Co17:adverse:g3": 2.411512441460141,
+            "TMAG3001A2 x_y RE2Co17:adverse:g4": 6.58561481103796,
+            "TMAG3001A2 x_y RECo5:isothermal:g3": 3.4666046815802414,
+            "TMAG3001A2 x_y RECo5:kind:g3": 3.4562441261871246,
+            "TMAG3001A2 x_y RECo5:adverse:g3": 3.4910458852690947,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g3": 1.5428498485758906,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g4": 3.4143944476115493,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g3": 1.535622594188069,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g4": 3.3938027230941707,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g3": 1.5634607042773816,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g4": 3.4734791409165395,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g3": 2.4016504181276197,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g4": 6.538037621593594,
+            "TMAG3001A2 x_z RE2Co17:kind:g3": 2.3974496606813442,
+            "TMAG3001A2 x_z RE2Co17:kind:g4": 6.517894226034542,
+            "TMAG3001A2 x_z RE2Co17:adverse:g3": 2.411512441460141,
+            "TMAG3001A2 x_z RE2Co17:adverse:g4": 6.58561481103796,
+            "TMAG3001A2 x_z RECo5:isothermal:g3": 3.4666046815802414,
+            "TMAG3001A2 x_z RECo5:kind:g3": 3.4562441261871246,
+            "TMAG3001A2 x_z RECo5:adverse:g3": 3.4910458852690947,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 0.6158295682164643,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g4": 1.1792488693365122,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 0.613596729980911,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g4": 1.1746280247620813,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 0.6221691651287474,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g4": 1.1923842094138615,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 0.847906484791934,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g4": 1.6759813822895138,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 0.8469173203484802,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g4": 1.6737910738656099,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 0.8502236041818729,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g4": 1.6811147770972061,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g3": 1.0610584709304496,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g4": 2.164289655596937,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g3": 1.0593068038082043,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g4": 2.1601367276419072,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g3": 1.0651685392997092,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g4": 2.1740436353747894,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g3": 0.6158295682164643,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g4": 1.1792488693365122,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g3": 0.613596729980911,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g4": 1.1746280247620813,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g3": 0.6221691651287474,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g4": 1.1923842094138615,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g3": 0.847906484791934,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g4": 1.6759813822895138,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g3": 0.8469173203484802,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g4": 1.6737910738656099,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g3": 0.8502236041818729,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g4": 1.6811147770972061,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g3": 1.0610584709304496,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g4": 2.164289655596937,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g3": 1.0593068038082043,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g4": 2.1601367276419072,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g3": 1.0651685392997092,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g4": 2.1740436353747894
           },
           "sensor_table_gap_mm_at_t10_REFeB": {
             "TMAG5273A1 x_y": {
@@ -37802,17 +38839,10 @@
               "TMAG6180-Q1_RTCAL_DE kind:size_limit:spread_band_ends"
             ]
           },
-          "held_at_3mm_but_unreachable": [
-            "TLE493D-P3B6_comp x_y"
-          ],
           "no_reachable_gap_even_at_t10": [
             "TLE493D-P3B6_comp x_y"
           ],
           "end_on_tilt_helps": [],
-          "linearity_3mm_reachable": [
-            "TMAG3001A1 x_y",
-            "TMAG3001A1 x_z"
-          ],
           "t_min_mm_at_the_package_gap_REFeB": {
             "TLE493D-P3B6_comp x_y": {
               "favourable_end": {
@@ -37904,8 +38934,17 @@
               "adverse": 1.4268847045574782
             }
           },
+          "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": {
+            "kind": null,
+            "adverse": 143.47537317221847
+          },
           "holds": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37918,6 +38957,11 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37930,14 +38974,21 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37950,6 +39001,11 @@
               ]
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37962,6 +39018,10 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -37972,10 +39032,16 @@
               ]
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -37988,6 +39054,11 @@
               ]
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38000,6 +39071,11 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38012,10 +39088,16 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38028,6 +39110,11 @@
               ]
             },
             "t5:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38040,6 +39127,11 @@
               ]
             },
             "t5:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38052,10 +39144,18 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38068,6 +39168,11 @@
               ]
             },
             "t10:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38080,6 +39185,11 @@
               ]
             },
             "t10:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38092,12 +39202,18 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             }
           },
           "holds_with_unwrap_floor": {
             "t1:g1.5": {
+              "isothermal": [
+                "RECo5"
+              ],
               "kind": [
                 "RECo5"
               ],
@@ -38106,6 +39222,11 @@
               ]
             },
             "t1:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38118,18 +39239,25 @@
               ]
             },
             "t1:g3": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t1:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t2:g2": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17"
@@ -38140,6 +39268,10 @@
               ]
             },
             "t2:g3": {
+              "isothermal": [
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RE2Co17",
                 "REFeB_sintered"
@@ -38150,14 +39282,19 @@
               ]
             },
             "t2:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t3:g2": {
+              "isothermal": [
+                "RECo5"
+              ],
               "kind": [
                 "RECo5"
               ],
@@ -38166,6 +39303,11 @@
               ]
             },
             "t3:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38178,18 +39320,26 @@
               ]
             },
             "t3:g4": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g2": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t5:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38202,18 +39352,28 @@
               ]
             },
             "t5:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             },
             "t10:g1.5": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g2": {
+              "isothermal": [],
               "kind": [],
               "adverse": []
             },
             "t10:g3": {
+              "isothermal": [
+                "RECo5",
+                "RE2Co17",
+                "REFeB_sintered"
+              ],
               "kind": [
                 "RECo5",
                 "RE2Co17",
@@ -38226,6 +39386,9 @@
               ]
             },
             "t10:g4": {
+              "isothermal": [
+                "REFeB_sintered"
+              ],
               "kind": [],
               "adverse": []
             }
@@ -38245,13 +39408,257 @@
             "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 2.9783271905298063,
             "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 3.015390258477938
           },
-          "sensor_table_t_min_mm_where_held_with_unwrap_floor": {
-            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 1.5046789570513384,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 1.4956800329619826,
-            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 1.5305228054132007,
-            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 2.989314637053623,
-            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 2.9783271905298108,
-            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 3.0153902584779373
+          "sensor_table_t_min_mm_where_held_offset_only": {
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g3": 1.239888904713976,
+            "TMAG5273A1 x_y REFeB_sintered:isothermal:g4": 4.6247901848498145,
+            "TMAG5273A1 x_y REFeB_sintered:kind:g3": 1.316544787418292,
+            "TMAG5273A1 x_y REFeB_sintered:adverse:g3": 1.4268847045574786,
+            "TMAG5273A1 x_y RE2Co17:isothermal:g3": 1.8772958996844116,
+            "TMAG5273A1 x_y RE2Co17:kind:g3": 1.925072957549387,
+            "TMAG5273A1 x_y RE2Co17:adverse:g3": 1.9585339204198964,
+            "TMAG5273A1 x_y RECo5:isothermal:g3": 2.6607825934726064,
+            "TMAG5273A1 x_y RECo5:kind:g3": 2.8192433162982944,
+            "TMAG5273A1 x_y RECo5:adverse:g3": 2.932368883211928,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g3": 1.239888904713976,
+            "TMAG5273A1 x_z REFeB_sintered:isothermal:g4": 4.6247901848498145,
+            "TMAG5273A1 x_z REFeB_sintered:kind:g3": 1.316544787418292,
+            "TMAG5273A1 x_z REFeB_sintered:adverse:g3": 1.4268847045574786,
+            "TMAG5273A1 x_z RE2Co17:isothermal:g3": 1.8772958996844116,
+            "TMAG5273A1 x_z RE2Co17:kind:g3": 1.925072957549387,
+            "TMAG5273A1 x_z RE2Co17:adverse:g3": 1.9585339204198964,
+            "TMAG5273A1 x_z RECo5:isothermal:g3": 2.6607825934726064,
+            "TMAG5273A1 x_z RECo5:kind:g3": 2.8192433162982944,
+            "TMAG5273A1 x_z RECo5:adverse:g3": 2.932368883211928,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g3": 1.236373532913947,
+            "TMAG5273A2 x_y REFeB_sintered:isothermal:g4": 2.5929921682738746,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g3": 1.2825769503352586,
+            "TMAG5273A2 x_y REFeB_sintered:kind:g4": 2.7105668524510187,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g3": 1.3414816429798389,
+            "TMAG5273A2 x_y REFeB_sintered:adverse:g4": 2.8634803909636437,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g3": 1.8397613216926847,
+            "TMAG5273A2 x_y RE2Co17:isothermal:g4": 4.323305153648687,
+            "TMAG5273A2 x_y RE2Co17:kind:g3": 1.8633480925030816,
+            "TMAG5273A2 x_y RE2Co17:kind:g4": 4.401478543546984,
+            "TMAG5273A2 x_y RE2Co17:adverse:g3": 1.8829477413567406,
+            "TMAG5273A2 x_y RE2Co17:adverse:g4": 4.46720021606329,
+            "TMAG5273A2 x_y RECo5:isothermal:g3": 2.5012733329508823,
+            "TMAG5273A2 x_y RECo5:isothermal:g4": 7.038464419886878,
+            "TMAG5273A2 x_y RECo5:kind:g3": 2.5520245271552824,
+            "TMAG5273A2 x_y RECo5:kind:g4": 7.3120185093440035,
+            "TMAG5273A2 x_y RECo5:adverse:g3": 2.5948252203669835,
+            "TMAG5273A2 x_y RECo5:adverse:g4": 7.553911604620519,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g3": 1.236373532913947,
+            "TMAG5273A2 x_z REFeB_sintered:isothermal:g4": 2.5929921682738746,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g3": 1.2825769503352586,
+            "TMAG5273A2 x_z REFeB_sintered:kind:g4": 2.7105668524510187,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g3": 1.3414816429798389,
+            "TMAG5273A2 x_z REFeB_sintered:adverse:g4": 2.8634803909636437,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g3": 1.8397613216926847,
+            "TMAG5273A2 x_z RE2Co17:isothermal:g4": 4.323305153648687,
+            "TMAG5273A2 x_z RE2Co17:kind:g3": 1.8633480925030816,
+            "TMAG5273A2 x_z RE2Co17:kind:g4": 4.401478543546984,
+            "TMAG5273A2 x_z RE2Co17:adverse:g3": 1.8829477413567406,
+            "TMAG5273A2 x_z RE2Co17:adverse:g4": 4.46720021606329,
+            "TMAG5273A2 x_z RECo5:isothermal:g3": 2.5012733329508823,
+            "TMAG5273A2 x_z RECo5:isothermal:g4": 7.038464419886878,
+            "TMAG5273A2 x_z RECo5:kind:g3": 2.5520245271552824,
+            "TMAG5273A2 x_z RECo5:kind:g4": 7.3120185093440035,
+            "TMAG5273A2 x_z RECo5:adverse:g3": 2.5948252203669835,
+            "TMAG5273A2 x_z RECo5:adverse:g4": 7.553911604620519,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g3": 0.6969621214383322,
+            "TMAG5170A1 x_y REFeB_sintered:isothermal:g4": 1.3491255812712948,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g3": 0.6943742628630082,
+            "TMAG5170A1 x_y REFeB_sintered:kind:g4": 1.3436466537743998,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g3": 0.7043122943741643,
+            "TMAG5170A1 x_y REFeB_sintered:adverse:g4": 1.364709288407074,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g3": 0.968593297089552,
+            "TMAG5170A1 x_y RE2Co17:isothermal:g4": 1.9483429821968326,
+            "TMAG5170A1 x_y RE2Co17:kind:g3": 0.9674240724517705,
+            "TMAG5170A1 x_y RE2Co17:kind:g4": 1.9456540145779928,
+            "TMAG5170A1 x_y RE2Co17:adverse:g3": 0.9713326032077797,
+            "TMAG5170A1 x_y RE2Co17:adverse:g4": 1.9546467821522544,
+            "TMAG5170A1 x_y RECo5:isothermal:g3": 1.2229647189991113,
+            "TMAG5170A1 x_y RECo5:isothermal:g4": 2.559246310253945,
+            "TMAG5170A1 x_y RECo5:kind:g3": 1.2208541591828896,
+            "TMAG5170A1 x_y RECo5:kind:g4": 2.5539497975753664,
+            "TMAG5170A1 x_y RECo5:adverse:g3": 1.2279182321205928,
+            "TMAG5170A1 x_y RECo5:adverse:g4": 2.571693407768362,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g3": 0.5153247302372654,
+            "TMAG5170A1 x_z REFeB_sintered:isothermal:g4": 0.9740199081565669,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g3": 0.5135113810975424,
+            "TMAG5170A1 x_z REFeB_sintered:kind:g4": 0.9703678805879011,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g3": 0.5204710913993261,
+            "TMAG5170A1 x_z REFeB_sintered:adverse:g4": 0.9843941163859257,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g3": 0.7015944470330875,
+            "TMAG5170A1 x_z RE2Co17:isothermal:g4": 1.3589431292208523,
+            "TMAG5170A1 x_z RE2Co17:kind:g3": 0.7008098230141538,
+            "TMAG5170A1 x_z RE2Co17:kind:g4": 1.3572793144722874,
+            "TMAG5170A1 x_z RE2Co17:adverse:g3": 0.7034321175780324,
+            "TMAG5170A1 x_z RE2Co17:adverse:g4": 1.3628414211941275,
+            "TMAG5170A1 x_z RECo5:isothermal:g3": 0.8688038324804525,
+            "TMAG5170A1 x_z RECo5:isothermal:g4": 1.722409979578259,
+            "TMAG5170A1 x_z RECo5:kind:g3": 0.867444901445955,
+            "TMAG5170A1 x_z RECo5:kind:g4": 1.719381702235081,
+            "TMAG5170A1 x_z RECo5:adverse:g3": 0.8719914042448483,
+            "TMAG5170A1 x_z RECo5:adverse:g4": 1.7295182327023757,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g3": 0.9089780997639431,
+            "TMAG5170A2 x_y REFeB_sintered:isothermal:g4": 1.8125147647591446,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g3": 0.9053915059092525,
+            "TMAG5170A2 x_y REFeB_sintered:kind:g4": 1.8044245682611444,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g3": 0.9191745915329551,
+            "TMAG5170A2 x_y REFeB_sintered:adverse:g4": 1.835564671304921,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g3": 1.2957867866635957,
+            "TMAG5170A2 x_y RE2Co17:isothermal:g4": 2.7445593416264504,
+            "TMAG5170A2 x_y RE2Co17:kind:g3": 1.2940755401066386,
+            "TMAG5170A2 x_y RE2Co17:kind:g4": 2.7401462173682796,
+            "TMAG5170A2 x_y RE2Co17:adverse:g3": 1.2997976130826183,
+            "TMAG5170A2 x_y RE2Co17:adverse:g4": 2.754914122872699,
+            "TMAG5170A2 x_y RECo5:isothermal:g3": 1.6786226167001315,
+            "TMAG5170A2 x_y RECo5:isothermal:g4": 3.813958100948996,
+            "TMAG5170A2 x_y RECo5:kind:g3": 1.6753551703104796,
+            "TMAG5170A2 x_y RECo5:kind:g4": 3.804044031963456,
+            "TMAG5170A2 x_y RECo5:adverse:g3": 1.6862976708965718,
+            "TMAG5170A2 x_y RECo5:adverse:g4": 3.8373066839726677,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g3": 0.7198675087570777,
+            "TMAG5170A2 x_z REFeB_sintered:isothermal:g4": 1.397797959319468,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g3": 0.7171767339403483,
+            "TMAG5170A2 x_z REFeB_sintered:kind:g4": 1.392063590148405,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g3": 0.7275107565384799,
+            "TMAG5170A2 x_z REFeB_sintered:adverse:g4": 1.4141110164086736,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g3": 1.0031002599082555,
+            "TMAG5170A2 x_z RE2Co17:isothermal:g4": 2.0281630871251863,
+            "TMAG5170A2 x_z RE2Co17:kind:g3": 1.0018776259995443,
+            "TMAG5170A2 x_z RE2Co17:kind:g4": 2.0253195460592828,
+            "TMAG5170A2 x_z RE2Co17:adverse:g3": 1.0059648156512215,
+            "TMAG5170A2 x_z RE2Co17:adverse:g4": 2.034829801532323,
+            "TMAG5170A2 x_z RECo5:isothermal:g3": 1.2698374358303453,
+            "TMAG5170A2 x_z RECo5:isothermal:g4": 2.677945110452886,
+            "TMAG5170A2 x_z RECo5:kind:g3": 1.2676180259119976,
+            "TMAG5170A2 x_z RECo5:kind:g4": 2.672277904806635,
+            "TMAG5170A2 x_z RECo5:adverse:g3": 1.275046841865978,
+            "TMAG5170A2 x_z RECo5:adverse:g4": 2.6912657774903024,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g3": 1.631143797971616,
+            "TMAG5170A2_300mT x_y REFeB_sintered:isothermal:g4": 3.671391205841165,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g3": 1.6991388250672599,
+            "TMAG5170A2_300mT x_y REFeB_sintered:kind:g4": 3.876564249229029,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g3": 1.786750649479077,
+            "TMAG5170A2_300mT x_y REFeB_sintered:adverse:g4": 4.151129325558416,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g3": 2.5750153224255943,
+            "TMAG5170A2_300mT x_y RE2Co17:isothermal:g4": 7.440609633822214,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g3": 2.6147016068044135,
+            "TMAG5170A2_300mT x_y RE2Co17:kind:g4": 7.67003650241903,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g3": 2.647863478371259,
+            "TMAG5170A2_300mT x_y RE2Co17:adverse:g4": 7.869550183617491,
+            "TMAG5170A2_300mT x_y RECo5:isothermal:g3": 3.7964324313321596,
+            "TMAG5170A2_300mT x_y RECo5:kind:g3": 3.901366230260943,
+            "TMAG5170A2_300mT x_y RECo5:adverse:g3": 3.991402146491422,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g3": 1.631143797971616,
+            "TMAG5170A2_300mT x_z REFeB_sintered:isothermal:g4": 3.671391205841165,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g3": 1.6991388250672599,
+            "TMAG5170A2_300mT x_z REFeB_sintered:kind:g4": 3.876564249229029,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g3": 1.786750649479077,
+            "TMAG5170A2_300mT x_z REFeB_sintered:adverse:g4": 4.151129325558416,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g3": 2.5750153224255943,
+            "TMAG5170A2_300mT x_z RE2Co17:isothermal:g4": 7.440609633822214,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g3": 2.6147016068044135,
+            "TMAG5170A2_300mT x_z RE2Co17:kind:g4": 7.67003650241903,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g3": 2.647863478371259,
+            "TMAG5170A2_300mT x_z RE2Co17:adverse:g4": 7.869550183617491,
+            "TMAG5170A2_300mT x_z RECo5:isothermal:g3": 3.7964324313321596,
+            "TMAG5170A2_300mT x_z RECo5:kind:g3": 3.901366230260943,
+            "TMAG5170A2_300mT x_z RECo5:adverse:g3": 3.991402146491422,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g3": 1.1722700489633815,
+            "TMAG3001A1 x_y REFeB_sintered:isothermal:g4": 4.338680822505587,
+            "TMAG3001A1 x_y REFeB_sintered:kind:g3": 1.2489739468685432,
+            "TMAG3001A1 x_y REFeB_sintered:adverse:g3": 1.3566927808326372,
+            "TMAG3001A1 x_y RE2Co17:isothermal:g3": 1.7615556412464388,
+            "TMAG3001A1 x_y RE2Co17:kind:g3": 1.8074779277138973,
+            "TMAG3001A1 x_y RE2Co17:adverse:g3": 1.8390383231273908,
+            "TMAG3001A1 x_y RECo5:isothermal:g3": 2.466236281946827,
+            "TMAG3001A1 x_y RECo5:kind:g3": 2.6096443877444178,
+            "TMAG3001A1 x_y RECo5:adverse:g3": 2.7102239997673325,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g3": 1.1722700489633815,
+            "TMAG3001A1 x_z REFeB_sintered:isothermal:g4": 4.338680822505587,
+            "TMAG3001A1 x_z REFeB_sintered:kind:g3": 1.2489739468685432,
+            "TMAG3001A1 x_z REFeB_sintered:adverse:g3": 1.3566927808326372,
+            "TMAG3001A1 x_z RE2Co17:isothermal:g3": 1.7615556412464388,
+            "TMAG3001A1 x_z RE2Co17:kind:g3": 1.8074779277138973,
+            "TMAG3001A1 x_z RE2Co17:adverse:g3": 1.8390383231273908,
+            "TMAG3001A1 x_z RECo5:isothermal:g3": 2.466236281946827,
+            "TMAG3001A1 x_z RECo5:kind:g3": 2.6096443877444178,
+            "TMAG3001A1 x_z RECo5:adverse:g3": 2.7102239997673325,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g3": 1.0819179868143791,
+            "TMAG3001A2 x_y REFeB_sintered:isothermal:g4": 2.2139341411770825,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g3": 1.0774381635866785,
+            "TMAG3001A2 x_y REFeB_sintered:kind:g4": 2.2032427279681177,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g3": 1.0946641542670958,
+            "TMAG3001A2 x_y REFeB_sintered:adverse:g4": 2.2444434186157776,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g3": 1.5767259105054405,
+            "TMAG3001A2 x_y RE2Co17:isothermal:g4": 3.5117928317297,
+            "TMAG3001A2 x_y RE2Co17:kind:g3": 1.5744829448929851,
+            "TMAG3001A2 x_y RE2Co17:kind:g4": 3.505298564595473,
+            "TMAG3001A2 x_y RE2Co17:adverse:g3": 1.5819849736176193,
+            "TMAG3001A2 x_y RE2Co17:adverse:g4": 3.5270454983377086,
+            "TMAG3001A2 x_y RECo5:isothermal:g3": 2.092101701565527,
+            "TMAG3001A2 x_y RECo5:isothermal:g4": 5.216760516707526,
+            "TMAG3001A2 x_y RECo5:kind:g3": 2.08758122781777,
+            "TMAG3001A2 x_y RECo5:kind:g4": 5.199528333335469,
+            "TMAG3001A2 x_y RECo5:adverse:g3": 2.1027288486916524,
+            "TMAG3001A2 x_y RECo5:adverse:g4": 5.257470269097595,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g3": 1.0819179868143791,
+            "TMAG3001A2 x_z REFeB_sintered:isothermal:g4": 2.2139341411770825,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g3": 1.0774381635866785,
+            "TMAG3001A2 x_z REFeB_sintered:kind:g4": 2.2032427279681177,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g3": 1.0946641542670958,
+            "TMAG3001A2 x_z REFeB_sintered:adverse:g4": 2.2444434186157776,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g3": 1.5767259105054405,
+            "TMAG3001A2 x_z RE2Co17:isothermal:g4": 3.5117928317297,
+            "TMAG3001A2 x_z RE2Co17:kind:g3": 1.5744829448929851,
+            "TMAG3001A2 x_z RE2Co17:kind:g4": 3.505298564595473,
+            "TMAG3001A2 x_z RE2Co17:adverse:g3": 1.5819849736176193,
+            "TMAG3001A2 x_z RE2Co17:adverse:g4": 3.5270454983377086,
+            "TMAG3001A2 x_z RECo5:isothermal:g3": 2.092101701565527,
+            "TMAG3001A2 x_z RECo5:isothermal:g4": 5.216760516707526,
+            "TMAG3001A2 x_z RECo5:kind:g3": 2.08758122781777,
+            "TMAG3001A2 x_z RECo5:kind:g4": 5.199528333335469,
+            "TMAG3001A2 x_z RECo5:adverse:g3": 2.1027288486916524,
+            "TMAG3001A2 x_z RECo5:adverse:g4": 5.257470269097595,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g3": 0.46262900057675993,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:isothermal:g4": 0.8686020828409553,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g3": 0.46102675510229657,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:kind:g4": 0.8654195576675175,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g3": 0.4671752378884248,
+            "TLE493D-P3B6_comp x_y REFeB_sintered:adverse:g4": 0.8776394708421273,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g3": 0.6262274678252363,
+            "TLE493D-P3B6_comp x_y RE2Co17:isothermal:g4": 1.200804953324715,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g3": 0.625542463686482,
+            "TLE493D-P3B6_comp x_y RE2Co17:kind:g4": 1.1993829432427574,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g3": 0.6278316810320591,
+            "TLE493D-P3B6_comp x_y RE2Co17:adverse:g4": 1.2041362227810497,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g3": 0.7714025032811962,
+            "TLE493D-P3B6_comp x_y RECo5:isothermal:g4": 1.5084964672446377,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g3": 0.770229138659462,
+            "TLE493D-P3B6_comp x_y RECo5:kind:g4": 1.5059573918702762,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g3": 0.7741543821676184,
+            "TLE493D-P3B6_comp x_y RECo5:adverse:g4": 1.514454787705924,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g3": 0.46262900057675993,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:isothermal:g4": 0.8686020828409553,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g3": 0.46102675510229657,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:kind:g4": 0.8654195576675175,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g3": 0.4671752378884248,
+            "TLE493D-P3B6_comp x_z REFeB_sintered:adverse:g4": 0.8776394708421273,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g3": 0.6262274678252363,
+            "TLE493D-P3B6_comp x_z RE2Co17:isothermal:g4": 1.200804953324715,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g3": 0.625542463686482,
+            "TLE493D-P3B6_comp x_z RE2Co17:kind:g4": 1.1993829432427574,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g3": 0.6278316810320591,
+            "TLE493D-P3B6_comp x_z RE2Co17:adverse:g4": 1.2041362227810497,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g3": 0.7714025032811962,
+            "TLE493D-P3B6_comp x_z RECo5:isothermal:g4": 1.5084964672446377,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g3": 0.770229138659462,
+            "TLE493D-P3B6_comp x_z RECo5:kind:g4": 1.5059573918702762,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g3": 0.7741543821676184,
+            "TLE493D-P3B6_comp x_z RECo5:adverse:g4": 1.514454787705924
           },
           "sensor_table_gap_mm_at_t10_REFeB": {
             "TMAG5273A1 x_y": {
@@ -38418,16 +39825,9 @@
               "TMAG6180-Q1_RTCAL_DE kind:size_limit:spread_band_ends"
             ]
           },
-          "held_at_3mm_but_unreachable": [
-            "TLE493D-P3B6_comp x_y"
-          ],
           "no_reachable_gap_even_at_t10": [],
           "end_on_tilt_helps": [
             "TLE493D-P3B6_comp x_y"
-          ],
-          "linearity_3mm_reachable": [
-            "TMAG3001A1 x_y",
-            "TMAG3001A1 x_z"
           ],
           "t_min_mm_at_the_package_gap_REFeB": {
             "TLE493D-P3B6_comp x_y": {
@@ -38485,6 +39885,219 @@
             }
           }
         }
+      }
+    },
+    "turned": {
+      "square_wave_against_half": {
+        "adds": [
+          "ang holds_at_own_min_gap_REFeB_with_floor TMAG6180-Q1_RTCAL_DE adverse:size_limit:spread_band_ends",
+          "ang rows TAS2141-AAAB readings adverse:size_limit:spread_window_edge cells REFeB_sintered:g4 holds_thick",
+          "ang rows TAS2141-AAAB readings adverse:size_limit_plus_25C:spread_band_ends cells RECo5:g3 holds_thick",
+          "ang rows TAS2141-AAAB readings adverse:size_limit_plus_25C:spread_band_ends cells REFeB_sintered:gmin holds_thick",
+          "ang rows TAS2141-AAAB readings kind:size_limit:spread_window_edge cells REFeB_sintered:g3 holds_thick",
+          "ang rows TAS2141-AAAB readings kind:size_limit_plus_25C:spread_band_ends cells RECo5:g3 holds_thick",
+          "ang rows TAS2141-AAAB readings kind:size_limit_plus_25C:spread_band_ends cells REFeB_sintered:gmin holds_thick",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells RE2Co17:gmin holds_thick",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells RE2Co17:gmin holds_thick_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells RE2Co17:gmin window_thick_with_floor_mm",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells RECo5:g3 holds_t2_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells REFeB_sintered:gmin holds_t2_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells REFeB_sintered:gmin holds_thick",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells REFeB_sintered:gmin holds_thick_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings adverse:size_limit:spread_band_ends cells REFeB_sintered:gmin window_thick_with_floor_mm",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings kind:size_limit:spread_band_ends cells RE2Co17:gmin holds_thick",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings kind:size_limit:spread_band_ends cells RE2Co17:gmin holds_thick_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings kind:size_limit:spread_band_ends cells RE2Co17:gmin window_thick_with_floor_mm",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings kind:size_limit:spread_band_ends cells RECo5:g3 holds_t2_with_floor",
+          "ang rows TMAG6180-Q1_RTCAL_DE readings kind:size_limit:spread_band_ends cells REFeB_sintered:gmin holds_t2_with_floor",
+          "lin holds_3mm_REFeB TMAG3001A1 x_z adverse:offset_from_25C:mismatch_raw",
+          "lin offset_from_25C_control holds_3mm_REFeB TMAG3001A1 x_z adverse:offset_from_25C:mismatch_raw",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_best_fit:mismatch_raw cells RE2Co17:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_best_fit:mismatch_raw cells RE2Co17:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_best_fit:mismatch_raw cells REFeB_sintered:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_best_fit:mismatch_raw cells REFeB_sintered:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_from_25C:mismatch_from_25C cells RE2Co17:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_from_25C:mismatch_from_25C cells RE2Co17:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_from_25C:mismatch_from_25C cells RECo5:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y adverse:offset_from_25C:mismatch_from_25C cells RECo5:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y kind:offset_from_25C:mismatch_from_25C cells RE2Co17:g3 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y kind:offset_from_25C:mismatch_raw cells RECo5:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_y kind:offset_from_25C:mismatch_raw cells RECo5:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y kind:offset_ti_total_drift:mismatch_from_25C cells RE2Co17:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_y kind:offset_ti_total_drift:mismatch_from_25C cells RECo5:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_z adverse:offset_from_25C:mismatch_from_25C cells RE2Co17:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_z adverse:offset_from_25C:mismatch_from_25C cells RE2Co17:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_z adverse:offset_from_25C:mismatch_from_25C cells RECo5:g4 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_z adverse:offset_from_25C:mismatch_from_25C cells RECo5:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_z adverse:offset_from_25C:mismatch_raw cells REFeB_sintered:g3 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_z kind:offset_from_25C:mismatch_from_25C cells RE2Co17:g3 t_min_mm",
+          "lin rows TMAG3001A1 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C cells RE2Co17:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A1 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C cells RECo5:g4 t_min_mm_with_unwrap_floor",
+          "lin rows TMAG3001A2 pairs x_y kind:offset_ti_total_drift:mismatch_from_25C cells RECo5:g3 t_min_mm",
+          "lin rows TMAG3001A2 pairs x_z adverse:offset_ti_total_drift:mismatch_from_25C cells REFeB_sintered:g4 t_min_mm",
+          "lin rows TMAG3001A2 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C cells REFeB_sintered:g3 t_min_mm",
+          "lin rows TMAG3001A2 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C one_read_at_its_limits_REFeB t_min_on_3mm field_mT",
+          "lin rows TMAG3001A2 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C one_read_at_its_limits_REFeB t_min_on_3mm one_read_noise_um",
+          "lin rows TMAG3001A2 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C one_read_at_its_limits_REFeB t_min_on_3mm read_share_of_E_cycle_pct",
+          "lin rows TMAG3001A2 pairs x_z kind:offset_ti_total_drift:mismatch_from_25C one_read_at_its_limits_REFeB t_min_on_3mm samples_for_1um",
+          "lin ti_total_drift_reading holds_3mm_REFeB TMAG3001A2 x_z kind:offset_ti_total_drift:mismatch_from_25C",
+          "mt cells t10:g3 holds adverse RECo5",
+          "mt cells t10:g3 holds isothermal RECo5",
+          "mt cells t10:g3 holds kind RECo5",
+          "mt cells t10:g3 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t10:g3 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t10:g3 holds_with_unwrap_floor kind RECo5",
+          "mt cells t10:g4 holds isothermal REFeB_sintered",
+          "mt cells t10:g4 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t1:g2 holds adverse RECo5",
+          "mt cells t1:g2 holds isothermal RECo5",
+          "mt cells t1:g2 holds kind RECo5",
+          "mt cells t1:g2 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t1:g2 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t1:g2 holds_with_unwrap_floor kind RECo5",
+          "mt cells t2:g3 holds adverse RE2Co17",
+          "mt cells t2:g3 holds adverse REFeB_sintered",
+          "mt cells t2:g3 holds isothermal RE2Co17",
+          "mt cells t2:g3 holds kind RE2Co17",
+          "mt cells t2:g3 holds kind REFeB_sintered",
+          "mt cells t2:g3 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t2:g3 holds_with_unwrap_floor adverse REFeB_sintered",
+          "mt cells t2:g3 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t2:g3 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t2:g3 holds_with_unwrap_floor kind REFeB_sintered",
+          "mt cells t3:g3 holds adverse RE2Co17",
+          "mt cells t3:g3 holds adverse RECo5",
+          "mt cells t3:g3 holds isothermal RE2Co17",
+          "mt cells t3:g3 holds isothermal RECo5",
+          "mt cells t3:g3 holds kind RE2Co17",
+          "mt cells t3:g3 holds kind RECo5",
+          "mt cells t3:g3 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t3:g3 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t3:g3 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t3:g3 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t3:g3 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t3:g3 holds_with_unwrap_floor kind RECo5",
+          "mt cells t5:g3 holds adverse RECo5",
+          "mt cells t5:g3 holds isothermal RECo5",
+          "mt cells t5:g3 holds kind RECo5",
+          "mt cells t5:g3 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t5:g3 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t5:g3 holds_with_unwrap_floor kind RECo5",
+          "mt cells t5:g4 holds isothermal REFeB_sintered",
+          "mt cells t5:g4 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt ferrite_isothermal by_lane 80mT:max holds_with_unwrap_floor t10:g2",
+          "mt ferrite_isothermal by_lane 80mT:max holds_with_unwrap_floor t2:g1.5",
+          "mt ferrite_isothermal by_lane 80mT:max holds_with_unwrap_floor t3:g1.5",
+          "mt thickness_limit_mm_at_realistic_gap RECo5 adverse",
+          "mt thickness_limit_mm_at_realistic_gap RECo5 isothermal",
+          "mt thickness_limit_mm_at_realistic_gap RECo5 kind",
+          "mt thickness_limit_mm_at_realistic_gap_adverse_by_class_spread 0.03 RECo5",
+          "mt thickness_limit_mm_at_realistic_gap_adverse_by_class_spread 0.05 RECo5",
+          "rch end_on_tilt_helps TLE493D-P3B6_comp x_y",
+          "rch rows TLE493D-P3B6_comp pairs x_y sensor_table_holds g3 RE2Co17:adverse:g3",
+          "rch rows TLE493D-P3B6_comp pairs x_y sensor_table_holds g3 RE2Co17:isothermal:g3",
+          "rch rows TLE493D-P3B6_comp pairs x_y sensor_table_holds g3 RE2Co17:kind:g3",
+          "rch rows TLE493D-P3B6_comp pairs x_y t_min_mm_at_the_package_gap_REFeB favourable_end adverse",
+          "rch rows TLE493D-P3B6_comp pairs x_y t_min_mm_at_the_package_gap_REFeB favourable_end kind",
+          "rch rows TLE493D-P3B6_comp pairs x_y t_min_mm_at_the_package_gap_REFeB middle adverse",
+          "rch rows TLE493D-P3B6_comp pairs x_y t_min_mm_at_the_package_gap_REFeB middle kind",
+          "rch rows TMAG3001A1 pairs x_z linearity_holds_3mm_REFeB adverse:offset_from_25C:mismatch_raw",
+          "rch rows TMAG3001A2 pairs x_z linearity_ti_total_drift holds_3mm_REFeB kind:offset_ti_total_drift:mismatch_from_25C",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:adverse:g3 with_mismatch t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:adverse:g3 with_mismatch_and_unwrap_floor t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:isothermal:g3 with_mismatch t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:isothermal:g3 with_mismatch_and_unwrap_floor t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:kind:g3 with_mismatch t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y cells RE2Co17:kind:g3 with_mismatch_and_unwrap_floor t_min_mm",
+          "st TLE493D-P3B6_comp pairs x_y levers RE2Co17:kind band_reached_at_the_window_edge mismatch_scale_to_hold_at_infinite_thickness_no_floor g4",
+          "st TLE493D-P3B6_comp pairs x_z levers RE2Co17:kind band_reached_at_the_window_edge mismatch_scale_to_hold_at_infinite_thickness_no_floor g4",
+          "st TMAG3001A1 pairs x_y cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG3001A1 pairs x_y cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG3001A1 pairs x_y cells REFeB_sintered:isothermal:g4 offset_only t_min_mm",
+          "st TMAG3001A1 pairs x_z cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG3001A1 pairs x_z cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG3001A1 pairs x_z cells REFeB_sintered:isothermal:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_y cells RECo5:adverse:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_y cells RECo5:isothermal:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_y cells RECo5:kind:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_z cells RECo5:adverse:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_z cells RECo5:isothermal:g4 offset_only t_min_mm",
+          "st TMAG3001A2 pairs x_z cells RECo5:kind:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y cells RE2Co17:adverse:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y cells RE2Co17:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y cells RE2Co17:kind:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_y levers RE2Co17:adverse mismatch_scale_to_hold_at_infinite_thickness g4 no_floor",
+          "st TMAG5170A2_300mT pairs x_y levers RE2Co17:adverse mismatch_scale_to_hold_at_infinite_thickness g4 with_unwrap_floor",
+          "st TMAG5170A2_300mT pairs x_y levers RE2Co17:kind mismatch_scale_to_hold_at_infinite_thickness g4 no_floor",
+          "st TMAG5170A2_300mT pairs x_y levers RE2Co17:kind mismatch_scale_to_hold_at_infinite_thickness g4 with_unwrap_floor",
+          "st TMAG5170A2_300mT pairs x_z cells RE2Co17:adverse:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_z cells RE2Co17:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_z cells RE2Co17:kind:g4 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_z cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_z cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG5170A2_300mT pairs x_z levers RE2Co17:adverse mismatch_scale_to_hold_at_infinite_thickness g4 no_floor",
+          "st TMAG5170A2_300mT pairs x_z levers RE2Co17:adverse mismatch_scale_to_hold_at_infinite_thickness g4 with_unwrap_floor",
+          "st TMAG5170A2_300mT pairs x_z levers RE2Co17:kind mismatch_scale_to_hold_at_infinite_thickness g4 no_floor",
+          "st TMAG5170A2_300mT pairs x_z levers RE2Co17:kind mismatch_scale_to_hold_at_infinite_thickness g4 with_unwrap_floor",
+          "st TMAG5273A1 pairs x_y cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_y cells RECo5:isothermal:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_y cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_y cells REFeB_sintered:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_z cells RECo5:adverse:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_z cells RECo5:isothermal:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_z cells RECo5:kind:g3 offset_only t_min_mm",
+          "st TMAG5273A1 pairs x_z cells REFeB_sintered:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_y cells RECo5:adverse:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_y cells RECo5:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_y cells RECo5:kind:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_z cells RECo5:adverse:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_z cells RECo5:isothermal:g4 offset_only t_min_mm",
+          "st TMAG5273A2 pairs x_z cells RECo5:kind:g4 offset_only t_min_mm"
+        ],
+        "takes": [
+          "mt cells t10:g2 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t10:g2 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t10:g2 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t10:g2 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t10:g2 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t10:g2 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t10:g2 holds_with_unwrap_floor kind RECo5",
+          "mt cells t1:g1.5 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t1:g1.5 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t1:g1.5 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t1:g1.5 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t1:g1.5 holds_with_unwrap_floor kind REFeB_sintered",
+          "mt cells t2:g2 holds_with_unwrap_floor adverse REFeB_sintered",
+          "mt cells t2:g2 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t2:g2 holds_with_unwrap_floor kind REFeB_sintered",
+          "mt cells t3:g2 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t3:g2 holds_with_unwrap_floor adverse REFeB_sintered",
+          "mt cells t3:g2 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t3:g2 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t3:g2 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t3:g2 holds_with_unwrap_floor kind REFeB_sintered",
+          "mt cells t5:g2 holds_with_unwrap_floor adverse RE2Co17",
+          "mt cells t5:g2 holds_with_unwrap_floor adverse RECo5",
+          "mt cells t5:g2 holds_with_unwrap_floor isothermal RE2Co17",
+          "mt cells t5:g2 holds_with_unwrap_floor isothermal RECo5",
+          "mt cells t5:g2 holds_with_unwrap_floor isothermal REFeB_sintered",
+          "mt cells t5:g2 holds_with_unwrap_floor kind RE2Co17",
+          "mt cells t5:g2 holds_with_unwrap_floor kind RECo5",
+          "mt hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even kind",
+          "rch no_reachable_gap_even_at_t10 TLE493D-P3B6_comp x_y"
+        ]
+      },
+      "coldest_hour_on_half": {
+        "adds": [],
+        "takes": [
+          "mt cells t3:g2 holds_with_unwrap_floor adverse REFeB_sintered"
+        ]
+      },
+      "coldest_hour_on_square_wave": {
+        "adds": [],
+        "takes": []
       }
     }
   },

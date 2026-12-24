@@ -192,7 +192,9 @@ MODEL.
     a multipole tape gives is not read — the two forms are named readings, not a bracket. So a verdict stands only where
     both give it, «does not hold» and «holds» alike: a stronger field reaches farther AND leaves the range sooner. Every
     bound here is linear in prefactor·B_r, so the second pass is `judge` — the same functions, controls (9)–(14) included —
-    on the families' B_r × 4/π (`square_wave_field`); `verdict_view` puts what the prose concludes from each side by side.
+    on the families' B_r × 4/π (`square_wave_field`). `verdict_view` puts the numbers the prose quotes from each side by side;
+    what TURNS is read off the whole passes (`turned`: every limit that appears or goes, flag that flips, name that joins or
+    leaves a list), so no verdict changes sides unlisted.
     THE COLDEST HOUR. The adverse corner takes `81`'s capsule edge, on ERA5's air; `122` runs the same lump on MERRA-2's and
     reads it colder — how much is one number per sky, reading of the dew column, still-air kernel and day, and they stand on
     both sides of −40 °C, the end every row of the table is specified to. The recorded corner stays where its verdicts were
@@ -2623,9 +2625,6 @@ def control_sensor_table(st: dict, args, mt: dict, t_hots: dict, colds: dict) ->
 
 
 # ── (2j) the verdicts on both forms of the field ──
-THERMAL = ("kind", "adverse")
-
-
 @contextlib.contextmanager
 def square_wave_field():
     """The families' B_r × (2/π)/½ for one pass: every bound of (2c)–(2h) takes the field as prefactor·B_r·geometry, so this
@@ -2681,26 +2680,27 @@ def judge(adverse_cold: str, t_hots: dict, colds: dict, rows: dict, floor_mm: fl
 
 
 def verdict_view(v: dict) -> dict:
-    """What the prose of (2c)–(2i) concludes from one pass, as data — the same fields for every pass, so «stands on both» is
-    a comparison and not a sentence."""
+    """The numbers and sets the prose of (2c)–(2i) quotes from one pass — the same fields for every pass. Not a list of what a pass
+    concludes: that is `turned`'s, over the pass whole."""
     mt, lin, ang, rch = v["mt"], v["lin"], v["ang"], v["rch"]
     pairs = {f"{n} {p}": pr for n, r in v["st"].items() for p, pr in r["pairs"].items()}
 
-    def held(variant):
+    def limits(variant):
         return {f"{key} {k}": c[variant]["t_min_mm"] for key, pr in pairs.items() for k, c in pr["cells"].items()
                 if c[variant]["t_min_mm"] is not None}
 
     def gaps(pick):
-        by = {key: {c: pick(pr["levers"][f"REFeB_sintered:{c}"]) for c in THERMAL} for key, pr in pairs.items()}
+        by = {key: {c: pick(pr["levers"][f"REFeB_sintered:{c}"]) for c in ("kind", "adverse")} for key, pr in pairs.items()}
         return {key: g for key, g in by.items() if any(x is not None for x in g.values())}
 
     return {
         "period_cap_mm": mt["period_cap_mm"],
         "thickness_limit_mm_at_realistic_gap": mt["thickness_limit_mm_at_realistic_gap"],
-        **{w: {k: {c: cell[w][c] for c in THERMAL} for k, cell in mt["cells"].items()} for w in ("holds", "holds_with_unwrap_floor")},
+        "hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even": mt["hot_hour_C_at_which_t2_on_3mm_REFeB_breaks_even"],
+        **{w: {k: cell[w] for k, cell in mt["cells"].items()} for w in ("holds", "holds_with_unwrap_floor")},
         "ferrite_gap_limit_mm_at_max_drift": mt["ferrite_isothermal"]["by_lane"][VERDICT_LANE]["gap_limit_mm"],
-        "sensor_table_t_min_mm_where_held": held("with_mismatch"),
-        "sensor_table_t_min_mm_where_held_with_unwrap_floor": held("with_mismatch_and_unwrap_floor"),
+        "sensor_table_t_min_mm_where_held": limits("with_mismatch"),
+        "sensor_table_t_min_mm_where_held_offset_only": limits("offset_only"),
         "sensor_table_gap_mm_at_t10_REFeB": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch"]),
         "sensor_table_gap_mm_at_t10_REFeB_with_unwrap_floor": gaps(lambda lv: lv["gap_limit_mm_at_t10"]["with_mismatch_and_unwrap_floor"]),
         "sensor_table_gap_mm_at_t10_REFeB_band_at_the_edge": gaps(
@@ -2712,8 +2712,7 @@ def verdict_view(v: dict) -> dict:
         "screen_rows_holding": sorted(f"{n} {p}" for n, r in v["scr"].items() for p, pr in r["pairs"].items() if pr["holds_any_cell"]),
         "angle_holds_REFeB_with_unwrap_floor": {g: ang[k] for g, k in (("3mm", "holds_3mm_REFeB_with_floor"), ("4mm", "holds_4mm_REFeB_with_floor"),
                                                                        ("own_min_gap", "holds_at_own_min_gap_REFeB_with_floor"))},
-        **{w: rch[w] for w in ("held_at_3mm_but_unreachable", "no_reachable_gap_even_at_t10", "end_on_tilt_helps",
-                               "linearity_3mm_reachable")},
+        **{w: rch[w] for w in ("no_reachable_gap_even_at_t10", "end_on_tilt_helps")},
         "t_min_mm_at_the_package_gap_REFeB": {f"{n} {p}": e["t_min_mm_at_the_package_gap_REFeB"] for n, r in rch["rows"].items()
                                               for p, e in r["pairs"].items() if "t_min_mm_at_the_package_gap_REFeB" in e},
         "end_on_tilt_margin_mm_REFeB": {f"{n} {p}": {c: None if b is None else b["margin_mm"] for c, b in e["end_on_tilt_REFeB"].items()}
@@ -2721,11 +2720,20 @@ def verdict_view(v: dict) -> dict:
         "session_gap_window_mm_t2": {ro: r["gap_window_mm"]["t2"] for ro, r in v["bscale"]["main_line"]["readings"].items()}}
 
 
-def members(verdict) -> set:
-    """A verdict's set, flat: a list's items, or a dict's keys down to the lists or numbers it holds (None = not held)."""
-    if isinstance(verdict, dict):
-        return {f"{k} {m}".strip() for k, v in verdict.items() if v is not None for m in (members(v) if isinstance(v, dict | list) else ("",))}
-    return set(verdict)
+def held(node, path: str = "") -> set:
+    """Every «holds» of a pass, flat, by path: a limit or a window that exists, a flag that is true, a name in a list. A period
+    («p_…») is where a verdict was read, not one."""
+    if isinstance(node, dict):
+        return {x for k, v in node.items() if not str(k).startswith("p_") for x in held(v, f"{path} {k}")}
+    if isinstance(node, list | tuple) and all(isinstance(x, str) for x in node):
+        return {f"{path} {x}".strip() for x in node}
+    return set() if node is None or node is False or isinstance(node, str) else {path.strip()}
+
+
+def turned(was: dict, now: dict) -> dict:
+    """What stands in the pass `now` and not in `was`, and the reverse — both passes whole."""
+    a, b = held(was), held(now)
+    return {"adds": sorted(b - a), "takes": sorted(a - b)}
 
 
 def energy_j(i_a: float, v: float, t_s: float) -> float:
@@ -2989,7 +2997,10 @@ def main() -> int:
     views = {edge: {form: verdict_view(v) for form, v in by_form.items()} for edge, by_form in passes.items()}
     (half, square), (half_cold, square_cold) = (tuple(v.values()) for v in views.values())
     assert half != square and half != half_cold and square != square_cold, "a second reading is a copy of the first"
-    mt, st, lin, scr, ang, rch, bscale = passes["capsule_sky_edge_81"]["sinusoidal_half"].values()
+    (p_half, p_square), (p_half_cold, p_square_cold) = (tuple(v.values()) for v in passes.values())
+    turns = {"square_wave_against_half": turned(p_half, p_square), "coldest_hour_on_half": turned(p_half, p_half_cold),
+             "coldest_hour_on_square_wave": turned(p_square, p_square_cold)}
+    mt, st, lin, scr, ang, rch, bscale = p_half.values()
     blocks_field = session_blocks_field()
     hinge = {f"t{t:g}:g{GAP_REALISTIC_MM:g}": {c: mt["cells"][f"t{t:g}:g{GAP_REALISTIC_MM:g}"]["need_T"][f"REFeB_sintered:{c}"]
                                                for c in ("isothermal", "kind", "adverse")} for t in (1.0, 2.0)}
@@ -3178,13 +3189,8 @@ def main() -> int:
     print(f"  (2i) session scale: {bscale['verdict']}")
     print(f"  (2j) the session's blocks, exact ⊥ on each form of the field: {blocks_field}")
     print(f"       the coldest hour {edges} °C; `122`'s readings (below the rows' {sensors_min_c:g} °C — judged by nothing): {named_122}")
-    for label, was, now in ((f"(2/π)·B_r against ½·B_r at {edges['capsule_sky_edge_81']} °C", half, square),
-                            (f"{edges['coldest_named_hour']:g} °C on ½·B_r", half, half_cold), ("the same hour on (2/π)·B_r", square, square_cold)):
-        print(f"       {label} — what it adds to (+) and takes from (−) the verdicts; a set not named here does not move:")
-        for w in was.keys() - {"session_gap_window_mm_t2"}:   # windows move by numbers — printed below
-            x, y = members(was[w]), members(now[w])
-            if x != y:
-                print(f"         {w}: + {sorted(y - x) or '—'} · − {sorted(x - y) or '—'}")
+    for label, t in turns.items():
+        print(f"       {label}: {len(t['adds'])} limits, flags and names of the pass appear, {len(t['takes'])} go — each listed in the cache (`second_readings.turned`)")
     print(f"       the session's windows at t 2 mm, {edges['capsule_sky_edge_81']} °C: {half['session_gap_window_mm_t2']}")
     print(f"       the same at {edges['coldest_named_hour']:g} °C: {half_cold['session_gap_window_mm_t2']}")
     print(f"  (3) read energy: {json.dumps(energy, ensure_ascii=False)}")
@@ -3266,16 +3272,17 @@ def main() -> int:
         "sensor_package_reach": rch,
         "sensor_session_block_scale": bscale,
         "second_readings": {
-            "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts what they conclude beside "
+            "rule": "the blocks above take the field at ½·B_r (a sinusoidal magnetisation); `verdicts` puts the numbers they conclude with beside "
                     "the same functions and controls on (2/π)·B_r (a square-wave one — alternating blocks magnetised through their "
                     "thickness), as `sensor_session_block_scale` does for its blocks. Two named readings, not a bracket — what a "
-                    "multipole tape gives is not read: a verdict stands only where both forms give it",
+                    "multipole tape gives is not read: a verdict stands only where both forms give it, and `turned` lists every one they do not both give",
             "session_blocks_field": blocks_field,
             "coldest_hour": {"rule": "the adverse corner's coldest hour at `81`'s capsule edge, on ERA5's air (the blocks above) ⊥ at the coldest reading "
                                      "`122` gives the same lump on MERRA-2's, held at the end the rows are specified to; its readings below "
                                      "that end are judged by nothing: no drift row speaks there",
                              "read_C": edges, "sensors_operating_min_C": sensors_min_c, "named_by_122_C": named_122},
-            "verdicts": views},
+            "verdicts": views,
+            "turned": turns},
         "unwrap": unwrap,
         "energy": energy,
         "travel": travel,

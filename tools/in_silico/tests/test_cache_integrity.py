@@ -4130,9 +4130,10 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
     """114 (HW.54 Р3(в), (2j)) — what (2c), (2d) and (2h) conclude, recomputed here on the two forms of the field (2i) judges
     its blocks on (½·B_r ⊥ (2/π)·B_r), off the raw rows by the sum rule and a scan of the period — not by the script's solver.
 
-    CAN catch: a verdict stated on one form while the other turns it and the cache does not say so · a second pass that copies
-    the first, or whose prefactor reached one bound and not the other · a lever, a thickness limit or a reach verdict off its
-    own reading. CANNOT catch: which form a real scale has (the session measures its amplitude), a value transcribed wrong.
+    CAN catch: a verdict stated on one form while the other turns it and the cache does not say so — in the lists the prose quotes or
+    in `turned`, the list of everything that differs · a second pass that copies the first, or whose prefactor reached one bound
+    and not the other · a lever, a thickness limit or a reach verdict off its own reading. CANNOT catch: which form a real
+    scale has (the session measures its amplitude), a value transcribed wrong.
     """
     d = json.loads((CACHE / "mechanical/dendrometer_support_budget.json").read_text())
     inp, mt, reach = d["inputs"], d["scale_magnet_temperature"], d["sensor_package_reach"]
@@ -4145,7 +4146,7 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
     def over(t, g, row, pair, fam, corner, form, with_mismatch, t_cold):
         """The least class remanence over the periods the coldest hour leaves inside the range, less the family's maximum."""
         c, ti = mt["corners"][corner], mt["inputs"]
-        f_cold = 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (t_cold - c["t_ref_cap_C"])
+        f_cold = 1.0 if c is None else 1 + ti["coefficients_per_K_kind_adverse"][fam][c["coefficient_end"]] * (t_cold - c["t_ref_cap_C"])
         f, (dbp, eps) = _den_factors(d, fam, corner), _den_lane(d, row, pair, with_mismatch)
         left = {e: target - p * eps[e] / (4 * np.pi) for e in dbp}
         ok = np.minimum(left["cold"], left["hot"]) > 0
@@ -4163,8 +4164,11 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
         return 0.5 * (lo + hi)
 
     @functools.cache
-    def thickness(fam, c, form, t_cold):   # (2c): the base row, offset and range bounds only, on 3 mm
-        return root(lambda t: over(t, 3.0, inp["sensors"][inp["base_sensor"]], "x_y", fam, c, form, False, t_cold), 0.05, 1e4)
+    def offset_only(name, pair, fam, g, c, form, t_cold):   # (2d)'s offset-only columns: the offset and range bounds alone
+        return root(lambda t: over(t, g, inp["sensors"][name], pair, fam, c, form, False, t_cold), 0.05, 1e4)
+
+    def thickness(fam, c, form, t_cold):   # (2c): the base row on 3 mm
+        return offset_only(inp["base_sensor"], "x_y", fam, 3.0, c, form, t_cold)
 
     @functools.cache
     def gap(name, pair, c, form, t_cold):  # (2d): with the mismatch term, a 10 mm REFeB scale
@@ -4189,6 +4193,14 @@ def test_dendrometer_verdicts_are_read_on_both_forms_of_the_field():
     turned = [f"{fam} on 3 mm: no thickness → {t81[square, fam]:.2f} mm" for fam in fam_max if t81[half, fam] is None and t81[square, fam] is not None]
     turned += [f"{x}: no gap its package reaches → holds up to {best(square, *x.split(), h81):.2f} mm" for x in unreachable[h81, half] if x not in unreachable[h81, square]]
     assert not turned or "second_readings" in d, f"the verdicts stand on ½·B_r alone; on (2/π)·B_r they turn and the cache is silent: {turned}"
+    # the whole table's offset-only cells, the isothermal corner among them: what the stronger form begins to hold is what `turned` lists
+    begins = {f"st {n} pairs {q} cells {f}:{c}:g{g:g} offset_only t_min_mm" for n, q in pairs for f in fam_max for g in (3.0, 4.0)
+              for c, t_cold in (("isothermal", None), ("kind", air), ("adverse", hours[h81]))
+              if offset_only(n, q, f, g, c, half, t_cold) is None and offset_only(n, q, f, g, c, square, t_cold) is not None}
+    listed = d["second_readings"].get("turned", {}).get("square_wave_against_half", {}).get("adds", [])
+    silent = sorted(begins - set(listed))
+    assert not silent, f"{len(silent)} offset-only cells begin to hold on (2/π)·B_r and the cache does not list them: {silent[:3]} …"
+    assert begins == {x for x in listed if x.startswith("st ") and " offset_only " in x}
     for h, by_form in d["second_readings"]["verdicts"].items():
         for form, view in by_form.items():
             assert view["no_reachable_gap_even_at_t10"] == unreachable[h, form], (h, form)
