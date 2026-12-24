@@ -35,11 +35,41 @@ RSpec.describe "Rack::Attack cache store [INF.22]" do # rubocop:disable RSpec/De
     end
 
     it "розводить ключі namespace'ом, бо база тепер спільна" do
-      expect(source).to match(/namespace:\s*["']rack-attack["']/)
+      expect(RACK_ATTACK_STORE_OPTIONS[:namespace]).to eq("rack-attack")
     end
 
     it "дротує error_handler у сам store, а не лише оголошує його" do
-      expect(source).to match(/error_handler:\s*RACK_ATTACK_STORE_ERROR_HANDLER/)
+      expect(source).to match(/RedisCacheStore\.new\(.*?\*\*RACK_ATTACK_STORE_OPTIONS\s*\)/m)
+      expect(RACK_ATTACK_STORE_OPTIONS[:error_handler]).to be(RACK_ATTACK_STORE_ERROR_HANDLER)
+    end
+  end
+
+  # 🔴 Мовчазний Redis гірший за мертвий: відмова приходить одразу, а тиша тримала б кожного чужого відвідувача
+  # ще до застосунку, якому Redis для сторінки не потрібен. Кілька таких запитів — і потоки Puma скінчились.
+  describe "Redis, що приймає зʼєднання й мовчить" do
+    let(:silent) { TCPServer.new("127.0.0.1", 0) }
+    let(:app) { Rack::Attack.new(->(_env) { [ 200, {}, [] ] }) }
+
+    around do |example|
+      original = Rack::Attack.cache.store
+      example.run
+    ensure
+      Rack::Attack.cache.store = original
+      silent.close
+    end
+
+    def seconds_for(visits)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      visits.times { app.call(Rack::MockRequest.env_for("/login", "REMOTE_ADDR" => "203.0.113.5")) }
+      Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    end
+
+    it "costs the first visitor a moment and the next ones nothing" do
+      Rack::Attack.cache.store =
+        ActiveSupport::Cache::RedisCacheStore.new(url: "redis://127.0.0.1:#{silent.addr[1]}/0", **RACK_ATTACK_STORE_OPTIONS)
+
+      expect(seconds_for(1)).to be < 1.5
+      expect(seconds_for(10)).to be < 0.5
     end
   end
 

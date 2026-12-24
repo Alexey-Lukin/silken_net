@@ -73,6 +73,22 @@ RACK_ATTACK_STORE_ERROR_HANDLER = lambda { |method:, returning:, exception:|
   )
 }
 
+# 🔴 Redis, що мовчить, гірший за мертвий: відмова приходить одразу, а кожна з чотирьох операцій лімітера чекала б
+# повний строк, ще до застосунку. Тож строк короткий, а після трьох невдач запобіжник пропускає сховище й пробує
+# знову за кілька секунд. ⛔ Повтор (дефолт гема) не вимикай: сокет, закритий сервером у простої, став би помилкою
+# сховища, тобто хибною тривогою «ліміт не діє».
+RACK_ATTACK_STORE_OPTIONS = {
+  namespace: "rack-attack",
+  expires_in: 10.minutes,
+  connect_timeout: 0.2,
+  read_timeout: 0.2,
+  write_timeout: 0.2,
+  circuit_breaker: { error_threshold: 3, error_timeout: 5 },
+  # Give the silence a voice. Without this the store's failsafe returns nil and
+  # nothing anywhere records that the shield stopped counting.
+  error_handler: RACK_ATTACK_STORE_ERROR_HANDLER
+}.freeze
+
 if Rails.env.test?
   # Use in-memory store for tests — no Redis dependency required.
   Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
@@ -84,13 +100,9 @@ else
     # and from both deploy workflows, so using it costs those two surfaces plus a
     # secret — not "no code change", as this comment claimed. Unset (today), the
     # counters share the one database with Sidekiq and Kredis, kept apart by the
-    # namespace below.
+    # namespace above.
     url: ENV.fetch("RACK_ATTACK_REDIS_URL") { ENV.fetch("REDIS_URL", "redis://localhost:6379/0") },
-    namespace: "rack-attack",
-    expires_in: 10.minutes,
-    # Give the silence a voice. Without this the store's failsafe returns nil and
-    # nothing anywhere records that the shield stopped counting.
-    error_handler: RACK_ATTACK_STORE_ERROR_HANDLER
+    **RACK_ATTACK_STORE_OPTIONS
   )
 end
 
