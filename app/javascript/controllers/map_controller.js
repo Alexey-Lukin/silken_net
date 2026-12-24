@@ -162,7 +162,16 @@ export default class extends Controller {
       shadow = color + "99" // 60 % alpha
     }
 
-    const iconHtml = (!measured && data.status !== "removed")
+    // Смерть — факт СТАТУСУ, не здоровʼя, тож судиться ДО виміру: останній стрес мертвого
+    // дерева фарбував би його живим. Суцільний сірий диск — не порожнє кільце
+    // «не виміряно» — і без пульсу: пульс є заявою про живий сигнал.
+    const iconHtml = data.status === "deceased"
+      ? `
+      <div class="relative w-4 h-4">
+        <div class="relative w-4 h-4 rounded-full border-2 border-black z-10" style="background-color: #6b7280;"></div>
+      </div>
+    `
+      : (!measured && data.status !== "removed")
       ? `
       <div class="relative w-4 h-4">
         <div class="relative w-4 h-4 rounded-full border-2 border-dashed border-gray-400 bg-transparent z-10"></div>

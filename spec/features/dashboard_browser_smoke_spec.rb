@@ -115,6 +115,25 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(attribution).to include("CARTO")
   end
 
+  # Смерть дерева, оголошена двома підписами, мусить бути видна на головній мапі. Вигляд
+  # маркера будує лише JS, тож компонентна спека (`data-status`) тут сліпа. Обидва мертві
+  # обовʼязкові: без виміру загибле зливалось із «не виміряно», з виміром — пульсувало живим.
+  it "draws a deceased tree as neither a living nor an unmeasured one" do
+    cluster = create(:cluster, organization: organization)
+    living, silent_dead, measured_dead = Array.new(3) { create(:tree, cluster: cluster) }
+    silent_dead.update_columns(status: "deceased")
+    measured_dead.update_columns(status: "deceased", latest_stress_index: 0.12)
+
+    sign_in_as(user, password: password)
+
+    marker = ->(tree) { find(".custom-tree-marker[title='#{tree.did}']", visible: :all) }
+    expect(marker[living]).to have_css(".border-dashed", visible: :all)
+    [ silent_dead, measured_dead ].each do |tree|
+      expect(marker[tree]).to have_css(".rounded-full", count: 1, visible: :all)
+      expect(marker[tree]).to have_no_css(".border-dashed, .animate-ping", visible: :all)
+    end
+  end
+
   # 🔴 [UI.11 крок 3] Половина, недоказовна нижче В ПРИНЦИПІ: Turbo в компонентній
   # спеці не існує, а весь дефект жив саме в тому, що робить Turbo з вузлом при
   # візиті — permanent-вузол пересаджується, і локалізований рядок В АТРИБУТІ

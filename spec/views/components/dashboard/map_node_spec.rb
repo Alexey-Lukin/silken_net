@@ -103,23 +103,20 @@ RSpec.describe Dashboard::MapNode do
   end
 
   describe "different tree statuses" do
-    # 🔴 `removed` — ЄДИНЕ значення статусу, на яке зважає `map_controller.js`
-    # (`if (stress > 0.8 || data.status === "removed")` форсує danger-маркер), і доти
-    # воно не перевірялось НІДЕ: спека ходила вигаданими `"stress"`/`"anomaly"` з
-    # чужої моделі. Шлях штатний — `Tree#decommission!` переводить сюди й шле
-    # `broadcast_map_update`, тобто оператор вмикає саме цю гілку деінсталяцією.
-    it "passes the one status the map controller actually branches on" do
-      html = render_component(tree: build_tree(status: :removed))
-
-      expect(html).to include('data-status="removed"')
-    end
-
-    it "renders the remaining lifecycle statuses verbatim" do
-      %i[dormant deceased].each do |state|
+    # 🔴 `map_controller.js` гілкується рівно на двох статусах: `removed` — danger-маркер,
+    # `deceased` — сірий диск без пульсу. Доти спека ходила вигаданими `"stress"`/`"anomaly"`
+    # з чужої моделі. Шлях штатний — `Tree#decommission!`/`#declare_deceased!` переводять сюди
+    # й шлють `broadcast_map_update`. Вигляд маркера тримає браузерний приклад.
+    it "passes the statuses the map controller branches on" do
+      %i[removed deceased].each do |state|
         html = render_component(tree: build_tree(status: state))
 
         expect(html).to include(%(data-status="#{state}"))
       end
+    end
+
+    it "renders a dormant tree's status verbatim" do
+      expect(render_component(tree: build_tree(status: :dormant))).to include('data-status="dormant"')
     end
   end
 
