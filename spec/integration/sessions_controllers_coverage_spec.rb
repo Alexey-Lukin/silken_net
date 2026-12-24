@@ -285,7 +285,6 @@ RSpec.describe "Controller coverage — uncovered paths" do
       end
 
       it "rejects firmware file exceeding size limit" do
-        # Stub ActionDispatch::Http::UploadedFile#size to simulate a file over 20 MB
         allow_any_instance_of(ActionDispatch::Http::UploadedFile).to receive(:size).and_return(21.megabytes)
 
         small_file = Tempfile.new([ "firmware_large", ".bin" ])

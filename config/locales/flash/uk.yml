@@ -25,7 +25,7 @@ uk:
       deployment_rejected_stale: 'OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Створіть новий запис прошивки.'
       deployment_skipped: 'Наказ отримали шлюзи: %{gateways}; пропущено кластерів: %{skipped} — %{list}.'
       deployment_skipped_more: і ще %{number}
-      file_too_large: Розмір файлу перевищує ліміт %{limit} МБ.
+      file_too_large: Розмір файлу перевищує ліміт %{limit} КБ.
       invalid_target_type: 'target_type має бути одним з: %{allowed}.'
       skip_reasons:
         no_era_pulse: Королева ще не надіслала пульсу, з якого читається ера

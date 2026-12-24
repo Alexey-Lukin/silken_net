@@ -357,7 +357,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
            headers: headers, as: :json
       expect(response).to have_http_status(:created)
       # Відповідь не повертає завантажений байткод: голий `@firmware` серіалізує
-      # ВСІ колонки, тобто відсилав би до 40 МБ hex назад клієнтові.
+      # ВСІ колонки, тобто відсилав би його назад клієнтові цілком.
       expect(response.parsed_body["firmware"]).not_to have_key("bytecode_payload")
     end
 
@@ -387,37 +387,47 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(response.body).to include(I18n.t("errors.api.validation_failed_title"))
     end
 
-    it "завеликий бінар віддає браузерові форму з поясненням, а не JSON-блоб" do
-      oversized = Rack::Test::UploadedFile.new(
-        StringIO.new("\x00" * (Api::V1::FirmwaresController::MAX_FIRMWARE_SIZE + 1)),
-        "application/octet-stream",
-        true,
-        original_filename: "huge.bin"
-      )
+    # 🔴 Межа форми — межа моделі. Доти форма пускала 20 МБ, а модель приймає 256 КБ: усе між ними читалось у
+    # пам'ять і йшло на перевірку HEX, тож один файл не того формату міг покласти процес разом із сусідами.
+    def binary(bytes)
+      Rack::Test::UploadedFile.new(StringIO.new("\x00" * bytes), "application/octet-stream", true, original_filename: "fw.bin")
+    end
 
-      post "/firmwares",
-           params: { firmware: { version: "9.9.9", binary_file: oversized } },
-           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+    it "refuses a file the model would refuse without reading it into memory" do
+      expect_any_instance_of(ActionDispatch::Http::UploadedFile).not_to receive(:read)
+
+      post "/firmwares", params: { firmware: { version: "9.9.9", wire_era: "ecb", binary_file: binary(256.kilobytes + 1) } },
+                         headers: headers.merge("Accept" => "application/json")
+
+      expect(response).to have_http_status(:unprocessable_content)
+      # Літерал, а не вираз із константи: переведене в мегабайти, те саме число друкувалось би як «0».
+      expect(response.parsed_body["error"]).to include("256 KB")
+    end
+
+    it "accepts a file of exactly the largest size the model takes" do
+      post "/firmwares", params: { firmware: { version: "9.9.8", wire_era: "ecb", binary_file: binary(256.kilobytes) } },
+                         headers: headers.merge("Accept" => "application/json")
+
+      expect(response).to have_http_status(:created)
+    end
+
+    it "завеликий бінар віддає браузерові форму з поясненням, а не JSON-блоб" do
+      post "/firmwares", params: { firmware: { version: "9.9.9", binary_file: binary(256.kilobytes + 1) } },
+                         headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.media_type).to eq("text/html")
-      expect(response.body).to include(
-        I18n.t("flash.firmwares.file_too_large", limit: Api::V1::FirmwaresController::MAX_FIRMWARE_SIZE / 1.megabyte)
-      )
+      expect(response.body).to include("256 KB")
     end
 
-    # =========================================================================
-    # SIZE BYPASS GUARD: clients posting bytecode_payload directly (no
-    # multipart upload) used to skip MAX_FIRMWARE_SIZE. The cap is now
-    # enforced against the hex string length (2× binary size).
-    # =========================================================================
-    it "rejects oversized bytecode_payload with 422" do
-      huge_hex = "AA" * (Api::V1::FirmwaresController::MAX_BYTECODE_PAYLOAD_HEX_SIZE / 2 + 1)
+    # Прямий `bytecode_payload` минає файл, тож його межу тримає сама модель.
+    it "rejects an oversized bytecode_payload with the model's own limit" do
       post "/firmwares",
-           params: { firmware: { version: "9.9.9", bytecode_payload: huge_hex } },
+           params: { firmware: { version: "9.9.9", wire_era: "ecb", bytecode_payload: "AA" * (256.kilobytes + 1) } },
            headers: headers, as: :json
+
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["error"]).to be_present
+      expect(response.parsed_body["errors"]).to contain_exactly(a_string_including(512.kilobytes.to_s))
     end
   end
 

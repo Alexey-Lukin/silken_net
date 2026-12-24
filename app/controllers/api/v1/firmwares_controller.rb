@@ -10,12 +10,8 @@ module Api
       before_action :authorize_super_admin!, only: [ :new, :create ]
       before_action :verify_page_organization!, only: :deploy
 
-      # Максимальний розмір прошивки (20 МБ) для захисту від перевантаження RAM
-      MAX_FIRMWARE_SIZE = 20.megabytes
-      # Hex-encoded payload guard: 20 MB binary == 40 MB hex string.
-      # Without this an attacker bypassing the file upload could POST
-      # bytecode_payload directly and exhaust RAM/disk.
-      MAX_BYTECODE_PAYLOAD_HEX_SIZE = 2 * MAX_FIRMWARE_SIZE
+      # Межа файлу — межа моделі (hex удвічі довший за бінар): більшого вона не прийме, тож і читати його в памʼять нічого.
+      MAX_FIRMWARE_SIZE = BioContractFirmware::MAX_BYTECODE_SIZE / 2
 
       # Allow-list of canonical target hardware classes — matches the docs
       # (04_03 §5.7). Its only consumer is `Ota::DeploymentDispatcherService`,
@@ -115,29 +111,15 @@ module Api
           binary_data = uploaded_file.read
           @firmware.bytecode_payload = binary_data.unpack1("H*").upcase
         elsif params[:firmware][:bytecode_payload].present?
-          # [SIZE BYPASS FIX]: Without this branch a client could skip the
-          # multipart upload (and its MAX_FIRMWARE_SIZE check) by submitting
-          # `firmware[bytecode_payload]` directly. Hex is 2× the binary size,
-          # so cap accordingly. We also assign through the typed setter rather
-          # than mass-assignment so the value goes through model validations.
-          hex_payload = params[:firmware][:bytecode_payload].to_s
-          if hex_payload.bytesize > MAX_BYTECODE_PAYLOAD_HEX_SIZE
-            # ⚠️ [SEC.25 Ф4] Ця гілка свідомо лишається JSON-only, на відміну від
-            # сусідньої: поля `bytecode_payload` у формі НЕМАЄ — вона рендерить лише
-            # version/target_hardware_type/binary_file, — тож браузер сюди не доходить
-            # у принципі, і HTML-гілка була б мертвим кодом із дня написання. Це
-            # API-обхід multipart-ліміту, і він API-шляхом і лишається.
-            render json: { error: I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.megabyte) }, status: :unprocessable_content
-            return
-          end
-          @firmware.bytecode_payload = hex_payload
+          # Прямий hex — API-шлях, у формі поля немає; довжину судить сама модель.
+          @firmware.bytecode_payload = params[:firmware][:bytecode_payload].to_s
         end
 
         if save_with_trail(@firmware, action: "firmware_uploaded", organization: nil)
           respond_to do |format|
             format.json do
               # `only:` несучий: голий `@firmware` серіалізує ВСІ колонки, тобто
-              # повертає завантажений `bytecode_payload` (до 40 МБ hex) назад клієнту.
+              # повертає завантажений `bytecode_payload` назад клієнту.
               # Набір дзеркалить `index` і контракт `04_03 §5.8`.
               render json: {
                 message: I18n.t("flash.firmwares.uploaded", version: @firmware.version),
@@ -287,7 +269,7 @@ module Api
       # споживача», яку цей пункт і лікує). JSON-половина віддає той самий текст у
       # незмінній формі `{ error: … }` — контракт API не зрушено.
       def render_oversized_upload
-        message = I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.megabyte)
+        message = I18n.t("flash.firmwares.file_too_large", limit: MAX_FIRMWARE_SIZE / 1.kilobyte)
 
         respond_to do |format|
           format.json { render json: { error: message }, status: :unprocessable_content }

@@ -1049,11 +1049,11 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 | Параметр | Тип | Опис |
 |---|---|---|
 | `firmware[version]` | String | Версія (напр. `"1.4.2"`) |
-| `firmware[binary_file]` | File | Бінарний файл прошивки (макс. 20 МБ) |
+| `firmware[binary_file]` | File | Бінарний файл прошивки. Межа — 256 КБ, половина `BioContractFirmware::MAX_BYTECODE_SIZE` (hex удвічі довший); більший → `422` ще до читання |
 | `firmware[target_hardware_type]` | String | `"Tree"` або `"Gateway"` (allow-list `BioContractFirmware::HARDWARE_TYPES`) — **єдине** поле цільового заліза, і саме його шле форма завантаження |
 | `firmware[tree_family_id]` | Integer | Прив'язка до породи (опційно) |
 | `firmware[wire_era]` | String | **Обовʼязковий** — `"ecb"` або `"ccm"` (`BioContractFirmware::WIRE_ERAS`): ера дроту, під яку зібрано байткод (точка входу контракту, [FW.66 S4]); дефолту немає, без нього — `422`. Форма завантаження шле його полем без попереднього вибору |
-| `firmware[bytecode_payload]` | String (HEX) | Альтернатива `binary_file`: hex-encoded bytecode. Розмір обмежено до `MAX_BYTECODE_PAYLOAD_HEX_SIZE = 2 × MAX_FIRMWARE_SIZE` (40 MB hex = 20 MB binary). |
+| `firmware[bytecode_payload]` | String (HEX) | Альтернатива `binary_file`: hex-encoded bytecode. Довжину судить модель: до `BioContractFirmware::MAX_BYTECODE_SIZE` (512 КБ hex = 256 КБ binary), інакше `422` з `errors` |
 
 **Success Response `201 Created`:**
 

@@ -109,10 +109,6 @@ module BrowserContourRegistry
         why:  "лінка на inventory_firmwares_path немає ніде; панель годується @inventory_stats з #index",
         back: "перший лінк на inventory_firmwares_path"
       },
-      "app/controllers/api/v1/firmwares_controller.rb#create" => {
-        why:  "обхід multipart-ліміту через bytecode_payload — поля немає у формі",
-        back: "поле bytecode_payload зʼявиться у формі"
-      },
       "app/controllers/api/v1/telemetry_controller.rb#tree_history" => {
         why:  "графік історії; споживача (лінк чи fetch) не існує",
         back: "перший споживач — лінк або fetch"
