@@ -2,6 +2,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
+require "tmpdir"
 require "yaml"
 require_relative "../support/repo_root"
 
@@ -74,5 +76,91 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
       RAILS_MASTER_KEY
     ]
     expect(coap_env_vars & forbidden).to be_empty
+  end
+
+  # [INF.17] Хто бере UDP 5683 після перезавантаження анкера. Біжить сам блок вибору зі стартового скрипта — він виконується
+  # на КОЖНОМУ завантаженні. Підставні systemctl і docker: справжні є лише на анкері.
+  # 🔒 Стеля: рішення скрипта, а не поведінка systemd, docker чи socat.
+  describe "the intake after a reset [INF.17]" do
+    # systemctl у мініатюрі: enabled — що підніметься на завантаженні саме, active — що живе зараз.
+    let(:systemctl) do
+      <<~'SH'
+        #!/bin/sh
+        verb=$1; shift; now=
+        for word in "$@"; do case $word in --now) now=1 ;; -*) ;; *) unit=$word ;; esac; done
+        case $verb in
+          enable)        touch "$ANCHOR/enabled/$unit"; [ -z "$now" ] || touch "$ANCHOR/active/$unit" ;;
+          disable)       rm -f "$ANCHOR/enabled/$unit"; [ -z "$now" ] || rm -f "$ANCHOR/active/$unit" ;;
+          start|restart) touch "$ANCHOR/active/$unit" ;;
+          stop)          rm -f "$ANCHOR/active/$unit" ;;
+          is-enabled)    [ -e "$ANCHOR/enabled/$unit" ] ;;
+          is-active)     [ -e "$ANCHOR/active/$unit" ] ;;
+        esac
+      SH
+    end
+    # docker, у якому є лише образи з файлу: стягнути нового він не може.
+    let(:docker) { "#!/bin/sh\n[ \"$1\" != image ] || grep -qxF \"$3\" \"$ANCHOR/images\"\n" }
+    let(:pin) { "ghcr.io/alexey-lukin/silken_net:sha-0000002" }
+    let(:startup_script) do
+      REPO_ROOT.join("terraform/compute.tf").read[/^ *# Bring-up priority:.*?(?=^ *logger -t ingress-anchor "Anchor configured)/m]
+               .gsub("${var.coap_daemon_image}", pin)
+               .gsub("/etc/silkennet", "$ANCHOR")
+    end
+
+    # Анкер на час прикладу; блок дістає `shell`, а `reset` — це «піднялось увімкнене, тоді побіг стартовий скрипт».
+    def on_an_anchor(enabled:, coap_env:, images: [ pin ])
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(%w[bin enabled active].map { |name| "#{dir}/#{name}" })
+        { "systemctl" => systemctl, "docker" => docker, "logger" => "#!/bin/sh\n" }
+          .each { |name, body| File.write("#{dir}/bin/#{name}", body, perm: 0o755) }
+        File.write("#{dir}/coap.env", coap_env)
+        File.write("#{dir}/images", images.join("\n"))
+        FileUtils.touch(enabled.map { |unit| "#{dir}/enabled/#{unit}" })
+
+        env = { "ANCHOR" => dir, "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}", "APP_HOST_IP" => "10.0.0.3" }
+        yield dir, ->(shell) { system(env, "bash", "-ec", shell, exception: true) }
+      end
+    end
+
+    def intake_after_reset(dir, shell)
+      FileUtils.rm_rf(Dir["#{dir}/active/*"])
+      FileUtils.cp(Dir["#{dir}/enabled/*"], "#{dir}/active")
+      shell.call(startup_script)
+      Dir.children("#{dir}/active")
+    end
+
+    # Рецепт береться звідти, де його прочитає оператор: перемикання, яке скрипт скасує на першому ж reset, гірше за
+    # жодного — людина вважає, що стоїть на запасному шляху.
+    %w[terraform/compute.tf docs/06_08_Resilience_and_Failover_Policy.md].each do |home|
+      it "stays with the relay the operator switched to by the recipe in #{home}" do
+        recipe = REPO_ROOT.join(home).read[/systemctl [\w -]*coap-daemon && systemctl [\w -]*coap-relay/]
+
+        on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n") do |dir, shell|
+          shell.call(recipe)
+          expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+        end
+      end
+    end
+
+    # Другий бік того самого рішення: релей, піднятий самим скриптом, поки coap.env порожній, словом оператора не є —
+    # інакше заповнений анкер ніколи не перейшов би на демон.
+    it "leaves the relay it brought up by itself once coap.env is filled" do
+      on_an_anchor(enabled: [], coap_env: "REDIS_URL=REQUIRED_SECRET_NOT_SET\n") do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+
+        File.write("#{dir}/coap.env", "REDIS_URL=redis://filled\n")
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
+      end
+    end
+
+    # Хибний пін: демон минулого піна systemd підняв ще до скрипта, а де його не було — лишається релей.
+    it "never leaves the port empty because the pinned image is absent" do
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
+      end
+      on_an_anchor(enabled: [], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+      end
+    end
   end
 end

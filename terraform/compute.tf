@@ -11,8 +11,10 @@
 #   - UDP 5683: CoAP daemon (docker, lib/daemons/coap_listener) — PRIMARY.
 #       Same VPC as Cloud SQL → private IP, no Auth Proxy; Upstash over TLS.
 #       Removes one hop from the hot path.
-#       FALLBACK = socat relay → the dormant Kamal `coap` role on the app host;
-#       switch: systemctl stop coap-daemon && systemctl start coap-relay.
+#       FALLBACK = socat relay → the dormant Kamal `coap` role on the app host; switch:
+#       systemctl disable --now coap-daemon && systemctl enable --now coap-relay
+#       (саме disable/enable: стартовий скрипт біжить на кожному завантаженні й лишає
+#       релей лише ВВІМКНЕНИМ).
 #   - TCP 80/443: HAProxy → the Rails app host (Kamal). [OPS.37] That host is
 #       `google_compute_instance.app` at the bottom of THIS file since 2026-08-30.
 #       Until the first `terraform apply` + step 10 of the runbook sets
@@ -243,8 +245,7 @@ RestartSec=5
 WantedBy=multi-user.target
 SYSTEMD_UNIT
 
-    # (enable/start of coap-relay moved to the bring-up priority block below —
-    # the unit stays created so the FALLBACK activates by a single systemctl.)
+    # (coap-relay is started, if at all, by the bring-up priority block below.)
 
     # =========================================================================
     # 6. CoAP daemon on the Anchor — PRIMARY intake path (INF.17, 2026-07-04)
@@ -341,10 +342,16 @@ SYSTEMD_DAEMON
     systemctl daemon-reload
 
     # ------------------------------------------------------------------------
-    # Bring-up priority: daemon (env filled) > socat fallback (APP_HOST_IP set)
-    # > loud warn. Both units always exist; exactly one binds UDP 5683.
+    # Bring-up priority: relay the operator switched to > daemon (env filled) > socat
+    # fallback (APP_HOST_IP set) > loud warn. Both units always exist; exactly one binds UDP 5683.
+    # 🔑 Увімкнений coap-relay — це слово оператора, і тримає його сам systemd: скрипт релея лише
+    # стартує, ніколи не вмикає, тож «перемкнули руками» не сплутати з «coap.env ще не заповнено».
     # ------------------------------------------------------------------------
-    if ! grep -q REQUIRED_SECRET_NOT_SET /etc/silkennet/coap.env; then
+    if systemctl is-enabled --quiet coap-relay; then
+      systemctl stop coap-daemon 2>/dev/null || true
+      systemctl restart coap-relay
+      logger -t ingress-anchor "CoAP stays on the socat FALLBACK: coap-relay is enabled, i.e. switched by hand; back to the daemon: systemctl disable --now coap-relay && systemctl enable --now coap-daemon"
+    elif ! grep -q REQUIRED_SECRET_NOT_SET /etc/silkennet/coap.env; then
       docker pull ${var.coap_daemon_image} || true
       # `|| true` above is right — a transient registry failure must not kill the
       # boot when the image is already cached. But then the question that decides
@@ -355,16 +362,16 @@ SYSTEMD_DAEMON
       # "CoAP daemon (PRIMARY) started on :5683". The pull is the one step here
       # that fails silently, and its failure wore the success message.
       if docker image inspect ${var.coap_daemon_image} > /dev/null 2>&1; then
-        systemctl disable coap-relay 2>/dev/null || true
         systemctl stop coap-relay 2>/dev/null || true
         systemctl enable coap-daemon
         systemctl restart coap-daemon
-        logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback disabled"
+        logger -t ingress-anchor "CoAP daemon (PRIMARY) started on :5683; socat fallback stopped"
       else
-        logger -t ingress-anchor "CoAP daemon NOT started: image ${var.coap_daemon_image} ABSENT after pull (unpinned tag, or registry refused) — coap.env is filled, so this is the image, not the secrets; relay state left untouched"
+        logger -t ingress-anchor "CoAP daemon NOT started: image ${var.coap_daemon_image} ABSENT after pull (unpinned tag, or registry refused) — coap.env is filled, so this is the image, not the secrets"
+        # Демон минулого піна systemd уже підняв; де його не було, порт бере релей — якщо є куди.
+        [ "$APP_HOST_IP" = "APP_HOST_IP_NOT_SET" ] || systemctl is-active --quiet coap-daemon || systemctl restart coap-relay
       fi
     elif [ "$APP_HOST_IP" != "APP_HOST_IP_NOT_SET" ]; then
-      systemctl enable coap-relay
       systemctl restart coap-relay
       logger -t ingress-anchor "CoAP socat FALLBACK started: :5683 → $APP_HOST_IP:5683 (coap.env not filled)"
     else
