@@ -15,7 +15,8 @@
 #
 # Три обов'язки за один прохід:
 #   1. offline + робочий стан → report_fault! + EwsAlert(queen_offline)
-#      (критичний: кластер осліп, емісія його дерев без нагляду).
+#      (критичний: кластер осліп, емісія його дерев без нагляду); `faulty`, що далі
+#      мовчить без тривоги, → нагадування.
 #   2. faulty + знову online → recover! + resolve відповідного алерту
 #      (симетрія: тиша скінчилась — лісник не їде дарма).
 #   3. attest-lapse спостереження: QATT-Королева (є ed25519 pubkey), батчі
@@ -43,6 +44,13 @@ class GatewayStalenessSweepWorker
   # legacy-Королеві жодне вікно не є «достатнім». Це вікно відмови від кампанії,
   # а не обіцянка, що за нього вона встигне.
   OTA_STUCK_MARGIN = 24.hours
+
+  # [ARCH.54] Нагадування про Королеву, що далі мовчить, коли тривогу про неї закрито. Без паузи новий лист ішов би
+  # за пʼять хвилин після кожного закриття. ⚠️ Доба — вибір машини (2026-12-24), не присуд founder-а (`06_08 §1.3`).
+  OFFLINE_REMINDER_INTERVAL = 24.hours
+  # Власний ключ, бо це інший факт: не «замовкла», а «мовчить далі, і про це вже ніщо не каже». Його читає й глушник
+  # тиші дерев (`TreeStalenessSweepWorker#dark_cluster_ids`).
+  REMINDER_MESSAGE_KEY = "queen_still_silent"
 
   def perform
     flagged   = flag_silent_gateways
@@ -90,7 +98,9 @@ class GatewayStalenessSweepWorker
     end
   end
 
-  # Мовчазні шлюзи у робочих станах → faulty + алерт. Свідомо ПОЗА скоупом:
+  # Мовчазні шлюзи → faulty + алерт. 🔴 `faulty` теж у скоупі: судимо СТАН, а не перехід. Доти
+  # закрита людиною тривога не піднімалась більше ніколи — шлюз уже вибув зі скоупу, і ділянка
+  # лишалась сліпою без жодного рядка про це. Свідомо ПОЗА скоупом:
   # maintenance (людина вже знає) і last_seen_at IS NULL (шлюз зареєстрований,
   # але ще ніколи не виходив в ефір — «мовчання ненародженого» ≠ деградація;
   # стеля позначена: field-інсталяція без першого зв'язку лишається невидимою
@@ -98,12 +108,22 @@ class GatewayStalenessSweepWorker
   def flag_silent_gateways
     count = 0
     Gateway.offline.where.not(last_seen_at: nil)
-           .where(state: [ :idle, :active, :updating ])
+           .where(state: [ :idle, :active, :updating, :faulty ])
            .includes(:cluster).find_each do |gateway|
-      gateway.report_fault!
-      create_offline_alert(gateway)
+      newly_silent = gateway.may_report_fault?
+      # Перехід і тривога — ОДНА транзакція: `faulty`, закомічений без рядка тривоги, наступний
+      # прохід прочитав би вже як нагадування, а перша звістка про мовчанку не пішла б нікому.
+      ActiveRecord::Base.transaction do
+        gateway.report_fault! if newly_silent
+        create_offline_alert(gateway, reminder: !newly_silent)
+      end
+      next unless newly_silent
+
       SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment
       count += 1
+    rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
+      # Rescue НА ЗАПИС (дзеркало ніг 4 і 5): одна Королева не сміє обірвати прохід для решти.
+      Rails.logger.error "🛑 [ARCH.54] Мовчанку Королеви #{gateway.uid} не записано: #{e.message}"
     end
     count
   end
@@ -293,9 +313,15 @@ class GatewayStalenessSweepWorker
   def recover_returned_gateways
     count = 0
     Gateway.online.faulty.includes(:cluster).find_each do |gateway|
-      gateway.recover!
-      resolve_comms_alerts(gateway)
+      # Та сама пара, що в ноги (1), і та сама транзакція: `recover!` без закриття тривоги вивів би шлюз
+      # зі скоупу цієї ноги, а рядок «мовчить» про живу Королеву стояв би далі й затемнював кластер.
+      ActiveRecord::Base.transaction do
+        gateway.recover!
+        resolve_comms_alerts(gateway)
+      end
       count += 1
+    rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
+      Rails.logger.error "🛑 [ARCH.54] Повернення Королеви #{gateway.uid} не записано: #{e.message}"
     end
     count
   end
@@ -315,21 +341,29 @@ class GatewayStalenessSweepWorker
   # ⚠️ `?` усередині `where("… ? …")` Rails бере за bind-плейсхолдер — тому
   # JSONB-стрілка йде рядком-умовою, а `message_key` лишається колонкою.
   # cluster_id завжди present — Gateway#belongs_to :cluster обов'язковий.
-  def create_offline_alert(gateway)
-    return if EwsAlert.unresolved.alert_type_queen_offline
-                      .where(cluster_id: gateway.cluster_id)
-                      .where("message_params ->> 'uid' = ?", gateway.uid)
-                      .exists?
+  def create_offline_alert(gateway, reminder:)
+    return if silence_already_raised?(gateway, reminder: reminder)
 
-    silent_for = ((Time.current - gateway.last_seen_at) / 60).round
+    silent_for = Time.current - gateway.last_seen_at
+    duration = reminder ? { silent_for_h: (silent_for / 1.hour).round } : { silent_for_min: (silent_for / 60).round }
     EwsAlert.create!(
       cluster_id: gateway.cluster_id,
       severity: :critical,
       alert_type: :queen_offline,
-      message_key: "queen_silent",
-      message_params: { uid: gateway.uid, silent_for_min: silent_for,
-                        last_seen_at: gateway.last_seen_at.utc.iso8601 }
+      message_key: reminder ? REMINDER_MESSAGE_KEY : "queen_silent",
+      message_params: { uid: gateway.uid, **duration, last_seen_at: gateway.last_seen_at.utc.iso8601 }
     )
+  end
+
+  # ⚠️ Нова мовчанка дивиться лише на АКТИВНУ тривогу: закрита годину тому поверненням тієї ж
+  # Королеви про цю мовчанку не каже нічого. Вікно після закриття — тільки для нагадування, і
+  # там рахується будь-яка з comms-пари: про ту саму ділянку вже сказав Helium-SOS.
+  def silence_already_raised?(gateway, reminder:)
+    raised = EwsAlert.where(cluster_id: gateway.cluster_id).where("message_params ->> 'uid' = ?", gateway.uid)
+    return raised.unresolved.alert_type_queen_offline.exists? unless reminder
+
+    raised = raised.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
+    raised.unresolved.or(raised.where(resolved_at: OFFLINE_REMINDER_INTERVAL.ago..)).exists?
   end
 
   # Резолвимо ОБИДВА comms-типи: dead-man switch (ми помітили тишу) і Helium-SOS

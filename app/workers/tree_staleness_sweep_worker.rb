@@ -117,6 +117,9 @@ class TreeStalenessSweepWorker
   # машиною в мить її повернення — за пʼять хвилин давав критичну повістку й лист на КОЖНЕ дерево.
   # ⚠️ Стеля (2): якщо тривогу закрила людина, а Королева повернулась під кінець цього вікна,
   # поблажки деревам лишається менше за поріг — моменту повернення поза тривогою не пише ніхто.
+  # ⚠️ Нагадування про мертву Королеву поруч із ЖИВОЮ не рахується: воно вертається щодоби, доки
+  # шлюз `faulty`, тож глушило б сторожа всього кластера безстроково. Ціна — разові повістки по
+  # деревах, яких чула лише мертва.
   #
   # 🔴 [ARCH.110] Фільтр за `SILENCE_ASSERTING_KEYS` несучий, а не оптимізація.
   # Доти сюди входив БУДЬ-ЯКИЙ cluster-level `field_audit`, тож slash-freeze,
@@ -128,7 +131,12 @@ class TreeStalenessSweepWorker
   # (blackout)») — код лише тепер його виконує.
   def dark_cluster_ids(threshold = silence_threshold)
     placed  = EwsAlert.where.not(cluster_id: nil)
+    # rubocop:disable Rails/WhereNotWithMultipleConditions -- НЕ(І) тут свідоме: відпадає лише пара
+    # «нагадування ∧ кластер із живою Королевою», а не кожна з умов окремо.
     comms   = placed.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
+                    .where.not(message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEY,
+                               cluster_id: Gateway.online.select(:cluster_id))
+    # rubocop:enable Rails/WhereNotWithMultipleConditions
     audited = placed.where(alert_type: :field_audit, tree_id: nil, message_key: EwsAlert::SILENCE_ASSERTING_KEYS)
 
     comms.unresolved.or(comms.where(resolved_at: threshold.ago..)).or(audited.unresolved)

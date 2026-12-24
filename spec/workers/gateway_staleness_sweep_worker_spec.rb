@@ -37,7 +37,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       silent_gateway
       sweep
 
-      # Другий прохід: шлюз уже faulty (поза скоупом), алерт активний.
+      # Другий прохід: шлюз уже faulty, алерт активний — нагадувати нема про що.
       expect { described_class.new.perform }
         .not_to change { EwsAlert.alert_type_queen_offline.count }
     end
@@ -79,6 +79,107 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(gateway.reload.state).to eq("faulty") # ліхтар: шлюз БУВ у скоупі
     end
 
+    # 🔴 Доти закрита тривога не піднімалась більше ніколи: свіп судив перехід, а шлюз уже був `faulty`. Крок 1
+    # власного протоколу («підтвердити й закрити») знімав єдиний рядок, що ділянка сліпа.
+    describe "тривогу закрито, а Королева далі мовчить" do
+      let(:offline_alerts) { EwsAlert.alert_type_queen_offline }
+
+      def close_the_alert = offline_alerts.sole.resolve!(user: create(:user, :forester))
+
+      it "нагадує, щойно минула доба, — критичним рядком із власним ключем" do
+        gateway = silent_gateway
+        sweep
+        close_the_alert
+
+        travel(25.hours) do
+          expect { described_class.new.perform }.to change { offline_alerts.unresolved.count }.by(1)
+        end
+
+        reminder = offline_alerts.unresolved.sole
+        expect(reminder).to have_attributes(severity: "critical", cluster_id: cluster.id,
+                                            message_key: described_class::REMINDER_MESSAGE_KEY)
+        expect(reminder.message).to include(gateway.uid, "26 h")
+      end
+
+      it "протягом доби мовчить — інакше лист ішов би за пʼять хвилин після кожного закриття" do
+        silent_gateway
+        sweep
+        close_the_alert
+
+        travel(23.hours) do
+          expect { described_class.new.perform }.not_to change(offline_alerts, :count)
+        end
+      end
+
+      # Друге нагадування — теж за добу від закриття попереднього, а не щопроходу.
+      it "активне нагадування не плодить другого" do
+        silent_gateway
+        sweep
+        close_the_alert
+
+        travel(25.hours) do
+          described_class.new.perform
+          expect { described_class.new.perform }.not_to change(offline_alerts, :count)
+        end
+      end
+
+      it "переходом нагадування не лічиться" do
+        silent_gateway
+        sweep
+        close_the_alert
+        allow(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).to receive(:increment)
+
+        travel(25.hours) { described_class.new.perform }
+
+        expect(offline_alerts.count).to eq(2) # ліхтар: нагадування справді було
+        expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).not_to have_received(:increment)
+      end
+    end
+
+    # Пауза — лише для нагадування: повернення годину тому про НОВУ мовчанку не каже нічого.
+    it "нова мовчанка дістає тривогу одразу, хоч попередню закрито щойно" do
+      gateway = silent_gateway
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                         message_key: "queen_silent", message_params: { uid: gateway.uid },
+                         status: :resolved, resolved_at: 1.hour.ago)
+
+      expect { sweep }.to change { EwsAlert.unresolved.alert_type_queen_offline.count }.by(1)
+      expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_silent")
+    end
+
+    it "faulty-шлюз без жодної тривоги дістає її тим самим проходом" do
+      silent_gateway(state: :faulty)
+
+      expect { sweep }.to change { EwsAlert.unresolved.alert_type_queen_offline.count }.by(1)
+    end
+
+    # Про ту саму ділянку вже сказав Helium-SOS — друга критична поруч нічого не додає.
+    it "активний queen_uplink_lost нагадування не потребує" do
+      gateway = silent_gateway(state: :faulty)
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_uplink_lost,
+                         message_key: "queen_uplink_lost", message_params: { uid: gateway.uid })
+
+      expect { sweep }.not_to change { EwsAlert.alert_type_queen_offline.count }
+    end
+
+    # Перехід і тривога — одна транзакція: `faulty` без рядка означав би, що про мовчанку не дізнався ніхто.
+    # Друга Королева в тому ж проході — ліхтар, що збій першої решти не зупиняє.
+    it "збій запису тривоги лишає шлюз у робочому стані, а решту проходить" do
+      failing = silent_gateway
+      passing = silent_gateway
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |original, *args, **attributes|
+        raise ActiveRecord::StatementInvalid, "disk full" if attributes.dig(:message_params, :uid) == failing.uid
+
+        original.call(*args, **attributes)
+      end
+
+      sweep
+
+      expect(failing.reload.state).to eq("active")
+      expect(passing.reload.state).to eq("faulty")
+      expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_params["uid"]).to eq(passing.uid)
+    end
+
     it "пропускає maintenance (людина вже знає)" do
       gateway = silent_gateway(state: :maintenance)
       expect { sweep }.not_to change { gateway.reload.state }
@@ -110,6 +211,18 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(alert.reload.status_resolved?).to be(true)
       expect(alert.resolution_log.last["key"]).to eq("gateway_returned")
       expect(alert.resolution_texts.join).to include(gateway.uid)
+    end
+
+    # Дзеркало пари «перехід + тривога»: `recover!` без закриття вивів би шлюз зі скоупу, а рядок «мовчить» лишився б.
+    it "збій закриття тривоги лишає шлюз faulty — наступний прохід дотисне обидва" do
+      gateway = silent_gateway
+      sweep
+      gateway.reload.mark_seen!
+      allow_any_instance_of(EwsAlert).to receive(:resolve!).and_raise(ActiveRecord::StatementInvalid, "disk full")
+
+      described_class.new.perform
+
+      expect(gateway.reload.state).to eq("faulty")
     end
 
     # [ARCH.34] Helium-SOS-алерт не мав резолвера ЖОДНОГО: HeliumSosWorker обіцяв

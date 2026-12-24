@@ -149,6 +149,28 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
       end
     end
 
+    # Нагадування вертається щодоби, доки шлюз `faulty`, тож поруч із живою Королевою воно глушило б сторожа
+    # всього кластера без кінця. Без живої — глушить: кластера не чує ніхто.
+    describe "активне нагадування про мертву Королеву" do
+      before do
+        dead = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 5.days.ago)
+        create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                           message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEY,
+                           message_params: { uid: dead.uid })
+        silent_tree
+      end
+
+      it "поруч із живою Королевою повістки не глушить" do
+        create(:gateway, cluster: cluster, state: :active, last_seen_at: 1.minute.ago)
+
+        expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+      end
+
+      it "без живої Королеви глушить" do
+        expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+      end
+    end
+
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
     # лишено для детектора SILENCE-1. Тож ключ оголошено фікстурою: пін тримає саму гілку
     # глушника, а не ключ, якого вже немає.

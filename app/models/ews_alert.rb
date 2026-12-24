@@ -617,6 +617,15 @@ class EwsAlert < ApplicationRecord
     # зʼявляється ЗАМІСТЬ виміру.
   end
 
+  # Тривога каже «Королеви не чути», і це досі правда. Шлюз шукаємо за `uid` у параметрах — FK на нього тривога
+  # не несе; шлюзу вже немає → питання зняте, і тривога закривається як звичайна.
+  def queen_still_silent?
+    return false unless COMMS_SILENCE_TYPES.include?(alert_type.to_sym)
+
+    gateway = Gateway.find_by(uid: message_params["uid"])
+    gateway.present? && !gateway.online?
+  end
+
   # Чи потребує цей інцидент негайного втручання актуаторів?
   def actionable?
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)

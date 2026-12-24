@@ -147,6 +147,50 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
       end
     end
 
+    # Тиші папір не спростовує: запис «огляд: модем мертвий, замовили» закривав єдину правдиву тривогу з текстом
+    # «Відновлено обслуговуванням», а Королева далі мовчала.
+    context "when the alert says a Queen is silent" do
+      def queen_alert(gateway, type: :queen_offline)
+        create(:ews_alert, cluster: gateway.cluster, tree: nil, severity: :critical, alert_type: type,
+                           message_key: "queen_silent", message_params: { uid: gateway.uid })
+      end
+
+      def heal(gateway, alert)
+        described_class.new.perform(
+          create(:maintenance_record, maintainable: gateway, action_type: :inspection, ews_alert: alert).id
+        )
+      end
+
+      %i[queen_offline queen_uplink_lost].each do |type|
+        it "leaves #{type} active while the Queen is still silent" do
+          gateway = create(:gateway, state: :faulty, last_seen_at: 2.days.ago)
+          alert = queen_alert(gateway, type: type)
+
+          heal(gateway, alert)
+
+          expect(alert.reload.status).to eq("active")
+        end
+      end
+
+      it "resolves it once the Queen is back on the air" do
+        gateway = create(:gateway, state: :faulty, last_seen_at: 1.minute.ago)
+        alert = queen_alert(gateway)
+
+        heal(gateway, alert)
+
+        expect(alert.reload.status).to eq("resolved")
+      end
+
+      it "resolves it when the gateway no longer exists — nobody is left to come back" do
+        alert = queen_alert(create(:gateway, last_seen_at: 2.days.ago))
+        alert.update!(message_params: { uid: "SNET-Q-00000000" })
+
+        heal(create(:gateway, cluster: alert.cluster), alert)
+
+        expect(alert.reload.status).to eq("resolved")
+      end
+    end
+
     context "when alert is already resolved" do
       it "does not re-resolve" do
         tree = create(:tree)
