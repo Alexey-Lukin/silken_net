@@ -212,14 +212,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(TelemetryUnpackerService).to have_received(:call)
       end
 
-      it "falls back to IP when UID is nil" do
-        raw_data = "TEST"
-        encrypted = encrypt_payload(raw_data, key_record.binary_key)
-        encoded = Base64.strict_encode64(encrypted)
+      # 🔴 Адреса — вихід CGNAT, роутер стенда чи анкер у запасному режимі, спільні для багатьох Королев. Приписаний за
+      # нею батч читається чужим ключем: чергового ведуть до здорової Королеви, а справжньої причини («такого шлюзу в
+      # реєстрі немає») не каже ніхто.
+      it "never charges a batch to the neighbour behind the same address" do
+        encoded = Base64.strict_encode64(encrypt_payload("TEST", key_record.binary_key))
+        metric = SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL
 
-        described_class.new.perform(encoded, gateway.ip_address, nil)
-
-        expect(TelemetryUnpackerService).to have_received(:call)
+        expect do
+          described_class.new.perform(encoded, gateway.ip_address, "UNPROV-1234ABCD")
+          described_class.new.perform(encoded, gateway.ip_address, nil)
+        end.to change { metric.get(labels: { status: "unknown_device" }) }.by(2)
+        expect(TelemetryUnpackerService).not_to have_received(:call)
       end
 
       it "returns early for unknown source" do

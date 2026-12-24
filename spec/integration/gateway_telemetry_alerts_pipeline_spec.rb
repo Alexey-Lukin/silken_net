@@ -210,22 +210,6 @@ RSpec.describe "Gateway telemetry relay and alert notification pipeline" do
       expect(TelemetryUnpackerService).to have_received(:call)
     end
 
-    it "identifies gateway by IP when UID not provided" do
-      cipher = OpenSSL::Cipher.new("aes-256-cbc")
-      cipher.encrypt
-      cipher.key = hw_key.binary_key
-      iv = cipher.random_iv
-      cipher.padding = 0
-
-      data = "Y" * 32
-      encrypted = iv + cipher.update(data) + cipher.final
-      encoded = Base64.strict_encode64(encrypted)
-
-      UnpackTelemetryWorker.new.perform(encoded, gateway.ip_address, nil)
-
-      expect(TelemetryUnpackerService).to have_received(:call)
-    end
-
     it "skips unknown gateway" do
       encoded = Base64.strict_encode64("X" * 48)
       UnpackTelemetryWorker.new.perform(encoded, "192.168.99.99", "UNKNOWN-UID")

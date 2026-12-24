@@ -64,9 +64,10 @@ class UnpackTelemetryWorker
   QATT_NONCE_DONE = "done"
 
   # Сигнатура perform: encoded_payload, sender_ip, gateway_uid, received_at_iso
-  # (два останні — необов'язкові).
-  # gateway_uid — незашифрований UID з CoAP URI-Path (/telemetry/batch/<UID>).
-  # Дозволяє коректно ідентифікувати шлюзи за NAT / динамічним Starlink IP.
+  # (останній — необов'язковий).
+  # gateway_uid — незашифрований UID з CoAP URI-Path (/telemetry/batch/<UID>), і шлюз шукають ЛИШЕ за ним.
+  # ⛔ Не за `sender_ip`: адреса — вихід CGNAT чи роутера, спільний для багатьох Королев, тож батч незнайомої читався б
+  # ключем сусідки, і хибний слід вів би до здорової (`03_02 §4`). Адреса тут — лише для запису на доведений шлюз.
   #
   # 🔴 `received_at_iso` — момент ПРИЙОМУ пакета, зафіксований інтейком і
   # серіалізований у job-аргументи, тобто він ПЕРЕЖИВАЄ Sidekiq-ретрай [ARCH.41].
@@ -82,7 +83,7 @@ class UnpackTelemetryWorker
   # 🔒 `nil` лишається легальним (bench/HIL/спеки кличуть воркер напряму) і
   # означає «прийом = зараз»; обидва ПРОДОВІ enqueuer'и передають його явно, і
   # це пінує `spec/quality/telemetry_received_at_propagation_spec.rb`.
-  def perform(encoded_payload, sender_ip, gateway_uid = nil, received_at_iso = nil)
+  def perform(encoded_payload, sender_ip, gateway_uid, received_at_iso = nil)
     # Sentry context: tag with gateway UID for error correlation
     Sentry.set_tags(gateway_uid: gateway_uid || "unknown")
 
@@ -91,9 +92,7 @@ class UnpackTelemetryWorker
     binary_payload = Base64.strict_decode64(encoded_payload)
 
     # 2. ІДЕНТИФІКАЦІЯ ШЛЮЗУ (The Queen Node)
-    # Пріоритет: UID з заголовка пакета (стабільний) → IP (може змінитись після NAT)
-    gateway = gateway_uid.present? ? Gateway.find_by(uid: gateway_uid.to_s.strip.upcase) : nil
-    gateway ||= Gateway.find_by(ip_address: sender_ip)
+    gateway = Gateway.find_by(uid: gateway_uid.to_s.strip.upcase)
 
     unless gateway
       Rails.logger.warn "⚠️ [Uplink] Невідоме джерело: UID=#{gateway_uid.inspect}, IP=#{sender_ip}. Скидання з'єднання."
