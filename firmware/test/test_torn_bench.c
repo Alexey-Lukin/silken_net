@@ -12,6 +12,7 @@
  * Build: make -C firmware/test torn_bench
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../common/torn_bench.h"
@@ -164,6 +165,13 @@ static void go_on(uint32_t tears) { while (G.regs.tears < tears) { series(); sta
 static const char *finish(void) { go_on(TORN_TARGET); return G.row; }
 static const char *verdict(void) { start(0); return finish(); }
 
+/* Число рядка `#T` за місцем, як його лічить людина з RUNBOOK §6, крок (6): перше — номер обриву. */
+static uint32_t shown(const char *row, int place)
+{
+    while (place--) row = strchr(row, ',') + 1;
+    return (uint32_t)strtoul(row, NULL, 10);
+}
+
 /* Сторінки журналу з чинним заголовком, від найстарішої. */
 static int journal_pages(uint8_t out[PAGES])
 {
@@ -292,17 +300,19 @@ static void foreign(uint32_t at, uint8_t why)
     start(0);
 }
 
-/* Збій — те, заради чого прогін спиняють, а рядок бачить людина аж наприкінці: кнопка, натиснута після збою, його коду
- * не ховає. */
-static void test_a_button_does_not_hide_an_earlier_fault(void)
+/* Збій — те, заради чого прогін спиняють, а рядок бачить людина аж наприкінці: кнопка, натиснута до збою чи після, його
+ * коду не ховає. */
+static void test_a_button_does_not_hide_a_fault(void)
 {
     for (uint8_t why = SILKEN_RESET_SOFTWARE; why <= SILKEN_RESET_CAUSE_MAX; why++) {
         blank(why + 80u);
         start(0);
+        foreign(10, SILKEN_RESET_PIN);
+        ASSERT_EQ(G.regs.odd_cause, SILKEN_RESET_PIN);
         foreign(20, why);
         ASSERT_EQ(G.regs.odd_cause, why);
         foreign(30, SILKEN_RESET_PIN);
-        ASSERT_EQ(G.regs.odd, 2);
+        ASSERT_EQ(G.regs.odd, 3);
         ASSERT_EQ(G.regs.odd_cause, why);
         ASSERT_ENDS(finish(), "RESET");
     }
@@ -344,19 +354,26 @@ static void test_both_stores_must_show_an_unreadable_dw(void)
  * теж може прочитатися цілим лише раз; на цьому насінні один із них — заголовок сторінки журналу. */
 static void test_a_power_cut_restarts_the_count_not_the_history(void)
 {
+    int less = 0;
     blank(96);
     weak_on = 1;
     start(0);
     for (int cut = 0; cut < 100; cut++) {
         go_on(6u + (cut & 1));                              /* по черзі: обрив у журналі й у KV */
+        const uint32_t was_n = shown(G.row, 9), was_kv = shown(G.row, 11);
         series();
         const uint32_t n = G.regs.n_ok, v = G.regs.kv_ok;
         power_cut();
         start(0);
-        ASSERT_EQ(strncmp(G.row, "#T,0,", 5), 0);
+        ASSERT_EQ(shown(G.row, 1), 0);
         ASSERT_EQ(G.regs.lost, 0);
-        ASSERT_TRUE(G.s.last_n >= n && G.s.kv >= v);        /* те, що людина звіряє в рядку після ввімкнення */
+        ASSERT_TRUE(G.s.last_n >= n && G.s.kv >= v);        /* підтверджене — на місці */
+        /* Людина регістрів не бачить: вона порівнює рядки, з допуском на запис, що підтвердитись не встиг */
+        const uint32_t now_n = shown(G.row, 9), now_kv = shown(G.row, 11);
+        ASSERT_TRUE(now_n + 2u >= was_n && now_kv + 1u >= was_kv);
+        less += now_n < was_n || now_kv < was_kv;
     }
+    ASSERT_TRUE(less > 0);                                  /* без допуску здорову плату тут спинили б */
     ASSERT_ENDS(finish(), "PASS");
 }
 
@@ -410,13 +427,13 @@ static void test_rst_after_the_end_repeats_the_verdict(void)
 }
 
 /* Прогони без стирання складаються, і час n × каденс мусить уміститись у u32 далі, ніж служать сторінки: 10 тис.
- * стирань (DS13105 Table 67) — ≈ 45 прогонів по ≈ 245 тис. вимірів. */
+ * стирань (DS13105 Table 67) — кілька десятків прогонів. Номер — із запасом. */
 static void test_the_clock_outlives_the_pages(void)
 {
     blank(73);
     start(0);
     LogJ_Arm_Boot(&G.j, 1u, 0u);
-    uint32_t n = 45u * 245000u;
+    uint32_t n = 12000000u;
     for (int i = 0; i < 9200; i++, n++) (void)LogJ_Record(&G.j, Torn_Time(n), Torn_Reading(n), Torn_Temp(n));
     power_cut();
     ASSERT_ENDS(verdict(), "PASS");
@@ -469,7 +486,7 @@ int main(void)
     RUN(test_a_lost_record_is_a_loss_however_old);
     RUN(test_only_the_dogs_bite_counts);
     RUN(test_a_series_that_stalls_early_is_no_tear);
-    RUN(test_a_button_does_not_hide_an_earlier_fault);
+    RUN(test_a_button_does_not_hide_a_fault);
     RUN(test_a_fault_before_a_power_cut_stays_a_fault);
     RUN(test_both_stores_must_show_an_unreadable_dw);
     RUN(test_a_power_cut_restarts_the_count_not_the_history);
