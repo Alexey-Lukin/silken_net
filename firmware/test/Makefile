@@ -131,8 +131,16 @@ audio_model: $(BINDIR)/test_audio_model
 $(BINDIR)/test_audio_model: test_audio_model.c ../soldier/silken_net_audio_model.h silken_net_audio_model_golden.h
 	$(CC) $(CFLAGS) -o $@ test_audio_model.c -lm
 
+# [FW.14] Друга половина — фатальна помилка кінчається скидом, а не вічним циклом, в ОБОХ main.c, яких
+# host не компілює: Load_AES_Key кличе Error_Handler до пса, тож цикл — це плата, яку оживить лише людина.
 encryption: $(BINDIR)/test_encryption
 	@./$(BINDIR)/test_encryption
+	@awk '/^void Error_Handler\(void\)$$/ { b = 1; next } \
+	  b && /while *\(1\)|for *\(;;\)/ { print "FAIL [FW.14]: вічний цикл в Error_Handler — " FILENAME ":" FNR; bad = 1 } \
+	  b && /^ *NVIC_SystemReset\(\);/ { n++ } \
+	  b && /^}/ { b = 0 } \
+	  END { if (n != 2) { print "FAIL [FW.14]: скидів в Error_Handler — " n + 0 ", чекаю два (Солдат і Королева)"; bad = 1 } \
+	        exit bad }' ../soldier/main.c ../queen/main.c
 
 seed_derivation: $(BINDIR)/test_seed_derivation
 	@./$(BINDIR)/test_seed_derivation

@@ -3126,10 +3126,11 @@ static uint8_t Broadcast_Time_Beacon(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
+  /* [FW.14] Скид, а не вічний цикл — так само, як у Солдата. Load_AES_Key кличе нас ДО
+   * MX_IWDG_Init, тож без явного скиду Королева зависла б без пса, доки хтось не
+   * приїде. ~100 мс — дати UART дослати хвіст. */
   __disable_irq();
-  while (1)
-  {
-  }
+  for (volatile uint32_t i = 0; i < 3200000; i++) { }
+  NVIC_SystemReset();
   /* USER CODE END Error_Handler_Debug */
 }
