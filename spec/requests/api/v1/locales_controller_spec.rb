@@ -16,6 +16,30 @@ RSpec.describe Api::V1::LocalesController, type: :request do
       expect(cookies[:locale]).to eq("uk")
     end
 
+    # Поріг браузерів тут — той, що в каноні (`04_04 §3.6`): під ним решта застосунку працює, тож
+    # зміна мови не сміє бути єдиним місцем, де людині кажуть «браузер не підтримується».
+    describe "browser threshold" do
+      def switch_from(user_agent)
+        post "/locale", params: { locale: "uk" }, headers: { "User-Agent" => user_agent }
+      end
+
+      it "serves the last Safari of an iPhone 8" do
+        switch_from("Mozilla/5.0 (iPhone; CPU iPhone OS 16_7_10 like Mac OS X) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1")
+
+        expect(response).to have_http_status(:see_other)
+        expect(cookies[:locale]).to eq("uk")
+      end
+
+      it "still turns away a browser below the canon's threshold" do
+        switch_from("Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) AppleWebKit/605.1.15 " \
+                    "(KHTML, like Gecko) Version/15.6 Mobile/15E148 Safari/604.1")
+
+        expect(response).to have_http_status(:not_acceptable)
+        expect(cookies[:locale]).to be_blank
+      end
+    end
+
     # 🔴 Строк життя cookie тут — ЗАЯВА, яку ми вже дали публічно: обидва носії
     # наміру (`protocols/legal/b2c_tos_privacy.md` §Cookies + його таблиця Cookie
     # Policy, тобто майбутній клієнтський документ) кажуть «1 рік». Доти код

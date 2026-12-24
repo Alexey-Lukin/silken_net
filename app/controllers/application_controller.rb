@@ -10,8 +10,10 @@ class ApplicationController < ActionController::Base
   # написана під цим коренем, інакше зникла б мовчки.
   add_flash_types :success, :error, :pending, :security
 
-  # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
-  allow_browser versions: :modern
+  # Поріг — рівно той, що в каноні (`04_04 §3.6`, «Браузери»: його задає Tailwind v4), а не
+  # `:modern`: той вищий, і браузер, у якому працює решта застосунку, діставав 406 на зміні
+  # мови — єдиному, що живе під цим коренем.
+  allow_browser versions: { safari: 16.4, chrome: 111, firefox: 128, ie: false }
 
   # Changes to the importmap will invalidate the etag for HTML responses
   stale_when_importmap_changes

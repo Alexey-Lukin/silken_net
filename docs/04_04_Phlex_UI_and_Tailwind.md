@@ -453,7 +453,7 @@ Ruby-рендерені поверхні, куди CSS-токен не дотя�
 | **CSS-змінні в utility** | потрібен arbitrary-value: `bg-[var(--my-color)]` | автоматично: будь-який `--color-X` у `@theme` → `bg-X` |
 | **Container queries** | потрібен плагін | вбудовано: `@container`, `@max-md:`, `@min-lg:` |
 | **PostCSS-залежність** | потрібен `postcss.config.js` + `tailwindcss/nesting` | необов'язково (CLI або Vite-плагін достатньо) |
-| **Браузери** | IE11/legacy via `target: 'modern'` | Chrome 111+, Safari 16.4+, Firefox 128+ (немає legacy fallback) |
+| **Браузери** | IE11/legacy via `target: 'modern'` | Chrome 111+, Safari 16.4+, Firefox 128+ (немає legacy fallback); той самий поріг тримає `allow_browser` на `ApplicationController` — під ним лише зміна мови |
 
 **Конкретні наслідки для нашого репо:**
 - `config/tailwind.config.js` **видалено**. Якщо ви бачите цей файл у старому fork'у — НЕ копіювати назад.
