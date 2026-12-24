@@ -13,10 +13,12 @@ firmware/scripts/bench/07_ktr_stand.py шле консолі логера `M` і
      NA), номер вікна росте на кожному банері `#S`, час Mac не спадає;
   3. підсумок рахується (рядок зі збоєм датчика враховано, вікна пораховано);
   4. образ без датчика — консоль каже `ERR,M`, код 2, жодного рядка;
-  5. фікстура консолі завершується з кодом 0 (під ASan — без звіту).
+  5. фікстура консолі завершується з кодом 0 (під ASan — без звіту);
+  6. збійний байт у буфері плати ще до першого `M` запису не обриває, а образ, що на `M` знає лише «?», — код 2;
+  7. ✅ — лише за добрих рядків: німа плата й самі збої датчика успіхом не друкуються.
 
-Стеля: труба не UART — таймінги вікна (5 с · 60 с · 10 хв), скид і сміття на лінії судить стенд
-(аркуш docs/protocols/hardware/ktr_home_stand_sheet.md). Скид тут — банер після кожних чотирьох
+Стеля: труба не UART — таймінги вікна (5 с · 60 с · 10 хв), скид і форму сміття на справжній лінії судить
+стенд (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md). Скид тут — банер після кожних чотирьох
 команд. Потребує Python ≥ 3.10 і POSIX (`select` на трубі).
 
     ktr_stand_parity.py <test_logger_journal> <07_ktr_stand.py>
@@ -29,6 +31,7 @@ import os
 import select
 import subprocess
 import sys
+import time
 
 GOOD_ROWS = 9          # разом зі збійним виміром — 10 рядків у трьох вікнах
 CMDS_PER_WINDOW = 4    # FX_WINDOW_CMDS фікстури
@@ -63,19 +66,42 @@ class PipeSerial:
         return self.proc.returncode
 
 
+class Canned:
+    """Порт, що на кожен запис віддає те саме: образ, старіший за команду `M`, або німа плата."""
+
+    def __init__(self, answer: bytes):
+        self.answer, self.out = answer, b""
+
+    def write(self, data: bytes) -> None:
+        self.out += self.answer
+
+    def read(self, n: int) -> bytes:
+        time.sleep(0.005)
+        out, self.out = self.out, b""
+        return out
+
+
 def fail(msg: str) -> int:
     print(f"❌ ktr_stand parity: {msg}")
     return 1
 
 
-def drive(stand, binary: str, mode: str, count: int):
+def drive(stand, binary: str, mode: str, count: int, stray: bytes = b""):
     ser, sink, rows = PipeSerial(binary, mode), io.StringIO(), []
+    if stray:
+        ser.write(stray)
     args = argparse.Namespace(interval=0.01, minutes=None, count=count)   # не 0: на збої цикл крутився б без паузи
     try:
         rc = stand.run(ser, csv.writer(sink), sink, args, rows)
     finally:
         child = ser.close()
     return rc, rows, sink.getvalue(), ser.tap.decode("ascii"), child
+
+
+def canned(stand, answer: bytes, seconds: float):
+    rows = []
+    args = argparse.Namespace(interval=0.05, minutes=seconds / 60, count=None)
+    return stand.run(Canned(answer), csv.writer(io.StringIO()), io.StringIO(), args, rows), rows
 
 
 def main() -> int:
@@ -91,12 +117,15 @@ def main() -> int:
     try:
         rc, rows, sheet, tap, child = drive(stand, binary, "--console-serve", GOOD_ROWS)
         rc_ns, rows_ns, _, tap_ns, child_ns = drive(stand, binary, "--console-serve-nosensor", 3)
+        rc_st, rows_st, _, tap_st, child_st = drive(stand, binary, "--console-serve", 3, stray=b"x")
+        rc_old, rows_old = canned(stand, b"?\n", 5.0)
+        rc_dumb, rows_dumb = canned(stand, b"", 0.2)
     finally:
         sys.stdout = stdout
 
     # 0 — фікстура (код консолі образу) завершилась чисто: під ASan падіння після потрібних рядків теж червоне
-    if child != 0 or child_ns != 0:
-        return fail(f"фікстура консолі вийшла з кодом {child} (з датчиком) і {child_ns} (без датчика), чекав 0 і 0")
+    if child != 0 or child_ns != 0 or child_st != 0:
+        return fail(f"фікстура консолі вийшла з кодом {child} (з датчиком), {child_ns} (без датчика) і {child_st} (зі сміттям), чекав 0")
 
     # 1 — цикл дійшов до кінця й набрав саме ДОБРІ рядки
     if rc != 0:
@@ -138,8 +167,23 @@ def main() -> int:
     if rc_ns != 2 or rows_ns or "ERR,M" not in tap_ns.splitlines():
         return fail(f"образ без датчика: код {rc_ns}, рядків {len(rows_ns)}, «ERR,M» у виводі консолі: "
                     f"{'ERR,M' in tap_ns.splitlines()} — чекав 2, 0 і так")
+
+    # 6 — збійний байт: консоль образу справді відповіла «?», а скрипт дійшов до кінця; стара прошивка — ні
+    if "?" not in tap_st.splitlines() or rc_st != 0 or sum(map(stand.good, rows_st)) != 3:
+        return fail(f"збійний байт перед першим `M`: код {rc_st}, добрих рядків {sum(map(stand.good, rows_st))}, "
+                    f"«?» у виводі консолі: {'?' in tap_st.splitlines()} — чекав 0, 3 і так")
+    if rc_old != 2 or rows_old:
+        return fail(f"образ, що на `M` каже лише «?»: код {rc_old}, рядків {len(rows_old)} — чекав 2 і 0")
+
+    # 7 — галочка. Рядки зі збоєм датчика — з того самого прогону, що й добрі
+    bad = [r for r in rows if not stand.good(r)]
+    fine = [r for r in rows if stand.good(r)]
+    got = [stand.outcome(rc_dumb, rows_dumb), stand.outcome(0, bad), stand.outcome(0, rows), stand.outcome(0, fine), stand.outcome(130, fine)]
+    want = [("⚠️ ", 3), ("⚠️ ", 3), ("⚠️ ", 0), ("✅", 0), ("⚠️ ", 130)]
+    if rows_dumb or not bad or got != want:
+        return fail(f"позначка підсумку (німа плата · самі збої · один збій · усі добрі · Ctrl-C): {got}, чекав {want}")
     print(f"✅ ktr_stand parity: {len(rows)} рядків `#M` із консолі прошивки дійшли в CSV ({windows} вікна, "
-          f"збій датчика, образ без датчика → код 2)")
+          f"збій датчика, збійний байт, образ без датчика чи старий → код 2, німа плата → код 3)")
     return 0
 
 

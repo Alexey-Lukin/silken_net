@@ -49,7 +49,9 @@ Why a cheek and not a third SK support: the support is 14 mm long and the stem 9
 
 ## What else to buy
 
-Shaft supports SK8 and SK6, one each; four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the rest) with nuts, large washers and 1 mm washers for the stacks; a short piece of M6 threaded rod with two nuts; steel strip 20 × 4 mm for the two flags — drilled, not lasered. No prices checked.
+Shaft supports SK8 and SK6, one each; four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the shaft supports), plus eight M5 × 20 for the angle brackets, which the recipe does not print, all with nuts, large washers and 1 mm washers for the stacks; a short piece of M6 threaded rod with two nuts; 4 mm steel strip for the two flags — drilled, not lasered. **Buy the strip last:** its width is the recipe's (28–32 mm over the open ranges, so the 20 mm this list used to name misses the indicator's tip, which stands 12–14 mm off the rod's axis), and the thread of the small tip must be measured first (above). Tools: spanners 7 mm (M4) and 8 mm (M5), hex keys for the supports. No prices checked.
+
+The flags are drilled during the one visit to the drill — [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §4, step 0. ⛔ Never hold a small piece of steel by hand under the bit: drill while the strip is still long and clamped on both sides of the hole, cut it off afterwards.
 
 ## Assembling it
 

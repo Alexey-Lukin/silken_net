@@ -11,12 +11,13 @@
 прохід — docs/protocols/hardware/ktr_home_stand_sheet.md.
 
     07_ktr_stand.py --plan
-    07_ktr_stand.py --port /dev/cu.usbserial-XXX --interval 10 --minutes 60 --out noise.csv
-    07_ktr_stand.py --port /dev/cu.usbserial-XXX --interval 2 --count 5 --out step_0.5_туди.csv
+    caffeinate -i python3 firmware/scripts/bench/07_ktr_stand.py --port /dev/cu.usbserial-XXX --interval 10 --minutes 60 --out noise.csv
+    … --interval 2 --count 5 --out step_0.5_туди.csv         # caffeinate -i: на батареї Mac інакше засинає за кілька хвилин
 
 Підсумок у кінці (і на Ctrl-C): рядки, рядки з кодом ≠ 0, вікна, середнє показу й σ ВСЕРЕДИНІ
-вікон після віднімання тренду кожного (присуд founder-а 2026-11-26, аркуш §1 А) — у відліках; у мкм перераховує
-масштаб проходу під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ), а роздільність — 2σ.
+вікон після віднімання тренду кожного (присуд founder-а 2026-11-26, аркуш §1 А) — у відліках, поруч 2σ у мкм за масштабом
+продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
+✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
 Залежність: pip install pyserial (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
@@ -35,23 +36,24 @@ from pathlib import Path
 
 FIELDS = ("host_unix", "segment", "board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi")
 SILENCE_S = 20.0   # стільки без жодного `#M` — підказати RST (плата з ключами закриває консоль)
+SELLER_UM = 10_000 / 65_520   # мкм на відлік: 10 мм ходу на всю доріжку — слова продавця, не вимір
 
 PLAN = """\
 — план домашнього стенда KTR (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md) —
-1. Плата mini БЕЗ ключів, образ логера soldier_lora_e5 (RUNBOOK 2.1 з цим таргетом — не самотест), живлення USB-C; FT232RL на TX2/RX2
-   (J1-13/14), 115200 8N1.
-2. Датчик: верх доріжки → резистор 330 Ом → PA0 (J1-17), і окремим проводом верх → PB4 (J1-21);
-   повзунок → PB3 (J1-20); низ → GND.
+1. Плата mini БЕЗ ключів, образ логера soldier_lora_e5 (RUNBOOK 2.1 з цим таргетом — не самотест і не збірка з циклом запису),
+   антена чи 50 Ом на SMA — до живлення, живлення USB-C; FT232RL навхрест: його RX → TX2, TX → RX2 (J1-13/14), GND → GND, VCC вільний.
+2. Датчик: коричневий → резистор 330 Ом → D0 (PA0, J1-17), і другим дротом коричневий → A4 (PB4, J1-21) прямо;
+   чорний (повзунок, НЕ земля) → A3 (PB3, J1-20); синій → GND.
 3. Фіксатор: головка, корпус датчика й стебло індикатора в одній оправі, шток горизонтально, прапорець звисає донизу;
    стебло — легко, «натиснути й відпустити» (аркуш §2, блок «Фіксатор на три тіла», п. 3);
    натяг індикатора 0.4–0.6 мм — на упорі повного висуву; індикатор — біля стенда ≥ 3 год (аркуш §3 крок 0).
-4. RST, банер `#S,…`; `M` руками протягом 5 с — код 0, показ рухається зі штоком (аркуш §3 крок 1).
-5. Година шуму:   07_ktr_stand.py --port <порт> --interval 10 --minutes 60 --out noise.csv
-   (показ індикатора — на початку й наприкінці)
+4. Нуль ланцюга: --interval 1 --minutes 5 --out zero.csv, тоді RST — код 0, показ біжить за штоком на всьому ході (аркуш §3 крок 1).
+5. Година шуму:   caffeinate -i python3 firmware/scripts/bench/07_ktr_stand.py --port <порт> --interval 10 --minutes 60 --out noise.csv
+   (кришки Mac не закривати; показ індикатора — на початку й наприкінці)
 6. Прохід під індикатором, на кожній точці: --interval 2 --count 5 --out step_<точка>_<туди|назад>.csv
    (сходинки — stair_<n>_<туди|назад>.csv, замикання — close.csv: імена — аркуш §3 крок 3)
    (показ індикатора — у журнал сеансу поруч з іменем CSV; перевірки петлі — аркуш §3 крок 3 (г))
-7. Морозилка, без індикатора: --interval 30 --minutes <кімната + морозилка + кімната> --out freezer.csv
+7. Морозилка, без індикатора, фіксатор — у закритому пакеті: --interval 30 --minutes <кімната + морозилка + кімната> --out freezer.csv
 """
 
 
@@ -104,17 +106,25 @@ def summary(rows: list[dict]) -> str:
         out.append(f"середнє показу {statistics.fmean(vals):.1f}")
     s = detrended_sigma(rows)
     if s is not None:
-        out.append(f"σ всередині вікон після тренду {s:.2f} відліків (роздільність = 2σ × мкм/відлік)")
+        out.append(f"σ всередині вікон після тренду {s:.2f} відліків, 2σ ≈ {2 * s * SELLER_UM:.1f} мкм за масштабом продавця "
+                   "(межа А — 5, судить масштаб кроку 3)")
     if temps:
         out.append(f"температура {min(temps) / 100:.2f}…{max(temps) / 100:.2f} °C")
     return "; ".join(out)
+
+
+def outcome(rc: int, rows: list[dict]) -> tuple[str, int]:
+    """(позначка, код виходу). Німа плата теж «дочекалась» кінця часу — без доброго рядка це не успіх."""
+    if rc == 0 and not any(map(good, rows)):
+        rc = 3
+    return ("✅" if rc == 0 and all(map(good, rows)) else "⚠️ "), rc
 
 
 def run(ser, writer, fh, args, rows: list[dict]) -> int:
     start = time.time()
     stop_at = start + args.minutes * 60.0 if args.minutes is not None else None
     count_deadline = start + max(60.0, 3.0 * args.interval * args.count) if args.count else None
-    segment, next_send, last_m, warned, buf = 0, 0.0, start, False, b""
+    segment, next_send, last_m, warned, buf, stray = 0, 0.0, start, False, b"", False
     while True:
         now = time.time()
         if args.count is not None and sum(good(r) for r in rows) >= args.count:
@@ -128,17 +138,21 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
             ser.write(b"M\n")
             next_send = now + args.interval
         if not warned and now - last_m > max(SILENCE_S, 2.5 * args.interval):
-            print("⚠️  плата мовчить — натисни RST (плата з ключами після вікна консоль закриває); двічі не допомогло, "
+            print("⚠️  плата мовчить — натисни RST, на дереві — кнопку на сервісному шнурі (плата з ключами чи з циклом "
+                  "запису після вікна консоль закриває); двічі не допомогло, "
                   "а перед цим стирали сторінки через SWD — зніми живлення повністю")
             warned = True
         buf += ser.read(256)
         while b"\n" in buf:
             raw, buf = buf.split(b"\n", 1)
             line = raw.decode("ascii", "replace").strip()
-            if line.startswith("#S,"):
+            if "#S," in line:            # перед банером буває сміття від скиду
                 segment += 1             # нове вікно: новий старт
                 next_send = 0.0          # перший байт — протягом 5 с
-                print(f"— вікно {segment}: {line}")
+                print(f"— вікно {segment}: {line[line.find('#S,'):]}")
+                continue
+            if line == "?" and not stray:
+                stray = True             # один «?» — збійний байт на лінії; другий поспіль без `#M` — прошивка
                 continue
             if line.startswith("ERR,M") or line == "?":
                 print(f"❌ плата відповіла «{line}» на M — образ без датчика чи старіший за команду M: "
@@ -147,7 +161,7 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
             m = parse_m(line)
             if m is None:
                 continue
-            last_m, warned = time.time(), False
+            last_m, warned, stray = time.time(), False, False
             m["host_unix"], m["segment"] = last_m, segment
             rows.append(m)
             writer.writerow([f"{last_m:.3f}" if k == "host_unix" else ("NA" if m[k] is None else m[k])
@@ -194,7 +208,8 @@ def main() -> int:
         except KeyboardInterrupt:
             print("\n— перервано (Ctrl-C)")
             rc = 130
-    print(f"{'✅' if rc == 0 else '⚠️ '} {args.out}: {summary(rows)}")
+    mark, rc = outcome(rc, rows)
+    print(f"{mark} {args.out}: {summary(rows)}")
     return rc
 
 
