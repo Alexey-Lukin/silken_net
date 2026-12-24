@@ -294,7 +294,7 @@ env:
 #     and production has no accessory of that name by construction.
 accessories:
   redis:
-    image: valkey/valkey:8@sha256:640c5e62cea04b6d6f2084232651d0cc70362d31f4f805e7be94dbed6855e8f2
+    image: valkey/valkey:8@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0
     host: silken-net-app
     port: "0.0.0.0:6379:6379"
     directories:
