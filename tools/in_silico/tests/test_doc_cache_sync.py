@@ -960,18 +960,12 @@ CHECKS += [
 # the source and the cache mirrors it — a recipe edit without a re-run of 67 leaves Q6 pricing a medium nobody
 # specifies any more. Since 2026-09-17 (⚖️ founder) the table is a POINT, so each member and each pH condition is
 # pinned on its own; the pre-verdict RANGES are no longer canon and are pinned nowhere — they survive only as the
-# premise of Q1–Q5, whose verdict and window the canon note still quotes as the ground of the choice. The window
-# is pinned per SLOT, because three levels in one phrase can keep two current.
+# premise of Q1–Q5, whose verdict (the SI range) the canon note still quotes as the ground of the choice. The window
+# itself lives in SUMMARY §HW.3 Q2, pinned there row by row; canon's copy went to the tag `pre-canon-cut-2026-12-24`.
 _RECIPE_LABELS = {"malic": "Яблучна кислота (malic acid)", "kno3": "KNO₃ (NO₃⁻)", "cacl2": "CaCl₂ (Ca²⁺)",
                   "mgso4": "MgSO₄ (Mg²⁺)"}
 _Q6_CONDITIONS = (("setpoint", "5\\.75"), ("side_series", "4\\.5"))
 _LEVELS = ("0.5", "1", "2")
-
-
-def _slot(prefix: str, i: int) -> str:
-    slots = [r"[\d.]+"] * len(_LEVELS)
-    slots[i] = N
-    return prefix + " / ".join(slots) + r" µM\*\*"
 
 
 def _one_window(d, fixed: str, i: int) -> float:
@@ -1013,13 +1007,6 @@ CHECKS += [
     for j, end in enumerate(("low", "high"))
     for pattern in (pattern_of(j == 0, ph_re),)
 ] + [
-    ("sap point of 2026-09-17 (history), buffer capacity at the set-point → sap_recipe_saturation.json (01_02 §2.1)",
-     METALLURGY, rf"β ≈ {N} mM на одиницю pH при 5\.75",
-     SAP, lambda d: d["q6_point_2026_09_17_superseded"]["conditions"]["setpoint"]["buffer_capacity_mM_per_pH_25c"], 0.006),
-    ("sap point of 2026-09-17 (history), strong acid for −0.1 pH → sap_recipe_saturation.json (01_02 §2.1)",
-     METALLURGY, rf"pH на 0\.1 зсуває вже ≈ \*\*{N} mM\*\* сильної кислоти",
-     SAP, lambda d: d["q6_point_2026_09_17_superseded"]["conditions"]["setpoint"]["strong_acid_mM_lowering_pH_by_0p1_25c"], 0.0006),
-] + [
     (f"sap {qkey[:2]} point, {what} → sap_recipe_saturation.json (SUMMARY §HW.3 {qkey[:2].upper()})", SUMMARY, pattern, SAP,
      lambda d, c=cond, q=key, j=j, qk=qkey: d[qk]["conditions"][c][q] if j is None
      else d[qk]["conditions"][c][q][j], tol)
@@ -1038,18 +1025,16 @@ CHECKS += [
     )
 ] + [
     (f"sap Q7 measured trunk-base {ion} {('low', 'high')[j]} → sap_recipe_saturation.json (01_02 §2.1 ⊕ 2026-10-18)",
-     METALLURGY, rf"\| {ion_md} \| [^|]+ \| " + (rf"\*\*{N}–[\d.]+\*\* мМ — низ стовбура" if j == 0 else rf"\*\*[\d.]+–{N}\*\* мМ — низ стовбура"),
+     METALLURGY, rf"\| {ion_md} \| " + (rf"\*\*{N}–[\d.]+\*\* мМ — низ стовбура" if j == 0 else rf"\*\*[\d.]+–{N}\*\* мМ — низ стовбура"),
      SAP, lambda d, k=key, j=j: d["q7_revised_point"]["measured"]["trunk_base_mM"][k][j], tol)
     for ion, ion_md, key, tol in (("K", "K⁺", "k_total", 0.006), ("Ca", "Ca²⁺", "cacl2", 0.006), ("Mg", "Mg²⁺", "mgso4", 0.0006))
     for j in (0, 1)
 ] + [
     ("sap Q7 malic acid solved (01_02 §2.1 ⊕ 2026-10-18)", METALLURGY, rf"дав виміряний калій \({N} мМ\)",
      SAP, lambda d: d["q7_revised_point"]["recipe_mM"]["malic"], 0.0),
-    ("sap Q7 ionic strength at the set-point (01_02 §2.1 ⊕)", METALLURGY, rf"іонна сила \*\*{N}\*\* мМ проти",
+    ("sap Q7 ionic strength at the set-point (01_02 §2.1 ⊕)", METALLURGY, rf"іонна сила лише \*\*{N}\*\* мМ, буфер",
      SAP, lambda d: d["q7_revised_point"]["conditions"]["setpoint"]["ionic_strength_mol_l"][1] * 1e3, 0.006),
-    ("sap Q6 ionic strength at the set-point (01_02 §2.1 ⊕, the price's other end)", METALLURGY, rf"мМ проти {N}, буфер",
-     SAP, lambda d: d["q6_point_2026_09_17_superseded"]["conditions"]["setpoint"]["ionic_strength_mol_l"][1] * 1e3, 0.06),
-    ("sap Q7 buffer capacity (01_02 §2.1 ⊕)", METALLURGY, rf"буфер \*\*{N}\*\* мМ/pH проти",
+    ("sap Q7 buffer capacity (01_02 §2.1 ⊕)", METALLURGY, rf"буфер \*\*{N}\*\* мМ/pH — pH на 0\.1",
      SAP, lambda d: d["q7_revised_point"]["conditions"]["setpoint"]["buffer_capacity_mM_per_pH_25c"], 0.006),
     ("sap Q7 strong acid for −0.1 pH (01_02 §2.1 ⊕)", METALLURGY, rf"pH на 0\.1 зсуває вже ≈ \*\*{N}\*\* мМ сильної кислоти",
      SAP, lambda d: d["q7_revised_point"]["conditions"]["setpoint"]["strong_acid_mM_lowering_pH_by_0p1_25c"], 0.0006),
@@ -1066,8 +1051,6 @@ CHECKS += [
     for fixed, doc_rel, where, pattern in (
         ("Ca", SUMMARY, "SUMMARY §HW.3 Q2", rf"\| Ca {re.escape(level)} mM → total oxalate ≤ \| \*\*{N} µM\*\* \|"),
         ("Ox", SUMMARY, "SUMMARY §HW.3 Q2", rf"\| oxalate {re.escape(level)} mM → total Ca ≤ \| \*\*{N} µM\*\* \|"),
-        ("Ca", METALLURGY, "01_02 §2.1", _slot(r"щавлева кислота ≤ \*\*", i)),
-        ("Ox", METALLURGY, "01_02 §2.1", _slot(r"CaCl₂ ≤ \*\*", i)),
     )
 ]
 
@@ -1340,9 +1323,6 @@ CHECKS += [
      SUMMARY, rf"the longest spell below it is up to {N} h", COLD, lambda d: d["edges"]["longest_spell_below_floor_h"], 0.5),
     ("HW.37 · SUMMARY 81 verdict, coldest capsule hour → capsule_cold_edge_sky.json",
      SUMMARY, rf"the coldest capsule hour {N} °C;", COLD, lambda d: d["edges"]["coldest_c"], 0.05),
-    ("HW.37 · 02_02 §3.2 ⚠️ on the HNBR fallback, coldest capsule hour → capsule_cold_edge_sky.json",
-     "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md", rf"холоднішає до {N} °C \(`81`, нижня межа моделі", COLD,
-     lambda d: d["edges"]["coldest_c"], 0.05),
     ("HW.37 · 02_02 §3.4 ⊕ to the quartz verdict, coldest capsule hour → capsule_cold_edge_sky.json",
      "docs/02_02_Blind_Mate_Pogo_Pin_Interface.md", rf"найхолодніша \*\*{N} °C\*\* \(ясно щогодини", COLD,
      lambda d: d["edges"]["coldest_c"], 0.05),
@@ -1759,28 +1739,6 @@ def test_cold_start_constants_mirror_canon():
     assert float(pin.group(1)) == _literal_in_code("BQ25570_PIN_CS_UW")
 
 
-def test_beech_read_off_error_mirrors_67():
-    """01_02 §2.1 quotes the read-off error of the dated beech range behind Q8 — for potassium, for pH, and for Ca and K
-    together — and its home is `67`'s `BEECH_READ_OFF_ERROR`, read from the SOURCE with `ast` (the script is not
-    imported; the reason is `_literal_in_code`'s). CAN catch: an edit to only one side of the mirror, or Ca and K
-    drifting apart while the text still quotes one number for both. CANNOT catch whether that error fits the figure it
-    was read from (the reading's own claim)."""
-    import ast
-    src = (REPO / "tools/in_silico/scripts/67_sap_recipe_saturation.py").read_text(encoding="utf-8")
-    err = next((ast.literal_eval(n.value) for n in ast.parse(src).body if isinstance(n, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "BEECH_READ_OFF_ERROR" for t in n.targets)), None)
-    assert err is not None, "67 has no module-level literal BEECH_READ_OFF_ERROR — renamed or no longer a literal"
-    text = doc(METALLURGY)
-    k = re.findall(rf"похибка зняття \*\*±{N}\*\* мг/л для калію", text)
-    ph = re.findall(rf"й \*\*±{N}\*\* для pH", text)
-    ca_k = re.findall(rf"похибка зняття ≈ ±{N} мг/л для Ca і K", text)
-    assert (len(k), len(ph), len(ca_k)) == (1, 1, 1), \
-        f"01_02 §2.1 read-off error phrases must each match once (K {len(k)}, pH {len(ph)}, Ca·K {len(ca_k)})"
-    assert _to_float(k[0]) == err["K_mg_l"]
-    assert _to_float(ph[0]) == err["pH"]
-    assert _to_float(ca_k[0]) == err["Ca_mg_l"] == err["K_mg_l"]
-
-
 def test_e63_premise_constants_mirror_02_03():
     """«E.63 premise»: `lib/constants.py` `E_CYCLE` and `P_SLEEP_VSTOR` (`110` reads both, `114` reads `E_CYCLE`) are mirrors of 02_03 §9.6
     Scenario C, pinned to its own lines (the H line and the E_sleep_supercap line), so §9.4's +22 dBm point cannot match
@@ -1915,11 +1873,6 @@ CHECKS += [
 EBFC = "docs/01_03_Node_Rulings.md"
 
 
-def _crown(d: dict) -> dict:
-    """67 Q8's Soper 2018 crown-twig reading beside the broadleaf point (01_02 §2.1 ⊕ 2026-10-24, HW.3 (А))."""
-    return d["q8_broadleaf_point"]["crown_twig_readings"]["soper_2018"]
-
-
 CHECKS += [
     ("sap: beech point pH (Q8) → 67", SUMMARY, rf"Glavac et al\. 1990; pH \*\*{N}\*\*",
      SAP, lambda d: d["q8_broadleaf_point"]["conditions"]["setpoint"]["ph"], 0.0),
@@ -1960,186 +1913,6 @@ CHECKS += [
      lambda d: d["q8_broadleaf_point"]["conditions"]["setpoint"]["ph"], 0.0),
     ("sap 01_02: beech point nitrate (Q8) → 67", METALLURGY, rf"нітрат \*\*{N}\*\* мМ \(⊕ ⚖️ 2026-10-22", SAP,
      lambda d: d["q8_broadleaf_point"]["recipe_mM"]["kno3"], 0.0),
-    ("sap 01_02: beech nitrate, lowest dated (Q8) → 67", METALLURGY, rf"від \*\*{N}\*\* мМ \(17 серпня\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["measured"]["nitrate"]["range_mM"][0], 0.00005),
-    ("sap 01_02: beech nitrate, highest dated (Q8) → 67", METALLURGY, rf"до \*\*{N}\*\* мМ \(25 травня\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["measured"]["nitrate"]["range_mM"][1], 0.005),
-    ("sap 01_02: beech nitrate, the mid (Q8) → 67", METALLURGY, rf"середина \*\*{N}\*\* мМ \(два читання", SAP,
-     lambda d: d["q8_broadleaf_point"]["recipe_mM"]["kno3"], 0.0),
-    ("sap 01_02: beech nitrate mid, reading R1 (Q8) → 67", METALLURGY, rf"два читання дають \*\*{N}\*\* і", SAP,
-     lambda d: d["q8_broadleaf_point"]["measured"]["nitrate"]["point_by_reading_mM"]["R1"], 0.0),
-    ("sap 01_02: beech nitrate mid, reading R2 (Q8) → 67", METALLURGY, rf"дають \*\*[\d.]+\*\* і \*\*{N}\*\*\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["measured"]["nitrate"]["point_by_reading_mM"]["R2"], 0.0),
-    ("sap 01_02: beech point malic after the nitrate (Q8) → 67", METALLURGY, rf"з калію мінус нітрат — \*\*{N}\*\* мМ", SAP,
-     lambda d: d["q8_broadleaf_point"]["recipe_mM"]["malic"], 0.0),
-    ("sap 01_02: beech point buffer after the nitrate (Q8) → 67", METALLURGY, rf"буфер \*\*{N}\*\* мМ/pH \(−3 %\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["conditions"]["setpoint"]["buffer_capacity_mM_per_pH_25c"], 0.0005),
-    ("sap 01_02: beech acid-date nitrate, 25 May (Q8) → 67", METALLURGY, rf"20 липня, \*\*{N} · ", SAP,
-     lambda d: d["q8_broadleaf_point"]["summer_acid_dates"]["nitrate_mM"][0], 0.005),
-    ("sap 01_02: beech acid-date nitrate, 6 Jul (Q8) → 67", METALLURGY, rf"20 липня, \*\*[\d.]+ · {N} · ", SAP,
-     lambda d: d["q8_broadleaf_point"]["summer_acid_dates"]["nitrate_mM"][1], 0.005),
-    ("sap 01_02: beech acid-date nitrate, 20 Jul (Q8) → 67", METALLURGY, rf"20 липня, \*\*[\d.]+ · [\d.]+ · {N}\*\* мМ", SAP,
-     lambda d: d["q8_broadleaf_point"]["summer_acid_dates"]["nitrate_mM"][2], 0.005),
-    ("sap 01_02: beech summer acid dates, lowest median (Q8) → 67", METALLURGY, rf"медіани pH \*\*{N}–[\d.]+\*\*", SAP,
-     lambda d: min(d["q8_broadleaf_point"]["summer_acid_dates"]["ph_medians"]), 0.0),
-    ("sap 01_02: beech summer acid dates, highest median (Q8) → 67", METALLURGY, rf"медіани pH \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: max(d["q8_broadleaf_point"]["summer_acid_dates"]["ph_medians"]), 0.0),
-    ("sap 01_02: beech lowest tree (Q8) → 67", METALLURGY, rf"найкисліше дерево \*\*{N}\*\*", SAP,
-     lambda d: d["q8_broadleaf_point"]["summer_acid_dates"]["lowest_tree_ph"], 0.0),
-    ("sap 01_02: beech dates read (Q8) → 67", METALLURGY, rf"по \*\*{N}\*\* датах", SAP,
-     lambda d: len(d["q8_broadleaf_point"]["measured"]["medians_by_date"]), 0.0),
-    ("sap 01_02: oak's own sap pH, low (Van Die 1975) → 67", METALLURGY, rf"стовбура без тиску: pH \*\*{N}–[\d.]+\*\*", SAP,
-     lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["ph_range"][0], 0.0),
-    ("sap 01_02: beech September–October pH, low (Q8) → 67", METALLURGY, rf"стоїть на \*\*{N}–[\d.]+\*\*", SAP,
-     lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["beech_same_season_ph"][0], 0.0),
-    ("sap 01_02: oak's own sap pH, high (Van Die 1975) → 67", METALLURGY, rf"стовбура без тиску: pH \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["ph_range"][1], 0.0),
-    ("sap 01_02: beech September–October pH, high (Q8) → 67", METALLURGY, rf"стоїть на \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["beech_same_season_ph"][-1], 0.0),
-    # 01_02 §2.1 ⊕ 2026-10-24 — the two crown-twig readings beside Q8 (HW.3 (А)); categorical words → test_crown_twig_*
-    ("sap 01_02: red oak K, Q8 rule (Soper 2018) → 67", METALLURGY, rf"червоний дуб дає K \*\*{N}\*\* · Ca", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["K"]["q8_rule_mid_mM"], 0.005),
-    ("sap 01_02: red oak Ca, Q8 rule (Soper 2018) → 67", METALLURGY, rf"червоний дуб дає K \*\*[\d.]+\*\* · Ca \*\*{N}\*\* · Mg",
-     SAP, lambda d: _crown(d)["by_species"]["Quercus rubra"]["Ca"]["q8_rule_mid_mM"], 0.0005),
-    ("sap 01_02: red oak Mg, Q8 rule (Soper 2018) → 67", METALLURGY,
-     rf"червоний дуб дає K \*\*[\d.]+\*\* · Ca \*\*[\d.]+\*\* · Mg \*\*{N}\*\* мМ проти", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["Mg"]["q8_rule_mid_mM"], 0.0005),
-    ("sap 01_02: Q8's K mid the crown readings stand against → 67", METALLURGY, rf"проти точки K \*\*{N}\*\* · Ca", SAP,
-     lambda d: d["q8_broadleaf_point"]["measured"]["geometric_mid_mM"]["K"], 0.005),
-    ("sap 01_02: Q8's Ca the crown readings stand against → 67", METALLURGY,
-     rf"проти точки K \*\*[\d.]+\*\* · Ca \*\*{N}\*\* · Mg", SAP, lambda d: d["q8_broadleaf_point"]["recipe_mM"]["cacl2"], 0.0),
-    ("sap 01_02: Q8's Mg the crown readings stand against → 67", METALLURGY, rf"· Mg \*\*{N}\*\*, каштановий", SAP,
-     lambda d: d["q8_broadleaf_point"]["recipe_mM"]["mgso4"], 0.0),
-    ("sap 01_02: chestnut oak K, Q8 rule (Soper 2018) → 67", METALLURGY, rf"каштановий — K \*\*{N}\*\* · Ca", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["K"]["q8_rule_mid_mM"], 0.005),
-    ("sap 01_02: chestnut oak Ca, Q8 rule (Soper 2018) → 67", METALLURGY,
-     rf"каштановий — K \*\*[\d.]+\*\* · Ca \*\*{N}\*\* · Mg", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Ca"]["q8_rule_mid_mM"], 0.0005),
-    ("sap 01_02: chestnut oak Mg, Q8 rule (Soper 2018) → 67", METALLURGY,
-     rf"каштановий — K \*\*[\d.]+\*\* · Ca \*\*[\d.]+\*\* · Mg \*\*{N}\*\* мМ", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Mg"]["q8_rule_mid_mM"], 0.0005),
-    ("sap 01_02: oak cells inside the dated beech range (Soper 2018) → 67", METALLURGY, rf"бука: \*\*{N}\*\* з \d+ на номінальних медіанах", SAP,
-     lambda d: _crown(d)["oak_cells_inside_dated_beech_range"][0], 0.0),
-    ("sap 01_02: Soper SD over mean, low end, % → 67", METALLURGY, rf"SD усіх трьох видів рисунка — \*\*{N}–[\d.]+ %\*\* середнього", SAP,
-     lambda d: 100 * _crown(d)["sd_over_mean_range"][0], 0.5),
-    ("sap 01_02: Soper SD over mean, high end, % → 67", METALLURGY, rf"SD усіх трьох видів рисунка — \*\*[\d.]+–{N} %\*\* середнього", SAP,
-     lambda d: 100 * _crown(d)["sd_over_mean_range"][1], 0.5),
-    ("sap 01_02: oak cells whose ±1 SD covers Q8's mid → 67", METALLURGY, rf"місячного середнього в \*\*{N}\*\* \(\*\*", SAP,
-     lambda d: _crown(d)["oak_cells_q8_mid_within_one_sd"][0], 0.0),
-    ("sap 01_02: oak cells with an attributable SD → 67", METALLURGY, rf"у межах похибки зчитування\) з \*\*{N}\*\* дубових", SAP,
-     lambda d: _crown(d)["oak_cells_q8_mid_within_one_sd"][1], 0.0),
-    ("sap 01_02: sugar maple K, Q8 rule (Soper 2018) → 67", METALLURGY, rf"на Q8\) дає за правилом Q8 K \*\*{N}\*\*",
-     SAP, lambda d: _crown(d)["by_species"]["Acer saccharum"]["K"]["q8_rule_mid_mM"], 0.005),
-    ("sap 01_02: sugar maple Ca, Q8 rule (Soper 2018) → 67", METALLURGY, rf"дає за правилом Q8 K \*\*[\d.]+\*\* · Ca \*\*{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Ca"]["q8_rule_mid_mM"], 0.0005),
-    ("sap 01_02: sugar maple Mg, Q8 rule (Soper 2018) → 67", METALLURGY,
-     rf"дає за правилом Q8 K \*\*[\d.]+\*\* · Ca \*\*[\d.]+\*\* · Mg \*\*{N}\*\* мМ — нижче", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Mg"]["q8_rule_mid_mM"], 0.00005),
-    ("sap 01_02: crown-twig nitrate, low (Schneider 1996) → 67", METALLURGY, rf"\(с\. 109\) і \*\*{N}–[\d.]+\*\* мМ упродовж року", SAP,
-     lambda d: d["q8_broadleaf_point"]["crown_twig_readings"]["schneider_1996"]["nitrate_mM"][0], 0.0),
-    ("sap 01_02: crown-twig nitrate, high (Schneider 1996) → 67", METALLURGY, rf"\(с\. 109\) і \*\*[\d.]+–{N}\*\* мМ упродовж року", SAP,
-     lambda d: d["q8_broadleaf_point"]["crown_twig_readings"]["schneider_1996"]["nitrate_mM"][1], 0.0),
-    ("sap 01_02: dated beech nitrate behind Q8, low, beside Schneider → 67", METALLURGY, rf"нітрат Q8 \(\*\*{N}–[\d.]+\*\* мМ\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["crown_twig_readings"]["schneider_1996"]["dated_beech_nitrate_range_mM"][0], 0.00005),
-    ("sap 01_02: dated beech nitrate behind Q8, high, beside Schneider → 67", METALLURGY, rf"нітрат Q8 \(\*\*[\d.]+–{N}\*\* мМ\)", SAP,
-     lambda d: d["q8_broadleaf_point"]["crown_twig_readings"]["schneider_1996"]["dated_beech_nitrate_range_mM"][1], 0.005),
-    ("sap 01_02: dated beech nitrate mid, beside Schneider → 67", METALLURGY, rf"нижче його середини \*\*{N}\*\* — тож", SAP,
-     lambda d: d["q8_broadleaf_point"]["crown_twig_readings"]["schneider_1996"]["dated_beech_nitrate_mid_mM"], 0.0005),
-    # ⊕ fix-forward 2026-10-24 — the same counts under the beech medians' read-off error, the ±1 SD benchmark, and the
-    # Q8-rule mid without the month that sets the low end (red oak: August; maple: September)
-    ("sap 01_02: readings of the dated beech range under its read-off error → 67", METALLURGY, rf"\*\*{N}\*\* читань\)", SAP,
-     lambda d: _crown(d)["read_off_readings"], 0.0),
-    ("sap 01_02: oak cells inside under the read-off error, low → 67", METALLURGY,
-     rf"\*\*{N}–[\d.]+\*\* у межах похибки зчитування \(перекидається", SAP,
-     lambda d: _crown(d)["oak_cells_inside_under_read_off"][0], 0.0),
-    ("sap 01_02: oak cells inside under the read-off error, high → 67", METALLURGY,
-     rf"\*\*[\d.]+–{N}\*\* у межах похибки зчитування \(перекидається", SAP,
-     lambda d: _crown(d)["oak_cells_inside_under_read_off"][1], 0.0),
-    ("sap 01_02: oak cells whose ±1 SD covers Q8's mid, read-off low → 67", METALLURGY,
-     rf"середнього в \*\*[\d.]+\*\* \(\*\*{N}–[\d.]+\*\* у межах", SAP,
-     lambda d: _crown(d)["oak_cells_q8_mid_within_one_sd_under_read_off"][0], 0.0),
-    ("sap 01_02: oak cells whose ±1 SD covers Q8's mid, read-off high → 67", METALLURGY,
-     rf"середнього в \*\*[\d.]+\*\* \(\*\*[\d.]+–{N}\*\* у межах", SAP,
-     lambda d: _crown(d)["oak_cells_q8_mid_within_one_sd_under_read_off"][1], 0.0),
-    ("sap 01_02: maple cells whose ±1 SD covers Q8's mid → 67", METALLURGY,
-     rf"середину Q8 у \*\*{N}\*\* \(\*\*", SAP,
-     lambda d: _crown(d)["tally_by_species"]["Acer saccharum"]["cells_q8_mid_within_one_sd"][0], 0.0),
-    ("sap 01_02: maple ±1 SD count under the read-off error, low → 67", METALLURGY,
-     rf"середину Q8 у \*\*[\d.]+\*\* \(\*\*{N}–", SAP,
-     lambda d: _crown(d)["tally_by_species"]["Acer saccharum"]["cells_q8_mid_within_one_sd_under_read_off"][0], 0.0),
-    ("sap 01_02: maple ±1 SD count under the read-off error, high → 67", METALLURGY,
-     rf"середину Q8 у \*\*[\d.]+\*\* \(\*\*[\d.]+–{N}\*\*\)", SAP,
-     lambda d: _crown(d)["tally_by_species"]["Acer saccharum"]["cells_q8_mid_within_one_sd_under_read_off"][1], 0.0),
-    ("sap 01_02: maple cells with an attributable SD → 67", METALLURGY, rf"\) з \*\*{N}\*\* його клітинок", SAP,
-     lambda d: _crown(d)["tally_by_species"]["Acer saccharum"]["cells_q8_mid_within_one_sd"][1], 0.0),
-    ("sap 01_02: red oak K leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["K"]["leave_one_month_out_mM"][0], 0.005),
-    ("sap 01_02: red oak K leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["K"]["leave_one_month_out_mM"][1], 0.005),
-    ("sap 01_02: red oak Ca leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*[\d.–]+\*\* · Ca \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["Ca"]["leave_one_month_out_mM"][0], 0.0005),
-    ("sap 01_02: red oak Ca leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*[\d.–]+\*\* · Ca \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["Ca"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: red oak Mg leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["Mg"]["leave_one_month_out_mM"][0], 0.0005),
-    ("sap 01_02: red oak Mg leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"виключеннях\): червоний дуб K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus rubra"]["Mg"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: chestnut oak K leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["K"]["leave_one_month_out_mM"][0], 0.005),
-    ("sap 01_02: chestnut oak K leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["K"]["leave_one_month_out_mM"][1], 0.005),
-    ("sap 01_02: chestnut oak Ca leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*[\d.–]+\*\* · Ca \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Ca"]["leave_one_month_out_mM"][0], 0.0005),
-    ("sap 01_02: chestnut oak Ca leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*[\d.–]+\*\* · Ca \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Ca"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: chestnut oak Mg leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Mg"]["leave_one_month_out_mM"][0], 0.0005),
-    ("sap 01_02: chestnut oak Mg leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"мМ, каштановий — K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Quercus prinus"]["Mg"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: sugar maple K leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["K"]["leave_one_month_out_mM"][0], 0.005),
-    ("sap 01_02: sugar maple K leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["K"]["leave_one_month_out_mM"][1], 0.005),
-    ("sap 01_02: sugar maple Ca leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*[\d.–]+\*\* · Ca \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Ca"]["leave_one_month_out_mM"][0], 0.0005),
-    ("sap 01_02: sugar maple Ca leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*[\d.–]+\*\* · Ca \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Ca"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: sugar maple Mg leave-one-month-out, low (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*{N}–", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Mg"]["leave_one_month_out_mM"][0], 5e-05),
-    ("sap 01_02: sugar maple Mg leave-one-month-out, high (Soper 2018) → 67", METALLURGY,
-     rf"вилка без одного місяця — K \*\*[\d.–]+\*\* · Ca \*\*[\d.–]+\*\* · Mg \*\*[\d.]+–{N}\*\*", SAP,
-     lambda d: _crown(d)["by_species"]["Acer saccharum"]["Mg"]["leave_one_month_out_mM"][1], 0.0005),
-    ("sap 01_02: ±1 SD coverage of a new tree, sample band of eight (t₇), % → 67", METALLURGY,
-     rf"з імовірністю ≈ \*\*{N} %\*\* \(t із", SAP, lambda d: 100 * _crown(d)["one_sd_coverage_new_tree_t"], 0.5),
-    ("sap 01_02: oak cells a new tree would cover, t₇ (rounded) → 67", METALLURGY, rf"ступенями свободи; ≈ \*\*{N}\*\* з 23", SAP,
-     lambda d: _crown(d)["oak_expected_within_new_tree_t"], 0.5),
-    ("sap 01_02: ±1 SD coverage of a normal population, % → 67", METALLURGY, rf"генеральна ±1 SD — ≈ \*\*{N} %\*\*", SAP,
-     lambda d: 100 * _crown(d)["one_sd_coverage_if_normal"], 0.5),
-    ("sap 01_02: oak cells the population band would cover (rounded) → 67", METALLURGY, rf"%\*\* \(≈ \*\*{N}\*\* з 23\); у", SAP,
-     lambda d: _crown(d)["oak_expected_within_if_normal"], 0.5),
-    ("sap 01_02: cells whose SD reaches the mean → 67", METALLURGY, rf"у \*\*{N}\*\* клітинках SD сягає середнього", SAP,
-     lambda d: _crown(d)["cells_with_sd_at_or_above_mean"], 0.0),
-    ("sap 01_02: beech Ca and K read-off error the crown readings are judged under → 67", METALLURGY,
-     rf"\(±{N} мг/л Ca і K, ±", SAP, lambda d: _crown(d)["read_off_error_mg_l"]["Ca_mg_l"], 0.0),
-    ("sap 01_02: beech Mg read-off error the crown readings are judged under → 67", METALLURGY,
-     rf"мг/л Ca і K, ±{N} мг/л Mg;", SAP, lambda d: _crown(d)["read_off_error_mg_l"]["Mg_mg_l"], 0.0),
     ("sap: oak's own trunk sap pH, low (Van Die 1975) → 67", SUMMARY, rf"late October\): pH \*\*{N}\*\*–",
      SAP, lambda d: d["q8_broadleaf_point"]["oak_own_sap_reading"]["ph_range"][0], 0.0),
     ("sap: beech September–October pH, low (Q8) → 67", SUMMARY, rf"September–October stands at \*\*{N}\*\*–",
@@ -7346,10 +7119,11 @@ def test_field_strain_sheet_matches_98():
     """docs/protocols/anchor/field_strain_sensor_sheet.md (HW.43) quotes 98's cache: the ratified set's current and
     battery days and the pair's (§3), every row of the uncapped start-month table (hours/day at Beaufort 5, years
     without, the replay's median and p75, trips at both), the capped plan (share reached, hours by the cap, seasons with
-    none, trips), §0's counts; SUMMARY §HW.43 ⊕ 98; and the numbers of BOTH ratified ⚖️ 2026-10-18 in 01_02 §2.2 and the
-    ⊕ between them — the verdicts were given on them. CAN catch a re-run of 98 (new ERA5 window, power figure, target,
-    quantile rule, cap) that leaves any of the three behind. CANNOT catch whether the months chosen for the table are the
-    right ones, nor a ratified number that the cache no longer carries under the same key."""
+    none, trips), §0's counts; SUMMARY §HW.43 ⊕ 98; and, in 01_02 §2.2, the one count its decision line keeps (the seasons
+    that miss the target) — both ratified ⚖️ 2026-10-18 stand in full at the tag `pre-canon-cut-2026-12-24`. CAN catch a
+    re-run of 98 (new ERA5 window, power figure, target, quantile rule, cap) that leaves any of the three behind. CANNOT
+    catch whether the months chosen for the table are the right ones, nor a ratified number that the cache no longer
+    carries under the same key."""
     d = json.loads((CACHE / "mechanical/field_strain_campaign.json").read_text(encoding="utf-8"))
     bm, bd, cap, third = d["by_month"], d["battery_days"], d["capped_by_start_month"], d["set_with_third_tss"]
     dec = cap["12"]
@@ -7389,35 +7163,19 @@ def test_field_strain_sheet_matches_98():
                  f"({d['power']['current_A']:.3f} A, the receiver"):
         assert frag in summary, f"SUMMARY §HW.43 ⊕ 98: expected {frag!r}"
     canon = " ".join((REPO / "docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md").read_text(encoding="utf-8").split())
-    for frag in (  # the first verdict, as ratified
-                 f"медіана **{bm['12']['replay_days']['p50']:.0f}** доби від 1 грудня, p75 — **{bm['12']['replay_days']['p75']:.0f}**",
-                 f"**{bm['12']['trips_at_median']['100_Ah_ours']}** поїздок за медіанної зими і "
-                 f"**{bm['12']['trips_at_p75']['100_Ah_ours']}** за p75",
-                 f"**{bm['01']['years_without_beaufort_5']}** із 30 січнів",
-                 f"≈ **{round(d['battery_Ah_for_90_days'], -1):.0f}** А·год",
-                 # its ⊕ (the two errors)
-                 f"**{dec['seasons_not_reached']}** із {dec['n_seasons']} сезонів",
-                 f"p90 — **{bm['12']['replay_days']['p90']:.0f}** доби", f"**{bd['100_Ah_ours']:.1f}** доби акумулятора",
-                 # the second verdict, as ratified
-                 f"травень **{d['beaufort_5_rate_after_april']['05']}**, червень **{d['beaufort_5_rate_after_april']['06']}** год на добу",
-                 f"набирає мету в **{dec['share_reached_by_cap'] * 100:.0f} %** сезонів, березневий — лише в "
-                 f"**{cap['03']['share_reached_by_cap'] * 100:.0f} %**",
-                 f"(**{bd['100_Ah_ours']:.1f}** доби на 100 А·год для пари, **{third['battery_days']['100_Ah_ours']:.1f}** — з третім TSS",
-                 f"медіанно **{dec['beaufort_5_hours_by_cap_median']:.0f}** години Бофорт-5",
-                 f"**{dec['trips_median']['100_Ah_ours']}** за медіани і щонайбільше **{dec['trips_max']['100_Ah_ours']}**",
-                 f"третім TSS (**{third['current_A']}** A) — щонайбільше **{third['december_capped_trips_max']['100_Ah_ours']}**",
-                 f"(у **{dec['seasons_with_zero_by_cap']}** із {dec['n_seasons']} сезонів — порожнім)"):
-        assert frag in canon, f"01_02 §2.2 — the two ⚖️ 2026-10-18 and the ⊕ between them: expected {frag!r}"
+    # canon keeps what was decided; the two full verdicts of 2026-10-18 are at the tag `pre-canon-cut-2026-12-24`
+    frag = f"зі старту 1 грудня мети не набирають **{dec['seasons_not_reached']}** із {dec['n_seasons']} сезонів"
+    assert frag in canon, f"01_02 §2.2 — the weakest link of the campaign's window: expected {frag!r}"
 
 
 def test_field_battery_type_matches_98():
     """The campaign battery (98 §5, HW.43, 2026-10-19): the sheet's §3 (table, readings, swap calendars, the ratified
-    paragraph), SUMMARY §HW.43 ⊕, the ⊕ on the second ⚖️, the third ⚖️ with its post-«так» ⊕ and the fourth ⚖️ (the
-    freezer measurement, its full form moved there from the 00_07 HW.43 leg on its ratification) in 01_02 §2.2 quote 98's
-    `battery_type` — masses, prices, below-floor counts per source, the AGM
+    paragraph) and SUMMARY §HW.43 ⊕ quote 98's `battery_type` — masses, prices, below-floor counts per source, the AGM
     freezing at the 1 December anchor (what the ratified text quotes) and over the first-swap day (its ⊕), humidity, the
     battery-day ranges per chemistry, the trips at the derated resource (ratified text) and under the ratified rule (⊕),
-    and the swap calendars. CAN catch a re-run leaving any home behind and a range quoted from the other chemistry.
+    and the swap calendars; 01_02 §2.2 quotes the decision only — the mass ratio, the humidity limit, the freezer test's
+    stop and its three outcomes (the verdicts' full forms — tag `pre-canon-cut-2026-12-24`).
+    CAN catch a re-run leaving any home behind and a range quoted from the other chemistry.
     CANNOT catch whether the makers' sheets are transcribed right, nor what each reading's «basis» says."""
     d = json.loads((CACHE / "mechanical/field_strain_campaign.json").read_text(encoding="utf-8"))
     bt, third = d["battery_type"], d["set_with_third_tss"]
@@ -7551,102 +7309,14 @@ def test_field_battery_type_matches_98():
                  f"**{be[lo]['trips_median']}** and **{be[lo]['trips_max']}**"):
         assert frag in summary, f"SUMMARY §HW.43 ⊕ battery: expected {frag!r}"
     canon = " ".join((REPO / "docs/01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md").read_text(encoding="utf-8").split())
-    pooled = {k: [min(ra[k][0], rl[k][0]), max(ra[k][1], rl[k][1])]
-              for k in ("battery_days_at_median_coldest_fortnight", "battery_days_at_coldest_fortnight")}
-    for frag in (  # the ⊕ on the second ⚖️
-                 f"тримає **{r2(pooled['battery_days_at_median_coldest_fortnight'])}** доби в найхолоднішу двотижневу смугу "
-                 f"медіанного сезону і **{r2(pooled['battery_days_at_coldest_fortnight'])}** — у найхолоднішу з {n}",
-                 # the third ⚖️ 2026-10-19, as ratified — its numbers were the grounds of the «так»
-                 f"(LogicPower LP LiFePO4 — **{lp_l['mass_kg']:.2f}** кг і **{uah(lp_l['price_uah'])}** ₴ кожен",
-                 f"маса ≈ втричі менша за AGM (**{lp_a['mass_kg']:.2f}** кг)",
-                 f"в **{c(f14, 'air_24h_mean')}** із {n} кампаній за добовим середнім (**{c(f14, 'air_hourly')}** — погодинно; за "
-                 f"обміну раз на {min(by, key=int)} діб — **{c(by[min(by, key=int)], 'air_24h_mean')}**)",
-                 f"ресурс у найхолоднішу двотижневу смугу **{r2(rl['battery_days_at_coldest_fortnight'])}** доби (медіанний сезон — "
-                 f"**{r2(rl['battery_days_at_median_coldest_fortnight'])}**), поїздок **{r2(rl['trips_median'], 'd')}** медіанно й "
-                 f"до **{r2(rl['trips_max'], 'd')}**",
-                 f"повітря нижче −20 °C буває в **{fl_l['seasons_with_hours_below']['air_24h_mean']}** кампаніях із {n}",
-                 # its post-«так» ⊕
-                 f"виходить **{ph(f14, 'air_24h_mean')}** кампаній за добовим середнім (**{ph(f14, 'air_hourly')}** погодинно), тож "
-                 f"{f14['seasons_with_freeze_hours_over_first_swap_day']['air_24h_mean'][0]} — мінімум, а за обміну раз на "
-                 f"{min(by, key=int)} діб — **{ph(by[min(by, key=int)], 'air_24h_mean')}**",
-                 f"— **{r2(rl['ratified_rule_trips_median'], 'd')}** медіанно й до **{r2(rl['ratified_rule_trips_max'], 'd')}** (у "
-                 f"присуді — {r2(rl['trips_max'], 'd')}, з обміном точно на ресурсі; за сталих 14 діб — "
-                 f"**{bt['trips_every_14_days']['median']}** і **{bt['trips_every_14_days']['max']}**)",
-                 f"вище {rh['spec_pct']} % стоїть **{rh['share_of_campaign_hours'] * 100:.0f} %** годин кампанії",
-                 f"годину Бофорт-5 за {n} кампаній — **{neg(bt['coldest_air_in_a_beaufort_5_hour_C'])}** °C"):
-        assert frag in canon, f"01_02 §2.2 (battery ⊕ / third ⚖️ / its ⊕): expected {frag!r}"
-    tm = [r["trips_median"] for r in rules.values()]
-    ts = [v["seasons"] for r in rules.values() for v in r["at_risk_by_lifepo4_reading"].values()]
-    for frag in (f"календарі дають від {min(tm)} до {max(tm)} поїздок медіанно й від {min(ts)} до {max(ts)} кампаній із відсічкою",
-                 f"найхолоднішу двотижневу ({neg(cm['14'])} °C) і десятидобову ({neg(cm['10'])} °C) смугу {n} сезонів",
-                 f"частка ≥ {need['14']} % — 14 діб, ≥ {need['10']} % — 10 діб",
-                 f"найхолодніші 3–7-добові середні запису холодніші, {neg(cm['3'])}…{neg(cm['7'])} °C",
-                 f"тривалий розряд нижче {soc_floor['-20']} % при −20 °C заборонено",
-                 f"мета зупинки — {ft['stop_Ah_rounded_up']} А·год", f"без виміру — {ft['stop_Ah_with_10_pct_current_margin']} А·год",
-                 f"≥ {need['14']} % — обмін раз на 14 діб усю кампанію, без прогнозу й лічильника ({be[hi]['trips_median']} поїздок "
-                 f"медіанно й до {be[hi]['trips_max']})",
-                 f"від {be[hi]['trips_median']} · {be[hi]['trips_max']} до {be[lo]['trips_median']} · {be[lo]['trips_max']} поїздок"):
-        assert frag in canon, f"01_02 §2.2, the fourth ⚖️ (the freezer measurement, ratified 2026-10-19): expected {frag!r}"
-
-
-
-
-def test_crown_twig_readings_words_match_cache():
-    """The categorical words of 01_02 §2.1 ⊕ 2026-10-24 (HW.3 (А)) — the signs and «under any reading» the numeric
-    pins cannot hold, each recomposed from 67's crown-twig block, where every «under any reading» is the whole envelope
-    of the beech medians' read-off error (`*_under_read_off`), never the nominal medians alone. CAN catch: the oak cell
-    the text names as flipping no longer being the one that flips; a ±1 SD count turned back into a test of agreement
-    (the text must carry both benchmarks beside it — the sample band of eight below the population one — and no «does
-    not hold»); maple's September cells moving inside the range under some reading, or joined by another month; a
-    leave-one-month-out bracket changing side of the point under some reading while the text names the side; a
-    one-sided «without the lowest month» coming back; a September SD of maple becoming attributable; one read-off
-    error printed for Ca and K that the cache splits; a Schneider range leaving the dated range or rising above its
-    mid while the text says it is no evidence against the point. CANNOT catch a misread figure (the transcription is
-    held only by the verifier's independent extraction, and three Mg SDs not even by that) nor whether crown twigs may
-    stand for the trunk base."""
-    q8 = json.loads((CACHE / SAP).read_text(encoding="utf-8"))["q8_broadleaf_point"]
-    s, n = q8["crown_twig_readings"]["soper_2018"], q8["crown_twig_readings"]["schneider_1996"]
-    canon = " ".join((REPO / METALLURGY).read_text(encoding="utf-8").split())
-    tally, by = s["tally_by_species"], s["by_species"]
-    ions = ("K", "Ca", "Mg")
-    # oaks: all inside on the nominal medians, one named cell flips under the read-off error
-    inside, cells = s["oak_cells_inside_dated_beech_range"]
-    assert inside == cells and f"**{cells}** з {cells} на номінальних медіанах" in canon
-    flips = {sp: t["cells_that_flip_under_read_off"]["inside"] for sp, t in tally.items()}
-    assert flips == {"Quercus rubra": ["Mg Aug"], "Quercus prinus": [], "Acer saccharum": []}, flips
-    assert "(перекидається Mg серпня червоного дуба)" in canon
-    assert s["read_off_error_mg_l"]["Ca_mg_l"] == s["read_off_error_mg_l"]["K_mg_l"] and "мг/л Ca і K, ±" in canon
-    # the ±1 SD count is a number beside its benchmark, not a verdict
-    assert "не тримається" not in canon.split("Ще два прочитання поруч із Q8")[1].split("Schneider et al. 1996")[0]
-    assert "Це число, а не перевірка згоди" in canon and "за скошеного покриття вище" in canon
-    assert s["one_sd_coverage_new_tree_t"] < s["one_sd_coverage_if_normal"], "the sample band of eight must cover less"
-    assert "місяці — ті самі вісім дерев, а три іони одного місяця — ті самі проби соку, тож клітинки не незалежні" in canon
-    # the leave-one-month-out brackets: their side of the point under every reading, as the canon names it
-    sides = {sp: {i: by[sp][i]["leave_one_month_out_side_under_read_off"] for i in ions} for sp in by}
-    assert sides == {"Quercus rubra": {"K": "above", "Ca": "straddles", "Mg": "straddles"},
-                     "Quercus prinus": {"K": "above", "Ca": "straddles", "Mg": "below"},
-                     "Acer saccharum": {"K": "straddles", "Ca": "straddles", "Mg": "below"}}, sides
-    assert "K обох дубів лежить вище точки, Mg каштанового — нижче, а Ca обох і Mg червоного — обабіч неї" in canon
-    assert "K і Ca обабіч точки, Mg нижче, за будь-якого читання" in canon
-    para = canon.split("Ще два прочитання поруч із Q8")[1].split("**Хто готує середовище")[0]
-    one_sided = re.findall(r"[Бб]ез (?:червня|липня|серпня|вересня)", para)
-    assert not one_sided and "визначає один" not in para, f"a one-sided exclusion came back: {one_sided}"
-    # maple: the rule's mid below the point in every ion under any reading
-    maple = by["Acer saccharum"]
-    assert all(maple[i]["side_under_read_off"] == "below" for i in ions) and "нижче точки в усіх трьох за будь-якого читання" in canon
-    assert [maple[i]["sd_over_mean"]["Sep"] for i in ions] == [maple["K"]["sd_over_mean"]["Sep"], None, None]
-    assert maple["K"]["sd_over_mean"]["Sep"] is not None and "SD вересня для Ca і Mg не приписується" in canon
-    # maple's September below the range under every reading — below its LOWEST end
-    assert s["cells_outside_dated_beech_range"] == {f"Acer saccharum {i}": ["Sep"] for i in ions}
-    assert tally["Acer saccharum"]["cells_inside_under_read_off"] == [9, 9]
-    err = {i: s["read_off_error_mg_l"][f"{i}_mg_l"] / {"K": 39.098, "Ca": 40.078, "Mg": 24.305}[i] for i in ions}
-    assert all(maple[i]["monthly_mM"]["Sep"] < s["dated_beech_range_mM"][i][0] - err[i] for i in ions)
-    assert "Вересневі клітинки клена всіх трьох іонів лежать НИЖЧЕ датованого діапазону бука за будь-якого читання" in canon
-    assert "місячні СЕРЕДНІ (не медіани)" in canon and "не датовані медіани" in canon
-    # Schneider: inside and below the mid; the two organs named
-    assert n["inside_dated_beech_range"] and n["below_point_mid"]
-    assert "Це всередині датованого діапазону стовбура" in canon and "тож проти точки не свідчить" in canon
-    assert "7th whorl" in n["species"] and "у бука з освітленої крони, у ялини з 7-ї мутовки" in canon
+    assert 2.5 < lp_a["mass_kg"] / lp_l["mass_kg"] < 3.5, "01_02 §2.2 says «≈ втричі»"
+    assert rh["share_of_campaign_hours"] > 0.5, "01_02 §2.2 says «більшість годин кампанії»"
+    for frag in ("маса ≈ втричі менша за AGM",
+                 f"паспорт дозволяє вологість 10–{rh['spec_pct']} %, а повітря вище {rh['spec_pct']} % стоїть більшість годин кампанії",
+                 f"мета зупинки — **{ft['stop_Ah_rounded_up']}** А·год (14 діб × струм первинок",
+                 f"≥ {need['14']} % — обмін раз на 14 діб усю кампанію; {need['10']}–{need['14']} % — коротше, за виміряною точкою; "
+                 f"нижче {need['10']} % — знову до founder"):
+        assert frag in canon, f"01_02 §2.2 (battery and freezer decisions): expected {frag!r}"
 
 
 # The sap recipe is MIRRORED into every lab letter and test plan that prepares it, and only 01_02's table was pinned —
@@ -8043,7 +7713,7 @@ def test_bark_overgrowth_documents_follow_the_cache():
     assert "+34.7…+49.7 дБ (📡 вище, ⊕ 2026-10-25)" in bom and bom.count("+34.7…+49.7") >= 2, "the margin the ⊕ points at moved or left its home"
 
 
-# ── HW.43 · 123: two reanalyses of the wind against the station (SUMMARY §HW.43 (`123`) · 01_02 §2.2 ⊕ 2026-11-14) ──
+# ── HW.43 · 123: two reanalyses of the wind against the station (SUMMARY §HW.43 (`123`) · the plain-word line of 01_02 §2.2) ──
 # As for `121`: every sentence with a number, a set or a direction is built here from the cache and required verbatim;
 # the plain-word ones the builder does not build are held by `_WIND123_ANCHORS`.
 WIND123 = "mechanical/wind_reanalyses_station.json"
@@ -8058,8 +7728,8 @@ _WIND123_TIMES = (8.0, 13.0)    # OUR choice: the band inside which «an order o
 
 
 def _wind123_paragraphs(d: dict) -> dict:
-    """Every sentence of SUMMARY §HW.43 (`123`) and of the 01_02 §2.2 ⊕ 2026-11-14 that carries a number, a set or a
-    direction — built from the cache, never typed. A direction sentence is written for the pattern the cache has today;
+    """Every sentence of SUMMARY §HW.43 (`123`) that carries a number, a set or a direction — built from the cache,
+    never typed. A direction sentence is written for the pattern the cache has today;
     each such pattern is asserted first, so a re-run that breaks it reds with the reason instead of a stale claim."""
     model, sub, hours, thirty, ctl = d["model"], d["station_days"], d["campaign_season_hours"], d["thirty_years_daily_mean"], d["controls"]
     anchors = [str(a) for a in model["beaufort_anchors_ms_from_62"]]
@@ -8213,24 +7883,7 @@ def _wind123_paragraphs(d: dict) -> dict:
                        f"[`SUMMARY.md`](SUMMARY.md) §«Which Reanalysis of the Wind Does the Station Sit Nearer To?» | "
                        f"`mechanical/wind_reanalyses_station.json` |"),
     }
-    ua = {
-        "times": f"у годинах із вітром від {b5:g} м/с два ряди розходяться в {times:.1f} раза",
-        "means": (f"середнє доби на {n} спарених добах {a['first_day'][:4]}–{a['last_day'][:4]}: станція **{am['station']['mean_ms']:.2f}** м/с, "
-                  f"ERA5 {era['mean_ms']:.2f}, MERRA-2 {mer['mean_ms']:.2f}"),
-        "windy": (f"вітер {b5:g} м/с і більше станція звітувала в **{st_days}** доби; погодинний максимум ERA5 сягає {b5:g} м/с у "
-                  f"{ep['days_reanalysis']} діб ({ep['days_both']} із них — станційні), MERRA-2 — у {mp['days_reanalysis']} ({mp['days_both']})"),
-        "spread": (f"розкид добового середнього (коефіцієнт варіації) — {am['station']['coefficient_of_variation']:.2f} у станції проти "
-                   f"{era['coefficient_of_variation']:.2f} в ERA5 і {mer['coefficient_of_variation']:.2f} у MERRA-2, добові середні двох реаналізів "
-                   f"корелюють на {pair['correlation']:.2f}, а середнє MERRA-2 — {pair['ratio_of_means']:.2f} середнього ERA5"),
-        "rescaled": (f"приведений до станційного середнього, максимум ERA5 сягає {b5:g} м/с у {e['rescaled_to_station_mean']['days_at_or_above']} "
-                     f"діб, MERRA-2 — у {mm['rescaled_to_station_mean']['days_at_or_above']}"),
-        "rank": (f"із {oe['days_at_or_above_nth']} найвітряніших діб самого ERA5 станція звітувала {b5:g} м/с і більше в "
-                 f"{oe['station_threshold_days_among']}, із {om['days_at_or_above_nth']} найвітряніших діб MERRA-2 — у "
-                 f"{om['station_threshold_days_among']}"),
-        "hours": (f"годин із вітром від {b5:g} м/с за сезон кампанії ({seasons[0]}…{seasons[-1]}): медіана **{he['median']:g}** в ERA5 і "
-                  f"**{hm['median']:g}** у MERRA-2, і {hours['both_total']} із {he['total']} таких годин ERA5 — також години MERRA-2"),
-    }
-    return {"en": en, "ua": ua}
+    return en
 
 
 _WIND123_ANCHORS = {
@@ -8239,16 +7892,15 @@ _WIND123_ANCHORS = {
               "self-consistent by construction",
               "it ranks windy days as MERRA-2 does",
               "a town station does not say"),
-    METALLURGY: ("самоузгоджений за побудовою",
-                 "ранжує так само, як MERRA-2",
-                 "міська станція не каже"),
+    METALLURGY: ("рівень ERA5 у сильному вітрі далеко нижчий за станцію Черкаси",
+                 "ранжує так само, як MERRA-2"),
 }
 
 
 def test_wind_station_pages_are_built_from_the_cache():
-    """SUMMARY §HW.43 (`123`) and the 01_02 §2.2 ⊕ 2026-11-14 carry, verbatim, what `_wind123_paragraphs` builds from the
-    cache: both tables, every mean, share, count, gap and quantile, the hours of the campaign seasons, `62`'s shares on
-    both series, the controls sentence and the PIPELINE_STATUS row.
+    """SUMMARY §HW.43 (`123`) carries, verbatim, what `_wind123_paragraphs` builds from the cache: both tables, every
+    mean, share, count, gap and quantile, the hours of the campaign seasons, `62`'s shares on both series, the controls
+    sentence and the PIPELINE_STATUS row. 01_02 §2.2 carries the plain-word reading only (`_WIND123_ANCHORS`).
 
     CAN catch: a re-run or a new station file moving any figure while the prose stays · a series or a subset swapped in
     a table · a direction sentence outliving its cells — the builder asserts, and refuses to build otherwise: the
@@ -8262,14 +7914,12 @@ def test_wind_station_pages_are_built_from_the_cache():
     CANNOT catch: whether the station is right about the forest plot or a reanalysis about its cell; what the canopy
     does to either; that the station's anemometer is what a WMO site should be; `_WIND123_ALIKE` and `_WIND123_TIMES`
     are named choices, not measured resolutions; the docstrings of `62` and `98` and the data READMEs are not pinned.
-    Remedy when the 01_02 half reds after a re-run: the ⊕ is dated — append a new dated ⊕ beside it, do not rewrite it."""
+    01_02 §2.2 keeps no number of `123`: its numbered ⊕ 2026-11-14 is at the tag `pre-canon-cut-2026-12-24`."""
     built = _wind123_paragraphs(C(WIND123))
-    summary, canon, status = doc(SUMMARY), doc(METALLURGY), doc("docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md")
-    for name, text in built["en"].items():
+    summary, status = doc(SUMMARY), doc("docs/protocols/ebfc/in_silico/PIPELINE_STATUS.md")
+    for name, text in built.items():
         where = status if name == "status_row" else summary
         assert text in where, f"`123`'s «{name}» paragraph is not on its page as the cache builds it:\n{text}"
-    for name, text in built["ua"].items():
-        assert text in canon, f"01_02 §2.2 ⊕ 2026-11-14 does not carry its «{name}» sentence as the cache builds it:\n{text}"
     for rel, anchors in _WIND123_ANCHORS.items():
         for anchor in anchors:
             assert anchor in doc(rel), f"{rel} lost the wording `123`'s page stands on: «{anchor}»"
