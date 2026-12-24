@@ -28,6 +28,11 @@ RSpec.describe Alerts::Show do
       expect(html).to include("<tbody")
     end
 
+    # На телефоні рядок мусить складатись у картку, як у реєстрі: інакше текст тривоги й «Закрити» лишаються за краєм.
+    it "stacks the row into a card on a phone, like the index does" do
+      expect(Nokogiri::HTML5.fragment(html).at_css("table")["class"].split).to include("gaia-responsive-table")
+    end
+
     it "mirrors the index column headers" do
       expect(html).to include(I18n.t("alerts.table.severity"))
       expect(html).to include(I18n.t("alerts.table.command"))
