@@ -38,11 +38,12 @@ namespace :keys do
   desc "[SEC.20 DR] Зсунути номери прошивок OTA на MARGIN (1…126, типово 100) — до першого завантаження після відновлення. MARGIN > числа прошивок, завантажених після точки бекапу"
   task bump_firmware_ids: :environment do
     margin = Integer(ENV.fetch("MARGIN", "100"))
-    # CCM-звіт вузла несе номер за модулем 128: ширший зсув міг би лягти рівно на залишок загубленого номера.
+    # CCM-звіт вузла несе номер за модулем 128: ширший зсув міг би лягти рівно на залишок номера, який ліс уже
+    # крутить. Лік — від останнього рядка, не від послідовності: PITR лишає її до 32 номерів попереду.
     abort "MARGIN мусить бути в 1..126" unless margin.between?(1, 126)
 
-    sequence = "pg_get_serial_sequence('bio_contract_firmwares', 'id')"
-    last = ActiveRecord::Base.connection.select_value("SELECT setval(#{sequence}, nextval(#{sequence}) + #{margin})")
+    last = BioContractFirmware.maximum(:id).to_i + margin
+    ActiveRecord::Base.connection.execute("SELECT setval(pg_get_serial_sequence('bio_contract_firmwares', 'id'), #{last})")
     puts "Номери прошивок зсунуто: наступна дістане #{last + 1}."
   end
 end
