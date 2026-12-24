@@ -16,7 +16,8 @@
 #
 # Anti-replay: SHA256(Королевин sig), атомарна unique-вставка — кожен Королевин flush несе свіжий
 # підпис (свіжий unix_ts+count), тож справжня повторна канарка НЕ глушиться
-# (на відміну від Солдатового per-boot seq). Дедуп реальних подій = EwsAlert
+# (на відміну від Солдатового per-boot seq); конверт без часу — виняток, див.
+# `CLOCKLESS_NONCE_TTL`. Дедуп реальних подій = EwsAlert
 # uniqueness [tree,type,status] (один активний canary/дерево).
 #
 # 🔴 [ARCH.105] Протокол ДВОФАЗНИЙ, і однофазним бути не може: claim ПЕРЕД
@@ -45,10 +46,12 @@ class DeviceEventWorker
   EVT_CANARY_TRIP   = 0x02
   # 🔴 Підпис чинний, доки чинний ключ Королеви, тож і одноразовий ключ живе стільки ж — обрій служби вузла: коротший
   # приймав би один перехоплений конверт знову, щойно людина закриє тривогу. Подій одиниці, рядків від цього не росте.
-  # ⛔ Підписаним часом не судимо: конверт їде до poll-а, і на першому флаші після ребуту він законно 0.
-  # ⚠️ Стеля: два справжні конверти з нульовим часом, одним деревом і однаковим seq байт у байт рівні — другий читається
-  # повтором.
+  # ⛔ Підписаним часом не судимо: конверт їде до poll-а, і на першому флаші після ребуту Королеви він законно 0.
   NONCE_TTL         = 25.years
+  # 🔴 Конверт без часу свіжого не несе нічого: seq канарка скидає разом із вузлом, тож дві справжні канарки одного
+  # дерева рівні байт у байт, і ключ на роки ховав би другу. Зайва тривога за повтором дешевша за втрачену канарку, тому
+  # тут — доба з лишком; коротшим за вікно повторів черги ключ бути не може.
+  CLOCKLESS_NONCE_TTL = 25.hours
   NONCE_SCOPE       = "device_event"
   NONCE_DONE        = "done"
 
@@ -78,7 +81,7 @@ class DeviceEventWorker
     # Лічба з підписаного body довірена за походженням, але не за величиною: за буфер вона не виведе.
     raise Rejected, "заявлено більше записів, ніж є" if body.bytesize < DEVENV_HEADER_LEN + body.getbyte(5) * DEVENV_RECORD_LEN
 
-    case claim_nonce(sig)
+    case claim_nonce(sig, body.unpack1("@1N"))
     when :replay
       Rails.logger.warn "⚠️ [SEC.21] #{gateway.uid}: повтор підписаного device-event заблоковано."
       SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "attest_replay" })
@@ -114,10 +117,11 @@ class DeviceEventWorker
 
   # Фаза 1 — claim. `:acquired` = ми перші · `:resumed` = наш власний ретрай
   # (той самий `jid`) · `:replay` = хтось інший уже обробив або обробляє.
-  def claim_nonce(signature)
+  def claim_nonce(signature, queen_unix_ts)
     @nonce_digest = Digest::SHA256.hexdigest(signature)
+    @nonce_ttl = queen_unix_ts.zero? ? CLOCKLESS_NONCE_TTL : NONCE_TTL
     return :acquired if ReplayNonce.claim!(scope: NONCE_SCOPE, digest: @nonce_digest,
-                                           owner: nonce_owner_token, ttl: NONCE_TTL)
+                                           owner: nonce_owner_token, ttl: @nonce_ttl)
 
     ReplayNonce.owner_of(scope: NONCE_SCOPE, digest: @nonce_digest) == nonce_owner_token ? :resumed : :replay
   end
@@ -125,7 +129,7 @@ class DeviceEventWorker
   # Фаза 2 — робота завершена, токен замінюється термінальним маркером: відтепер
   # навіть наш власний `jid` не зможе резюмувати цей батч.
   def finalize_nonce!
-    ReplayNonce.finalize!(scope: NONCE_SCOPE, digest: @nonce_digest, owner: NONCE_DONE, ttl: NONCE_TTL)
+    ReplayNonce.finalize!(scope: NONCE_SCOPE, digest: @nonce_digest, owner: NONCE_DONE, ttl: @nonce_ttl)
   end
 
   # `jid` переживає ретраї того самого джоба — саме це й робить «мій краш»

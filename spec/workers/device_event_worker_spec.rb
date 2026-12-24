@@ -40,8 +40,8 @@ RSpec.describe DeviceEventWorker do
     described_class.new.perform(Base64.strict_encode64(payload), uid)
   end
 
-  def valid_payload(records: [ record(tree) ])
-    signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: records)
+  def valid_payload(records: [ record(tree) ], **header)
+    signed_envelope(seed_hex: keypair[:seed_hex], uid: gateway.uid, records: records, **header)
   end
 
   it "raises a critical firmware_canary_trip alert for a valid signed envelope" do
@@ -95,6 +95,18 @@ RSpec.describe DeviceEventWorker do
       EwsAlert.update_all(status: EwsAlert.statuses[:resolved])
       travel(later) { expect { perform(payload) }.not_to change(EwsAlert, :count) }
     end
+  end
+
+  # Дзеркало: часу в конверті немає («Королева ще не чула нашого», перший флаш після ребуту), а seq канарка скидає разом
+  # із вузлом. Тож дві справжні канарки одного дерева рівні байт у байт, і ключ на роки ховав би другу.
+  it "raises a genuine second canary a day later when neither envelope carried the time" do
+    first, second = Array.new(2) { valid_payload(ts: 0) }
+    expect(second).to eq(first)
+    perform(first)
+    EwsAlert.update_all(status: EwsAlert.statuses[:resolved])
+
+    travel(24.hours) { expect { perform(second) }.not_to change(EwsAlert, :count) }
+    travel(26.hours) { expect { perform(second) }.to change(EwsAlert, :count).by(1) }
   end
 
   # =========================================================================
