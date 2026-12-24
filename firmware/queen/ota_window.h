@@ -30,7 +30,7 @@ _Static_assert(OTA_MAX_CHUNKS <= 16u, "мапа прийнятих чанків 
 // в RAM ціле, печатка зібрана, Солдати кричать re-request — а вікно мертве
 // до повторного повного push з Rails (канон 03_02 §5.1.6 п.2).
 //
-// Предикат істинний рівно тоді, коли четвертий сегмент довершив трейлер
+// Предикат істинний рівно тоді, коли останній блок довершив трейлер
 // (all_mask), вікно згасло, тіло повністю зібране (збірка idle: bitmap і
 // лічильник нульові — інакше re-request міг би служити недозібране), і є
 // що казати (pending_ota_size > 0). Тоді викликач воскрешає вікно одразу
@@ -56,8 +56,8 @@ static inline uint8_t Ota_Late_Trailer_Resurrects(uint8_t  trailer_seg_mask,
 // 🧭 Збирання кампанії й курсор фетчу (⚖️ FW.60, делеговано 2026-10-09)
 // =========================================================================
 //
-// Тіло зібране, коли розмір є, а мапа й лічильник обнулені завершенням (0x99-гілка
-// main.c обнуляє їх саме тоді). Стан липкий до світанку нової кампанії, а світанок
+// Тіло зібране, коли розмір є, а мапа й лічильник обнулені завершенням (Ota_Body_Accept
+// нижче обнуляє їх саме тоді). Стан липкий до світанку нової кампанії, а світанок
 // робить лише зміна fw у хінті (Queen_Ota_Campaign_Dawn): кожна кампанія приходить
 // після свого hint'а. Тому пакет тіла, що прийшов після завершення, — дубль тієї ж
 // кампанії (повторний фетч), а не світанок: інакше він стирав би щойно зібране.
@@ -209,6 +209,35 @@ static inline uint8_t Queen_Ota_Body_Block(uint16_t idx, uint8_t out[16])
     const uint8_t n = (pending_ota_size - offset > 11u) ? 11u : (uint8_t)(pending_ota_size - offset);
     memcpy(&out[5], &pending_ota_bytecode[offset], n);
     return 1;
+}
+
+// =========================================================================
+// 🕯️ Печатка в RAM: сім готових LoRa-блоків трейлера
+// =========================================================================
+//
+// [FW.23] Сховище Ed25519-печатки OTA. Backend підписує кожну прошивку над
+// (bytecode || version_id || total_chunks) приватним ключем кластера (seed — HKDF-SHA256
+// з PROVISIONING_MASTER_KEY; ⚖️ founder 2026-10-05/06 — доти тут був HMAC під K_ota).
+// Печатка приходить через CoAP downlink як 7 LoRa-готових 16-байтних блоків
+// з маркером 0x9B (6 печаток + version_id). Королева — лише гонець: тримає
+// plaintext-блоки і знову викидає їх в ефір у тому ж broadcast loop, що й 0x99
+// чанки. Власної перевірки не чинить — істина народжується між бекендом і
+// Солдатом. pending_ota_seal_chunks[seg-1][0..15] = розшифрований 16-байтний
+// LoRa-блок. seal_segments_received = bitmask (біти 0..5 = печатка, біт 6 =
+// версія) ⇒ всі 7 == OTA_SEAL_ALL_RECEIVED (0x7F).
+static uint8_t pending_ota_seal_chunks[OTA_SEAL_TRAILER_CHUNKS][16];
+static uint8_t seal_segments_received = 0;
+
+// Кладе блок (маркер і 16 байт звірив викликач). 1 — саме він довершив трейлер. Трейлер тримається до
+// світанку наступної кампанії, тож дубль повного — 0: він не воскрешає вже промовлене вікно.
+static inline uint8_t Ota_Seal_Accept(const uint8_t *block)
+{
+    const uint16_t seg = (uint16_t)(((uint16_t)block[1] << 8) | block[2]);
+    if (seg < 1u || seg > OTA_SEAL_TRAILER_CHUNKS) return 0;
+    const uint8_t was_complete = (uint8_t)(seal_segments_received == OTA_SEAL_ALL_RECEIVED);
+    memcpy(pending_ota_seal_chunks[seg - 1u], block, 16);
+    seal_segments_received |= (uint8_t)(1u << (seg - 1u));
+    return (uint8_t)(!was_complete && seal_segments_received == OTA_SEAL_ALL_RECEIVED);
 }
 
 #endif // OTA_WINDOW_H

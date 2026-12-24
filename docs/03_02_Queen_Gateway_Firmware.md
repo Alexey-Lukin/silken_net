@@ -1409,7 +1409,7 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[FW.51] Flush Lifecycle** | fail→кеш збережено, success→очищено, retry без втрат, dedup-refresh найсвіжішого; повтор після провалу за паузою за будь-якого наповнення й перший флаш після старту — лише джиттер (`Flush_Due`) |
 | **[L1 QATT] Attestation конверт** (`test_queen_attest.c`) | layout-інваріанти (residue/зсуви/префікс), crypto-parity Monocypher↔OpenSSL (pubkey + детермінований підпис байт-у-байт + tamper-fail), end-to-end збірка→backend-розбір, golden-KAT (дзеркало RSpec `unpack_telemetry_worker_attest_spec.rb`; чотири незалежні реалізації: Monocypher ↔ OpenSSL ↔ worker-spec ↔ HIL `queen_simulator` signed-режим, e2e `qatt_hil_e2e_spec.rb`) |
 | OTA Chunk Builder | First/last chunk, reassembly, out-of-range index |
-| OTA Assembly (CoAP→RAM) | Multi-chunk, duplicate ignore via bitmap, buffer overflow, invalid marker |
+| OTA Assembly (CoAP→RAM) | На справжньому `queen/ota_window.h`: один і два чанки, найдовша кампанія цілою, дубль — за бітмапом і після завершення; відмова до запису — тіло понад стелю, індекс поза `total`, CRC16, брехливий `len`, куций кадр. Маркер `0x99` і відкриття вікна живуть у `main.c` — їх тримає пін цілі `queen` |
 | RSSI Clamp | Normal, edge values, overflow proof, int16→int8 truncation demo |
 | Пульс QATT-v2 (ARCH.54) | health-блок у header, empty-flush heartbeat, CSQ-читання, golden-парність 4 реалізацій |
 | ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — режим, розмір і ключ LoRa в обох спробах, скид блоку, тоді MCU (ціль `queen`) |
@@ -1424,7 +1424,7 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
 | **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`BEACON_AUTH_FLAG=0x80`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Layout `[0x9C][ts_be:4][reserved:0×4][AUTH_FLAG\|TTL][magic 'B'][padding:0×5]` |
 | **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг |
-| **[FW.23] Seal Trailer Relay** | 7 segs storage (`ota_seal_wire.h`), seg_idx>7 reject, marker mismatch, same-segment overwrite; FW.52б late-trailer resurrect fires on the 7th |
+| **[FW.23] Seal Trailer Relay** | На справжньому `queen/ota_window.h`: 7 блоків, кожен цілим на своєму місці, номер поза 1..7 — відмова, перезапис того самого блока, дубль повного трейлера вдруге його не довершує; FW.52б — вікно воскресає рівно на сьомому. Маркер `0x9B` і саме воскресіння живуть у `main.c` — їх тримає пін цілі `queen` |
 | **[FW.20-Q2 · FW.17] Soldier Cmd Queue** (`test_soldier_cmd_queue.c`) | Структурна перевірка на golden downlink-кадрах (чужі опкоди й довжини), адресність за DID, порядок за DLFC із переходом 0xFFFF→0x0000, бюджет спроб у ціль, освіження дубліката, жертва — найдавніше поставлений, байт-у-байт прохід кадру Rails → Солдат |
 
 **Не покрито host-тестами (справжній HW-residual):**

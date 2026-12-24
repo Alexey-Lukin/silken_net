@@ -53,6 +53,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
 # вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
 # дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
+# блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
 # тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
 # відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
 # після CBC блок AES вертають у LoRa: режим, розмір і ключ, в обох спробах (що це стається одразу — пін цілі ccm).
@@ -98,6 +99,7 @@ queen: $(BINDIR)/test_queen
 	        need("#endif\nreturn send_success;\n}"); \
 	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
 	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
+	        need("else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {\nif (Ota_Seal_Accept(inner_payload) &&\nOta_Late_Trailer_Resurrects(seal_segments_received,\nOTA_SEAL_ALL_RECEIVED,\nota_is_active, pending_ota_size,\nota_chunk_bitmap, ota_chunks_received)) {\nseal_broadcast_phase = 1;\ncurrent_seal_seg_idx = 0;\nota_is_active = 1;\n}\n}"); \
 	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
 	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \

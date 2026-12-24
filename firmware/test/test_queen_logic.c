@@ -40,7 +40,7 @@ static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
 #include "../queen/cifo_cache.h"
 #include "../queen/cmd_dedup.h"    /* кільце дедупу наказів і DJB2 — те саме, що в main.c */
 #include "../common/ota_rerequest_wire.h"   /* OTA_REQ_BODY_CAP — звідси стеля тіла */
-#include "../queen/ota_window.h"   /* збирання тіла OTA разом із буфером — те саме, що в main.c */
+#include "../queen/ota_window.h"   /* збирання тіла й печатки OTA разом зі сховищем — те саме, що в main.c */
 #include "../queen/queen_uid.h"    /* ім'я Королеви зі стор. 127 — читач із main.c */
 #include "../queen/queen_time.h"   /* UTC Королеви — те саме, що читають маяк і конверт */
 
@@ -162,13 +162,13 @@ static uint16_t Pack_Cache_To_Batch(void)
 /* [FW.51] Full Flush_Cache_To_Rails cache lifecycle (host mirror): pack, then
  * free ONLY the packed slots and ONLY when the CoAP send is confirmed (send_ok).
  * On failure the cache is kept intact so the next flush retries — no silent loss
- * of a forest-telemetry hour. Returns 1 if a batch was sent+cleared, 0 if kept
- * (send failed) or there was nothing to send. */
+ * of a forest-telemetry hour. Returns what the firmware returns: 1 — sent+cleared
+ * or nothing to send, 0 — send failed (Flush_Due then holds the retry pause). */
 static uint8_t Flush_Cache_Sim(uint8_t send_ok)
 {
     uint16_t offset = Pack_Cache_To_Batch();
     uint8_t  packed_count = (uint8_t)(offset / 21);
-    if (packed_count == 0) return 0;   /* nothing to flush */
+    if (packed_count == 0) return 1;   /* nothing to flush */
     if (!send_ok)          return 0;   /* retry next cycle — cache kept */
 
     uint8_t cleared = 0;
@@ -2265,74 +2265,73 @@ TEST(test_rereq_campaign_dawn_clears_all_debt) {
 /* ════════════════════════════════════════════════════════════════════
  * 12. FW.23 OTA seal trailer relay (Queen-side)
  * ════════════════════════════════════════════════════════════════════
- * ⚖️ 2026-10-05/06 — печатка Ed25519: 6 сегментів підпису + версія = 7 блоків.
- * Константи — ті самі, що в прошивці (../common/ota_seal_wire.h), тож за розміром
- * трейлера ця копія гілки зберігання від queen/main.c розійтись не може. */
-#include "../common/ota_seal_wire.h"
-
-static uint8_t q_pending_seal_chunks[OTA_SEAL_TRAILER_CHUNKS][16] = {{0}};
-static uint8_t q_seal_segments_received = 0;
-
-static uint8_t Test_Queen_Store_Seal_Trailer(const uint8_t* inner_payload,
-                                             uint16_t inner_aligned)
-{
-    if (inner_aligned < 16)                             return 0;
-    if (inner_payload[0] != OTA_SEAL_MARKER)            return 0;
-    uint16_t seg_idx = ((uint16_t)inner_payload[1] << 8) | inner_payload[2];
-    if (seg_idx < 1 || seg_idx > OTA_SEAL_TRAILER_CHUNKS) return 0;
-    memcpy(q_pending_seal_chunks[seg_idx - 1], inner_payload, 16);
-    q_seal_segments_received |= (uint8_t)(1u << (seg_idx - 1));
-    return 1;
+ * ⚖️ 2026-10-05/06 — печатка Ed25519: 6 сегментів підпису + версія = 7 блоків. */
+static void reset_seal_relay(void) {
+    memset(pending_ota_seal_chunks, 0, sizeof(pending_ota_seal_chunks));
+    seal_segments_received = 0;
 }
 
-static void reset_seal_relay(void) {
-    memset(q_pending_seal_chunks, 0, sizeof(q_pending_seal_chunks));
-    q_seal_segments_received = 0;
+static void seal_block(uint16_t seg, uint8_t tag, uint8_t out[16]) {
+    memset(out, tag, 16);
+    out[0] = OTA_SEAL_MARKER;
+    out[1] = (uint8_t)(seg >> 8);
+    out[2] = (uint8_t)(seg & 0xFFu);
 }
 
 TEST(test_queen_relay_stores_7_trailer_chunks) {
-    /* [FW.23] 6 печаток + version_id (seg 7) → 0x7F (relay-ready). */
+    /* [FW.23] 6 печаток + version_id (seg 7), кожен цілим на своєму місці → 0x7F (relay-ready). */
+    uint8_t block[16];
     reset_seal_relay();
     for (uint8_t s = 1; s <= OTA_SEAL_TRAILER_CHUNKS; s++) {
-        uint8_t chunk[16] = {0};
-        chunk[0] = OTA_SEAL_MARKER;
-        chunk[1] = 0; chunk[2] = s;
-        chunk[3] = 0; chunk[4] = 5;
-        chunk[5] = (uint8_t)(0xA0 + s);
-        ASSERT_EQ(Test_Queen_Store_Seal_Trailer(chunk, 16), 1);
+        seal_block(s, (uint8_t)(0xA0 + s), block);
+        ASSERT_EQ(Ota_Seal_Accept(block), s == OTA_SEAL_TRAILER_CHUNKS);
     }
-    ASSERT_EQ(q_seal_segments_received, OTA_SEAL_ALL_RECEIVED);
+    ASSERT_EQ(seal_segments_received, OTA_SEAL_ALL_RECEIVED);
+    for (uint8_t s = 1; s <= OTA_SEAL_TRAILER_CHUNKS; s++) {
+        seal_block(s, (uint8_t)(0xA0 + s), block);
+        ASSERT_EQ(memcmp(pending_ota_seal_chunks[s - 1], block, 16), 0);
+    }
 }
 
-TEST(test_queen_relay_rejects_seg_idx_8) {
-    /* seg 7 (version) — останній законний; seg 8 відкидається. */
+TEST(test_queen_relay_rejects_seg_idx_outside_trailer) {
+    /* seg 7 (version) — останній законний; нуль, вісім і старший байт номера відкидаються. */
+    static const uint16_t outside[] = { 0u, OTA_SEAL_TRAILER_CHUNKS + 1u, 0x0101u };
+    uint8_t block[16];
     reset_seal_relay();
-    uint8_t chunk[16] = {0};
-    chunk[0] = OTA_SEAL_MARKER;
-    chunk[1] = 0; chunk[2] = 8;
-    ASSERT_EQ(Test_Queen_Store_Seal_Trailer(chunk, 16), 0);
-    ASSERT_EQ(q_seal_segments_received, 0);
-}
-
-TEST(test_queen_relay_rejects_wrong_marker) {
-    reset_seal_relay();
-    uint8_t chunk[16] = {0};
-    chunk[0] = 0x99;
-    ASSERT_EQ(Test_Queen_Store_Seal_Trailer(chunk, 16), 0);
+    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
+        seal_block(outside[i], 0xAA, block);
+        ASSERT_EQ(Ota_Seal_Accept(block), 0);
+        ASSERT_EQ(seal_segments_received, 0);
+    }
+    ASSERT_EQ(pending_ota_seal_chunks[0][5], 0);
 }
 
 TEST(test_queen_relay_overwrites_same_segment) {
+    uint8_t block[16];
     reset_seal_relay();
-    uint8_t chunk[16] = {0};
-    chunk[0] = OTA_SEAL_MARKER;
-    chunk[1] = 0; chunk[2] = 1;
-    chunk[5] = 0xAA;
-    Test_Queen_Store_Seal_Trailer(chunk, 16);
-    ASSERT_EQ(q_pending_seal_chunks[0][5], 0xAA);
-    chunk[5] = 0xBB;
-    Test_Queen_Store_Seal_Trailer(chunk, 16);
-    ASSERT_EQ(q_pending_seal_chunks[0][5], 0xBB);
-    ASSERT_EQ(q_seal_segments_received, 0x01);
+    seal_block(1, 0xAA, block);
+    Ota_Seal_Accept(block);
+    ASSERT_EQ(pending_ota_seal_chunks[0][5], 0xAA);
+    seal_block(1, 0xBB, block);
+    Ota_Seal_Accept(block);
+    ASSERT_EQ(pending_ota_seal_chunks[0][5], 0xBB);
+    ASSERT_EQ(seal_segments_received, 0x01);
+}
+
+TEST(test_queen_relay_duplicate_never_completes_twice) {
+    /* Трейлер лишається повним до світанку наступної кампанії. Якби дубль блока знову рахувався за довершення,
+     * він воскрешав би вікно, яке Королева вже промовила. */
+    uint8_t block[16];
+    reset_seal_relay();
+    for (uint8_t s = 1; s <= OTA_SEAL_TRAILER_CHUNKS; s++) {
+        seal_block(s, 0xA0, block);
+        Ota_Seal_Accept(block);
+    }
+    for (uint8_t s = 1; s <= OTA_SEAL_TRAILER_CHUNKS; s++) {
+        seal_block(s, 0xA0, block);
+        ASSERT_EQ(Ota_Seal_Accept(block), 0);
+    }
+    ASSERT_EQ(seal_segments_received, OTA_SEAL_ALL_RECEIVED);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2423,16 +2422,14 @@ TEST(test_fw60_body_complete_is_sticky_duplicate) {
 TEST(test_ota_resurrect_e2e_with_trailer_store) {
     /* Інтеграція з релеєм: 7 сегментів по одному — воскресіння спрацьовує
      * рівно на сьомому, не раніше */
+    uint8_t block[16];
     reset_seal_relay();
     for (uint8_t s = 1; s <= OTA_SEAL_TRAILER_CHUNKS; s++) {
-        uint8_t chunk[16] = {0};
-        chunk[0] = OTA_SEAL_MARKER;
-        chunk[1] = 0; chunk[2] = s;
-        ASSERT_EQ(Test_Queen_Store_Seal_Trailer(chunk, 16), 1);
-        uint8_t resurrected = Ota_Late_Trailer_Resurrects(
-            q_seal_segments_received, OTA_SEAL_ALL_RECEIVED,
+        seal_block(s, 0xA0, block);
+        const int resurrected = Ota_Seal_Accept(block) && Ota_Late_Trailer_Resurrects(
+            seal_segments_received, OTA_SEAL_ALL_RECEIVED,
             0 /* вікно мертве */, 1024 /* тіло в RAM */, 0, 0);
-        ASSERT_EQ(resurrected, (s == OTA_SEAL_TRAILER_CHUNKS) ? 1 : 0);
+        ASSERT_EQ(resurrected, s == OTA_SEAL_TRAILER_CHUNKS);
     }
 }
 
@@ -2938,9 +2935,9 @@ int main(void)
 
     printf("\n  OTA Seal Trailer Relay (FW.23):\n");
     RUN(test_queen_relay_stores_7_trailer_chunks);
-    RUN(test_queen_relay_rejects_seg_idx_8);
-    RUN(test_queen_relay_rejects_wrong_marker);
+    RUN(test_queen_relay_rejects_seg_idx_outside_trailer);
     RUN(test_queen_relay_overwrites_same_segment);
+    RUN(test_queen_relay_duplicate_never_completes_twice);
     RUN(test_ota_resurrect_fires_on_late_complete_trailer);
     RUN(test_ota_resurrect_silent_while_body_broadcasting);
     RUN(test_ota_resurrect_silent_on_incomplete_trailer);

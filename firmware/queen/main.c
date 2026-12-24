@@ -48,7 +48,7 @@
 #include "sim7070_udp.h"
 
 #include "uart_rx_ring.h"
-#include "ota_window.h"   // [FW.52б · FW.53 · FW.60] збирання тіла OTA, курсор фетчу, воскресіння вікна
+#include "ota_window.h"   // [FW.23 · FW.52б · FW.53 · FW.60] збирання тіла й печатки OTA, курсор фетчу, воскресіння вікна
 // [FW.52] Персистований SHA-256 останньої прийнятої OTA — cross-check на
 // Magic Re-Request, коли ota_is_active=0 і буфер МІГ бути перезаписаний.
 #include "ota_sha_guard.h"
@@ -554,21 +554,10 @@ static uint16_t g_ota_fetch_next_ch   = 0; // курсор послідовно�
 static TxDutyLedger g_tx_duty;
 static uint8_t  g_ota_fetch_pending   = 0;
 
-// [FW.23] Сховище Ed25519-печатки OTA. Backend підписує кожну прошивку над
-// (bytecode || version_id || total_chunks) приватним ключем кластера (seed — HKDF-SHA256
-// з PROVISIONING_MASTER_KEY; ⚖️ founder 2026-10-05/06 — доти тут був HMAC під K_ota).
-// Печатка приходить через CoAP downlink як 7 LoRa-готових 16-байтних блоків
-// з маркером 0x9B (6 печаток + version_id). Королева — лише гонець: тримає
-// plaintext-блоки і знову викидає їх в ефір у тому ж broadcast loop, що й 0x99
-// чанки. Власної перевірки не чинить — істина народжується між бекендом і
-// Солдатом. pending_ota_seal_chunks[seg-1][0..15] = розшифрований 16-байтний
-// LoRa-блок. seal_segments_received = bitmask (біти 0..5 = печатка, біт 6 =
-// версія) ⇒ всі 7 == OTA_SEAL_ALL_RECEIVED (0x7F).
-uint8_t  pending_ota_seal_chunks[OTA_SEAL_TRAILER_CHUNKS][16] = {{0}};
 // [FW.68] Борг перед Солдатами, що перепитали (зойк 0x55): DID → блоки тіла чи
 // трейлера. Знімається світанком нової кампанії (зміна fw у хінті).
 static OtaRrTable g_ota_rr;
-uint8_t  seal_segments_received = 0;
+// [FW.23] Проповідь печатки; самі її блоки — ota_window.h.
 uint8_t  current_seal_seg_idx   = 0;     // Хто з 7-ми трейлер-блоків зараз летить в ефір
 uint8_t  seal_broadcast_phase   = 0;     // 0 = bytecode-фаза; 1 = фаза печатки/версії
 
@@ -2065,20 +2054,11 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
     // в ефір буква в букву (без re-pack, без re-encrypt header). Backend → Soldier:
     // істина живе між ними двома, Королева її не торкається.
     else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {
-        uint16_t seg_idx = ((uint16_t)inner_payload[1] << 8) | inner_payload[2];
-        if (seg_idx < 1 || seg_idx > OTA_SEAL_TRAILER_CHUNKS) return 1;
-        // Беремо перші 16 байт inner_payload — готовий до повторної проповіді блок.
-        memcpy(pending_ota_seal_chunks[seg_idx - 1], inner_payload, 16);
-        // Трейлер тепер тримається до світанку наступної кампанії, тож повний — ще не
-        // «щойно довершений»: дубль сегмента не воскрешає вже промовлене вікно.
-        uint8_t seal_was_complete = (uint8_t)(seal_segments_received == OTA_SEAL_ALL_RECEIVED);
-        seal_segments_received |= (uint8_t)(1u << (seg_idx - 1));
-
         // [FW.52б] Запізніла печатка: тіло вже відлунало і вікно згасло
         // (§5.1.6 п.2), а цей сегмент щойно довершив трейлер → воскрешаємо
         // вікно одразу у фазу печатки. Анти-проповідь [PLAN 2.5] збережена;
         // Солдати з частковим тілом знову почуті (re-request живий).
-        if (!seal_was_complete &&
+        if (Ota_Seal_Accept(inner_payload) &&
             Ota_Late_Trailer_Resurrects(seal_segments_received,
                                         OTA_SEAL_ALL_RECEIVED,
                                         ota_is_active, pending_ota_size,
