@@ -85,7 +85,7 @@ ignore_missing:
   # Вісь стереже `spec/i18n/locale_catalog_invariance_spec.rb`, не цей рядок.
   - 'locale.available.*'
 
-  # errors.messages.{content_type_invalid,file_size_not_less_than,limit_out_of_range}
+  # errors.messages.{content_type_invalid,file_size_not_between,limit_out_of_range}
   # — ключі гема `active_storage_validations`, і їхній ДІМ у ньому: гем везе
   # власні каталоги, серед них `en` і `uk`. Наші `errors/{lv,lt}.yml` існують
   # рівно тому, що цих двох мов у гема НЕМА (перевіряється `ls` його
@@ -95,7 +95,7 @@ ignore_missing:
   # тобто завести ДРУГИЙ дім чужого значення, який мовчки розійдеться при
   # першому ж бампі гема.
   - 'errors.messages.content_type_invalid'
-  - 'errors.messages.file_size_not_less_than'
+  - 'errors.messages.file_size_not_between'
   - 'errors.messages.limit_out_of_range'
 
   # [I18N.1] Rails-дефолти валідації, ПЕРЕКРИТІ у ФЛЕКТИВНИХ локалях (uk, lv, lt)

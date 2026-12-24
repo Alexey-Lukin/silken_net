@@ -942,7 +942,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | ⚫ *знято* | — | `wallets` (`has_many, dependent: :nullify` — пряма магістраль без 4-рівневого JOIN) — знято зрізом W1 разом із моделлю `Wallet` (§6) |
 | `ews_alerts` | `has_many, through: :clusters` | Тривоги всіх кластерів (через `under_threat?`) |
 | `audit_logs` | `has_many, dependent: :restrict_with_error` | Незмінний аудит — журнал переживає Org [ARCH.57] |
-| `logo` | `has_one_attached` | Active Storage — **≤ 5 МБ, JPEG/PNG/WebP** [SEC.27]. Єдине вкладення дерева з живим upload-шляхом (`settings_controller` кладе `:logo` у `permit`), тож валідація тут межа довіри, не гігієна. SVG свідомо поза allow-list: Rails віддає його `attachment`, а не inline (`content_types_to_serve_as_binary`), але список тримається растровим. Назовні логотип не віддається: сторінка й JSON налаштувань показують лише імʼя файла |
+| `logo` | `has_one_attached` | Active Storage — **≤ 5 МБ і не порожнє, JPEG/PNG/WebP** [SEC.27]. Єдине вкладення дерева з живим upload-шляхом (`settings_controller` кладе `:logo` у `permit`), тож валідація тут межа довіри, не гігієна. SVG свідомо поза allow-list: Rails віддає його `attachment`, а не inline (`content_types_to_serve_as_binary`), але список тримається растровим. Назовні логотип не віддається: сторінка й JSON налаштувань показують лише імʼя файла |
 
 **Ключові поля:**
 
@@ -1237,7 +1237,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 - `belongs_to :maintainable, polymorphic: true` (Tree або Gateway)
 - `belongs_to :ews_alert` (optional)
 - `belongs_to :attestor, class_name: "User"` via `attested_by_id` (optional) — **[E.20]** друга пара очей
-- `has_many_attached :photos` (Active Storage, ≤ 20 МБ, JPEG/PNG/WebP/HEIC/HEIF, макс. 10 фото)
+- `has_many_attached :photos` (Active Storage, ≤ 20 МБ і не порожнє, JPEG/PNG/WebP/HEIC/HEIF, макс. 10 фото; ⚠️ чи декодується вміст, не перевіряється)
 
 **Enum `action_type`** (prefix: true)**:**
 

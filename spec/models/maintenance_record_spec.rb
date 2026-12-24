@@ -82,6 +82,20 @@ RSpec.describe MaintenanceRecord, type: :model do
       expect(record).not_to be_valid
     end
 
+    # Памʼять телефона повна або кадр ще в хмарі — файл на нуль байтів. Із назвою .jpg він виконував вимогу
+    # фото для ремонту, а замок доказу не давав прибрати порожнечу.
+    it "does not take an empty file for a photo" do
+      repair = build(:maintenance_record, :repair,
+                     photos: [ { io: StringIO.new(""), filename: "evidence.jpg", content_type: "image/jpeg" } ])
+
+      expect(repair).not_to be_valid
+      expect(repair.errors).to be_of_kind(:photos, :file_size_not_between)
+      I18n.available_locales.each do |locale|
+        message = I18n.with_locale(locale) { repair.tap(&:valid?).errors[:photos].join }
+        expect(message).not_to include("Translation missing"), locale.to_s
+      end
+    end
+
     it "caps the number of photos per record" do
       11.times { attach_photo(content_type: "image/jpeg") }
       expect(record).not_to be_valid

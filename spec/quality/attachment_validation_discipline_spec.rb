@@ -63,7 +63,7 @@ RSpec.describe "Вкладення оголошують тип і розмір",
 
       Лік — дзеркаль `MaintenanceRecord#photos`:
         validates :name, content_type: { in: %w[image/jpeg …] },
-                         size: { less_than: N.megabytes }
+                         size: { between: (1.byte)..(N.megabytes) }
       Дім → `04_01 §5`.
     MSG
   end

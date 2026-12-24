@@ -35,10 +35,13 @@ RSpec.describe Organization, type: :model do
       expect(organization).not_to be_valid
     end
 
-    it "rejects a file over the size ceiling" do
+    it "rejects a file over the size ceiling, and an empty one" do
       attach_logo(content_type: "image/png", bytes: "x" * 6.megabytes)
       expect(organization).not_to be_valid
       expect(organization.errors[:logo]).to be_present
+
+      attach_logo(content_type: "image/png", bytes: "")
+      expect(organization).not_to be_valid
     end
   end
 

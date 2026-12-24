@@ -83,7 +83,7 @@ lt:
       equal_to: "— lygiai %{count}"
       even: "— reikalingas lyginis skaičius"
       exclusion: "— rezervuota reikšmė"
-      file_size_not_less_than: failo dydis turi būti mažesnis nei %{max} (dabartinis dydis %{file_size})
+      file_size_not_between: failo dydis turi būti nuo %{min} iki %{max} (dabartinis dydis %{file_size})
       greater_than: "— daugiau nei %{count}"
       greater_than_or_equal_to: "— ne mažiau nei %{count}"
       inclusion: "— reikšmė ne iš sąrašo"
