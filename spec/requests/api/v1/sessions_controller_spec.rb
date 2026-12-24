@@ -74,18 +74,50 @@ RSpec.describe Api::V1::SessionsController, type: :request do
       expect(response.body).not_to include("Access Denied")
     end
 
-    it "resets session before establishing new one (session fixation protection)" do
-      # First login to establish a session
-      post "/login", params: { email: user.email_address, password: "password12345" }, as: :json
-      expect(response).to have_http_status(:created)
-      first_token = response.parsed_body["token"]
+    # [SEC.16] Планшет спільний, і другий лісник входить поверх першого, не натиснувши «Вийти». Для першого це такий самий
+    # кінець входу: інакше скопійований cookie відчиняв би далі, а відкриті вкладки тягли б його стрічку.
+    describe "over a live login in the same browser" do
+      let(:next_forester) { create(:user, organization: organization, password: "password12345") }
+      let(:cookie_name) { Rails.application.config.session_options[:key] }
 
-      # Second login should reset the old session and create a new one
-      expect {
-        post "/login", params: { email: user.email_address, password: "password12345" }, as: :json
-      }.to change(user.sessions, :count).by(1)
-      expect(response).to have_http_status(:created)
-      expect(response.parsed_body["token"]).not_to eq(first_token)
+      before { sign_in_via_form(user, password: "password12345") }
+
+      def reopen_with(copied)
+        cookies[cookie_name] = copied
+        get "/account_security"
+      end
+
+      it "ends the previous login" do
+        copied = cookies[cookie_name]
+
+        sign_in_via_form(next_forester, password: "password12345")
+
+        reopen_with(copied)
+        expect(response).to have_http_status(:unauthorized)
+      end
+
+      # Після пароля браузер уже втратив вказівник на попередній вхід, тож на другому факторі завершувати було б нікому.
+      it "ends it already at the password when a second factor is still due" do
+        next_forester.update!(otp_secret: ROTP::Base32.random, otp_required_for_login: true)
+        copied = cookies[cookie_name]
+
+        post "/login", params: { email: next_forester.email_address, password: "password12345" }
+
+        expect(response).to redirect_to("/login/mfa")
+        reopen_with(copied)
+        expect(response).to have_http_status(:unauthorized)
+      end
+
+      it "replaces the row of a person who signs in again instead of piling up another" do
+        expect { sign_in_via_form(user, password: "password12345") }.not_to change(user.sessions, :count)
+      end
+
+      it "leaves it alone when the password is wrong" do
+        post "/login", params: { email: next_forester.email_address, password: "wrong" }
+
+        get "/account_security"
+        expect(response).to have_http_status(:ok)
+      end
     end
   end
 

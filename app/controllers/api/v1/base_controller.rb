@@ -131,7 +131,7 @@ module Api
       # формули вже одного разу розширила периметр salt-звіряльників непомітно —
       # тому дім один, і він тут.
       def establish_session(user)
-        reset_session
+        end_login
         login = user.sessions.create!(
           ip_address: request.remote_ip,
           user_agent: request.user_agent.presence || "Unknown"
@@ -139,6 +139,14 @@ module Api
         session[:login_id] = login.id
         session[:ps] = user.session_salt_stamp
         user.touch_visit!
+      end
+
+      # [SEC.16] Кінець входу цього браузера — і «Вийти», і вхід поверх чинного: на спільному планшеті другий лісник входить,
+      # не попросивши першого вийти. Сам `reset_session` забрав би лише вказівник, а рядок, скопійований cookie й відкриті
+      # вкладки попередника жили б далі. Зняти сам вказівник теж замало: у cookie лишилась би його `:acting_org_id`.
+      def end_login
+        Session.from_cookie(session)&.destroy!
+        reset_session
       end
 
       # JSON-успіх входу (Bearer-токен) — спільний для пароль- і MFA-фіналу.

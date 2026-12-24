@@ -77,13 +77,7 @@ module Api
         # Токен Bearer гасить лише зміна пароля чи строк, тож «Вихід успішний» було б про нього неправдою — відмова чесніша.
         return render_forbidden unless current_login
 
-        current_login.destroy!
-
-        # [SEC.16] `reset_session`, а НЕ зняття самого `:login_id`: у cookie лишилась би
-        # `:acting_org_id` — на спільному пристрої це організація, в контексті якої працював
-        # попередній оператор. Дзеркалить `establish_session`, який робить те саме на вході
-        # проти session-fixation — вихід мусить бути симетричним входу.
-        reset_session
+        end_login
 
         # 🔴 [I18N.3] Дзеркало входу: тут актор ЗНИКАЄ, тож прощання не сміє їхати
         # мовою щойно знятого акаунта — сторінка логіну вже рендериться без нього.
@@ -111,9 +105,10 @@ module Api
 
       # [S6.21] Пароль пройдено, сесії ще НЕМА: pending-мітка + челендж. Мітка
       # ставиться в ЧИСТУ сесію (reset проти fixation ДО неї — інакше pending
-      # їхав би в cookie, зафіксованому атакером до входу).
+      # їхав би в cookie, зафіксованому атакером до входу). Чинний вхід цього браузера
+      # завершується теж ТУТ: на другому факторі вказівника на нього вже немає.
       def redirect_to_mfa_challenge(user)
-        reset_session
+        end_login
         session[:mfa_pending_user_id] = user.id
         session[:mfa_pending_at] = Time.current.to_i
 
