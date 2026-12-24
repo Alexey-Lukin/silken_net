@@ -21,6 +21,20 @@ RSpec.describe "scripts/homoglyph_check.rb" do # rubocop:disable RSpec/DescribeC
     end
   end
 
+  it "називає зіпсоване слово, хоч би яке коротке чи змішане навпіл, і пише справжнє" do
+    words = { "бланкет" => "бл\u0061нкет", "KEYL" => "\u041A\u0415YL", "TRL" => "\u0422RL", "SEC" => "S\u0415C",
+              "TOP" => "\u0422OP" }
+    status, out = run_over("docs/a.md" => words.values.join("\n"))
+
+    expect(out).to include(*words.map { |real, corrupt| "#{corrupt}  →  #{real} " })
+    expect(status).to eq(1)
+  end
+
+  # Ціле чуже стебло завжди має літеру без двійника — цим навмисний гібрид і відрізняється від описки.
+  it "мовчить на навмисних гібридах корпусу" do
+    expect(run_over("docs/a.md" => "callerів guardами legalізовано specмапу\n").first).to eq(0)
+  end
+
   it "не читає вкладених робочих копій" do
     status, out = run_over("docs/a.md" => "чисто\n", ".claude/worktrees/old/docs/a.md" => "бл\u0061нкет\n")
 
