@@ -187,6 +187,13 @@ RSpec.describe Api::V1::BaseController, type: :request do
       expect(response).to have_http_status(:not_acceptable)
     end
 
+    # Поля форми Rails звіряє з UTF-8 сам, cookie — ні: битий байт у ній доходить до нас.
+    it "cookie мови з битим UTF-8 поступається наступному щаблю" do
+      get "/login", headers: { "Cookie" => "locale=%FF", "Accept-Language" => "uk" }
+
+      expect([ response.status, response.body ]).to match([ 200, include('lang="uk"') ])
+    end
+
     # Нульового байта Postgres не приймає: пропущений на вході, він кидав ArgumentError із першого ж читання бази.
     [ [ "/login", { email: "a\u0000b@example.com", password: "x" } ],
       [ "/forgot_password", { email: "a\u0000b@example.com" } ],
