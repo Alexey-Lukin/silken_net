@@ -38,7 +38,7 @@ Software choices are judged against a trillion trees (10¹²): one that is fine 
 
 Node firmware: C and mruby on the STM32WLE5. Server: Ruby on Rails, PostgreSQL/PostGIS, Sidekiq. Ethereum contract: Solidity. Calculations and CAD: Python and .NET. The node is designed for plain LoRa; LoRaWAN on the node is put off until the first frame gets through, not rejected. The gateway is a paper design, and the node has no complete schematic yet.
 
-No board is needed to check the firmware: `make -C firmware/test` runs its tests on a computer, and CI runs the logger image on [a software model of the chip](tools/firmware/virtual_board/README.md), which is not proof on silicon. Layer by layer: the system map on [the wiki's first page](https://github.com/Alexey-Lukin/silken_net/wiki).
+No board is needed to check the firmware: `make -C firmware/test` runs its tests on a computer ([what to install first](CONTRIBUTING.md#getting-the-code)), and CI runs the logger image on [a software model of the chip](tools/firmware/virtual_board/README.md), which is not proof on silicon. Layer by layer: the system map on [the wiki's first page](https://github.com/Alexey-Lukin/silken_net/wiki).
 
 ---
 

@@ -13,8 +13,14 @@ one domain at a time; you do **not** need the whole stack set up to help.
 
 See the **Quick Start** in the [README](README.md) — in short: `git clone`,
 `bundle install`, `bin/rails db:prepare`, `bin/dev`. The README covers the
-contracts too. The firmware's host tests need only a C compiler and OpenSSL
-(`make -C firmware/test`); cross-building the images for the STM32 is described in
+contracts too. The firmware's host tests (`make -C firmware/test`) need a C compiler,
+OpenSSL, Python 3.10+ and three submodules:
+
+```bash
+git submodule update --init firmware/extern/monocypher firmware/extern/stm32-mw-lorawan firmware/extern/subghz-phy
+```
+
+Cross-building the images for the STM32 is described in
 [`docs/03_01`](docs/03_01_Firmware_Lifecycle_and_DMA.md) §12.4. The Python and CAD
 tooling is set up per directory: [`tools/ml`](tools/ml/README.md),
 [`tools/in_silico`](tools/in_silico/README.md), [`tools/cad`](tools/cad/README.md).
