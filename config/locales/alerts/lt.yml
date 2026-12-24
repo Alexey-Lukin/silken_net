@@ -37,7 +37,7 @@ lt:
       gateway_hardware_fault: "🛠️ Queen %{uid} aparatinės įrangos gedimas. Reikalinga apžiūra."
       gateway_overheat: "🔥 PERKAITIMAS: Queen %{uid} (%{temperature_c}°C). SIM7070G degradacijos rizika."
       gateway_reset_fault: "⚙️ ŠLIUZO PROGRAMINĖS ĮRANGOS GEDIMAS: Queen %{uid} persikrovė dėl %{cause} — pakibo arba lūžo mūsų kodas. Reikalingas re-flash/OTA; tai NE operatoriaus kaltė."
-      gateway_uplink_degraded: "📵 RYŠYS AUKŠTYN: Queen %{uid} — %{fail_count} nepavykusių flush pokalbių nuo ankstesnio pulso. LTE/Starlink degraduoja, telemetrija laikosi ant pakartojimų."
+      gateway_uplink_degraded: "📵 RYŠYS AUKŠTYN: Queen %{uid} — %{fail_count} nepavykusių flush pokalbių per paskutinę parą. LTE/Starlink degraduoja, telemetrija laikosi ant pakartojimų."
       gateway_weak_signal: "📡 RYŠYS: Silpnas signalas ties %{uid} (CSQ: %{csq}). Partijų praradimo rizika."
       hardware_decay: 'Aparatūros nusidėvėjimas: mazgą %{did} reikia pakeisti.'
       hydrological_stress: "💧 SAUSRA: Hidrologinis stresas."
@@ -57,7 +57,7 @@ lt:
       tree_silent: "🌳 Mazgas %{did} tyli ~%{silent_for_h} h (paskutinis siuntimas %{last_seen_at}, slenkstis %{threshold_h} h). Tyli sveikata ir mirtis/vagystė neatskiriamos iki heartbeat — reikia išvykti klausytis."
     resolutions:
       gateway_returned: Šliuzas %{uid} vėl eteryje (%{seen_at}).
-      gateway_uplink_recovered: Šliuzo %{uid} ryšys aukštyn nebepraranda flush pokalbių (pulsas %{seen_at}).
+      gateway_uplink_recovered: 'Šliuzo %{uid} ryšys aukštyn atsigavo: per paskutinę parą nepavykusių flush pokalbių — %{fail_count} (pulsas %{seen_at}).'
       maintenance_restored: 'Atkurta atlikus priežiūrą (įrašas #%{record_id}).'
       non_fire_peril: FIRMS gaisrų palydovas nevertina ne gaisro pavojaus — Field Audit (C kat.); tikro sausros orakulo dar nėra.
       obscured_critical_fire: Kritinis gaisro įspėjimas uždengtas (debesys/laja) — neatidėliotinas Field Audit vietoj 48 val. orbitinio bandymo (gyvybės sauga).

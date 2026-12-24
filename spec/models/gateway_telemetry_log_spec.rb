@@ -304,37 +304,100 @@ RSpec.describe GatewayTelemetryLog, type: :model do
   end
 
   # Лічильник провалів і причина ребуту стоять увесь boot, тож один рядок не знає, чи це сталося щойно.
-  describe "judging a pulse against the previous one" do
-    def pulse(uptime_min, coap_fail_count, **attributes)
-      build(:gateway_telemetry_log, uptime_min: uptime_min, coap_fail_count: coap_fail_count, **attributes)
+  describe "judging a pulse against the earlier ones" do
+    let(:gateway) { create(:gateway) }
+    let(:now) { Time.current.floor(6) }
+
+    # `ago` — скільки тому прийнято; `uptime` — скільки на той момент триває boot.
+    def pulse(ago:, uptime:, failures: 0, flags: 0)
+      create(:gateway_telemetry_log, gateway: gateway, created_at: now - ago, uptime_min: uptime.in_minutes.to_i,
+                                     coap_fail_count: failures, health_flags: flags)
     end
 
-    it "counts only the failures added since the previous pulse of the same boot" do
-      expect(pulse(660, 12).failed_flushes_since(pulse(600, 12))).to eq(0)
-      expect(pulse(660, 15).failed_flushes_since(pulse(600, 12))).to eq(3)
+    describe "#failed_flushes_last_day" do
+      it "counts from the oldest pulse of the last day, whatever the counter had gathered before" do
+        pulse(ago: 25.hours, uptime: 5.days, failures: 30)
+        pulse(ago: 23.hours, uptime: 5.days + 2.hours, failures: 40)
+        pulse(ago: 1.hour, uptime: 6.days, failures: 51)
+
+        expect(pulse(ago: 0.hours, uptime: 6.days + 1.hour, failures: 52).failed_flushes_last_day).to eq(12)
+      end
+
+      # Провал на годину пари пульсів ніколи не лякав, хоч канал губить кожен другий флаш.
+      it "sees a channel that loses every other flush" do
+        24.downto(1) { |hour| pulse(ago: hour.hours, uptime: 5.days - hour.hours, failures: 50 - hour) }
+
+        expect(pulse(ago: 0.hours, uptime: 5.days, failures: 50).failed_flushes_last_day).to eq(24)
+      end
+
+      it "counts from zero on a boot younger than a day — the counter itself was reset" do
+        pulse(ago: 2.hours, uptime: 9.days, failures: 200)
+
+        expect(pulse(ago: 0.hours, uptime: 1.hour, failures: 11).failed_flushes_last_day).to eq(11)
+      end
+
+      # За який час набігло, невідомо: «за добу» було б вигадкою.
+      it "claims nothing on an old boot nobody heard for a day" do
+        pulse(ago: 3.days, uptime: 2.days, failures: 0)
+
+        expect(pulse(ago: 0.hours, uptime: 5.days, failures: 255).failed_flushes_last_day).to eq(0)
+      end
+
+      it "reads only its own Queen" do
+        create(:gateway_telemetry_log, created_at: now - 5.hours, coap_fail_count: 0, uptime_min: 9000)
+
+        expect(pulse(ago: 0.hours, uptime: 5.days, failures: 12).failed_flushes_last_day).to eq(0)
+      end
     end
 
-    it "counts from zero after a reboot and on the first pulse ever seen" do
-      expect(pulse(20, 11).failed_flushes_since(pulse(600, 200))).to eq(11)
-      expect(pulse(700, 11).failed_flushes_since(pulse(600, 200))).to eq(11) # аптайм уже переріс, лічильник — ні
-      expect(pulse(600, 12).failed_flushes_since(nil)).to eq(12)
-    end
+    describe "#uplink_recovered?" do
+      it "needs a whole watched day with fewer than half the alarming failures" do
+        pulse(ago: 23.5.hours, uptime: 5.days, failures: 12)
 
-    it "calls the uplink recovered only on a counter that stood still below its ceiling" do
-      expect(pulse(660, 12).uplink_recovered_since?(pulse(600, 12))).to be true
-      expect(pulse(660, 13).uplink_recovered_since?(pulse(600, 12))).to be false
+        expect(pulse(ago: 0.hours, uptime: 6.days, failures: 16)).to be_uplink_recovered
+        expect(pulse(ago: 0.hours, uptime: 6.days, failures: 17)).not_to be_uplink_recovered
+      end
+
+      it "refuses while part of the day went unwatched after a silence" do
+        pulse(ago: 5.hours, uptime: 5.days, failures: 12)
+
+        expect(pulse(ago: 0.hours, uptime: 5.days + 5.hours, failures: 12)).not_to be_uplink_recovered
+      end
+
+      # Провали доби лишились у лічильнику попереднього boot, а новий рахує з нуля.
+      it "refuses right after a reboot, however long the Queen has been heard" do
+        pulse(ago: 23.5.hours, uptime: 5.days, failures: 0)
+        pulse(ago: 1.hour, uptime: 6.days, failures: 12)
+
+        expect(pulse(ago: 0.hours, uptime: 20.minutes, failures: 0)).not_to be_uplink_recovered
+      end
+
       # Насичений лічильник стоїть завжди, тож про канал не свідчить.
-      expect(pulse(660, 255).uplink_recovered_since?(pulse(600, 255))).to be false
-      expect(pulse(660, nil).uplink_recovered_since?(pulse(600, nil))).to be false
+      it "refuses on a counter at its ceiling and on one never reported" do
+        pulse(ago: 23.5.hours, uptime: 5.days, failures: 255)
+
+        expect(pulse(ago: 0.hours, uptime: 6.days, failures: 255)).not_to be_uplink_recovered
+        expect(pulse(ago: 0.hours, uptime: 6.days, failures: nil)).not_to be_uplink_recovered
+      end
     end
 
     it "sees a firmware reset once — on the pulse after the boot, not on every pulse of it" do
-      after_reset = pulse(20, 0, health_flags: 0x80)
+      before_reset = pulse(ago: 3.hours, uptime: 10.hours, flags: 0x80)
+      after_reset  = pulse(ago: 2.hours, uptime: 20.minutes, flags: 0x80)
+      later        = pulse(ago: 1.hour, uptime: 80.minutes, flags: 0x80)
 
-      expect(after_reset.reset_fault_since?(pulse(600, 0, health_flags: 0x80))).to be true   # той самий код, новий boot
-      expect(pulse(700, 0, health_flags: 0x80).reset_fault_since?(pulse(600, 0, health_flags: 0x20))).to be true
-      expect(pulse(80, 0, health_flags: 0x80).reset_fault_since?(after_reset)).to be false
-      expect(pulse(20, 0, health_flags: 0x20).reset_fault_since?(pulse(600, 0))).to be false # штатний power-on
+      expect(after_reset.reset_fault_since?(before_reset)).to be true
+      expect(after_reset.reset_fault_since?(nil)).to be true
+      expect(later.reset_fault_since?(after_reset)).to be false
+      expect(pulse(ago: 0.hours, uptime: 20.minutes, flags: 0x20).reset_fault_since?(later)).to be false # штатний power-on
+    end
+
+    # 🔴 Крешлуп, що встигає один пульс на boot, щоразу приносить той самий аптайм — «менший за попередній» його не бачив.
+    it "sees every bite of a crash loop that manages a single pulse per boot" do
+      first = pulse(ago: 10.minutes, uptime: 2.minutes, flags: 0x80)
+
+      expect(pulse(ago: 0.minutes, uptime: 2.minutes, flags: 0x80).reset_fault_since?(first)).to be true
+      expect(pulse(ago: 0.minutes, uptime: 9.minutes, flags: 0x80).reset_fault_since?(first)).to be true # аптайм уже переріс
     end
   end
 

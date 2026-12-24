@@ -113,99 +113,145 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
       end
 
       it "creates EwsAlert for degraded uplink (coap_fail_count ≥ поріг)" do
-        stats = valid_stats.merge("coap_fail_count" => 12)
+        stats = valid_stats.merge("uptime_min" => 600, "coap_fail_count" => 12)
 
         expect {
           described_class.new.perform(gateway.uid, stats)
         }.to change(EwsAlert, :count).by(1)
 
-        I18n.with_locale(:uk) { expect(EwsAlert.last.message).to include("провалених") }
+        I18n.with_locale(:uk) { expect(EwsAlert.last.message).to include("12 провалених", "за останню добу") }
       end
 
-      # 🔴 Лічильник прошивки лише росте, тож сума за аптайм тримала критичну тривогу до ребута: кожне закриття
-      # вертало її — з листом — наступним пульсом. Поріг судить те, що додалось МІЖ пульсами.
-      describe "the failure counter is judged by growth, not by its lifetime sum" do
+      # 🔴 Лічильник прошивки лише росте, тож сума за аптайм тримала критичну тривогу до ребута; а приріст між двома
+      # пульсами дублював «Королева мовчить» і мовчав про канал, що губить кожен другий флаш. Судимо добу.
+      describe "провали флашу рахуються за добу" do
         let(:degraded) { EwsAlert.where(message_key: "gateway_uplink_degraded") }
+        let(:now) { Time.current.floor(6) }
+        let(:forester) { create(:user, :forester) }
 
-        def pulse(uptime_min, coap_fail_count, at: nil, **overrides)
-          stats = valid_stats.merge("uptime_min" => uptime_min, "coap_fail_count" => coap_fail_count,
+        # `hour` — година історії; boot триває вже сьому добу, якщо не сказано інакше.
+        def pulse(hour, failures, uptime: 7.days + hour.hours, **overrides)
+          stats = valid_stats.merge("uptime_min" => uptime.in_minutes.to_i, "coap_fail_count" => failures,
                                     **overrides.stringify_keys)
-          described_class.new.perform(gateway.uid, stats, at&.utc&.iso8601)
+          described_class.new.perform(gateway.uid, stats, (now - 100.hours + hour.hours).utc.iso8601(6))
         end
 
-        it "does not come back after closing while the counter stands still" do
-          pulse(600, 12)
-          degraded.sole.resolve!
+        it "канал, що губить флаш щогодини, дістає тривогу, щойно набігло десять, — і лише одну" do
+          (0..30).each { |hour| pulse(hour, hour) }
 
-          expect { pulse(660, 12) }.not_to change(EwsAlert, :count)
+          expect(degraded.sole.message_params).to include("uid" => gateway.uid, "fail_count" => 10)
         end
 
-        it "raises on growth between two pulses and says how much was added" do
-          pulse(600, 40)
-          degraded.sole.resolve!
+        it "давні провали того самого boot тривоги не дають" do
+          pulse(0, 200)
 
-          expect { pulse(660, 52) }.to change { degraded.unresolved.count }.by(1)
-          expect(degraded.unresolved.sole.message_params["fail_count"]).to eq(12)
+          expect { pulse(1, 200) }.not_to change(EwsAlert, :count)
         end
 
-        it "counts from zero after a reboot" do
-          pulse(600, 5)
+        # Десять провалів поспіль прошивка набирає за півтори години мовчанки — про неї вже сказав сторож Королеви.
+        it "довгого обриву вдруге не повторює — ні щойно по ньому, ні решту доби" do
+          pulse(0, 0)
+          silence = create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                                       message_key: "queen_silent", message_params: { uid: gateway.uid })
+          silence.update!(status: :resolved, resolved_at: now - 100.hours + 3.hours)
 
-          expect { pulse(20, 11) }.to change(degraded, :count).by(1)
+          pulse(3, 11)
+          pulse(20, 11)
+
+          expect(degraded).to be_empty
         end
 
-        # Машинне закриття: спростовує той самий лічильник, і наступний інцидент не впирається в старий рядок.
-        it "closes its own alert once a pulse adds no failures, leaving resolved_by NULL" do
-          pulse(600, 12)
+        it "обрив сусідки про цю Королеву не каже нічого" do
+          create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                             message_key: "queen_silent", message_params: { uid: "SNET-Q-0000BEEF" })
+          pulse(0, 0)
 
-          pulse(660, 12)
-
-          expect(degraded.sole).to have_attributes(status: "resolved", resolved_by: nil)
-          expect(degraded.sole.resolution_log.last["key"]).to eq("gateway_uplink_recovered")
+          expect { pulse(5, 12) }.to change(degraded, :count).by(1)
         end
 
-        it "does not close the alert of another Queen of the same cluster" do
-          other = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :comms_fault, severity: :critical,
-                                     message_key: "gateway_uplink_degraded", message_params: { uid: "SNET-Q-0000BEEF" })
+        # Закрити тривогу — не полагодити канал, але й не привід слати лист щогодини.
+        it "закрита людиною вертається за добу, а не наступним пульсом" do
+          (0..10).each { |hour| pulse(hour, hour) }
+          degraded.sole.resolve!(user: forester)
+          degraded.sole.update!(resolved_at: now - 100.hours + 10.5.hours)
 
-          pulse(600, 0)
+          (11..34).each { |hour| pulse(hour, hour) }
+          expect(degraded.unresolved).to be_empty
 
-          expect(other.reload.status).to eq("active")
+          pulse(35, 35)
+          expect(degraded.unresolved.count).to eq(1)
         end
 
-        # Ретрай того самого пульсу (Redis упав після коміту) не сміє прочитати себе «попереднім» і закрити
-        # тривогу, яку щойно підняв: приріст рахується за моментом ПРИЙОМУ.
-        it "keeps the alert when Sidekiq retries the very same pulse" do
-          received = 5.minutes.ago
-          pulse(600, 0, at: received - 1.hour)
-          pulse(660, 12, at: received)
+        it "після ребуту рахує від нуля" do
+          pulse(0, 200)
 
-          pulse(660, 12, at: received)
+          expect { pulse(1, 11, uptime: 50.minutes) }.to change(degraded, :count).by(1)
+          expect(degraded.sole.message_params["fail_count"]).to eq(11)
+        end
+
+        describe "машинне закриття" do
+          before do
+            pulse(0, 0)
+            pulse(5, 12)
+          end
+
+          def quiet_pulses(hours) = hours.each { |hour| pulse(hour, 12) }
+
+          it "настає за добу без провалів, лишаючи resolved_by NULL" do
+            quiet_pulses(6..27)
+            expect(degraded.sole.status).to eq("active")
+
+            quiet_pulses(28..28)
+
+            expect(degraded.sole).to have_attributes(status: "resolved", resolved_by: nil)
+            expect(degraded.sole.resolution_log.last).to include("key" => "gateway_uplink_recovered")
+            expect(degraded.sole.resolution_log.last["params"]).to include("fail_count" => 0)
+          end
+
+          # Нова хвиля після машинного закриття — нова подія: паузи вона не має.
+          it "не затуляє наступної хвилі" do
+            quiet_pulses(6..30)
+
+            expect { pulse(31, 24) }.to change { degraded.unresolved.count }.from(0).to(1)
+          end
+
+          it "тривогу іншої Королеви того самого кластера не чіпає" do
+            other = create(:ews_alert, cluster: cluster, tree: nil, alert_type: :comms_fault, severity: :critical,
+                                       message_key: "gateway_uplink_degraded", message_params: { uid: "SNET-Q-0000BEEF" })
+            quiet_pulses(6..30)
+
+            expect(other.reload.status).to eq("active")
+          end
+
+          # 🔴 Беклог: здоровий старіший пульс, оброблений після новішого, закривав тривогу, яку новіший підняв.
+          it "не йде за пульсом, старішим за вже записаний" do
+            quiet_pulses(6..29)
+            degraded.sole.update!(status: :active, resolved_at: nil)
+            pulse(31, 24)
+
+            pulse(30, 12)
+
+            expect(degraded.sole.status).to eq("active")
+          end
+        end
+
+        # Ретрай того самого пульсу (Redis упав після коміту) не сміє прочитати попереднім себе самого.
+        it "ретрай того самого пульсу тривоги не закриває й не множить" do
+          pulse(0, 0)
+          2.times { pulse(5, 12) }
 
           expect(degraded.sole.status).to eq("active")
         end
 
-        # Беклог: пульси обробляються не за порядком. Старіший аптайм ребутом не є — він просто старіший.
-        it "does not read an older pulse processed late as a reboot" do
-          received = 5.minutes.ago
-          pulse(540, 12, at: received - 2.hours)
-          degraded.sole.resolve!
+        # Провали видно цілу добу, тож без умови «ще не сказано» стояча тривога ховала б кволу антену — причину.
+        it "стояча тривога про канал слабкого сигналу не ковтає" do
+          pulse(0, 0)
 
-          pulse(660, 12, at: received)
-          pulse(600, 12, at: received - 1.hour)
-
-          expect(degraded.unresolved).to be_empty
-        end
-
-        # Подія ⊥ стан: приріст видно лише на цьому пульсі, а квола антена повториться й наступним.
-        it "comes first when a weak signal shares the pulse, and the weak signal follows on the next one" do
-          pulse(600, 0)
-
-          pulse(660, 12, cellular_signal_csq: 2)
+          pulse(5, 12, cellular_signal_csq: 2)
           expect(EwsAlert.unresolved.pluck(:message_key)).to eq(%w[gateway_uplink_degraded])
 
-          pulse(720, 12, cellular_signal_csq: 2)
-          expect(EwsAlert.unresolved.pluck(:message_key)).to eq(%w[gateway_weak_signal])
+          pulse(6, 12, cellular_signal_csq: 2)
+          expect(EwsAlert.unresolved.pluck(:message_key)).to contain_exactly("gateway_uplink_degraded", "gateway_weak_signal")
         end
       end
 
@@ -213,7 +259,7 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
       # `alert_type`, а не `message_key`, тож деградований uplink, чийого винуватця встановити
       # неможливо, мусить їхати власним типом, а не кошиком `system_fault`.
       it "деградований uplink дістає ВЛАСНИЙ тип [SLASH-1]" do
-        stats = valid_stats.merge("coap_fail_count" => 99)
+        stats = valid_stats.merge("uptime_min" => 600, "coap_fail_count" => 99)
 
         expect {
           described_class.new.perform(gateway.uid, stats)
@@ -243,7 +289,7 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
                            message_key: "gateway_overheat", message_params: { uid: gateway.uid, temperature_c: 71 })
 
         expect {
-          described_class.new.perform(gateway.uid, valid_stats.merge("coap_fail_count" => 99))
+          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 600, "coap_fail_count" => 99))
         }.to change(EwsAlert, :count).by(1)
 
         expect(EwsAlert.last.alert_type).to eq("comms_fault")
@@ -271,9 +317,9 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
 
       # Обидві причини мають один тип `comms_fault`, тож глушник по типу ховав провали флашу за кволою антеною.
       it "стоячий слабкий сигнал не ковтає провалів флашу тієї самої Королеви" do
-        described_class.new.perform(gateway.uid, valid_stats.merge("cellular_signal_csq" => 2))
+        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 540, "cellular_signal_csq" => 2))
 
-        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 5370, "cellular_signal_csq" => 2,
+        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 600, "cellular_signal_csq" => 2,
                                                                    "coap_fail_count" => 12))
 
         expect(EwsAlert.unresolved.pluck(:message_key)).to contain_exactly("gateway_weak_signal", "gateway_uplink_degraded")
@@ -338,17 +384,17 @@ RSpec.describe GatewayTelemetryWorker, type: :worker do
 
       # Причина ребуту стоїть увесь boot, тож без переходу закрита тривога верталась би кожним пульсом.
       it "закрита тривога про ребут не вертається наступним пульсом того самого boot" do
-        described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 20, "flags" => 0x80))
+        pulse = lambda do |uptime_min, received_at|
+          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => uptime_min, "flags" => 0x80),
+                                      received_at.utc.iso8601(6))
+        end
+        pulse.call(20, 2.hours.ago)
         EwsAlert.last.resolve!
 
-        expect {
-          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 80, "flags" => 0x80))
-        }.not_to change(EwsAlert, :count)
+        expect { pulse.call(80, 1.hour.ago) }.not_to change(EwsAlert, :count)
 
         # Наступний укус пса — новий boot, тобто нова подія.
-        expect {
-          described_class.new.perform(gateway.uid, valid_stats.merge("uptime_min" => 15, "flags" => 0x80))
-        }.to change(EwsAlert, :count).by(1)
+        expect { pulse.call(15, 1.minute.ago) }.to change(EwsAlert, :count).by(1)
       end
 
       # 🔴 ПОРЯДОК гілок є присудом, і цей приклад — його єдиний сторож: провали

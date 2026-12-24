@@ -37,7 +37,7 @@ lv:
       gateway_hardware_fault: "🛠️ Queen %{uid} aparatūras kļūme. Nepieciešama apskate."
       gateway_overheat: "🔥 PĀRKARŠANA: Queen %{uid} (%{temperature_c}°C). SIM7070G degradācijas risks."
       gateway_reset_fault: "⚙️ VĀRTEJAS PROGRAMMAPARATŪRAS KĻŪME: Queen %{uid} pārstartējās %{cause} dēļ — mūsu pašu kods pakārās vai avarēja. Nepieciešams re-flash/OTA; tā NAV operatora vaina."
-      gateway_uplink_degraded: "📵 AUGŠUPSAITE: Queen %{uid} — %{fail_count} neizdevušās flush sarunas kopš iepriekšējā pulsa. LTE/Starlink degradē, telemetrija turas uz atkārtotiem mēģinājumiem."
+      gateway_uplink_degraded: "📵 AUGŠUPSAITE: Queen %{uid} — pēdējās diennakts laikā %{fail_count} neizdevušās flush sarunas. LTE/Starlink degradē, telemetrija turas uz atkārtotiem mēģinājumiem."
       gateway_weak_signal: "📡 SAKARI: Vājš signāls uz %{uid} (CSQ: %{csq}). Partiju zuduma risks."
       hardware_decay: 'Aparatūras nolietojums: mezglam %{did} nepieciešama nomaiņa.'
       hydrological_stress: "💧 SAUSUMS: Hidroloģiskais stress."
@@ -57,7 +57,7 @@ lv:
       tree_silent: "🌳 Mezgls %{did} klusē ~%{silent_for_h} h (pēdējā pārraide %{last_seen_at}, slieksnis %{threshold_h} h). Klusa veselība un nāve/zādzība nav atšķiramas līdz heartbeat — jāizbrauc klausīties."
     resolutions:
       gateway_returned: Vārteja %{uid} atkal ēterā (%{seen_at}).
-      gateway_uplink_recovered: Vārtejas %{uid} augšupsaite vairs nezaudē flush sarunas (pulss %{seen_at}).
+      gateway_uplink_recovered: 'Vārtejas %{uid} augšupsaite ir atjaunojusies: pēdējās diennakts laikā neizdevušos flush sarunu — %{fail_count} (pulss %{seen_at}).'
       maintenance_restored: 'Atjaunots ar apkopi (ieraksts #%{record_id}).'
       non_fire_peril: FIRMS ugunsgrēku satelīts neapstiprina ne-uguns apdraudējumu — Field Audit (C kat.); īsta sausuma orākula vēl nav.
       obscured_critical_fire: Kritisks ugunsgrēka brīdinājums aizsegts (mākonis/vainags) — tūlītējs Field Audit 48h orbitālās atkārtošanas vietā (dzīvības drošība).

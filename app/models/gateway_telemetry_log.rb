@@ -20,9 +20,10 @@ class GatewayTelemetryLog < ApplicationRecord
   # Плакування графіту — ризик ЗАРЯДУ при T < 0 °C (§4а.1), не розряду.
   # Hardware: DS18B20+ поз. 23 + відсічка заряду поз. 24 (гілку не обрано) — HW.16.
   LOW_TEMPERATURE_THRESHOLD = -20   # °C: нижче — ризик відмови LiFePO4 / brownout
-  # [ARCH.54] Стільки провалених flush-розмов МІЖ ДВОМА ПУЛЬСАМИ = LTE/Starlink деградує системно.
-  # ⛔ Не сума за аптайм: лічильник прошивки лише росте, тож один десятихвилинний простій тримав би його за
-  # порогом до ребута, і кожне закриття тривоги вертало б її — з листом — за годину (`failed_flushes_since`).
+  # [ARCH.54] Стільки провалених flush-розмов ЗА ДОБУ = LTE/Starlink деградує системно (`failed_flushes_last_day`).
+  # ⛔ Не сума за аптайм: лічильник прошивки лише росте, тож один простій тримав би його за порогом до ребута. ⛔ І не
+  # приріст між двома пульсами: по провалу прошивка подвоює паузу до 16 хв, тож десять поспіль — це півтори години
+  # тиші, про яку вже сказав сторож Королеви, а втрата кожного другого флашу такого приросту не дає ніколи.
   COAP_FAIL_ALERT_THRESHOLD = 10
   # Стеля лічильника (`g_coap_fail_count`, u8): далі він стоїть, тож «не росте» на ньому не свідчить нічого.
   COAP_FAIL_COUNTER_MAX = 255
@@ -139,7 +140,7 @@ class GatewayTelemetryLog < ApplicationRecord
   # Nil-safe: пульс v2 не несе напруги/температури (nil = «не виміряно»,
   # НЕ «нуль») — кожен критерій перевіряє власне поле незалежно.
   # ⛔ Лише те, що каже ОДИН рядок. Лічильник провалів і причина ребуту стоять увесь boot, тож
-  # рядок не знає, чи це сталося щойно, — їх судять проти попереднього пульсу (методи нижче).
+  # рядок не знає, чи це сталося щойно, — їх судять проти попередніх пульсів (методи нижче).
   def critical_fault?
     (voltage_mv.present? && voltage_mv < LOW_BATTERY_THRESHOLD) ||
       (temperature_c.present? && temperature_c > OVERHEAT_THRESHOLD) ||
@@ -148,27 +149,45 @@ class GatewayTelemetryLog < ApplicationRecord
         cellular_signal_csq < LOW_SIGNAL_THRESHOLD)
   end
 
-  # Новий boot: аптайм чи лічильник менші за попередні — обидва в межах одного boot лише ростуть.
-  # Без попереднього пульсу база теж нуль: рахуємо від старту.
-  def rebooted_since?(previous)
-    previous.nil? || uptime_min.to_i < previous.uptime_min.to_i ||
-      coap_fail_count.to_i < previous.coap_fail_count.to_i
+  # Провалені flush-розмови за останню добу — ті, що видно: boot, молодший за добу, рахує від нуля, старший — від
+  # найстарішого пульсу доби. Без жодного (Королева мовчала довше) приріст невідомо за який час, тож судити нема що.
+  # ⚠️ Стеля: насичений лічильник (`COAP_FAIL_COUNTER_MAX`) стоїть, і провалів за ним уже не видно — ні нових, ні
+  # того, що їх немає (`uplink_recovered?`); знімає її лише ребут.
+  def failed_flushes_last_day
+    return coap_fail_count.to_i if booted_within_a_day?
+
+    oldest_pulse_of_the_day ? coap_fail_count.to_i - oldest_pulse_of_the_day.coap_fail_count.to_i : 0
   end
 
-  # ⚠️ Стеля: провали, розкидані по одному-два на пульс, порога не дають — дані тоді доїжджають із
-  # запізненням, а тишу, довшу за вікно живості, ловить dead-man switch.
-  def failed_flushes_since(previous)
-    coap_fail_count.to_i - (rebooted_since?(previous) ? 0 : previous.coap_fail_count.to_i)
+  # Канал ожив: ціла доба під наглядом, а провалів менше за пів порога. ⛔ Не «жодного»: один зрив на добу тримав би
+  # тривогу відкритою без кінця, і наступна деградація лягла б під неї без листа. ⛔ І не раніше за добу: нуль через
+  # двадцять хвилин після ребута чи години мовчанки не спростовує нічого.
+  def uplink_recovered?
+    return false if coap_fail_count.nil? || coap_fail_count >= COAP_FAIL_COUNTER_MAX || booted_within_a_day?
+
+    watched_since = oldest_pulse_of_the_day&.created_at
+    watched_since.present? && watched_since <= created_at - 1.day + Gateway::LIVENESS_WINDOW_S.seconds &&
+      failed_flushes_last_day < COAP_FAIL_ALERT_THRESHOLD / 2
   end
 
-  # Канал більше не губить флаші: цей пульс доїхав, а лічильник не зрушив.
-  def uplink_recovered_since?(previous)
-    coap_fail_count.present? && coap_fail_count < COAP_FAIL_COUNTER_MAX && failed_flushes_since(previous).zero?
+  # Пульс, оброблений не за порядком, про «зараз» не каже: новіший уже в базі.
+  def newest?
+    self.class.where(queen_uid: queen_uid).where("created_at > ?", created_at).none?
   end
 
   # [FW.59] Пес чи HardFault поклали вузол ПІСЛЯ попереднього пульсу. Сама причина стоїть увесь boot,
-  # тож без переходу закрита людиною тривога верталась би кожним пульсом.
+  # тож без переходу закрита людиною тривога верталась би кожним пульсом. Перехід — старт, пізніший за попередній
+  # пульс; порівняти аптайми замало: крешлуп, що встигає один пульс на boot, щоразу приносить той самий.
   def reset_fault_since?(previous)
-    reset_fault? && (rebooted_since?(previous) || reset_cause != previous.reset_cause)
+    reset_fault? && (previous.nil? || created_at - uptime_min.to_i.minutes > previous.created_at)
+  end
+
+  private
+
+  def booted_within_a_day? = uptime_min.to_i.minutes <= 1.day
+
+  def oldest_pulse_of_the_day
+    @oldest_pulse_of_the_day ||= self.class.where(queen_uid: queen_uid, created_at: (created_at - 1.day)...created_at)
+                                     .order(:created_at).first
   end
 end

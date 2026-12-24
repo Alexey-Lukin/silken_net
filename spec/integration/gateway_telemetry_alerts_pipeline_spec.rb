@@ -54,7 +54,7 @@ RSpec.describe "Gateway telemetry relay and alert notification pipeline" do
     end
 
     it "creates critical alert for degraded uplink (coap_fail ≥ поріг)" do
-      GatewayTelemetryWorker.new.perform(gateway.uid, pulse(coap_fail_count: 12))
+      GatewayTelemetryWorker.new.perform(gateway.uid, pulse(uptime_min: 600, coap_fail_count: 12))
 
       alert = EwsAlert.last
       expect(alert).to be_present

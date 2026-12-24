@@ -104,7 +104,7 @@ class GatewayTelemetryWorker
   private
 
   def check_system_health(gateway, log, previous)
-    close_recovered_uplink(gateway, log, previous)
+    close_recovered_uplink(gateway, log)
 
     # Формуємо вердикт для патрульного
     message_key, message_params = health_message_key(gateway, log, previous)
@@ -134,18 +134,33 @@ class GatewayTelemetryWorker
 
   # Машинне закриття — біля писача: тривогу про канал спростовує той самий лічильник, що її підняв. Без цього
   # закритий інцидент стояв би критичним до рук людини й ковтав би наступний. `resolve!` без `user:` — gap-E.
-  def close_recovered_uplink(gateway, log, previous)
-    return unless log.uplink_recovered_since?(previous)
+  def close_recovered_uplink(gateway, log)
+    return unless log.uplink_recovered? && log.newest?
 
     standing_alerts(gateway, "gateway_uplink_degraded").find_each do |alert|
       alert.resolve!(key: "gateway_uplink_recovered",
-                     params: { uid: gateway.uid, seen_at: log.created_at.utc.iso8601 })
+                     params: { uid: gateway.uid, fail_count: log.failed_flushes_last_day,
+                               seen_at: log.created_at.utc.iso8601 })
     end
   end
 
+  # Про провали цієї доби вже сказано: «Королеви не чути» (довгий обрив і Є цими провалами) або сама тривога про
+  # канал — відкрита чи закрита людиною. Без другої половини закриття вертало б її наступним пульсом, з листом
+  # щогодини. Закрите машиною не рахується: ті провали з доби вже вийшли, ці — нові.
+  def failures_already_told?(gateway, log)
+    since  = log.created_at - 1.day
+    silent = EwsAlert.comms_silence_of(gateway)
+    uplink = alerts_about(gateway, "gateway_uplink_degraded")
+
+    silent.unresolved.or(silent.where(resolved_at: since..)).exists? ||
+      uplink.unresolved.or(uplink.where(resolved_at: since..).where.not(resolved_by: nil)).exists?
+  end
+
   # Відкриті тривоги саме цієї Королеви з саме цієї причини.
-  def standing_alerts(gateway, message_key)
-    EwsAlert.unresolved.where(cluster_id: gateway.cluster_id, message_key: message_key)
+  def standing_alerts(gateway, message_key) = alerts_about(gateway, message_key).unresolved
+
+  def alerts_about(gateway, message_key)
+    EwsAlert.where(cluster_id: gateway.cluster_id, message_key: message_key)
             .where("message_params ->> 'uid' = ?", gateway.uid)
   end
 
@@ -156,13 +171,14 @@ class GatewayTelemetryWorker
   # збіглась, глушить решту), тож ПОРЯДОК тут є присудом, а не смаком.
   # [FW.59] стоїть ПЕРШИМ: збій прошивки правдоподібно ПОРОДЖУЄ провали флешу, тож
   # ставити симптом над причиною = та сама інверсія, за яку ми вже платили.
-  # 🔴 Далі — ПОДІЇ перед СТАНАМИ: ребут і провали флашу видно лише на пульсі одразу після
-  # них, а квола антена чи перегрів повторяться й наступним. Навпаки — подія, що збіглась зі
-  # стоячим станом, зникала б назавжди. `nil` — пульс здоровий.
+  # 🔴 Далі — провали каналу, про які ще не сказано, а тоді СТАНИ. Умова «не сказано» несуча: провали видно цілу
+  # добу, і без неї стояча тривога про канал ховала б кволу антену — ймовірну причину тих самих провалів.
+  # `nil` — пульс здоровий.
   def health_message_key(gateway, log, previous = nil)
     if log.reset_fault_since?(previous)
       [ "gateway_reset_fault", { uid: gateway.uid, cause: log.reset_cause } ]
-    elsif (failed = log.failed_flushes_since(previous)) >= GatewayTelemetryLog::COAP_FAIL_ALERT_THRESHOLD
+    elsif (failed = log.failed_flushes_last_day) >= GatewayTelemetryLog::COAP_FAIL_ALERT_THRESHOLD &&
+          !failures_already_told?(gateway, log)
       [ "gateway_uplink_degraded", { uid: gateway.uid, fail_count: failed } ]
     elsif log.cellular_signal_csq.present? &&
        log.cellular_signal_csq < GatewayTelemetryLog::LOW_SIGNAL_THRESHOLD

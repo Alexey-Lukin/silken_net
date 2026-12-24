@@ -34,8 +34,8 @@ module Hil
   #   :healthy         — nominal CSQ / clean counters
   #   :weak_signal     — CSQ < LOW_SIGNAL_THRESHOLD (5) → EwsAlert
   #   :no_signal       — CSQ not read (0xFF wire → nil; no alert by spec)
-  #   :uplink_degraded — coap_fail_count grew by ≥ COAP_FAIL_ALERT_THRESHOLD since the previous
-  #                      pulse → EwsAlert; a second identical pulse closes it (no growth)
+  #   :uplink_degraded — ≥ COAP_FAIL_ALERT_THRESHOLD failures on a boot younger than a day → EwsAlert;
+  #                      it stays open: the machine closes it only after a whole quiet day of pulses
   #   :cifo_filling    — increasing cifo_fill, otherwise healthy
   #
   # Deliberately an INDEPENDENT (fourth) implementation of the envelope:
