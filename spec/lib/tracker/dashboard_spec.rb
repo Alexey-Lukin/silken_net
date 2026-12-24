@@ -482,6 +482,8 @@ RSpec.describe Tracker::Dashboard do
       "[`ARCH.9`](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
       "[ARCH.9](00_07_Action_Plan_Tracker)" => %w[ARCH.9],
       "[`00_07` BIZ.2/BIZ.20](00_07_Action_Plan_Tracker)" => %w[BIZ.2 BIZ.20],
+      "[`INF.3/4/999`](00_07_Action_Plan_Tracker)" => %w[INF.3 INF.4 INF.999],
+      "[`00_07` INF.13/06_04](00_07_Action_Plan_Tracker)" => %w[INF.13],
       "[`SE050-MIGRATION`](00_07_Action_Plan_Tracker)" => %w[SE050-MIGRATION],
       "[`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker)" => [],
       "[`00_07 §00a`](00_07_Action_Plan_Tracker)" => [],
@@ -574,6 +576,10 @@ RSpec.describe Tracker::Dashboard do
         .to contain_exactly("S4.3", "INF.3", "INF.4", "INF.6")
       expect(described_class.expand_prose_ids("HW.14/15/18, S2.2/S2.3"))
         .to contain_exactly("HW.14", "HW.15", "HW.18", "S2.2", "S2.3")
+    end
+
+    it "не бере номера доку за члена родини" do
+      expect(described_class.expand_prose_ids("INF.13/06_04, DOC-T.60/61")).to eq(%w[INF.13 DOC-T.60 DOC-T.61])
     end
 
     it "flags a wrong/missing prose ID after a 00_07 link, passes real ones" do

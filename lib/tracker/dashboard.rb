@@ -155,7 +155,14 @@ module Tracker
     # ID вимагає `.` чи `-`, тож directory-мітка «Action Plan Tracker» рефом не є. `all_item_ids`
     # бере пункти ВСІХ секцій: рефи ведуть і в 🗄️ Архів.
     ANY_ITEM_HEAD = /^####\s+(?:[✅\p{So}\p{Sk}\u{FE0F}]+\s+)*([A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+)/
-    ITEM_ID       = /[A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+/
+    # Скорочена родина `INF.3/4/6` — це три ID. `/06` з `INF.13/06_04` — номер доку, а не її член.
+    FAMILY_TAIL   = %r{(?:/\d+(?![\d_]))*}
+    ITEM_ID       = /[A-Z][A-Za-z0-9]*[.\-][0-9A-Za-z.\-]+#{FAMILY_TAIL}/
+
+    def self.expand_family(token)
+      head, *tails = token.split("/")
+      [ head, *tails.map { |digits| head.sub(/\d+[A-Za-z]*\z/, digits) } ]
+    end
 
     def self.all_item_ids(markdown)
       markdown.each_line.filter_map { |l| (l.match(ANY_ITEM_HEAD) || l.match(TABLE_ID_RE))&.captures&.first }
@@ -194,7 +201,9 @@ module Tracker
 
       Dir.glob(File.join(docs_dir, "**", "*.md")).sort.each do |f|
         DocsLinter.labelled_links(File.read(f), DocsLinter::LINK_HREF_RE).each do |label, link|
-          label.scan(ITEM_ID) { |id| yield File.basename(f, ".md"), id } if link[1] == "00_07"
+          next unless link[1] == "00_07"
+
+          label.scan(ITEM_ID).flat_map { |token| expand_family(token) }.each { |id| yield File.basename(f, ".md"), id }
         end
       end
     end
@@ -224,15 +233,9 @@ module Tracker
     # digit → skipped naturally), expands `/`-digit families (`INF.3/4/6`), flags any not a
     # real item. Token-shape filtered so prose words / `§X` aren't FPs. Pure (caller passes dir).
     PROSE_LIST_AFTER_LINK = /\]\(00_07_Action_Plan_Tracker[^)]*\)\s*\(([^)]+)\)/
-    PROSE_ID_TOKEN        = %r{[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]\d+[A-Za-z]*(?:/\d+)*}
+    PROSE_ID_TOKEN        = /[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]\d+[A-Za-z]*#{FAMILY_TAIL}/
 
-    def self.expand_prose_ids(list)
-      list.scan(PROSE_ID_TOKEN).flat_map do |tok|
-        segs   = tok.split("/")
-        prefix = segs.first[/\A[A-Z][A-Z0-9]*(?:-[A-Z]+)?[.\-]/]
-        segs.map { |s| s.match?(/\A\d/) ? "#{prefix}#{s}" : s }
-      end
-    end
+    def self.expand_prose_ids(list) = list.scan(PROSE_ID_TOKEN).flat_map { |token| expand_family(token) }
 
     def self.inbound_prose_ref_violations(docs_dir = DOCS_DIR)
       tracker = File.join(docs_dir, "00_07_Action_Plan_Tracker.md")
