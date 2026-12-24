@@ -117,6 +117,17 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(Turbo::StreamsChannel).not_to have_received(:broadcast_prepend_to).with("telemetry_stream", anything)
     end
 
+    # [ARCH.59] Рядок друкує абсолютний час, а батч, дотиснутий після відмови бази, приїхав тоді, коли його прийняли.
+    it "dates the live-feed row by the reception, not by the processing" do
+      received = 5.hours.ago.utc.change(usec: 0)
+      allow(Telemetry::BatchSummary).to receive(:new).and_call_original
+
+      described_class.new.perform(Base64.strict_encode64(encrypt_payload("LATE_BATCH", key_record.binary_key)), "10.0.0.1",
+                                  gateway.uid, received.iso8601)
+
+      expect(Telemetry::BatchSummary).to have_received(:new).with(hash_including(timestamp: received))
+    end
+
     # 🔴 [UI.4] Найдорожча вісь цього воркера, і доти вона не мала піна взагалі.
     #
     # ⚠️ **ПІДСТАВА ЗМІНИЛАСЬ 2026-09-06 [UI.16], а приклади лишились — і це присуд,

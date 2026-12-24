@@ -112,6 +112,20 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         .to change { gateway.reload.last_attested_at }.from(nil)
     end
 
+    # [ARCH.59] Поруч стоїть `last_seen_at` моментом прийому, і порада правила на підпис звіряє саме цю мітку: штамп
+    # часом обробки показував би після відмови бази свіжий підпис Королеви, якої давно не чути.
+    it "штампує last_attested_at моментом прийому, а запізнілий батч свіжішої мітки назад не рухає" do
+      received = 5.hours.ago.utc.change(usec: 0)
+      described_class.new.perform(encoded, "10.0.0.1", gateway.uid, received.iso8601)
+      expect(gateway.reload.last_attested_at).to eq(received)
+
+      fresher = 1.hour.ago.change(usec: 0)
+      gateway.update_column(:last_attested_at, fresher)
+      late = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, seq: 8)
+      described_class.new.perform(Base64.strict_encode64(late), "10.0.0.1", gateway.uid, received.iso8601)
+      expect(gateway.reload.last_attested_at).to eq(fresher)
+    end
+
     it "[ARCH.54] енкʼює пульс з ПІДПИСАНОГО health-блоку (byte-parity з wire)" do
       allow(GatewayTelemetryWorker).to receive(:perform_async)
 
@@ -522,10 +536,10 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       it "збій запису одразу після claim не лишає батч без пульсу" do
         allow(GatewayTelemetryWorker).to receive(:perform_async)
         failures = [ true ]
-        allow_any_instance_of(Gateway).to receive(:update_column).and_wrap_original do |write, *args|
-          raise ActiveRecord::ConnectionFailed, "server closed the connection" if failures.shift
+        allow(Gateway).to receive(:where).and_wrap_original do |where, *args, **conditions|
+          raise ActiveRecord::ConnectionFailed, "server closed the connection" if conditions.key?(:id) && failures.shift
 
-          write.call(*args)
+          where.call(*args, **conditions)
         end
 
         expect { perform_with_jid(worker_jid) }.to raise_error(ActiveRecord::ConnectionFailed)

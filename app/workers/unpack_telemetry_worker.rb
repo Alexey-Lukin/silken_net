@@ -349,7 +349,9 @@ class UnpackTelemetryWorker
     # Пульс — один на батч: на повторі тим самим jid він уже в черзі. Першим після claim, бо збій запису нижче
     # лишив би батч без нього — повтор прийде вже як `:resumed`.
     enqueue_envelope_health(gateway, payload) unless claim == :resumed
-    gateway.update_column(:last_attested_at, Time.current)
+    # Момент прийому й лише вперед, як у `Gateway#mark_seen!`: батч, дотиснутий після відмови бази, не показує черговому
+    # свіжого підпису Королеви, якої давно не чути.
+    Gateway.where(id: gateway.id).update_all([ "last_attested_at = GREATEST(last_attested_at, ?)", @received_at || Time.current ])
     Rails.logger.info "🛡️ [L1 QATT] #{gateway.uid}: батч атестовано (ts=#{unix_ts}, seq=#{flush_seq})."
     :attested
   rescue Ed25519Crypto::SigningService::SigningError => e
@@ -531,7 +533,7 @@ class UnpackTelemetryWorker
       html: Telemetry::BatchSummary.new(
         gateway: gateway,
         summary: summary,
-        timestamp: Time.current
+        timestamp: @received_at || Time.current
       ).call
     )
 
