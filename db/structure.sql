@@ -2235,7 +2235,7 @@ CREATE INDEX idx_ai_insights_target_date ON public.ai_insights USING btree (targ
 -- Name: idx_ai_insights_unique_report; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX idx_ai_insights_unique_report ON public.ai_insights USING btree (analyzable_type, analyzable_id, target_date, insight_type, model_source);
+CREATE UNIQUE INDEX idx_ai_insights_unique_report ON public.ai_insights USING btree (analyzable_type, analyzable_id, target_date, insight_type, model_source) NULLS NOT DISTINCT;
 
 
 --
@@ -3454,6 +3454,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261224160000'),
 ('20261224152100'),
 ('20261224152000'),
 ('20261224151000'),

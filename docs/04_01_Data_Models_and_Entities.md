@@ -1467,7 +1467,7 @@ bin/rails governance:bootstrap        # oracle_executioner (системний �
 
 | Таблиця | Індекс | Тип | Призначення |
 |---------|--------|-----|-------------|
-| `ai_insights` | `idx_ai_insights_unique_report` | UNIQUE BTREE | analyzable + date + type + model_source |
+| `ai_insights` | `idx_ai_insights_unique_report` | UNIQUE BTREE, `NULLS NOT DISTINCT` | analyzable + date + type + model_source — порожнє джерело теж рахується: генератор пише саме його [ARCH.59] |
 | `ai_insights` | `idx_ai_insights_polymorphic_type_date` | BTREE | Пошук по типу та даті |
 | `ai_insights` | `idx_ai_insights_reasoning_gin` | GIN (JSONB) | Containment-запити (`@>`) в JSONB полі reasoning |
 | `ai_insights` | `idx_ai_insights_reasoning_fts` | GIN (tsvector) | Повнотекстовий пошук по `reasoning->>'description'` — використовується scope `search_reasoning` |

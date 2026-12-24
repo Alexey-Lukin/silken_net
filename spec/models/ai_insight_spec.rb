@@ -33,6 +33,24 @@ RSpec.describe AiInsight, type: :model do
     end
   end
 
+  # [ARCH.59] Валідація моделі бачить лише вже записаний рядок; у гонці двох проходів судить база, а генератор пише
+  # порожній `model_source` — звичайний unique-індекс такі рядки не зводив.
+  describe "one report per object, day and source, judged by the database" do
+    def write_past_the_model(tree, source)
+      described_class.insert({ analyzable_type: "Tree", analyzable_id: tree.id, insight_type: :daily_health_summary,
+                               target_date: Date.yesterday, model_source: source }, returning: false)
+      described_class.where(analyzable: tree).count
+    end
+
+    it "refuses a second row without a source, and keeps different sources side by side" do
+      tree = create(:tree)
+
+      expect(write_past_the_model(tree, nil)).to eq(1)
+      expect(write_past_the_model(tree, nil)).to eq(1)
+      expect(write_past_the_model(tree, "second_oracle")).to eq(2)
+    end
+  end
+
   describe ".fraudulent" do
     it "returns only insights with fraud_detected true" do
       tree = create(:tree)

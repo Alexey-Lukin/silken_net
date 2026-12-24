@@ -6,7 +6,7 @@ class DailyAggregationWorker
 
   # Пріоритет "low". Дедуплікації на рівні черги немає (⚖️ 2026-12-17, ARCH.59 — Sidekiq
   # Pro/Ent не купуємо): ПОСЛІДОВНИЙ повторний прохід переписує ту саму добу — вона їде аргументом
-  # джоби. Паралельного твердо не стримує ніщо — стеля `InsightGeneratorService#process_cluster_batch`.
+  # джоби. Паралельного спиняє унікальний індекс — `InsightGeneratorService#process_cluster_batch`.
   sidekiq_options queue: "low", retry: 3
 
   # Скільки діб перед звітною тік перевіряє на пропуск. sidekiq-scheduler пропущеного тіку не повторює:
