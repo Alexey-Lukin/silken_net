@@ -3237,28 +3237,9 @@
 		)
 		(uuid "7e47c14d-ac8e-54d7-b3e7-10f728bf831c")
 	)
-	(wire
-		(pts
-			(xy 180.34 149.86)
-			(xy 167.64 149.86)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "641ef05c-589e-5f59-88a9-edff6881d444")
-	)
-	(global_label "PC13_OPEN"
-		(shape passive)
-		(at 167.64 149.86 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right)
-		)
-		(uuid "23405656-bdf4-5823-891c-fea4ea7bceeb")
+	(no_connect
+		(at 180.34 149.86)
+		(uuid "f6fce913-8ac1-5478-8eec-d4a5c68299e4")
 	)
 	(wire
 		(pts
@@ -6884,7 +6865,7 @@
 		)
 		(uuid "fd55d11e-8334-5b38-a229-a859dbdfac27")
 	)
-	(text "*_OPEN — GPIO без дому в каноні, «відкрито» до пін-мапи .ioc (FW.46); пін-конфліктів аркуш не судить. PA0 — резерв без зʼєднання (⚖️ 2026-11-01)."
+	(text "*_OPEN — GPIO без дому в каноні, «відкрито» до пін-мапи .ioc (FW.46); пін-конфліктів аркуш не судить. PA0 — резерв без зʼєднання (⚖️ 2026-11-01), PC13 — теж: збиває LSE."
 		(exclude_from_sim yes)
 		(at 25.4 243.84 0)
 		(effects
