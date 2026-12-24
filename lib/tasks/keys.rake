@@ -17,7 +17,7 @@ namespace :keys do
     next unless ENV["APPLY"] == "1"
 
     Security::KeyEpochProbe.repair!(finding)
-    puts "Рядок #{finding.device_uid} відремонтовано (grace закрито, аудит записано)."
+    puts "Рядок #{finding.device_uid} відремонтовано (grace закрито, підлога анти-повтору — FC #{finding.frame_counter}, аудит записано)."
   end
 
   desc "[FW.17 DR] Підняти DLFC адресних команд на MARGIN (1…65535, типово 1024) — усі дерева або DID=SNET-XXXXXXXX. MARGIN > числа команд, виданих після точки бекапу"

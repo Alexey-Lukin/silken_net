@@ -91,5 +91,14 @@ class CcmReplayWindow < ApplicationRecord
       end
       [ raised, missing.size ]
     end
+
+    # DR, ремонт епохи (`Security::KeyEpochProbe.repair!`): фенс вище йде, доки рядок ключа ще на старій
+    # епосі, тож вікна доведеній не робить. Підлога — FC кадру, що її довів: старіші вузол уже передав, а
+    # котрі з них ми прийняли до аварії, база не памʼятає. Вищої наявної підлоги не знижує.
+    def fence_epoch!(device_uid:, key_epoch:, frame_counter:)
+      upsert({ device_uid:, key_epoch:, top_fc: frame_counter, floor_fc: frame_counter, seen: "0" * WINDOW },
+             unique_by: %i[device_uid key_epoch],
+             on_duplicate: Arel.sql("floor_fc = GREATEST(ccm_replay_windows.floor_fc, EXCLUDED.floor_fc), updated_at = now()"))
+    end
   end
 end

@@ -566,7 +566,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `device_uid` | string | DID дерева; унікальний разом із `key_epoch` |
 | `key_epoch` | integer | епоха ключа, що пройшов MIC (`HardwareKey#epoch` чи `#previous_key_epoch` під grace) |
 | `top_fc` | integer | найвищий прийнятий FC |
-| `floor_fc` | integer (default 0) | на цьому FC і нижче кадр відкидається завжди; піднімає DR-фенс після відкату БД |
+| `floor_fc` | integer (default 0) | на цьому FC і нижче кадр відкидається завжди; піднімають DR-фенс і ремонт епохи після відкату БД |
 | `seen` | bit(4096) | біт k (зліва, з нуля) = кадр `top_fc − k` уже прийнято; ширина = `WINDOW`, міняти разом із міграцією |
 
 **Ключові методи:**
@@ -576,6 +576,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `.admit!(device_uid:, key_epoch:, frame_counter:)` | Один атомарний `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` під рядковим локом: кадр або приймається й позначається, або не змінює нічого. Кличеться в тій самій транзакції, що й рядок `TelemetryLog` (`TelemetryUnpackerService#commit_telemetry`) — відкат рядка відкочує й допуск |
 | `.rejection(...)` | Нелокуюче читання — пре-фільтр до побічних ефектів кадру (DCI, CMD_TIME_SYNC, докази смуги): `nil` · `:duplicate` · `:below_window`. Рішення ухвалює лише `admit!` |
 | `.fence!(frames:)` | DR після відкату БД: `floor_fc = top_fc + frames` і вікно з підлогою `frames` деревам поточної епохи без вікна; rake `keys:fence_ccm_window` |
+| `.fence_epoch!(device_uid:, key_epoch:, frame_counter:)` | DR, ремонт епохи: фенс іде раніше й бачить лише епоху, яка тоді в рядку ключа, тож вікно доведеній епосі ставить `Security::KeyEpochProbe.repair!` тією ж транзакцією — підлога на FC кадру-доказу, наявної вищої не знижує |
 
 ⚠️ **Стелі.** (а) Бэклог кільця ARCH.35, старший за `WINDOW` = 4096 кадрів від живого `top_fc`, відкидається: на каденції CCM-ери за ARCH.8 (1 TX за 1.81 год) це ≈ 300 діб мовчання uplink'а, на відвантаженому циклі 26–32 с — ≈ 34 год. (б) FC пристрою, пересіяний униз (HRNG без якоря), лягає під вікно, і вузол мовкне до re-provision у нову епоху — межа не слабшає (заводський якір SEC.41 робить це рідкісним). (в) Фенс не покриває дерево, провіжнене до SEC.41 й без жодного кадру до точки бекапу.
 

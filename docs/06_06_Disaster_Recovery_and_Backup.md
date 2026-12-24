@@ -249,11 +249,12 @@ bin/rails keys:bump_dlfc MARGIN=1024
 # 1б. [SEC.40] Вікна анти-повтору CCM — теж до першого флашу Королев. FRAMES > числа кадрів, які
 #     дерево могло передати після точки бекапу (вік бекапу ÷ найкоротший інтервал TX + запас):
 bin/rails keys:fence_ccm_window FRAMES=512
-# 2. Глухі дерева — за логом MIC-фейлів; для кожного DID один запис:
+# 2. Глухі дерева — за логом MIC-фейлів; для кожного DID — найсвіжіший запис: його FC стане підлогою вікна:
 #    "…MIC verification failed chunk=<62 hex>"
 bin/rails keys:probe_epoch FRAME=<hex> AHEAD=4 MAX_VERSION=16   # друкує лише epoch і key_version
 # 3. Знайдено — той самий виклик з APPLY=1: рядок переходить на доведений ключ, grace
-#    закривається, дія йде в аудит-ланцюг (hardware_key_recovered):
+#    закривається, вікно анти-повтору цієї епохи дістає підлогу на FC кадру, дія йде в аудит-ланцюг
+#    (hardware_key_recovered). Крок 1б після цього не повторювати — він заглушив би й чесні дерева:
 bin/rails keys:probe_epoch FRAME=<hex> APPLY=1
 ```
 
