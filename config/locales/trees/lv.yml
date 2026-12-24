@@ -15,6 +15,7 @@ lv:
         one: "%{count} notikums"
         other: "%{count} notikumi"
       heading: Digitālā hronika
+      older_not_shown: 'Vecāki ieraksti netiek rādīti: %{count}'
       templates:
         alert:
           fallback_description: Trauksme aktivizēta

@@ -93,14 +93,16 @@ module Api
             render json: {
               data: result[:entries].map { |e| chronicle_entry_hash(e) },
               pagy: { page: result[:pagy].page, limit: result[:pagy].limit,
-                      count: result[:pagy].count, pages: result[:pagy].last }
+                      count: result[:pagy].count, pages: result[:pagy].last },
+              older_not_shown: result[:older_not_shown]
             }
           end
           format.html do
             render Trees::Chronicle.new(
               tree: @tree,
               entries: result[:entries],
-              pagy: result[:pagy]
+              pagy: result[:pagy],
+              older_not_shown: result[:older_not_shown]
             ), layout: false
           end
         end

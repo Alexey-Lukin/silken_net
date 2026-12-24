@@ -310,8 +310,25 @@ RSpec.describe TreeChronicleService do
         create(:ai_insight, :daily_health_summary, analyzable: tree,
                target_date: 1.day.ago, stress_index: 0.1)
 
-        result = described_class.call(tree: tree, page: 999)
-        expect(result[:entries]).to be_empty
+        # Друга сторінка довша за машинне ціле: власна арифметика зсуву кидала на ній RangeError, тобто 500.
+        expect([ 999, "9" * 30 ].map { |page| described_class.call(tree: tree, page: page)[:entries] }).to all(be_empty)
+      end
+    end
+
+    # Стеля джерела — твердження: обрізане, подане як повне, читається «тривог тоді не було».
+    context "when a source holds more than the chronicle reads" do
+      it "says how many older records are not shown" do
+        create_list(:ews_alert, 32, tree: tree, cluster: cluster, status: :resolved)
+
+        result = described_class.call(tree: tree)
+        expect(result[:pagy].count).to eq(30)
+        expect(result[:older_not_shown]).to eq(2)
+      end
+
+      it "claims nothing hidden when the source ends exactly at its ceiling" do
+        create_list(:ews_alert, 30, tree: tree, cluster: cluster, status: :resolved)
+
+        expect(described_class.call(tree: tree)[:older_not_shown]).to eq(0)
       end
     end
 

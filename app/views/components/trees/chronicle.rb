@@ -19,10 +19,13 @@ module Trees
     # @param tree [Tree] дерево для відображення хроніки
     # @param entries [Array<TreeChronicleService::Entry>] записи хроніки (pre-loaded)
     # @param pagy [Pagy] пагінація
-    def initialize(tree:, entries:, pagy:)
+    # @param older_not_shown [Integer] скільки старіших записів лишилось за стелями джерел; без дефолту — забута
+    #   проводка читалась би «показано все» [UI.4]
+    def initialize(tree:, entries:, pagy:, older_not_shown:)
       @tree = tree
       @entries = entries
       @pagy = pagy
+      @older_not_shown = older_not_shown
     end
 
     def view_template
@@ -42,6 +45,9 @@ module Trees
         h3(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-subtle") { t(".heading") }
         span(class: "text-micro text-gaia-text-subtle font-mono") { t(".events", count: @pagy.count) }
       end
+      return unless @older_not_shown.positive?
+
+      p(class: "text-micro text-gaia-text-muted font-mono text-right") { t(".older_not_shown", count: @older_not_shown) }
     end
 
     def render_entries

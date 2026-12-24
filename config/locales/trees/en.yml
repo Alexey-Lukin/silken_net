@@ -15,6 +15,7 @@ en:
         one: "%{count} event"
         other: "%{count} events"
       heading: Digital Chronicle
+      older_not_shown: 'Older records not shown: %{count}'
       templates:
         alert:
           fallback_description: Alert triggered
