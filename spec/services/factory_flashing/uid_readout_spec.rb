@@ -56,6 +56,35 @@ RSpec.describe FactoryFlashing::UidReadout do
     end
   end
 
+  # Читаємо рівно ті байти, що просить preflight, і рівно ті слова, що пише конвеєр: розійдеться запис, адреса чи
+  # довжина — своя Королева стане безіменною, а чужу пустять за оголошенням.
+  describe ".queen_uid" do
+    let(:queen) { create(:gateway, uid: "SNET-Q-0000000A") }
+    let(:page) do
+      written = FactoryFlashing::CommandBuilder.new(session: build(:provisioning_session, gilka: "A"), device: queen,
+                                                    aes_key_hex: "F" * 64, bcast_key_hex: "B" * 32)
+      addr, size = written.commands.first[/-r32 (0x0803F800 \d+)/, 1].split.map { |arg| Integer(arg) }
+      flash_dump(flash_image(written.commands), addr, size)
+    end
+
+    it "віддає ім'я, яке записав конвеєр, — і крізь коди кольору, і поруч із сусідніми читаннями" do
+      expect(page.lines.size).to be > 1 # ім'я не вміщається в один рядок CLI
+      expect(described_class.queen_uid(page)).to eq("SNET-Q-0000000A")
+
+      painted = "0x1FFF7590 : 0039002F 31385115 38323634\n0x0803E000 : 4B45594C\n  Address:      : 0x0803F800\n" \
+                "#{page.gsub(/(?<= )\h{8}/) { |word| "\e[39;49m#{word}" }}\n"
+      expect(described_class.queen_uid(painted)).to eq("SNET-Q-0000000A")
+    end
+
+    it "nil, де імені нашої форми немає: стерта, обірвана, з чужою магією, з довжиною поза ім'ям" do
+      [ "0x0803F800 : FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF\n0x0803F810 : FFFFFFFF",
+        "0x0803F800 : 51554944",
+        page.sub("51554944", "4B45594C"),
+        page.sub("454E530F", "454E530E"),
+        "0x0803E000 : 4B45594C", nil ].each { |stdout| expect(described_class.queen_uid(stdout)).to be_nil, stdout.inspect }
+    end
+  end
+
   describe ".uid_hex" do
     it "склеює слова у канонічний 24-hex паспорт (форма trees.silicon_uid_hex)" do
       expect(described_class.uid_hex([ 0x0039002F, 0x31385115, 0x38323634 ]))

@@ -12,6 +12,13 @@ module FlashImageHelper
       words.each_with_index { |word, i| image[Integer(addr, 16) + (4 * i)] = word }
     end
   end
+
+  # Той самий образ очима `-r32 <addr> <size>`: чотири слова в рядку, стерте — FFFFFFFF.
+  def flash_dump(image, addr, size)
+    (addr...(addr + size)).step(4).each_slice(4).map { |row|
+      "#{format('0x%08X', row.first)} : #{row.map { |a| image.fetch(a, '0xFFFFFFFF').delete_prefix('0x') }.join(' ')}"
+    }.join("\n")
+  end
 end
 
 RSpec.configure do |config|

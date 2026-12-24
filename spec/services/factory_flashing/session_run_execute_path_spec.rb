@@ -13,7 +13,8 @@ require "rails_helper"
 # форму виклику звірено з мануалом ST, решта — bench (00_07 SEC.3).
 #
 # Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail | erase_fail | no_probe;
-# FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста).
+# FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста);
+# FAKE_STM32_NAME_PAGE — рядки стор. 127, коли про неї питають (дефолт — стерта).
 RSpec.describe FactoryFlashing::Session, ".run", type: :service do
   let(:operator)   { create(:user, :super_admin) }
   let(:supervisor) { create(:user, :admin, organization: operator.organization) }
@@ -41,6 +42,9 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       case "$@" in
         *"-r32 0x1FFF7590"*) echo "0x1FFF7590 : 0039002F 31385115 38323634"
                              echo "0x0803E000 : ${FAKE_STM32_KEY_PAGE:-FFFFFFFF}";;
+      esac
+      case "$@" in
+        *"-r32 0x0803F800"*) echo "${FAKE_STM32_NAME_PAGE:-0x0803F800 : FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF}";;
       esac
       case "$FAKE_STM32_MODE" in
         verify_fail)
@@ -72,17 +76,20 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       orig_mode = ENV["FAKE_STM32_MODE"]
       orig_log  = ENV["FAKE_STM32_LOG"]
       orig_page = ENV["FAKE_STM32_KEY_PAGE"]
+      orig_name = ENV["FAKE_STM32_NAME_PAGE"]
       begin
         ENV["PATH"] = "#{dir}#{File::PATH_SEPARATOR}#{orig_path}"
         ENV["FAKE_STM32_LOG"] = File.join(dir, "invocations.log")
         ENV["FAKE_STM32_MODE"] = "ok"
         ENV.delete("FAKE_STM32_KEY_PAGE")
+        ENV.delete("FAKE_STM32_NAME_PAGE")
         example.run
       ensure
         ENV["PATH"] = orig_path
         ENV["FAKE_STM32_MODE"] = orig_mode
         ENV["FAKE_STM32_LOG"] = orig_log
         ENV["FAKE_STM32_KEY_PAGE"] = orig_page
+        ENV["FAKE_STM32_NAME_PAGE"] = orig_name
       end
     end
   end
@@ -461,10 +468,18 @@ end
     end
   end
 
-  # [SEC.3] Королеву за чипом конвеєр не впізнає (паспорта немає), а `-e` стор. 124
-  # незворотний: уже прошиту плату стирає лише оголошення саме цього пристрою.
-  describe "Королева без паспорта — стирання лише чистої плати або за REFLASH_ACK" do
+  # [SEC.3] Кремнієвого паспорта в Королеви немає, а `-e` стор. 124 незворотний. Впізнає її ім'я, яке завод сам і
+  # пише на стор. 127; безіменну вже прошиту плату стирає лише оголошення саме цього пристрою.
+  describe "Королева — чия плата на джизі" do
     let(:gateway) { create(:gateway) }
+
+    # Плата, яку цей самий конвеєр уже прошив під `queen`: ім'я на ній — те, що записав CommandBuilder.
+    def on_the_jig(queen)
+      image = flash_image(FactoryFlashing::CommandBuilder.new(session: make_session, device: queen, aes_key_hex: "F" * 64,
+                                                              bcast_key_hex: "B" * 32).commands)
+      ENV["FAKE_STM32_KEY_PAGE"]  = "4B45594C"
+      ENV["FAKE_STM32_NAME_PAGE"] = flash_dump(image, 0x0803F800, 20)
+    end
 
     def run_live(**opts)
       described_class.run(session: make_session(device_uid: gateway.uid),
@@ -472,7 +487,25 @@ end
                           master_key_source: master_key_source, **opts)
     end
 
-    it "прошита плата без ack → відмова ДО стирання, ключ не матеріалізовано" do
+    it "своя — шиється без жодного оголошення" do
+      on_the_jig(gateway)
+
+      expect(run_live(reflash_ack: nil).session).to be_completed
+    end
+
+    # Оголошення каже «перепрошити саме цей пристрій», а на джизі інший: ключі чужої Королеви воно не відчиняє.
+    it "чужа — відмова ДО стирання і з оголошенням, і без, а названо обох" do
+      on_the_jig(neighbour = create(:gateway))
+
+      [ gateway.uid, nil ].each do |ack|
+        expect { run_live(reflash_ack: ack) }
+          .to raise_error(FactoryFlashing::Session::WrongBoardError, /На джизі Королева #{neighbour.uid}, сесія для #{gateway.uid}/)
+      end
+      expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
+      expect(HardwareKey.where(device_uid: gateway.uid)).to be_empty
+    end
+
+    it "прошита безіменна плата без ack → відмова ДО стирання, ключ не матеріалізовано" do
       ENV["FAKE_STM32_KEY_PAGE"] = "4B45594C"
 
       expect { run_live(reflash_ack: nil) }
@@ -487,7 +520,7 @@ end
       expect { run_live(reflash_ack: nil) }.to raise_error(FactoryFlashing::Session::WrongBoardError, /не прочитано/)
     end
 
-    it "прошита плата з ack саме цього uid → стирає, шиє, а pubkey відповідає прошитій сім'ї" do
+    it "прошита безіменна плата з ack саме цього uid → стирає, шиє, а pubkey відповідає прошитій сім'ї" do
       ENV["FAKE_STM32_KEY_PAGE"] = "4B45594C"
 
       outcome = run_live(reflash_ack: gateway.uid)

@@ -337,26 +337,34 @@ module FactoryFlashing
             "чужа плата, жоден -w32 не виконано"
     end
 
-    # Паспорт є лише в дерева з прив'язаним кремнієм; Королеву (і legacy-дерево)
-    # за чипом конвеєр не впізнає.
+    # Паспорт є лише в дерева з прив'язаним кремнієм: legacy-дерева конвеєр не впізнає,
+    # а Королеву — за іменем, яке на ній (нижче).
     def identity_verifiable?
       @device.is_a?(Tree) && @device.silicon_uid_hex.present?
     end
 
-    # `-e` сторінок ключів незворотний, а плату без паспорта не впізнати: уже
-    # прошиту (або нечитану — fail-closed) таку плату стираємо лише за оголошенням
-    # саме цього пристрою — та сама форма, що набране «RDP2» у 01_option_bytes.sh.
-    # Інакше чужа Королева на джизі втратила б свої ключі й отримала б наші. Чиста
-    # сторінка ack не потребує.
+    # `-e` сторінок ключів незворотний, а чужа Королева на джизі втратила б свої ключі й отримала б наші. Плату без
+    # паспорта називає ім'я, яке завод сам пише на стор. 127: своя шиється, чужа — ні, і оголошення її не відчиняє, бо
+    # воно про цей пристрій, а на джизі інший. Безіменну вже прошиту (або нечитану — fail-closed) стираємо лише за
+    # оголошенням саме цього пристрою — та сама форма, що набране «RDP2» у 01_option_bytes.sh; чиста його не потребує.
     def guard_unverified_reflash!
       return if @executor.dry_run? || identity_verifiable?
 
-      word = UidReadout.key_page_word(@executor.results.last&.stdout)
+      stdout = @executor.results.last&.stdout
+      name = UidReadout.queen_uid(stdout)
+      return if name == @session.device_uid
+
+      if name
+        raise WrongBoardError, "На джизі Королева #{name}, сесія для #{@session.device_uid} — чужа плата, " \
+                               "жоден -w32 не виконано, і REFLASH_ACK її не відчиняє"
+      end
+
+      word = UidReadout.key_page_word(stdout)
       return if word == 0xFFFFFFFF || @reflash_ack == @session.device_uid
 
       seen = word ? format("0x%08X", word) : "не прочитано"
       raise WrongBoardError,
-            "Плата на джизі вже несе ключі (перше слово стор. 124: #{seen}), а паспорта, " \
+            "Плата на джизі вже несе ключі (перше слово стор. 124: #{seen}), а ні паспорта, ні імені, " \
             "щоб її впізнати, немає — стирання незворотне; перепрошити саме " \
             "#{@session.device_uid}: REFLASH_ACK=#{@session.device_uid}"
     end
