@@ -26,7 +26,12 @@ module Api
       # (`draw_routes`, `config/application.rb`). Періметр той самий, що в сторінки запису, —
       # лісник своєї організації. Оригінал їде з EXIF свідомо (⚖️ 2026-08-20), мініатюра
       # (`?variant=thumb`) — без метаданих.
+      #
+      # 🔴 Сесію цей екшен читає, але назад не пише — форма гема (`ActiveStorage::DisableSession`).
+      # Cookie в нас їде з кожною відповіддю, що читала сесію (`expire_after`), а мініатюр на сторінці
+      # до шести: запізніла повертала вхід після «Вийти» й попередню організацію після перемикання.
       def show
+        request.session_options[:skip] = true
         file = params[:variant] == "thumb" ? @photo.variant(:thumb).processed : @photo.blob
 
         send_data file.download,
@@ -44,8 +49,11 @@ module Api
         # копією (польовий телефон, експорт, лист).
         record_audit_trail_for_purge!
         @photo.purge_later # async — не блокуємо запит, S3 deletion в Sidekiq
+        # ⚠️ `format.any`, а не `format.json`, — у кожному `respond_to` цього контролера: по фото
+        # приходять і як по картинку (`Accept: image/*`, `.jpg`), а формат без гілки стає
+        # `UnknownFormat` → 500 «збій ядра», навіть коли фото вже знищено.
         respond_to do |format|
-          format.json { render json: { message: I18n.t("flash.maintenance.photo_deleted") }, status: :ok }
+          format.any { render json: { message: I18n.t("flash.maintenance.photo_deleted") }, status: :ok }
           # 303, не 302 [UI.7]: `fetch` конвертує 301/302 у GET лише для POST, а
           # DELETE зберігає — тож браузер перевидавав би DELETE на сторінку запису,
           # де зареєстровано лише GET. Найгірша форма симптому саме тут: фото вже
@@ -82,7 +90,7 @@ module Api
         # [SEC.37] Під підписом «додайте виправлений кадр» — неправда: запис замерз цілком.
         message = I18n.t(@record.attested? ? "flash.maintenance.photo_attested_locked" : "flash.maintenance.photo_evidence_locked")
         respond_to do |format|
-          format.json { render json: { error: message }, status: :unprocessable_content }
+          format.any { render json: { error: message }, status: :unprocessable_content }
           format.html do
             redirect_to maintenance_record_path(@record), status: :see_other, error: message
           end
@@ -156,7 +164,7 @@ module Api
         return if @record.mutable_by?(current_user)
 
         respond_to do |format|
-          format.json { render_forbidden_json }
+          format.any { render_forbidden_json }
           format.html do
             redirect_to maintenance_record_path(@record), status: :see_other, error: I18n.t("errors.api.forbidden")
           end
@@ -182,7 +190,7 @@ module Api
         @photo = @record.photos.find(params[:id])
       rescue ActiveRecord::RecordNotFound
         respond_to do |format|
-          format.json { render json: { error: I18n.t("flash.maintenance.photo_not_found") }, status: :not_found }
+          format.any { render json: { error: I18n.t("flash.maintenance.photo_not_found") }, status: :not_found }
           format.html do
             redirect_to maintenance_record_path(@record),
                         status: :see_other,

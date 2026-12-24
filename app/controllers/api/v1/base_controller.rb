@@ -434,6 +434,9 @@ module Api
       def render_forbidden
         respond_to do |format|
           format.json { render_forbidden_json }
+          # Відмову кличе `before_action`, тож без цього хвоста не-json/html запит діставав не 406,
+          # а 500 «збій ядра»: `UnknownFormat` ловив catch-all (`maintenance_record_photos#show`).
+          format.any { render_forbidden_json }
           format.html do
             render_dashboard(
               title: I18n.t("errors.api.forbidden_title"),
@@ -476,10 +479,11 @@ module Api
           # [UI.7] `format.any` — щоб відмова існувала для КОЖНОГО формату: перший
           # не-json/html маршрут (`wallets#ledger.csv`) показав, що всі рендерери
           # відмов на такому запиті вироджувались у 406 UnknownFormat — тобто
-          # «формат не підтримується» замість чесного 403/404/401. Хвіст додано
-          # рівно в пʼять рендерерів, досяжних із того шляху; parameter_missing /
-          # validation_error / render_forbidden лишаються двоформатними, доки не
-          # зʼявиться не-json/html маршрут, що їх досягає.
+          # «формат не підтримується» замість чесного 403/404/401. Хвіст мають
+          # рендерери, досяжні з таких маршрутів; parameter_missing / validation_error
+          # лишаються двоформатними, доки не зʼявиться не-json/html маршрут, що їх
+          # досягає. Відмова CSRF — теж: її кличе сам `rescue_from`, тож на `.jpg` там
+          # виходить 406, помилка запиту, а не 500.
           format.any { render_forbidden_json }
           format.html do
             render_dashboard(

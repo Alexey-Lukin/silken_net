@@ -65,6 +65,40 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
       expect(response).to have_http_status(:ok)
       expect(Vips::Image.new_from_buffer(response.body, "").width).to eq(200)
     end
+
+    # 🔴 Сховище сесії має `expire_after`, тож cookie їде з КОЖНОЮ відповіддю, що читала сесію, — станом на
+    # мить запиту. Мініатюра, чия відповідь дійшла після «Вийти», повертала вхід, а після перемикання
+    # super_admin-а — попередню організацію. Вхід тут саме cookie: Bearer сесії не читає.
+    it "reads the session without writing it back, so a late thumbnail cannot undo a logout" do
+      thumbnail = card.at_css("img")["src"]
+      sign_in_via_form(forester, password: "password12345")
+
+      get thumbnail
+      expect(response).to have_http_status(:ok)
+      late_cookies = Array(response.headers["set-cookie"])
+
+      delete "/logout"
+      late_cookies.each { |raw| cookies.merge(raw) }
+      get thumbnail
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(late_cookies).to be_empty
+    end
+
+    # 🔴 По фото приходять і як по картинку (`Accept: image/*`, `.jpg`), а відмови знали лише json і html:
+    # на решті форматів `UnknownFormat` ставав 500 «збій ядра» замість 403 і 404.
+    it "refuses with 403 and 404 in any requested format" do
+      link = card["href"]
+
+      statuses = Prosopite.pause do
+        [ [ "", { "Accept" => "image/png" } ], [ ".jpg", {} ] ].map do |suffix, accept|
+          [ get("#{link}#{suffix}", headers: subscriber_headers.merge(accept)),
+            get("/maintenance_records/#{record.id}/photos/0#{suffix}", headers: headers.merge(accept)) ]
+        end
+      end
+
+      expect(statuses).to all(eq([ 403, 404 ]))
+    end
   end
 
   describe "DELETE /maintenance_records/:maintenance_record_id/photos/:id" do
@@ -314,6 +348,22 @@ RSpec.describe Api::V1::MaintenanceRecordPhotosController, type: :request do
 
       expect(response).to redirect_to(maintenance_record_path(other_record))
       expect(response.media_type).not_to eq("application/json")
+    end
+
+    # Та сама вісь, що в показі, але дорожча: 500 «збій ядра» діставав і той, чиє фото щойно знищено
+    # незворотно.
+    it "answers in any requested format, a finished purge included" do
+      own     = create(:maintenance_record, :with_evidence, maintainable: own_tree, user: forester)
+      foreign = create(:maintenance_record, :with_evidence, maintainable: own_tree)
+      locked  = create(:maintenance_record, :with_evidence, :repair, maintainable: own_tree, user: forester)
+
+      statuses = Prosopite.pause do
+        [ own, foreign, locked ].map do |target|
+          delete maintenance_record_photo_path(target, target.photos.first), headers: headers.merge("Accept" => "image/png")
+        end
+      end
+
+      expect(statuses).to eq([ 200, 403, 422 ])
     end
 
     it "lets an admin delete any record's photo within the organization" do
