@@ -2807,7 +2807,7 @@ int main(void)
         }
 #endif
         lora_rx_flag = 0;
-        Radio.Rx(LORA_RX_TIMEOUT_MS);
+        Lora_Phy_Listen(LORA_RX_TIMEOUT_MS);
 
         uint32_t rx_start_time = HAL_GetTick();
         while((HAL_GetTick() - rx_start_time) < LORA_RX_LOOP_MS) {

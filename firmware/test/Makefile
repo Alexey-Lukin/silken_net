@@ -305,6 +305,10 @@ lora_phy: $(BINDIR)/test_lora_phy
 	  echo "FAIL [FW.61]: голий Radio.Send( — кадр мусить іти через Lora_Phy_Send і чекати свого ефіру"; \
 	  exit 1; \
 	fi
+	@if grep -nE '^[^/*]*Radio\.Rx\(' ../soldier/main.c ../queen/main.c; then \
+	  echo "FAIL [FW.61]: голий Radio.Rx( — слухати лише через Lora_Phy_Listen, інакше приймач глухий до кадрів, довших за власний останній"; \
+	  exit 1; \
+	fi
 
 # [FW.61] Лімітер робочого циклу TX Королеви — ≤ 1 % ефіру в будь-яку годину.
 tx_duty: $(BINDIR)/test_tx_duty
@@ -313,7 +317,7 @@ tx_duty: $(BINDIR)/test_tx_duty
 # [FW.54] рішення «пробудження зі Standby ⊥ холодний старт» + порядок входу в Standby (pure, ops-шов)
 # [FW.54] Друга половина — носій ДИСЦИПЛІНИ: радіо спить на КОЖНОМУ шляху в кенозис.
 # Set_Sleep радіо приймає ЛИШЕ зі Standby (RM0461 Rev 11 §4.8.3), тож: приймач, запущений
-# `Radio.Rx(` чи `Radio.StartCad(`, до `phase5_kenosis:` гасить `Radio.Standby();`; перший
+# `Lora_Phy_Listen(` чи `Radio.StartCad(`, до `phase5_kenosis:` гасить `Radio.Standby();`; перший
 # оператор після мітки — `Radio.Sleep();`; між ним і входом у STOP2 (обидві гілки — і Standby-
 # гейт, і відвантажена) жодного виклику `Radio.*` чи `Lora_Phy_*`; PVD-колбек перед своїм сном
 # робить `Radio.Standby();` → `Radio.Sleep();`. Без цього мороз, низький vcap і зойк OTA
@@ -357,7 +361,7 @@ tx_duty: $(BINDIR)/test_tx_duty
 # не семантика; ECB-збірку з FW54_STANDBY_ENABLED=1 не компілює жоден ARM-лейн.
 standby_wake: $(BINDIR)/test_standby_wake
 	@./$(BINDIR)/test_standby_wake
-	@awk '/^[ \t]*Radio\.(Rx|StartCad)\(/ { r = 1 } \
+	@awk '/^[ \t]*(Lora_Phy_Listen|Radio\.StartCad)\(/ { r = 1 } \
 	  /^[ \t]*Radio\.Standby\(\);/ { r = 0 } \
 	  /^[ \t]*phase5_kenosis:/ { if (r) { print "FAIL [FW.54]: на вході у Фазу 5 приймач живий — Set_Sleep радіо приймає лише зі Standby"; bad = 1 } f = 1; next } \
 	  f == 1 && /^[ \t]*\/\// { next } \

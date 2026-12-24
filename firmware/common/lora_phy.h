@@ -166,6 +166,9 @@ _Static_assert(LORA_PHY_TX_POWER_DBM_SOLDIER * 100 + LORA_PHY_SOLDIER_ANTENNA_GA
  * LoRa-RX драйвер ігнорує (ставить `MaxPayloadLength`) — 0 як маркер. */
 #define LORA_PHY_RX_SYMB_TIMEOUT       0u
 #define LORA_PHY_RX_PAYLOAD_LEN        0u
+/* Найдовший кадр, який приймач має взяти (явний заголовок несе справжню довжину сам). Вертає його після
+ * кожного власного кадру `Lora_Phy_Listen` — чому, див. там. */
+#define LORA_PHY_RX_MAX_LEN            255u
 
 /* rxContinuous — ЄДИНЕ поле профілю, що різниться між вузлами, і різниця
  * несуча:

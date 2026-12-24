@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * lora_phy_apply.h — [FW.61] ЄДИНИЙ шов, яким базлайн `lora_phy.h`
- * потрапляє у Semtech-драйвер. Соядат, Королева і host-тест кличуть ЦІ дві
+ * потрапляє у Semtech-драйвер. Солдат, Королева і host-тест кличуть ЦІ
  * функції — не свої копії тринадцяти аргументів.
  *
  * ЧОМУ окремий файл, а не ті самі рядки в `lora_phy.h`: той заголовок
@@ -101,11 +101,32 @@ static inline uint32_t Lora_Phy_Time_On_Air_Ms(uint16_t preamble_symbols, uint8_
  * `warn_unused_result` — носій у мить дії: викликати шов і не чекати не можна
  * мовчки; голий `Radio.Send(` у main.c червонить `make -C firmware/test lora_phy`.
  */
+/* 1 — приймач ще тримає межу довжини від власного кадру (`Lora_Phy_Listen`). */
+static uint8_t lora_phy_rx_len_stale;
+
 __attribute__((warn_unused_result))
 static inline uint32_t Lora_Phy_Send(uint8_t *buf, uint8_t len, uint16_t preamble_symbols)
 {
     Radio.Send(buf, len);
+    lora_phy_rx_len_stale = 1u;
     return Lora_Phy_Time_On_Air_Ms(preamble_symbols, len) + LORA_PHY_TX_GUARD_MS;
+}
+
+/*
+ * ЄДИНИЙ спосіб слухати. У чипа один параметр довжини на обидва боки: на передачі — скільки байтів у кадрі, на
+ * прийомі — найбільше, що він візьме (SX1261/2, SetPacketParams, PayloadLength). `RadioSend` пише туди довжину
+ * свого кадру, а `RadioRx` її не вертає, тож голий `Radio.Rx(` після власного 16-байтного маяка брав би лише кадри
+ * до 16 Б: у CCM-ері (30 Б) Королева глухла б до всіх дерев від першого ж маяка (знайдено 2026-12-24 читанням драйвера).
+ * Вертаємо межу лише після власного кадру: тоді радіо стоїть (ефір відчекано), а посеред прийому параметрів не чіпають.
+ * LoRaMac робить те саме перед кожним своїм вікном. Голий `Radio.Rx(` у main.c червонить `make -C firmware/test lora_phy`.
+ */
+static inline void Lora_Phy_Listen(uint32_t timeout_ms)
+{
+    if (lora_phy_rx_len_stale) {
+        Radio.SetMaxPayloadLength(MODEM_LORA, LORA_PHY_RX_MAX_LEN);
+        lora_phy_rx_len_stale = 0u;
+    }
+    Radio.Rx(timeout_ms);
 }
 
 #endif /* SILKEN_LORA_PHY_APPLY_H */

@@ -1084,7 +1084,7 @@ int main(void)
 
   // [FW.61] Базлайн модуляції — і тут він дорожчий, ніж у Солдата.
   // `SubgRf.RxContinuous` виставляє ВИКЛЮЧНО `RadioSetRxConfig`, а `RadioInit`
-  // кладе його у `false`. Без цього виклику `Radio.Rx(LORA_RX_INFINITE)` нижче
+  // кладе його у `false`. Без цього виклику `Lora_Phy_Listen(LORA_RX_INFINITE)` нижче
   // програмував би RX-SINGLE, тобто always-on listener із 03_02 §1 — основа
   // Проблеми Рандеву — жив би лише в каноні. Дім номіналів — 03_05 §2.1.
   Queen_Apply_Lora_Baseline();
@@ -1125,7 +1125,7 @@ int main(void)
   Tx_Duty_Init(&g_tx_duty);
 
   // 4. Відкриваємо вуха: Королева переходить у режим безперервного слухання
-  Radio.Rx(LORA_RX_INFINITE);
+  Lora_Phy_Listen(LORA_RX_INFINITE);
 
   /* USER CODE END 2 */
 
@@ -1210,7 +1210,7 @@ int main(void)
                     Process_And_Cache_Data(ccm_did, &rx_payload[4],
                                            rx_rssi, rx_snr, EDGE_FMT_CCM_AIR);
                 }
-                Radio.Rx(LORA_RX_INFINITE);
+                Lora_Phy_Listen(LORA_RX_INFINITE);
                 continue;
             }
 #endif
@@ -1247,7 +1247,7 @@ int main(void)
             }
             // Цей пакет не лягає у CIFO/CoAP — він не належить літопису рою.
             // Re-arm RX і переходимо до наступного голосу у рингу.
-            Radio.Rx(LORA_RX_INFINITE);
+            Lora_Phy_Listen(LORA_RX_INFINITE);
             continue;
         }
 
@@ -1260,7 +1260,7 @@ int main(void)
         if (decrypted_payload[0] == SYNC_REQ_MARKER &&
             decrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {
             last_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;
-            Radio.Rx(LORA_RX_INFINITE);
+            Lora_Phy_Listen(LORA_RX_INFINITE);
             continue;
         }
 
@@ -1300,7 +1300,7 @@ int main(void)
             Devenv_Write_Record(queen_evt_ring[queen_evt_count], evt_did,
                                 decrypted_payload[5], evt_seq);
             queen_evt_count++;
-            Radio.Rx(LORA_RX_INFINITE);
+            Lora_Phy_Listen(LORA_RX_INFINITE);
             continue;
         }
 
@@ -1325,7 +1325,7 @@ int main(void)
 #endif
 
         // Re-arm RX перед забором наступного голосу з рингу
-        Radio.Rx(LORA_RX_INFINITE);
+        Lora_Phy_Listen(LORA_RX_INFINITE);
         }  // while (LoRa_Rx_Ring_Pop ...)
     }      // drain block (rx_payload/rx_rssi scope)
 
@@ -1419,7 +1419,7 @@ int main(void)
         }
 
         // Re-arm RX після TX маяка, щоб не оглушити себе для Солдатів
-        Radio.Rx(LORA_RX_INFINITE);
+        Lora_Phy_Listen(LORA_RX_INFINITE);
     }
 
     /* USER CODE END WHILE */
@@ -1562,7 +1562,7 @@ static void Radio_Reinit_RawLoRa_868MHz(void)
     // тракт. Це і є сусід гочі «відновлюй базлайн» на рівень вище: доти
     // ВІДНОВЛЮВАТИ БУЛО НІКУДИ, бо базлайн ніхто не ставив.
     Queen_Apply_Lora_Baseline();
-    Radio.Rx(LORA_RX_INFINITE);
+    Lora_Phy_Listen(LORA_RX_INFINITE);
 }
 
 // [ARCH.34] SOS-обв'язка: уся hard-rule дисципліна сліпоти (02_05 §6.1)

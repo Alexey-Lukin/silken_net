@@ -179,6 +179,9 @@ typedef struct {
 
 static ToaCapture g_toa;
 static SendCapture g_send;
+static RadioModems_t g_rx_len_modem;
+static uint8_t g_rx_len;
+static uint32_t g_rx_timeout;
 
 static uint32_t capture_time_on_air(RadioModems_t modem, uint32_t bandwidth,
                                     uint32_t datarate, uint8_t coderate,
@@ -207,12 +210,27 @@ static radio_status_t capture_send(uint8_t *buffer, uint8_t size)
     return RADIO_STATUS_OK;
 }
 
+static void capture_set_max_payload_length(RadioModems_t modem, uint8_t max)
+{
+    g_rx_len_modem = modem;
+    g_rx_len = max;
+    note_order('L');
+}
+
+static void capture_rx(uint32_t timeout)
+{
+    g_rx_timeout = timeout;
+    note_order('W');
+}
+
 const struct Radio_s Radio = {
     .SetPublicNetwork = capture_set_public_network,
     .SetTxConfig = capture_set_tx_config,
     .SetRxConfig = capture_set_rx_config,
     .TimeOnAir = capture_time_on_air,
-    .Send = capture_send
+    .Send = capture_send,
+    .SetMaxPayloadLength = capture_set_max_payload_length,
+    .Rx = capture_rx
 };
 
 static void reset_capture(void)
@@ -221,6 +239,8 @@ static void reset_capture(void)
     memset(&g_rx, 0, sizeof(g_rx));
     memset(&g_toa, 0, sizeof(g_toa));
     memset(&g_send, 0, sizeof(g_send));
+    g_rx_len = 0;
+    g_rx_timeout = 0;
     g_sync_calls = 0;
     g_sync_public = true;   /* навмисно ХИБНЕ сім'я: зелений мусить купити виклик */
     g_order[0] = '\0';
@@ -482,6 +502,26 @@ static void test_panic_wait_uses_panic_preamble(void)
     ASSERT_EQ(g_toa.payload_len, 30u);
 }
 
+/* 🔴 Один параметр довжини на передачу й прийом: після власного 16-байтного маяка голий Rx брав би лише кадри
+ * до 16 Б, тобто Королева глухла б до 30-байтної телеметрії. Шов вертає межу ДО слухання — і лише після
+ * власного кадру: посеред прийому параметрів чипа не чіпають. */
+static void test_listening_after_own_frame_takes_the_longest_one(void)
+{
+    uint8_t beacon[16] = { 0 };
+    reset_capture();
+    (void)Lora_Phy_Send(beacon, 16u, LORA_PHY_PREAMBLE_SYMBOLS);
+    Lora_Phy_Listen(1234u);
+
+    ASSERT_EQ(strcmp(g_order, "XALW"), 0);
+    ASSERT_EQ(g_rx_len_modem, MODEM_LORA);
+    ASSERT_EQ(g_rx_len, 255u);
+    ASSERT_EQ(g_rx_timeout, 1234u);
+
+    reset_capture();
+    Lora_Phy_Listen(5u);
+    ASSERT_EQ(strcmp(g_order, "W"), 0);
+}
+
 int main(void)
 {
     printf("── test_lora_phy: FW.61 базлайн модуляції raw-LoRa P2P ──\n");
@@ -499,6 +539,7 @@ int main(void)
     printf("test_time_on_air_asks_driver_with_profile\n"); test_time_on_air_asks_driver_with_profile();
     printf("test_send_returns_air_plus_guard\n");     test_send_returns_air_plus_guard();
     printf("test_panic_wait_uses_panic_preamble\n");  test_panic_wait_uses_panic_preamble();
+    printf("test_listening_after_own_frame_takes_the_longest_one\n"); test_listening_after_own_frame_takes_the_longest_one();
 
     printf("──────────────────────────────────────────────────────────\n");
     printf("PASS: %d  FAIL: %d\n", g_tests_run - g_tests_failed, g_tests_failed);
