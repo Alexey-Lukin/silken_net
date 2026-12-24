@@ -96,10 +96,10 @@ module Ethereum
     # поверх крона (concurrency 15 — потоки одного процесу) або джоб вмираючого прогону, який
     # Sidekiq на жорсткому вимкненні повертає в Redis ДО того, як вбити потік, а у вікні
     # rolling-деплою підхоплює новий контейнер. Сусідні nonce: другий корінь ревертить
-    # `MIN_ANCHOR_INTERVAL` контракту — газ і `:failed`. Той самий nonce: нода відхиляє програвшого
-    # «replacement underpriced», resume-гілка ескалює його в `:manual_review`, а за адресою+nonce на
-    # експлорері лежить корінь СУСІДА. Подвійного спрацювання КРОНА немає: sidekiq-scheduler
-    # реєструє кожен тік у Redis один раз на всі процеси — це про тіки, не про дублі джоба.
+    # `MIN_ANCHOR_INTERVAL` контракту — газ і `:failed`. (Той самий nonce обійшовся б без цього: програвший
+    # дістає відмову на першій відправці, `:failed`, і ретрай знаходить рядок переможця.) Подвійного
+    # спрацювання КРОНА немає: sidekiq-scheduler реєструє кожен тік у Redis один раз на всі процеси — це
+    # про тіки, не про дублі джоба.
     # Сесійний, не транзакційний: намір мусить закомітитись ДО broadcast (гоча web3 #10), а
     # `generate_state_root` відкриває власну REPEATABLE READ транзакцію. TTL немає — лок живе, доки
     # жива сесія-власник (`SessionAdvisoryLock`, там і обидві його діри).
@@ -330,8 +330,9 @@ module Ethereum
       Rails.logger.info "⚓ [Ethereum L1] State Root anchored: #{state_root} → TX: #{tx_hash}"
 
       anchor
-    rescue Web3::KeySigner::InsufficientGasReserve, Web3::KeySigner::NonPositiveFeeCap => e
-      # 🔴 [ARCH.66, 2026-12-24] Ці гарди стоять ДО підпису, а `nonce` у рядку вже є. Рядкові, якому
+    rescue Web3::KeySigner::InsufficientGasReserve, Web3::KeySigner::NonPositiveFeeCap, Eth::Tx::ParameterError => e
+      # 🔴 [ARCH.66, 2026-12-24] Ці відмови — ДО підпису (`ParameterError` — гем не збирає транзакції:
+      # `ETHEREUM_GAS_LIMIT=900k` читається як 900), а `nonce` у рядку вже є. Рядкові, якому
       # його дав цей самий прогін, — `:failed`, як і на гарді балансу: доти він читався «міг
       # полетіти», і після тижнів без резерву першим на L1 ліг би стан найпершого понеділка.
       anchor.update!(status: :failed, error_message: e.message.truncate(450)) if never_broadcast
@@ -355,9 +356,17 @@ module Ethereum
       # (`:pending` з персистованим nonce) node-відмова `nonce too low`/`already known` доводить, що
       # перший broadcast під цим nonce уже досяг мережі до crash (tx_hash втрачено у вікні) — N+1
       # неможливий (той самий слот), тож escalate людині замість осідання у `:pending`-limbo (що
-      # rescue IOError нижче й робив би). Не-ambiguous RpcError (fresh send: revert/insufficient
-      # funds) → raise (Sidekiq retry / ConfirmationWorker вирішить долю). Дзеркало money-path.
-      if anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
+      # rescue IOError нижче й робив би). Невідома відповідь → raise, рядок лишається `:pending`.
+      # ⊕ [ARCH.66] На ПЕРШІЙ відправці рядка відмова вузла — те саме, що гард підписанта вище: кадру не взято,
+      # тож `:failed`, і ретрай печатає поточний стан зі свіжим nonce. Сюди ж «nonce too low»: вузол віддав
+      # застарілий nonce, і слот уже чужий. ⚠️ Стеля: відповідь каже про ОСТАННЮ відправку, а шлюз міг переслати
+      # кадр двічі. Перша вже в блоці — geth каже «nonce too low» про нашу ж tx, і `:failed` дістає рядок, чий
+      # корінь на L1. Другого кореня контракт не прийме; чи ліг цей, скаже `rootTimestamps`, і рядок посилає туди сам.
+      if never_broadcast && Web3::NodeAnswer.first_send_refused?(e)
+        anchor.update!(status: :failed, error_message: "Вузол не взяв першої відправки (nonce #{anchor.nonce}): " \
+                                                       "#{e.message.truncate(200)}. Якщо rootTimestamps(0x#{anchor.state_root}) " \
+                                                       "контракту ≠ 0, корінь усе ж ліг.")
+      elsif anchor&.persisted? && anchor.status_pending? && ambiguous_already_landed?(e.message)
         # [ARCH.66] Звірка людини — за КОРЕНЕМ, не лише за адресою+nonce: під тим самим nonce може
         # лежати чужий запис того ж ключа (ручний `cast send`), і `confirm!` кореня не перевіряє.
         # Корінь — ПЕРЕД відповіддю ноди: `truncate(450)` зрізає хвіст, і першою має йти вона.

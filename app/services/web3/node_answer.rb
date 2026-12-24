@@ -10,8 +10,8 @@ module Web3
   # Один дім питання, яке доти ставили ЧОТИРИ місця кожне своїм словником (класифікатор
   # мінту, Celo-сервіс, L1-якір і обидва circuit breaker'и). Ціна розходження виміряна:
   # газ-лімітну родину (нижче) 2026-09-05 вивчив лише класифікатор мінту. Сьогодні
-  # читачів два: L1-якір (`Ethereum::StateAnchorService`) читає `ALREADY_SUBMITTED`, `nonce_spent?`
-  # і — гілкою обриву — `Transport`, `ApplicationWeb3Worker` — `Transport` (у
+  # читачів два: L1-якір (`Ethereum::StateAnchorService`) читає `first_send_refused?`, `ALREADY_SUBMITTED`,
+  # `nonce_spent?` і — гілкою обриву — `Transport`, `ApplicationWeb3Worker` — `Transport` (у
   # `RPC_TRANSIENT_ERRORS` поллера). (Мінт, Celo й обидва breaker'и знято зрізами W5/W1,
   # DOC-T.131; ряд RPC-збоїв, що читав `answered?`, — ⚖️ 2026-12-13, абзац нижче.)
   #
@@ -24,15 +24,14 @@ module Web3
   #   * `ALREADY_SUBMITTED` — tx під цим nonce УЖЕ подано (наша попередня чи ця сама),
   #     тож вона могла полетіти → ambiguous, ⛔ ніколи не сліпий re-send (double-spend).
   #   🔴 Межа між ними тримається РІШЕННЯМ, не даними: текст, що збігається з обома
-  #   (майбутня «transaction underpriced» — підрядок «replacement transaction
-  #   underpriced»), `rejected?` НЕ є — неоднозначність домінує.
+  #   («transaction underpriced» — підрядок «replacement transaction underpriced»),
+  #   `rejected?` НЕ є — неоднозначність домінує.
   #
   # ⚠️ `rejected?`/`already_submitted?` судять ТЕКСТ, а не клас, і це несуче: наш
   # власний `Web3::KeySigner::InsufficientGasReserve` (`StandardError`) несе маркер
   # `insufficient funds` саме для того, щоб читатись як вирок ноди — класова перевірка
-  # тут зробила б гард виробником `manual_review`-лімбу. ⊕ [DOC-T.131 · W1] Читача, що вирішував
-  # би за цим текстом долю рядка, після зрізу немає: `answered?` бачить лише `RpcError` у
-  # ланцюгу причин, а якір рескʼює гард за класом (шапка `InsufficientGasReserve`).
+  # тут зробила б гард виробником `manual_review`-лімбу. ⊕ Якір долю рядка за текстом вирішує лише
+  # для `RpcError`; гард він рескʼює за класом (шапка `InsufficientGasReserve`).
   #
   # 🔑 `answered?` — питання писачів метрики RPC-збоїв (ряд знято ⚖️ 2026-12-13 — ⊕ нижче), і воно ВУЖЧЕ: чи НАЙБЛИЖЧА мережева причина в
   # ланцюгу — JSON-RPC-відповідь вузла (`Eth::Client::RpcError`) з однієї з множин.
@@ -41,8 +40,8 @@ module Web3
   # що провайдер ЗДОРОВИЙ — він розібрав наш запит і сказав про нього правду. `RpcError < IOError`, тож без цього предиката кожна з них
   # рахувалась збоєм провайдера, і `sn-alert-rpc-errors` будив би оператора на здоровій
   # інфраструктурі. ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», `06_03 §2.8`] Ряд RPC-збоїв і
-  # `sn-alert-rpc-errors` знято, тож продового читача в `answered?` (а з ним і в `rejected?` ·
-  # `already_submitted?`, які кличе лише він) немає. Предикати лишено свідомо: це дім меж
+  # `sn-alert-rpc-errors` знято, тож продового читача в `answered?` (а з ним і в
+  # `already_submitted?`, яку кличе лише він) немає. Предикати лишено свідомо: це дім меж
   # (а)–(д) гочі `web3-pipeline` #41 для першого нового читача — поверненого каскаду чи нової
   # метрики, — а не код, який забули прибрати; вирішувати за ними долю рядка без їхнього
   # спек-покриття не можна.
@@ -53,13 +52,23 @@ module Web3
   module NodeAnswer
     module_function
 
-    REJECTED = /revert|insufficient funds|intrinsic gas|gas required exceeds|gas limit is too low|exceeds block gas limit|invalid sender|out of gas/i
+    # [ARCH.66] Відмови за ЦІНОЮ: чайова вища за стелю · стеля нижча за base fee · чайова нижча за
+    # мінімум вузла · пул повний, а наша ціна найгірша. Тексти — geth (`core/error.go`,
+    # `core/txpool/errors.go`) і anvil.
+    PRICE_REFUSED = /max priority fee per gas higher|max fee per gas less than|gas price below minimum|transaction underpriced/i
+
+    REJECTED = /revert|insufficient funds|intrinsic gas|gas required exceeds|gas limit is too low|exceeds block gas limit|invalid sender|out of gas|#{PRICE_REFUSED}/i
 
     # [ARCH.66] Частина `ALREADY_SUBMITTED`, що доводить БЛОК: слот nonce витрачено. Решта тієї
     # множини — tx під ним ще в мемпулі, і наступна з того самого ключа стане в чергу за нею.
     NONCE_SPENT = /nonce too low/i
 
-    ALREADY_SUBMITTED = /#{NONCE_SPENT}|already known|replacement transaction underpriced|already imported/i
+    # [ARCH.66] Дві половини `ALREADY_SUBMITTED` на першій відправці кажуть протилежне: слот nonce зайнято,
+    # у блоці чи в мемпулі, і кадру не взято ⊥ САМЕ ЦЕЙ кадр у вузла вже є.
+    SLOT_TAKEN = /#{NONCE_SPENT}|replacement transaction underpriced/i
+    FRAME_HELD = /already known|already imported/i
+
+    ALREADY_SUBMITTED = /#{SLOT_TAKEN}|#{FRAME_HELD}/i
 
     # Найближча причина цього роду — транспорт, не відповідь (`Net::*Timeout < Timeout::Error`,
     # `Errno::* < SystemCallError`; `RpcError < IOError` перевіряється ДО цього переліку).
@@ -77,6 +86,15 @@ module Web3
     def rejected?(error)
       text = error.message.to_s
       REJECTED.match?(text) && !ALREADY_SUBMITTED.match?(text)
+    end
+
+    # Відповідь на ПЕРШУ відправку кадру: вузол його не взяв. ⛔ Лише на першу: на повторі слот тримає,
+    # можливо, наша ж попередня tx. `FRAME_HELD` домінує: шлюз над кількома вузлами зліплює їхні
+    # відповіді, і одного «already known» досить — кадр полетів. ⚠️ Стеля: шлюз, що переслав кадр двічі,
+    # відповідає лише про другу відправку (`05_04 §5`).
+    def first_send_refused?(error)
+      text = error.message.to_s
+      (REJECTED.match?(text) || SLOT_TAKEN.match?(text)) && !FRAME_HELD.match?(text)
     end
 
     def already_submitted?(error)

@@ -44,7 +44,7 @@ RSpec.describe Mrv::LineageReportService do
     data = bundle
 
     expect(defined?(BlockchainTransaction)).to be_nil
-    expect(data["schema"]).to eq("silken.mrv.windows.v1")
+    expect(data["schema"]).to eq("silken.mrv.windows.v2")
     expect(data["anchors"].sole["state_root"]).to eq(anchor.state_root)
     expect(first_window(data)).to include("cluster_id" => cluster.id, "status" => "anchored")
     expect(first_window(data)["leaves"].map { |l| l["telemetry_log_id"] }).to eq([ log.id ])
@@ -128,12 +128,15 @@ RSpec.describe Mrv::LineageReportService do
     expect(run_lineage_verifier(dup_json)).to match([ false, a_string_including("duplicate") ])
   end
 
-  it "відкидає бандл старої схеми — кредитів у новій немає, і v1/v2 читати нема чим" do
+  # Старіший бандл не несе рядка агрегату там, де ланцюга організації ще не було, — дату його якоря звірити нема з чим.
+  it "відкидає бандл старої схеми й каже, що робити" do
     create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
     anchor_confirmed!
 
-    expect(run_lineage_verifier(bundle.merge("schema" => "silken.mrv.lineage.v2")))
-      .to match([ false, a_string_including("Невідома схема: silken.mrv.lineage.v2") ])
+    %w[silken.mrv.lineage.v2 silken.mrv.windows.v1].each do |old|
+      expect(run_lineage_verifier(bundle.merge("schema" => old)))
+        .to match([ false, a_string_including("Невідома схема: #{old}", "зібрати його заново") ])
+    end
   end
 
   # `05_04` §Merkle, overlap-правило: `manual_review`-якір, підтверджений оператором пізніше, і
@@ -294,6 +297,89 @@ RSpec.describe Mrv::LineageReportService do
     expect(run_lineage_verifier(detached)).to match([ false, /рядок агрегату не веде до state_root/ ])
   end
 
+  # Дату якоря запечатано в рядку агрегату, час листя — під його CID; межі вікна, період і дата в полі якоря — лише
+  # підписи видавця поруч. Доки їх ніхто не звіряв, грудневі виміри під травневою датою проходили з ✓.
+  [ true, false ].each do |chain|
+    describe "дати бандла, #{chain ? "ланцюг організації запечатано" : "ланцюга на мить якоря немає"}" do
+      let!(:log) { create(:telemetry_log, tree: tree, created_at: 2.hours.ago) }
+      let(:clean) do
+        AuditLog.create!(user: create(:user, organization: organization), organization: organization, action: "own_row") if chain
+        freeze_time do
+          create(:telemetry_log, tree: tree, created_at: Mrv::WINDOW_GRACE.ago) # рівно на межі вікна — ще в ньому
+          anchor_confirmed!
+          bundle
+        end
+      end
+
+      def shifted(field, time) = copy(clean).tap { |b| b["anchors"][0][field] = time.utc.iso8601(6) }
+
+      it "чесний бандл проходить, а кожна зсунута дата — відмова" do
+        expect(run_lineage_verifier(clean)).to match([ true, a_string_including("anchored=1") ])
+
+        backdated = copy(clean).tap { |b| b["anchors"][0]["anchored_at"] = 7.months.ago.utc.iso8601 }
+        expect(run_lineage_verifier(backdated)).to match([ false, a_string_including("дата якоря", "запечатано") ])
+
+        [ shifted("window_to", log.created_at - 1.minute), shifted("window_from", log.created_at) ].each do |moved|
+          expect(run_lineage_verifier(moved)).to match([ false, a_string_including("поза вікном якоря") ])
+        end
+        expect(run_lineage_verifier(shifted("window_to", 1.hour.from_now))).to match([ false, a_string_including("вікно закрито пізніше за дату якоря") ])
+
+        [ [ 8.months.ago, 7.months.ago ], [ 1.day.from_now, 2.days.from_now ] ].each do |from, to|
+          relabelled = shifted("window_from", 1.day.ago)
+          relabelled["period"] = { "from" => from.utc.iso8601, "to" => to.utc.iso8601 }
+          expect(run_lineage_verifier(relabelled)).to match([ false, a_string_including("не перетинає періоду бандла") ])
+        end
+      end
+    end
+  end
+
+  # Узгоджені між собою дати видавець напише й заднім числом: незалежний час у цій історії один — час блока, і
+  # відкочена транзакція таргетить той самий контракт. Аудитор мусить почути обидва кроки — і у файлі, і з верифікатора.
+  it "посилає аудитора по час і долю кореня на контракт, а дату біля кореня називає заявою видавця" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor = anchor_confirmed!
+    data = bundle
+
+    expect(Rails.root.join("contracts/StateRootAnchor.sol").read).to include("mapping(bytes32 => uint256) public rootTimestamps;")
+    expect(data["verification_instructions"]).to include("rootTimestamps(0x<state_root>)", "issuer's own clock")
+    expect(run_lineage_verifier(data)).to match([ true, a_string_including(
+      "rootTimestamps(0x<корінь>)", "0x#{anchor.state_root} · заявлено #{anchor.anchored_at.utc.iso8601}"
+    ) ])
+  end
+
+  # Не той номер організації, переплутаний період, якір ще не підтверджено — усе це порожній файл, а код виходу 0
+  # читався б як доведене свідчення.
+  it "бандл без жодного вікна — відмова, бо доводити нема чого" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor = anchor_confirmed!(status: :failed)
+    unsealed = bundle
+    anchor.update!(status: :confirmed)
+
+    [ unsealed, bundle(create(:organization)), bundle.tap { |b| b["anchors"][0]["windows"] = [] } ].each do |empty|
+      expect(run_lineage_verifier(empty)).to match([ false, a_string_including("жодного вікна") ])
+    end
+  end
+
+  # Вікно, чиє листя зніс ретеншн, — розбіжність, тобто лічба (ARCH.70), але мовчати про неї верифікатор не сміє.
+  it "вікно без листя проходить, і верифікатор каже, що до якоря не доведено нічого" do
+    log = create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor_confirmed!
+    log.delete
+
+    expect(run_lineage_verifier(bundle)).to match([ true, a_string_including("subroot_diverged=1", "ЖОДНЕ вікно не збіглося") ])
+  end
+
+  # Битої дати верифікатор не читає — і каже це, а не падає трасою.
+  it "якір без дати чи з битою датою — відмова з причиною, а не виняток" do
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
+    anchor_confirmed!
+
+    [ nil, "торік" ].each do |broken|
+      data = bundle.tap { |b| b["anchors"][0]["window_to"] = broken }
+      expect(run_lineage_verifier(data)).to match([ false, a_string_including("✗ ВІДМОВА", "якір ##{data["anchors"][0]["id"]}") ])
+    end
+  end
+
   # ⚖️ [FW.66 (Б) · S8b — ратифіковано 2026-10-11] Бандл несе підписані конверти, на які посилається
   # v2-листя, і запис реєстрації ключа Королеви. Ланцюг тут справжній: ключ зареєстровано ДО прийому,
   # конверт підписано OpenSSL (незалежно від серверного будівника), рядок посилається на збережений.
@@ -406,6 +492,37 @@ RSpec.describe Mrv::LineageReportService do
 
     it "листів на конверт більше, ніж CCM-записів уміщає його шифртекст, — відмова" do
       expect(run_lineage_verifier(envelope_bundle(leaves: 2))).to match([ false, a_string_including("несе щонайбільше 1 CCM-записів, а листів на нього 2") ])
+    end
+
+    # Запис реєстрації й запечатану голову ланцюга файл несе, а рядків між ними — ні, і готового експорту їх немає.
+    # Тож інструкція називає, з чого складається доказ, — і цей рецепт мусить сходитись на справжньому ланцюгу. Дату в
+    # самому записі тримає лише хеш рядка ПЕРЕД ним: решта ланок сходиться й із підміненою.
+    it "не шле аудитора по експорт, якого немає, а каже, з чого складається доказ дати ключа" do
+      travel_to(4.hours.ago) { AuditLog.create!(user: operator, organization: organization, action: "earlier_row") }
+      envelope_bundle
+      AuditLog.create!(user: operator, organization: organization, action: "later_row", ip_address: "10.0.0.1")
+      create(:telemetry_log, tree: tree, created_at: 2.minutes.ago)
+      travel_to(1.hour.from_now) { anchor_confirmed! }
+      data = bundle(to: 2.hours.from_now)
+      registration = data["qatt_envelopes"].sole["key_registration"]
+
+      before, rows = AuditLog.where(organization: organization).order(:id).partition { |row| row.id < registration["audit_log_id"] }
+      expect(rows.size).to be > 1
+      expect(rows.first.chain_payload).to include(registration["public_key_hex"], registration["created_at"])
+      head = rows.reduce(before.last.chain_hash) do |previous, row|
+        Digest::SHA256.hexdigest("#{previous}|#{row.chain_payload}").tap { |hash| expect(hash).to eq(row.chain_hash) }
+      end
+      expect(head).to eq(data["audit_chain_seals"].last["chain_head"])
+
+      ok, out = run_lineage_verifier(data)
+      expect(ok).to be(true), out
+      expect(out).to include("chain_hash рядка ПЕРЕД записом (GENESIS, якщо запис перший)", "chain_hash = SHA256(попередній chain_hash|payload)",
+                             "на час блока того якоря")
+      expect(data["verification_instructions"]).to include(
+        "chain_hash of the row BEFORE the registration (GENESIS if it is the first)", "chain_hash = SHA-256(previous chain_hash|payload)",
+        "by the block time of that anchor", "the issuer's word"
+      )
+      expect(out + data["verification_instructions"]).not_to match(/експортом|AuditLog export|the export must/)
     end
 
     it "конверт без запису реєстрації проходить, але ✓ не обіцяє дати ключа" do

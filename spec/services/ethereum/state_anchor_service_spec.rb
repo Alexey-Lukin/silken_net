@@ -819,11 +819,17 @@ RSpec.describe Ethereum::StateAnchorService do
                      password: base[:password], dbname: base[:database] }.compact)
       end
 
+      # Лок знімаємо самі: по `close` Postgres віддає його, лише коли вийде бекенд, і наступний приклад заставав би його зайнятим.
+      def leave(conn)
+        conn&.exec("SELECT pg_advisory_unlock_all()")
+        conn&.close
+      end
+
       def run_lock_free_for_another_session?
         conn = other_session
         conn.exec("SELECT pg_try_advisory_lock(#{described_class::RUN_LOCK_KEY})").getvalue(0, 0) == "t"
       ensure
-        conn&.close
+        leave(conn)
       end
 
       it "RAISES while another session holds the lock — no row, no RPC, and Sidekiq retries" do
@@ -838,7 +844,7 @@ RSpec.describe Ethereum::StateAnchorService do
         expect(mock_client).not_to have_received(:get_balance)
         expect(mock_client).not_to have_received(:transact)
       ensure
-        holder&.close
+        leave(holder)
       end
 
       context "when releasing the lock misbehaves" do
@@ -1004,6 +1010,123 @@ RSpec.describe Ethereum::StateAnchorService do
 
           expect(EthereumAnchor.sole).to be_status_pending
         end
+      end
+    end
+
+    # Справжній гем замість дубля: підставлено лише відповіді вузла, тож клас і текст відмови — ті, що приходять у проді.
+    # Тексти — з geth (`core/error.go`, `core/txpool/errors.go`) і anvil.
+    context "when the node refuses the very first send of a fresh row" do
+      let(:frames) { [] }
+      let(:node) { { refusal: nil, sealed_at: 0 } } # чим вузол відповідає на кадр (nil — прийняв) і коли контракт узяв корінь
+
+      before do
+        allow(Eth::Key).to receive(:new).and_call_original
+        allow(Eth::Contract).to receive(:from_abi).and_call_original
+        allow(Eth::Client).to receive(:create) do |url|
+          Eth::Client::Http.new(url).tap do |client|
+            allow(client).to receive(:send_request) { |payload| JSON.generate(node_reply(JSON.parse(payload))) }
+          end
+        end
+      end
+
+      def node_reply(request)
+        case request["method"]
+        when "eth_call" then { "result" => "0x#{node[:sealed_at].to_i.to_s(16).rjust(64, "0")}" } # lastAnchorTime
+        when "eth_getBalance" then { "result" => "0x#{(10**18).to_s(16)}" }
+        when "eth_getTransactionCount" then { "result" => "0x2a" }
+        when "eth_chainId" then { "result" => "0xaa36a7" }
+        when "eth_sendRawTransaction"
+          frames << request["params"].first
+          node[:refusal] ? { "error" => { "code" => -32_000, "message" => node[:refusal] } } : { "result" => "0x#{"ab" * 32}" }
+        end
+      end
+
+      # Стелю fee опустили нижче за чайову: вузол відмовляє щопонеділка, а рядок із `nonce` читався «міг полетіти» — і
+      # після ремонту на L1 лягав би корінь найпершого понеділка.
+      it "seals the CURRENT state after weeks of refusals, not the first Monday's" do
+        node[:refusal] = "max priority fee per gas higher than max fee per gas"
+        3.downto(1) do |weeks|
+          travel_to(weeks.weeks.ago) { expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/) }
+        end
+        node[:refusal] = nil
+
+        result = described_class.new.anchor_to_l1!
+
+        expect(result).to be_status_sent
+        expect(result.anchored_at).to be_within(1.minute).of(Time.current)
+      end
+
+      [
+        "max priority fee per gas higher than max fee per gas",
+        "max fee per gas less than block base fee",
+        "transaction gas price below minimum: gas tip cap 0, minimum needed 1",
+        "transaction underpriced",
+        "insufficient funds for gas * price + value: balance 1, tx cost 2, overshot 1",
+        "nonce too low: next nonce 43, tx nonce 42",
+        "replacement transaction underpriced"
+      ].each do |refusal|
+        it "fails the row with the node's own reason and lets the retry start afresh («#{refusal}»)" do
+          node[:refusal] = refusal
+
+          expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+          expect(EthereumAnchor.sole).to be_status_failed
+          expect(EthereumAnchor.sole.error_message).to include(refusal, "nonce 42")
+
+          node[:refusal] = nil
+          travel_to(1.minute.from_now) { expect(described_class.new.anchor_to_l1!).to be_status_sent }
+        end
+      end
+
+      # Так скінчився б паралельний прогін на тому самому nonce, якби не лок: тиждень лишається за тим, хто встиг.
+      it "leaves the week to the row that took the nonce first" do
+        node[:refusal] = "replacement transaction underpriced"
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+        loser = EthereumAnchor.sole
+        winner = create(:ethereum_anchor, :sent, nonce: 42)
+
+        expect(described_class.new.anchor_to_l1!).to eq(winner)
+        expect(loser.reload).to be_status_failed
+        expect(frames.size).to eq(1)
+      end
+
+      # Шлюз переслав кадр двічі, і перша відправка вже в блоці: «nonce too low» — про нашу ж tx. Другого кореня ретрай не
+      # шле, а рядок посилає читача на контракт. Довга відповідь шлюзу кореня з рядка не витісняє.
+      it "sends whoever reads the failed row to the contract, because a refusal may be about our own landed frame" do
+        node[:refusal] = "nonce too low: next nonce 43, tx nonce 42 #{"x" * 400}"
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+        row = EthereumAnchor.sole
+        expect(row.error_message).to include("nonce too low", "rootTimestamps(0x#{row.state_root})")
+
+        node[:sealed_at] = Time.current
+        expect(described_class.new.anchor_to_l1!).to be_nil
+        expect(frames.size).to eq(1)
+      end
+
+      # «Уже відомо» — про САМЕ ЦЕЙ кадр: корінь щойно народжений, іншої такої tx не існує. Він у мемпулі.
+      [ "already known", "transaction already imported" ].each do |answer|
+        it "does not fail a frame the node already holds («#{answer}»)" do
+          node[:refusal] = answer
+
+          expect(described_class.new.anchor_to_l1!).to be_status_manual_review
+        end
+      end
+
+      # Невідома відповідь — не доказ відмови: шлюз, що вже переслав кадр, відповідає так само.
+      it "keeps the row :pending on an answer nobody has classified" do
+        node[:refusal] = "upstream request timeout"
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(/Ethereum L1 RPC Error/)
+        expect(EthereumAnchor.sole).to be_status_pending
+      end
+
+      # `"900k".to_i` = 900: гем відмовляє, ще не зібравши кадру.
+      it "fails the row when the gem refuses to build the transaction — no frame ever left" do
+        allow(ENV).to receive(:fetch).with("ETHEREUM_GAS_LIMIT", anything).and_return("900k")
+
+        expect { described_class.new.anchor_to_l1! }.to raise_error(Eth::Tx::ParameterError)
+        expect(frames).to be_empty
+        expect(EthereumAnchor.sole).to be_status_failed
+        expect(EthereumAnchor.sole.error_message).to include("Invalid gas limit 900")
       end
     end
 

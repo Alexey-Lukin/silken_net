@@ -31,7 +31,7 @@ module Mrv
   # скану (той тримає CID одного кластера за раз), тож стеля ARCH.52 для бандла нижча.
   # ==========================================================================
   class LineageReportService
-    SCHEMA = "silken.mrv.windows.v1"
+    SCHEMA = "silken.mrv.windows.v2"
 
     VERIFICATION_INSTRUCTIONS =
       "Run `ruby scripts/verify_lineage_bundle.rb <bundle.json>` (pure Ruby, offline). " \
@@ -39,8 +39,11 @@ module Mrv
       "window (anchor, cluster) the cluster subroot recomputed from ALL its leaves in array order " \
       "against the subroot stored in the anchor; stored subroot -> tier2 path -> state_root; this " \
       "organization's AuditLog chain head -> anchor chains root -> leaf0 -> state_root " \
-      "(`audit_chain_seals`); leaf v2 also: the first 4 bytes of raw_record are the device DID, " \
-      "and a raw frame never appears under two different leaves — this catches VERBATIM repeats " \
+      "(`audit_chain_seals`); the dates against each other: `anchored_at` equals the date sealed in " \
+      "that anchor's aggregate row (leaf0), every leaf's created_at falls into its window, and no " \
+      "window closes after its anchor or misses `period`; leaf v2 also: the first 4 bytes of " \
+      "raw_record are the device DID, and a raw frame never appears under two different leaves — " \
+      "this catches VERBATIM repeats " \
       "only, since the issuer holds the keys; one telemetry_log_id is one leaf across the bundle " \
       "(the same leaf legitimately appears under two anchors whose windows overlap). " \
       "COMPLETENESS HOLDS ONLY WITHIN THE SUBMITTED WINDOWS: in an `anchored` window no frame can " \
@@ -69,15 +72,23 @@ module Mrv
       "of its batch (null = the batch was not attested). Those envelopes travel in this bundle " \
       "only, never in the public archive artifact: the verifier checks each one's hash, frame " \
       "and Ed25519 signature (strict, S < L) under the key named beside it. That this key is the " \
-      "Queen's is NOT proven by the file: cross-check `key_registration` against the org AuditLog " \
-      "export: the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and " \
-      "`audit_chain_seals` proves this organization's head under each anchor of the bundle " \
-      "(ARCH.122), so the export must show that registration row as an ancestor of that head. " \
+      "Queen's is what the issuer's registration row (`key_registration`) says, and the date of that " \
+      "row is NOT proven by the file: it carries the row and this organization's AuditLog head sealed " \
+      "under each anchor (`audit_chain_seals`, ARCH.122), but not the rows between them, and no ready " \
+      "export of those exists. Ask the issuer for the payload and chain_hash of every row from the " \
+      "registration to the head sealed under an anchor, and for the chain_hash of the row BEFORE the " \
+      "registration (GENESIS if it is the first) — without it a changed date in the registration row " \
+      "itself goes unnoticed. Every chain_hash = SHA-256(previous chain_hash|payload). If they add up, " \
+      "the row stood in the chain with that date by the block time of that anchor; until you have " \
+      "checked them, the date is the issuer's word. " \
       "That a leaf's frame lies inside its envelope is issuer-asserted (the ciphertext is under " \
       "the Queen's key). THEN verify each printed state_root on-chain: the storeStateRoot tx " \
       "MUST target the canonical StateRootAnchor contract — cross-check the `anchor_contract` " \
       "address against an INDEPENDENT source (project canon / official site), never against " \
-      "this file alone."
+      "this file alone. Take the time from the chain too: `rootTimestamps(0x<state_root>)` of that " \
+      "contract is the block time, and 0 means the root is not there (a reverted tx targets the " \
+      "same contract). Every date in this file is the issuer's own clock: the chain proves that the " \
+      "data existed by the block time, not that it is as old as it claims."
 
     def self.call(organization:, from:, to:)
       new(organization: organization, from: from, to: to).call
@@ -98,7 +109,7 @@ module Mrv
         schema: SCHEMA,
         generated_at: Time.current.utc.iso8601,
         organization: { id: @organization.id, name: @organization.name },
-        period: { from: @from.utc.iso8601, to: @to.utc.iso8601 },
+        period: { from: @from.utc.iso8601(6), to: @to.utc.iso8601(6) },
         anchor_contract: ENV["ETHEREUM_ANCHOR_CONTRACT"],
         cluster_ids: cluster_ids,
         anchors: anchors,
@@ -219,19 +230,21 @@ module Mrv
       }
     end
 
-    # [ARCH.122] Печатка ланцюга організації на кожному якорі бандла: голова ЇЇ ланцюга на мить якоря,
-    # шлях від неї до кореня голів, рядок агрегату (його хеш — leaf0) і tier2-шлях leaf0 → state_root.
+    # [ARCH.122] Печатка на кожному якорі бандла: рядок агрегату (його хеш — leaf0) і tier2-шлях
+    # leaf0 → state_root — завжди, бо в рядку запечатано дату якоря, і без нього її нема з чим звірити;
+    # голова ланцюга організації на мить якоря й шлях від неї до кореня голів — якщо ланцюг тоді був.
     def audit_chain_seal(anchor)
       heads = anchor.subtree_roots.first["chain_heads"] || []
       index = heads.index { |org, _head| org == @organization.id }
-      seal = { anchor_id: anchor.id, state_root: anchor.state_root, anchored_at: anchor.anchored_at.utc.iso8601 }
+      seal = {
+        anchor_id: anchor.id, state_root: anchor.state_root, aggregate_payload: anchor.components_payload,
+        tier2_path: MerkleTree.proof(anchor.subtree_roots.map { |entry| entry["root"] }, 0)
+      }
       return seal.merge(status: "no_chain_at_anchor") if index.nil?
 
       seal.merge(
         status: "sealed", organization_id: @organization.id, chain_head: heads[index].last,
-        chain_path: MerkleTree.proof(heads.map { |org, head| EthereumAnchor.chain_head_leaf(org, head) }, index),
-        aggregate_payload: anchor.components_payload,
-        tier2_path: MerkleTree.proof(anchor.subtree_roots.map { |entry| entry["root"] }, 0)
+        chain_path: MerkleTree.proof(heads.map { |org, head| EthereumAnchor.chain_head_leaf(org, head) }, index)
       )
     end
   end
