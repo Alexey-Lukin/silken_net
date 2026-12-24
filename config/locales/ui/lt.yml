@@ -24,6 +24,7 @@ lt:
       clear: Rodyti visus
       filtered: Filtruotas rodinys
     flash_messages:
+      refresh_lost: Nepavyko atnaujinti puslapio — matomi duomenys gali būti pasenę.
       submission_lost: Ryšys nutrūko — nežinoma, ar užklausa pasiekė serverį. Patikrinkite rezultatą ir, jei jo nėra, išsiųskite dar kartą.
     measurement:
       coverage: išmatuota %{measured} iš %{total}

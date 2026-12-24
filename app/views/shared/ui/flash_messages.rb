@@ -110,9 +110,10 @@ module Views
           div(class: "fixed inset-x-0 top-16 md:top-24 z-40 flex flex-col items-center gap-2 px-4 pointer-events-none") do
             REGIONS.each { |name, config| render_region(name, config) }
           end
-          # Єдине слово, якого сервер сказати не може: запит форми до нього не дійшов. Текст і тон готує
-          # він, а в assertive-регіон плашку кладе `application.js`.
+          # Слова, яких сервер сказати не може: запит форми чи перечитування сторінки до нього не дійшли.
+          # Текст і тон готує він, а в assertive-регіон плашку кладе `application.js`.
           template(id: "submission_lost") { render_message("error", t("ui.flash_messages.submission_lost")) }
+          template(id: "refresh_lost") { render_message("error", t("ui.flash_messages.refresh_lost")) }
         end
 
         private

@@ -60,7 +60,8 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_css('[role="alert"]', text: "Billing email is invalid")
   end
 
-  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає.
+  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає. А щойно людина пішла зі сторінки, «Назад»
+  # вертає їй уведене — без давнього обриву.
   it "каже, що форма не дійшла, і лишає введене" do
     tree = create(:tree, cluster: create(:cluster, organization: organization))
     sign_in_as(admin, password: password)
@@ -71,8 +72,13 @@ RSpec.describe "Причина відмови видима у справжньо
       within("main") { click_button(type: "submit") }
       expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
     end
-
     expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+
+    find("#sidebar-navigation a[href='/clusters']").click
+    expect(page).to have_current_path("/clusters")
+    page.go_back
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
   # «Назад» малює сторінку зі знімка Turbo, сервера не питаючи: плашка про давню дію зʼявлялась знову — і знову

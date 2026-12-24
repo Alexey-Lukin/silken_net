@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Configure your import map in config/importmap.rb. Read more: https://github.com/rails/importmap-rails
-import "@hotwired/turbo-rails"
+import { Turbo } from "@hotwired/turbo-rails"
 import "controllers"
 
 // Контрол із `data-autosubmit` надсилає свою форму, щойно вибір змінився (перемикач мови).
@@ -10,16 +10,25 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("[data-autosubmit]")) event.target.form.requestSubmit()
 })
 
-// Запит форми не дійшов: Turbo лише пише в консоль і знову вмикає кнопку, тож людина йшла, вважаючи дію
-// виконаною, або тиснула наосліп. Слова й тон готує сервер (`FlashMessages`), тут — лише показ.
-// ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-let lostNotice
-document.addEventListener("turbo:submit-end", ({ detail: { error } }) => {
-  lostNotice?.remove()
-  if (!error) return
+// Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
+let notice
+function say(template) {
+  notice = document.getElementById(template).content.firstElementChild.cloneNode(true)
+  document.getElementById("flash_assertive").append(notice)
+}
 
-  lostNotice = document.getElementById("submission_lost").content.firstElementChild.cloneNode(true)
-  document.getElementById("flash_assertive").append(lostNotice)
+// Запит форми не дійшов: Turbo лише пише в консоль і знову вмикає кнопку, тож людина йшла, вважаючи дію
+// виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на натискання в ній
+// немає; знімає її наступна форма або відхід зі сторінки.
+// ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
+document.addEventListener("turbo:submit-end", ({ detail: { error } }) => {
+  submitting = false
+  notice?.remove()
+  if (error) {
+    say("submission_lost")
+    notice.removeAttribute("data-turbo-temporary")
+    notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
+  } else if (behind) catchUp()
 })
 
 // На дію у фреймі сервер буває відповідає сторінкою без нього — протухла сесія, застаріла форма, 500.
@@ -35,3 +44,92 @@ document.addEventListener("turbo:frame-missing", (event) => {
 // А завантажився — і далі в ньому тисне людина (гортання хроніки), тож мітку знімаємо. Другого запиту це
 // не робить: фрейм уже `complete`.
 document.addEventListener("turbo:frame-load", ({ target }) => target.removeAttribute("loading"))
+
+// ── Жива сторінка доганяє пропущене ─────────────────────────────────────────────────────────────────────────────
+// Сигнал «перечитай себе» чує лише той, хто слухає саме зараз, і вдруге його не каже ніхто: Solid Cable приєднує
+// підписку до останнього повідомлення, «Назад» вертає сторінку з кешу, а сигнал посеред завантаження Turbo відкидає.
+// Тож сторінка памʼятає, що могла відстати, і перечитує себе, щойно вільна. Стеля: перше підключення довіряє щойно
+// відданій сторінці — тривога, що прийшла між її збиранням і підпискою, чекає наступного сигналу.
+let behind = false
+let visiting = false
+let submitting = false
+
+// Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
+// він не памʼятає, а введене у форму морф стер би.
+function catchUp() {
+  if (document.querySelector("turbo-cable-stream-source[catch_up]")) {
+    Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
+  }
+}
+
+document.addEventListener("turbo:before-stream-render", ({ detail: { newStream } }) => {
+  if (visiting && newStream.action === "refresh") behind = true
+})
+
+// Запит самої сторінки: принесе все, що сталося до нього.
+document.addEventListener("turbo:before-fetch-request", ({ target }) => {
+  if (target === document.documentElement) behind = false
+})
+
+document.addEventListener("turbo:visit", () => {
+  visiting = true
+  if (!Turbo.navigator.currentVisit.isPageRefresh) notice?.remove()
+})
+
+document.addEventListener("turbo:load", ({ detail: { timing } }) => {
+  visiting = false
+  const fromCache = timing.visitStart && !timing.requestStart
+  if (behind || fromCache) catchUp()
+})
+
+// Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
+// відбулась. Форма важливіша, перечитування чекає її кінця.
+document.addEventListener("turbo:submit-start", () => {
+  submitting = true
+  behind ||= visiting
+})
+
+document.addEventListener("turbo:before-visit", (event) => {
+  if (!submitting || event.detail.url !== document.baseURI) return
+
+  event.preventDefault()
+  behind = true
+})
+
+// Перечитування, про яке людина не просила, робочої сторінки не забирає: на обрив Turbo відповідає повним
+// перезавантаженням, тобто сторінкою «немає інтернету», а на 5xx — сторінкою помилки, з якої вороття немає.
+// Лишаємо, що є, і кажемо, що воно могло застаріти; те саме — для фрейма, що не довантажився.
+function refreshLost(event) {
+  if (event.target === document.documentElement) {
+    const visit = Turbo.navigator.currentVisit
+    if (!visit?.isPageRefresh) return
+
+    event.preventDefault()
+    visit.fail() // без цього візит лишився б початим, і кожен наступний сигнал Turbo відкидав би
+  }
+  behind = true
+  if (!notice?.isConnected) say("refresh_lost")
+}
+
+document.addEventListener("turbo:fetch-request-error", (event) => {
+  if (event.target.matches("html, turbo-frame")) refreshLost(event)
+})
+
+document.addEventListener("turbo:before-fetch-response", (event) => {
+  const { serverError, statusCode } = event.detail.fetchResponse
+  if (event.target === document.documentElement && (serverError || statusCode === 429)) refreshLost(event)
+})
+
+addEventListener("online", () => { if (behind) catchUp() })
+
+// Та сама підписка підключилась удруге — отже, був час, коли сторінка не слухала: сон телефона, обрив, перезапуск
+// сервера. Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф.
+const heard = new WeakSet()
+new MutationObserver((records) => {
+  for (const { target } of records) {
+    if (!target.hasAttribute("connected")) continue
+
+    if (heard.has(target) || behind) catchUp()
+    heard.add(target)
+  }
+}).observe(document, { subtree: true, attributeFilter: ["connected"] })

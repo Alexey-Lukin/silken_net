@@ -24,6 +24,7 @@ lv:
       clear: Rādīt visus
       filtered: Filtrēts skats
     flash_messages:
+      refresh_lost: Lapu neizdevās atjaunināt — redzamie dati var būt novecojuši.
       submission_lost: Savienojums pārtrūka — nav zināms, vai pieprasījums sasniedza serveri. Pārbaudiet rezultātu un, ja tā nav, nosūtiet vēlreiz.
     measurement:
       coverage: izmērīti %{measured} no %{total}

@@ -19,8 +19,9 @@ module Alerts
     end
 
     def view_template
-      # ⚡ Підписка на потік оновлень алертів організації.
-      turbo_stream_from TurboStreams::Name.org(:alerts, @organization) if @organization
+      # ⚡ Підписка на потік оновлень алертів організації. `catch_up` — сторінку можна перечитати цілком, тож пропущене
+      # (сон телефона, «Назад») вона доганяє сама (`application.js`).
+      turbo_stream_from TurboStreams::Name.org(:alerts, @organization), catch_up: true if @organization
 
       div(class: "space-y-6") do
         header_section
