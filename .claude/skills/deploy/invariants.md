@@ -23,7 +23,7 @@
   **Єдиний носій — `§DEPLOY-DAY`**; `DEPLOY-1` несе лише СТАН фаз.
 4. **CoAP-інтейк: PRIMARY = демон на Ingress Anchor, а Kamal-роль `coap` — лише дормантний fallback** (docker+systemd, приватний IP Cloud SQL
   БЕЗ Auth Proxy; секрети `/etc/silkennet/coap.env`, НЕ metadata). Kamal `coap`-роль
-  (`config/deploy.yml`) = дормантний **fallback** (перемикання 2×systemctl); money/web
+  (`config/deploy.yml`) = дормантний **fallback** (перемикання 2×systemctl, саме `disable --now`/`enable --now`: стартовий скрипт біжить на кожному завантаженні й лишає релей лише ввімкненим — `06_08 §2.2`); money/web
   лишаються на Kamal/GCP. **coap.env** = окрема boot-contract поверхня (нуль key-derivation:
   OTA-пакунки пакують web/job, coap їх лише ЧИТАЄ — `Ota::PackageStore`, FW.60; до 2026-09-27
   пакував сам і кожна кампанія на анкері була темною → несе AR-encryption-трійку, **НЕ** `PROVISIONING_MASTER_KEY`;

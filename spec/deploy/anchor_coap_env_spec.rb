@@ -2,6 +2,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
+require "tmpdir"
 require "yaml"
 require_relative "../support/repo_root"
 
@@ -74,5 +76,165 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
       RAILS_MASTER_KEY
     ]
     expect(coap_env_vars & forbidden).to be_empty
+  end
+
+  # [INF.21] Тег, якого в реєстрі немає, мовчить аж до `docker pull` на анкері, тобто після apply і reset. Тож валідація
+  # пускає лише форму, яку дзеркало ставить на кожен образ, і сентинел дефолту.
+  # 🔒 Стеля: судить регекс, а не реєстр — образ саме з цим sha міг і не збиратись.
+  it "refuses at plan time any image tag but the one the mirror puts on every build" do
+    variable = REPO_ROOT.join("terraform/variables.tf").read[/^variable "coap_daemon_image" \{.*?^\}/m]
+    pattern  = variable[/can\(regex\("([^"]+)"/, 1].to_s
+    accepted = %w[sha-6677616 PIN_ME v0.12.0 0.12.0 latest sha-main].select { |tag| "ghcr.io/alexey-lukin/silken_net:#{tag}".match?(pattern) }
+
+    expect(accepted).to eq(%w[sha-6677616 PIN_ME])
+    expect(REPO_ROOT.join(".github/workflows/mirror-ghcr.yml").read).to match(/^ +type=sha,prefix=sha-$/)
+  end
+
+  # [INF.17] Кінця потоку UDP не має, тож без `-T` socat лишає по процесу на кожну пару адреса:порт, яку будь-коли бачив.
+  # Строк стоїть між двома межами. Знизу — розмова самої Королеви: коротший обривав би відповідь, на яку вона ще чекає.
+  # Згори — процеси юніта: systemd дає йому 15 % від threads-max, на 2 ГБ анкера ≈ 2300, і на цій межі виходить сам слухач,
+  # а одна чужа адреса під hashlimit набирає сплеск + темп × строк.
+  it "frees the relay's process after the Queen's conversation and before one address can exhaust the unit" do
+    script = REPO_ROOT.join("terraform/compute.tf").read
+    idle   = script[/^ExecStart=.*socat -T (\d+) UDP4-LISTEN:/, 1].to_i
+    budget = REPO_ROOT.join("firmware/queen/sim7070_coap.h").read[/#define COAP_CONV_BUDGET_MS\s+(\d+)u/, 1]
+    rate, burst = script.match(/--hashlimit-upto (\d+)\/sec --hashlimit-burst (\d+) --hashlimit-mode srcip/).captures.map(&:to_i)
+
+    expect(idle).to be > Integer(budget) / 1000
+    expect(burst + rate * idle).to be < 2300
+  end
+
+  # [INF.17] На кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові: журнал без стелі заповнює диск.
+  it "bounds the daemon's log on disk" do
+    run = REPO_ROOT.join("terraform/compute.tf").read[/^ExecStart=\/usr\/bin\/docker run .*?coap_listener$/m]
+
+    expect(run).to match(/--log-opt max-size=\d+m\b/).and match(/--log-opt max-file=\d\b/)
+  end
+
+  # [INF.17] Хто бере UDP 5683 після перезавантаження анкера. Біжить сам блок вибору зі стартового скрипта — він виконується
+  # на КОЖНОМУ завантаженні. Підставні systemctl і docker: справжні є лише на анкері.
+  # 🔒 Стеля: рішення скрипта, а не поведінка systemd, docker чи socat.
+  describe "the intake after a reset [INF.17]" do
+    # systemctl у мініатюрі: enabled — що підніметься на завантаженні саме, active — що живе зараз.
+    let(:systemctl) do
+      <<~'SH'
+        #!/bin/sh
+        verb=$1; shift; now=
+        for word in "$@"; do case $word in --now) now=1 ;; -*) ;; *) unit=$word ;; esac; done
+        case $verb in
+          enable)        touch "$ANCHOR/enabled/$unit"; [ -z "$now" ] || touch "$ANCHOR/active/$unit" ;;
+          disable)       rm -f "$ANCHOR/enabled/$unit"; [ -z "$now" ] || rm -f "$ANCHOR/active/$unit" ;;
+          start|restart) touch "$ANCHOR/active/$unit"; [ "$unit" != coap-daemon ] || echo "$PIN" > "$ANCHOR/container" ;;
+          stop)          rm -f "$ANCHOR/active/$unit" ;;
+          is-enabled)    [ -e "$ANCHOR/enabled/$unit" ] ;;
+          is-active)     [ -e "$ANCHOR/active/$unit" ] ;;
+        esac
+      SH
+    end
+    # docker, у якому є лише образи з файлу: стягнути нового він не може, а образ, на якому стоїть контейнер демона, `rmi` без
+    # `-f` не віддає — так робить і справжній (прогнано на 20.10.24 із Debian 12).
+    let(:docker) do
+      <<~'SH'
+        #!/bin/sh
+        for last in "$@"; do :; done
+        case $1 in
+          image)  grep -qxF "$last" "$ANCHOR/images" ;;
+          images) grep "^$last:" "$ANCHOR/images" ;;
+          rmi)    shift; refused=0
+                  for image in "$@"; do
+                    if grep -qxF "$image" "$ANCHOR/container"; then refused=1; continue; fi
+                    grep -vxF "$image" "$ANCHOR/images" > "$ANCHOR/left"; mv "$ANCHOR/left" "$ANCHOR/images"
+                  done
+                  exit $refused ;;
+        esac
+      SH
+    end
+    let(:pin) { "ghcr.io/alexey-lukin/silken_net:sha-0000002" }
+    let(:startup_script) do
+      REPO_ROOT.join("terraform/compute.tf").read[/^ *# Bring-up priority:.*?(?=^ *logger -t ingress-anchor "Anchor configured)/m]
+               .gsub("${var.coap_daemon_image}", pin)
+               .gsub('${split(":", var.coap_daemon_image)[0]}', pin.split(":").first)
+               .gsub("/etc/silkennet", "$ANCHOR")
+    end
+
+    # Анкер на час прикладу; блок дістає `shell`, а `reset` — це «піднялось увімкнене, тоді побіг стартовий скрипт».
+    def on_an_anchor(enabled:, coap_env:, images: [ pin ], container: nil)
+      Dir.mktmpdir do |dir|
+        FileUtils.mkdir_p(%w[bin enabled active].map { |name| "#{dir}/#{name}" })
+        { "systemctl" => systemctl, "docker" => docker, "logger" => "#!/bin/sh\n" }
+          .each { |name, body| File.write("#{dir}/bin/#{name}", body, perm: 0o755) }
+        File.write("#{dir}/coap.env", coap_env)
+        File.write("#{dir}/images", images.join("\n"))
+        File.write("#{dir}/container", "#{container}\n")
+        FileUtils.touch(enabled.map { |unit| "#{dir}/enabled/#{unit}" })
+
+        env = { "ANCHOR" => dir, "PIN" => pin, "PATH" => "#{dir}/bin:#{ENV.fetch("PATH")}", "APP_HOST_IP" => "10.0.0.3" }
+        yield dir, ->(shell) { system(env, "bash", "-ec", shell, exception: true) }
+      end
+    end
+
+    def intake_after_reset(dir, shell)
+      FileUtils.rm_rf(Dir["#{dir}/active/*"])
+      FileUtils.cp(Dir["#{dir}/enabled/*"], "#{dir}/active")
+      shell.call(startup_script)
+      Dir.children("#{dir}/active")
+    end
+
+    # Рецепт береться звідти, де його прочитає оператор: перемикання, яке скрипт скасує на першому ж reset, гірше за
+    # жодного — людина вважає, що стоїть на запасному шляху.
+    %w[terraform/compute.tf docs/06_08_Resilience_and_Failover_Policy.md].each do |home|
+      it "stays with the relay the operator switched to by the recipe in #{home}" do
+        recipe = REPO_ROOT.join(home).read[/systemctl [\w -]*coap-daemon && systemctl [\w -]*coap-relay/]
+
+        on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n") do |dir, shell|
+          shell.call(recipe)
+          expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+        end
+      end
+    end
+
+    # Другий бік того самого рішення: релей, піднятий самим скриптом, поки coap.env порожній, словом оператора не є —
+    # інакше заповнений анкер ніколи не перейшов би на демон.
+    it "leaves the relay it brought up by itself once coap.env is filled" do
+      on_an_anchor(enabled: [], coap_env: "REDIS_URL=REQUIRED_SECRET_NOT_SET\n") do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+
+        File.write("#{dir}/coap.env", "REDIS_URL=redis://filled\n")
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
+      end
+    end
+
+    # Диск анкера 20 ГБ, образ — понад гігабайт, і прибирати попередні піни більше нема кому. Останній із них живе ще одне
+    # завантаження: чи піднявся демон на новому, скрипт не знає, а відкат не мусить чекати на реєстр.
+    it "drops the images of earlier pins, the last of them only a boot later, and nothing else" do
+      oldest, last = %w[0000000 0000001].map { |sha| pin.sub("0000002", sha) }
+      others = [ pin, "busybox:1.37" ]
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: [ oldest, last, *others ], container: last) do |dir, shell|
+        intake_after_reset(dir, shell)
+        expect(File.readlines("#{dir}/images", chomp: true)).to eq([ last, *others ])
+
+        intake_after_reset(dir, shell)
+        expect(File.readlines("#{dir}/images", chomp: true)).to eq(others)
+      end
+    end
+
+    # Хибний пін: демон минулого піна systemd підняв ще до скрипта, а де його ніколи не було — порт бере релей.
+    it "keeps somebody on the port on the first boot under a pin whose image is absent" do
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-daemon])
+      end
+      on_an_anchor(enabled: [], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        expect(intake_after_reset(dir, shell)).to eq(%w[coap-relay])
+      end
+    end
+
+    # Друге таке завантаження поспіль: юніт на диску вже несе новий пін, демон увімкнений, але не живий, і systemd пробує
+    # його далі. Релей на тому порту не дав би йому стати, коли образ зʼявиться, — аж до наступного reset.
+    it "keeps the relay off the port of a daemon systemd is still retrying" do
+      on_an_anchor(enabled: %w[coap-daemon], coap_env: "REDIS_URL=redis://filled\n", images: []) do |dir, shell|
+        shell.call(startup_script)
+        expect(Dir.children("#{dir}/active")).to be_empty
+      end
+    end
   end
 end

@@ -139,6 +139,17 @@ RSpec.describe "config/deploy.yml is accepted by Kamal itself" do # rubocop:disa
     end
   end
 
+  # 🔴 [DEPLOY-1] Дефолт Kamal — 30 с, а entrypoint до старту Puma ганяє `db:prepare`. Не вклався — kamal-proxy
+  # вбиває web, і job із coap не стартують (`Cli::App::Boot`). Межа — найдовший виміряний бут, 4.5 хв
+  # (`06_06 §6`, drill #2). 🔒 Стеля: судить строк, а не бут; холодного підйому production ще не було.
+  describe "the proxy outwaits the longest boot measured [DEPLOY-1]" do
+    KAMAL_DESTINATIONS.each do |slot, destination|
+      it "gives the new web container more than 4.5 minutes on #{slot}" do
+        expect(config_for(destination).role("web").proxy.deploy_options[:"deploy-timeout"].to_i).to be > 270
+      end
+    end
+  end
+
   # [OPS.37 review 2026-09-02] `-c N` on the job `cmd:` and `DB_POOL` in its env are ONE
   # decision — the pool must exceed Sidekiq concurrency (06_05) — and it lived in a comment:
   # drop canopy's `cmd:` override and deep_merge inherits the base command, i.e. concurrency

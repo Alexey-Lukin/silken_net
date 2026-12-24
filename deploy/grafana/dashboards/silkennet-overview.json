@@ -307,7 +307,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Connection pool utilization = active / pool_size. > 0.8 = warning, > 0.95 = alert.",
+      "description": "Частка зайнятих зʼєднань пулу. До 1 не доходить: у кожній ролі тредів менше, ніж зʼєднань. Алерту над нею немає, колір — лише підказка.",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -341,14 +341,10 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Threads waiting for a connection. > 0 = saturation. > 5 = alert.",
+      "description": "Треди в черзі по зʼєднання і вільні зʼєднання пулу. Черга — нуль, доки в кожній ролі тредів менше, ніж зʼєднань; ненульова каже, що це вже не так. Алерту над нею немає.",
       "fieldConfig": {
         "defaults": {
-          "color": { "mode": "thresholds" },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 5 }]
-          },
+          "color": { "mode": "palette-classic" },
           "unit": "short"
         },
         "overrides": []
@@ -370,7 +366,7 @@
           "refId": "B"
         }
       ],
-      "title": "DB Pool: Waiting + Idle Threads",
+      "title": "DB Pool: Waiting Threads + Idle Connections",
       "type": "timeseries"
     },
     {

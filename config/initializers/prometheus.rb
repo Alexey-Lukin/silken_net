@@ -305,8 +305,8 @@ module SilkenNet
     # -----------------------------------------------------------------------
     # 🔗 DATABASE CONNECTION POOL METRICS (Gauges — Wiki 04_01 Blocker Fix)
     # -----------------------------------------------------------------------
-    # Моніторинг Connection Pool для виявлення насичення під час масової
-    # телеметрії. Критично при Sidekiq concurrency=15 та pessimistic locks.
+    # Скільки зʼєднань тримає процес. Черга по них (`DB_POOL_WAITING`) — нуль, доки в кожній ролі тредів менше, ніж
+    # зʼєднань у пулі; вичерпані `max_connections` чи мертва база дають виняток, а не чергу, і тут їх не видно.
 
     # Total pool size (max connections per database)
     DB_POOL_SIZE = REGISTRY.gauge(

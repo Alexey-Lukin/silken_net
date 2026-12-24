@@ -3,6 +3,8 @@
 
 require "spec_helper"
 require "json"
+require "open3"
+require "socket"
 require "yaml"
 require_relative "../support/repo_root"
 
@@ -53,6 +55,59 @@ RSpec.describe "Grafana alert rules ↔ Prometheus registry consistency" do # ru
     expect(branch).not_to match(/request\(:(post|put|delete|patch)\b/),
       "у гілці `--verify` зʼявився мутуючий виклик — режим оголошений read-only, " \
       "і його ганяють проти живого стека саме на цій підставі."
+  end
+
+  # [S2.4] Денна джоба судить звірку лише за кодом виходу, тож правило, яке не спрацює ніколи, мусить валити саме його.
+  # `import.rb` тут справжній, підставний лише стек: HTTP на loopback, що віддає правила цього ж репозиторію.
+  describe "the --verify exit code over a stack that carries every rule" do
+    let(:groups) { YAML.safe_load(File.read(alerts_file).gsub("${DATASOURCE_UID}", "prom"), aliases: true).fetch("groups") }
+    let(:live)   { groups.flat_map { |group| group.fetch("rules") }.map { |rule| rule.merge("isPaused" => false) } }
+
+    def verify
+      stack = TCPServer.new("127.0.0.1", 0)
+      answering = Thread.new { loop { answer(stack.accept) } }
+      env = { "GRAFANA_URL" => "http://127.0.0.1:#{stack.addr[1]}", "GRAFANA_API_TOKEN" => "stub", "DATASOURCE_UID" => nil }
+      out, status = Open3.capture2e(env, RbConfig.ruby, REPO_ROOT.join("deploy/grafana/import.rb").to_s, "--verify")
+      [ status.exitstatus, out ]
+    ensure
+      answering&.kill
+      stack&.close
+    end
+
+    def answer(client)
+      path = client.gets.split[1]
+      nil until client.gets.to_s.strip.empty?
+      body = JSON.generate(
+        case path
+        when "/api/datasources" then [ { uid: "billing", type: "prometheus" }, { uid: "prom", type: "prometheus", isDefault: true } ]
+        when "/api/folders" then [ { uid: "folder", title: "SilkenNet" } ]
+        when "/api/v1/provisioning/alert-rules" then live
+        else
+          count, unit = groups.find { |group| path.end_with?("/#{group["name"]}") }.fetch("interval").match(/\A(\d+)([ms])\z/).captures
+          { interval: count.to_i * { "s" => 1, "m" => 60 }.fetch(unit) }
+        end
+      )
+      client.write("HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+      client.close
+    end
+
+    it "is zero when the stack is the repository" do
+      expect(verify).to match([ 0, include("стек у паритеті") ])
+    end
+
+    it "is one, naming the rule, when somebody left it paused" do
+      live.first["isPaused"] = true
+
+      expect(verify).to match([ 1, include(live.first["uid"]) ])
+    end
+
+    [ "billing", "${DATASOURCE_UID}" ].each do |uid|
+      it "is one, naming the rule, when it queries #{uid} instead of our datasource" do
+        live.first["data"].first["datasourceUid"] = uid
+
+        expect(verify).to match([ 1, include(live.first["uid"]) ])
+      end
+    end
   end
 
   # Черговий іде за `runbook_url` і мусить потрапити на дію: доти посилання вело на 05_02, де про
@@ -174,8 +229,9 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # лік. Відтворити: `ruby -ryaml -e 'puts YAML.load_file("deploy/grafana/alerts/silkennet-alerts.yaml")["groups"].sum { |g| g["rules"].size }'`.
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 36: `sn-alert-qatt-bad-signature` ·
-  # `sn-alert-unattested-rejects` · `sn-alert-wire-era-mismatch` · `sn-alert-sidekiq-sample-stale`.
-  expect(rules.size).to be >= 36, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # `sn-alert-unattested-rejects` · `sn-alert-wire-era-mismatch` · `sn-alert-sidekiq-sample-stale`; того ж дня 36 → 35:
+  # `sn-alert-db-pool-saturation`, яке не могло спрацювати.
+  expect(rules.size).to be >= 35, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -224,11 +280,24 @@ end
       "Без матчера панель зливає canopy з production в одну лінію — а розводить їх лише ця мітка."
   end
 
+  # [S2.4] «= alert» в описі панелі каже черговому, що про це прийде лист, — тож правило над тією ж метрикою мусить бути.
+  # 🔒 Стеля: судить метрику, а не те, чи однаковий поріг у панелі й у правила.
+  it "promises an alert on a dashboard panel only where a rule reads the same metric" do
+    panels = JSON.parse(REPO_ROOT.join("deploy/grafana/dashboards/silkennet-overview.json").read).fetch("panels")
+    promising = panels.select { |panel| panel["description"].to_s.include?("= alert") }
+    expect(promising).not_to be_empty, "жодна панель не обіцяє тривоги — змінилась форма опису?"
+
+    unbacked = promising.reject { |panel| panel["targets"].any? { |t| t["expr"].scan(/silkennet_[a-z0-9_]+/).intersect?(referenced) } }
+    expect(unbacked.map { |panel| panel["title"] }).to be_empty
+  end
+
   # [S2.4 · ⚖️ founder 2026-08-29] Алерти РОЗЩЕПЛЕНІ по `slot`, а не відфільтровані — і
   # різниця несуча, бо фільтр `{slot="production"}` заглушив би `sn-alert-db-pool-saturation`
   # (Cloud SQL — ОДИН інстанс на обидва слоти, бюджет зʼєднань спільний, тож насичення з боку
   # canopy Є продовим ризиком; мітка `database` не розводить — це `primary`/`cache`/`cable`
   # в обох).
+  # ⊕ 2026-12-24: цієї першої підстави більше немає — правило знято: у кожній ролі тредів менше, ніж зʼєднань у
+  # пулі, тож у черзі, яку воно міряло, не буває нікого. Присуд стоїть на другій.
   # 🔴 ДРУГА підстава цього ⛔ у первісній формі ПОМЕРЛА 2026-08-31 і ОЖИЛА в іншій 2026-09-03.
   # Стояло «фільтр зробив би смерть canopy-Alloy невидимою» — canopy-Alloy НЕ ІСНУЄ: контейнер
   # один на два слоти (`Kamal::Configuration::Accessory#service_name` не несе destination),

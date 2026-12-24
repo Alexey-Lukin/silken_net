@@ -79,9 +79,12 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
    strict-serialization завищить cascade-drain.
 4. **Kernel UDP counters** (Linux `nstat -az | grep -i Udp` `RcvbufErrors`) — гарнес
    читає їх, бо loopback ховає NIC-ring-drop, а demon ковтає Redis-fail (PERF.1).
-5. **DB-пули під час дренажу** — з job-процесу: `silkennet_db_pool_waiting` і
-   `silkennet_db_pool_connections` по трьох базах (панелі Grafana «DB Pool»),
-   сталий `waiting > 0` = насичення. Сам гарнес їх не друкує: дренажить інший процес.
+5. **DB-пули під час дренажу** — з job-процесу: частка зайнятих зʼєднань,
+   `silkennet_db_pool_connections` ÷ `silkennet_db_pool_size`, по трьох базах (панель
+   Grafana «DB Pool Utilization»). Її стеля — не 1, а concurrency Sidekiq ÷ `DB_POOL`: на ній
+   кожен тред тримає зʼєднання. Черги (`silkennet_db_pool_waiting`) не суди: тредів менше,
+   ніж зʼєднань, тож вона нуль за будь-якого навантаження. Сам гарнес їх не друкує:
+   дренажить інший процес.
 6. **CoV ≤ 0.05** (`LoadReport.coefficient_of_variation`) перед екстраполяцією;
    decompose-by-stage (compute масштабується clock-ratio, DB/Redis — network-topology).
 

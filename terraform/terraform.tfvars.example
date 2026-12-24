@@ -28,9 +28,8 @@ iap_admin_members = ["user:CHANGE_ME@example.com"]
 # firewall rule is unconditional; this one only opens :22 to the given CIDR.
 ssh_source_ranges = []
 
-# [INF.21] Anchor coap-daemon image — PIN an immutable tag for bring-up
-# (mirror-ghcr pushes sha-<commit> per main push; vX.Y.Z on releases):
-# coap_daemon_image = "ghcr.io/alexey-lukin/silken_net:sha-<commit>"
+# [INF.21] Anchor coap-daemon image — not here: the pin (sha-<7 hex>) lives in the committed
+# terraform/posture.auto.tfvars, which wins over this file.
 
 # [INF.22] Keyless CI: GitHub owner/repo allowed to impersonate the deploy SA via
 # Workload Identity Federation. Default matches this repo; override only on rename.

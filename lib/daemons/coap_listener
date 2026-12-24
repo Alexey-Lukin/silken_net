@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # frozen_string_literal: true
 
+# Перед завантаженням, не після: у непорожній буфер Ruby дописує `puts`, не зважаючи на sync, а застосунок під час
+# завантаження вже пише в stdout — і приймальний рядок із «Poll SNET-Q-…» чекали б у буфері, доки набереться 8 КБ.
+$stdout.sync = true
+
 require_relative "../../config/environment"
 require "socket"
 require "base64"
-
-# Налаштування для Kamal/Docker логів
-$stdout.sync = true
 
 # Порт за замовчуванням для CoAP (один дім — CoapSmoke::DEFAULT_PORT)
 PORT = ENV.fetch("COAP_PORT", CoapSmoke::DEFAULT_PORT).to_i

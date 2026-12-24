@@ -98,11 +98,14 @@ resource "google_artifact_registry_repository" "silken_net" {
 # ============================================================================
 # GCP Cloud Logging charges per ingested GB. Millions of INFO-level logs from
 # telemetry processing, health checks, and background jobs can cost more than
-# the entire infrastructure. Exclude INFO and DEBUG logs from ingestion —
-# only WARNING, ERROR, and CRITICAL reach Cloud Logging.
+# the entire infrastructure. Exclude the VMs' INFO and DEBUG from ingestion.
+# 🔑 Саме журнали VM, не всього проєкту: Postgres, фаєрвол, потоки й NAT пишуть нижче
+# WARNING рівно те, заради чого їх увімкнено в database.tf і vpc.tf. Ціна: мережеві платні
+# двічі, за генерацію і за зберігання, а відкидання знімає лише друге. Обидві половини
+# потоків ріже рідша вибірка в vpc.tf.
 
 resource "google_logging_project_exclusion" "exclude_info_logs" {
   name        = "silken-net-exclude-info-debug"
-  description = "Exclude logs below WARNING severity to reduce Cloud Logging costs. Only WARNING+ are ingested."
-  filter      = "severity < WARNING"
+  description = "Logs of the VMs below WARNING are not ingested; Cloud SQL, firewall, flow and NAT logs are."
+  filter      = "resource.type=\"gce_instance\" AND severity < WARNING"
 }

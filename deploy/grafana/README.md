@@ -42,8 +42,9 @@ GRAFANA_API_TOKEN=<token> \
 ```
 
 `--verify` відповідає на питання, яке доти адресувалось ОКУ: чи всі правила
-справді сіли, чи привʼязався datasource (плейсхолдер, що доїхав живим, дає
-правило, яке не спрацює НІКОЛИ), і чи немає в стеку правил **поза IaC** —
+справді сіли, чи кожен запит іде в наше джерело (чуже, як і плейсхолдер, що
+доїхав живим, дає правило, яке не спрацює НІКОЛИ), чи жодне не на паузі, і чи
+немає в стеку правил **поза IaC** —
 створених руками або ЗНЯТИХ із репо (імпорт односторонній, upsert іде per-uid,
 тож такого правила він не чіпає ніколи; розрізняє їх git-історія
 `deploy/grafana/alerts/`, не звіт). Такий сирота ЧЕРВОНИТЬ звірку (`EXIT=1`,
@@ -103,7 +104,6 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-ethereum-anchor-sample-stale | time() − ethereum_anchor_sample_timestamp > 2h (три виміри якоря вище читають ЗАМЕРЗЛЕ значення) | warning | 30m |
 | sn-alert-ethereum-anchor-reverted | ethereum_anchor_reverted_total increase[1w] > 0 (storeStateRoot revert on-chain; ARCH.66) | info | 5m |
 | sn-alert-oracle-balance-warning | oracle_balance_ratio < 1.0 | info | 15m |
-| sn-alert-db-pool-saturation | db_pool_waiting > 5 | info | 2m |
 | sn-alert-gateway-flapping | gateways_offline_total increase > 2 за 30хв (нестабільний зв'язок, ARCH.54) | info | 5m |
 | sn-alert-m2m-nonce-fallback | m2m_nonce_fallback increase[1h] > 0 (Redis→DB, S6.1) | info | 0m |
 | sn-alert-qatt-nonce-fallback | qatt_nonce_fallback increase[1h] > 0 (Redis→DB на батч-стрімі, S6.1) | info | 0m |
