@@ -170,6 +170,7 @@ jobs:
               - 'firmware/common/ota_rerequest_wire.h'
               - 'firmware/common/reset_cause.h'
               - 'firmware/queen/main.c'
+              - 'firmware/queen/ota_window.h'
               - 'firmware/queen/sim7070_coap.h'
               - 'firmware/soldier/main.c'
               - 'firmware/test/test_ccm.c'
