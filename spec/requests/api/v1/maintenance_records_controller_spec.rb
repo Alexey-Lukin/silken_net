@@ -1028,6 +1028,46 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       end
     end
 
+    # Порожнє місце виконавця читалося б як «ніхто». Свого без імені впізнають за адресою, а чужого (super_admin, що
+    # перемкнувся) і стертого за GDPR сторінки звуть невідомим: чужої адреси клієнт бачити не мусить (скіл `backend` #27).
+    describe "технік без імені в журналі й на сторінці запису" do
+      let(:unknown) { I18n.t("trees.chronicle.templates.maintenance.unknown_technician") }
+
+      def technician_as_shown(author)
+        record.update_columns(user_id: author.id)
+        get "/maintenance_records", headers: html_headers
+        journal = Nokogiri::HTML5(response.body).at_css("tbody tr td").text
+        get "/maintenance_records/#{record.id}", headers: html_headers
+        label = I18n.t("maintenance.show.metadata.technician")
+        [ journal, Nokogiri::HTML5(response.body).at_xpath("//span[. = '#{label}:']/following-sibling::span").text ]
+      end
+
+      it "свій — за адресою" do
+        colleague = create(:user, :forester, organization: organization, first_name: nil, last_name: nil)
+
+        expect(technician_as_shown(colleague)).to eq([ colleague.email_address ] * 2)
+      end
+
+      it "чужий — «Невідомий», а не його адреса" do
+        outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
+
+        expect(technician_as_shown(outsider)).to eq([ unknown ] * 2)
+      end
+
+      it "стертий за GDPR — «Невідомий», а не порожнеча" do
+        erased = create(:user, :forester, organization: organization)
+        Gdpr::AnonymizeUserService.call(erased)
+
+        expect(technician_as_shown(erased)).to eq([ unknown ] * 2)
+      end
+    end
+
+    it "renders HTML for show" do
+      get "/maintenance_records/#{record.id}", headers: html_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.content_type).to include("text/html")
+    end
+
     # Номера рядка бази лісникові не друкує жоден екран, а сусіднє число мовчки ставило роботу сусідньому дереву —
     # і «Демонтаж» знімав би з флоту не те. Чужий номер мусить дати дослівно ту саму відповідь, що й неіснуючий.
     describe "ціль названо номером пристрою" do
@@ -1102,26 +1142,6 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(named).to eq([ own_tree.did, own_tree.did, nil ])
         expect(response.body).not_to include(other_tree.did)
       end
-    end
-
-    # Стирання акаунта знімає імена, а доказ лишається за людиною: порожній виконавець читався б як «ніхто».
-    it "still names the technician in the journal and on the record after the account is erased" do
-      Gdpr::AnonymizeUserService.call(record.user)
-      erased = "erased-#{record.user_id}@#{Gdpr::AnonymizeUserService::TOMBSTONE_DOMAIN}"
-      auditor = create(:user, :forester, organization: organization)
-      auditor_headers = { "Authorization" => "Bearer #{auditor.generate_token_for(:api_access)}", "Accept" => "text/html" }
-
-      get "/maintenance_records", headers: auditor_headers
-      expect(Nokogiri::HTML5(response.body).at_css("tbody tr td").text).to eq(erased)
-
-      get "/maintenance_records/#{record.id}", headers: auditor_headers
-      expect(response.body).to include(erased)
-    end
-
-    it "renders HTML for show" do
-      get "/maintenance_records/#{record.id}", headers: html_headers
-      expect(response).to have_http_status(:ok)
-      expect(response.content_type).to include("text/html")
     end
 
     it "renders photos pagination page" do

@@ -91,6 +91,15 @@ class MaintenanceRecord < ApplicationRecord
     self.class.action_type_label(action_type)
   end
 
+  # Імʼя автора для екранів власника заліза. Свого без імені впізнають за адресою, а чужий (super_admin, що
+  # перемкнувся) і стертий за GDPR дістають `nil`: `full_name` віддав би клієнтові чужу пошту (скіл `backend` #27).
+  def technician_name
+    return if user.nil?
+    return user.full_name if user.organization_id == maintainable&.cluster&.organization_id
+
+    [ user.first_name, user.last_name ].compact_blank.join(" ").presence
+  end
+
   # Рік, набраний двома цифрами, приходить як 0026, а журнал друкує той самий «24.12.26». Межа стала:
   # валідації біжать на кожне збереження, і ковзна зробила б старі записи незасвідчуваними.
   EARLIEST_VISIT = Time.utc(2000)
