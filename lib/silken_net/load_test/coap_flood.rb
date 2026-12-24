@@ -19,10 +19,11 @@ module SilkenNet
     #    плато дійсне лише якщо offered > achieved (інакше зміряв генератор).
     #  • forked-scaling: більше воркерів → якщо achieved росте лінійно, впирався
     #    генератор; якщо плато — вузьке місце нижче (listener/kernel).
-    #  • kernel UDP-drop лічильник (before/after) — авторитетний, бо демон
-    #    ковтає Redis-enqueue-fail без метрики (PERF.1), а loopback ховає
-    #    NIC-ring-drop (⚠️ Darwin recvspace ~42KB → knee = артефакт, не стеля;
-    #    intake-число НЕ переноситься на Linux — re-run на staging).
+    #  • kernel UDP-drop лічильник (before/after) — авторитетний для втрат на
+    #    повному буфері, але лише СВОЄЇ машини: проти чужого host звіт каже nil,
+    #    знімати його там, де listener. ⚠️ Loopback ховає NIC-ring-drop (Darwin
+    #    recvspace ~42KB → knee = артефакт, не стеля; intake-число НЕ
+    #    переноситься на Linux — re-run на staging).
     #  • monotonic MID (не random) — birthday-колізії дали б фейкові «дропи».
     #
     # Split-registry (red-team #8): drop-rate = offered − listener'ів
@@ -73,7 +74,7 @@ module SilkenNet
 
         datagrams = pregenerate(gateway_uid, payload_bytes)
         per_worker = offered_rps.to_f / workers
-        drops_before = kernel_udp_drops
+        drops_before = kernel_udp_drops if listener_here?(host)
 
         t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         sent = Array.new(workers) do
@@ -85,8 +86,14 @@ module SilkenNet
           offered_rps: offered_rps, achieved_rps: (sent / wall).round(1),
           sent: sent, duration_s: wall.round(3),
           kernel_udp_drops_delta: drops_delta(drops_before),
-          caveat: "loopback ховає NIC-ring-drop (Darwin recvspace); intake-число НЕ переноситься на Linux — re-run staging. drop-rate = offered − listener COAP_PACKETS{enqueued} (split-registry)."
+          caveat: "loopback ховає NIC-ring-drop (Darwin recvspace); intake-число НЕ переноситься на Linux — re-run staging. drop-rate = offered − listener COAP_PACKETS{enqueued} (split-registry). kernel_udp_drops_delta=null — listener на іншій машині або лічильника тут немає: знімати на ній (nstat, RcvbufErrors)."
         }
+      end
+
+      # Чи host — ця сама машина: loopback або будь-яка її адреса (гарнес на анкері проти його приватної IP).
+      def listener_here?(host)
+        own = Socket.ip_address_list.map(&:ip_address)
+        Addrinfo.getaddrinfo(host, nil).any? { |address| own.include?(address.ip_address) }
       end
 
       # Авторитетний kernel-лічильник UDP recv-buffer drop'ів (best-effort, платформа).

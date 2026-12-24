@@ -86,8 +86,9 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
    + поточна+прев місячні партиції.
 3. **Живий Sidekiq і тихий слот**: симулятор лісу зупинено — його батчі їдуть тією самою
    чергою й забрали б частину стелі.
-4. **Kernel UDP counters** (Linux `nstat -az | grep -i Udp` `RcvbufErrors`) — гарнес
-   читає їх, бо loopback ховає NIC-ring-drop, а demon ковтає Redis-fail (PERF.1).
+4. **Kernel UDP counters** — на АНКЕРІ, де слухає демон: `nstat -az | grep -i Udp`,
+   `RcvbufErrors`, до й після флуду. Гарнес друкує їх сам, лише коли біжить на тій самій
+   машині; з іншої `kernel_udp_drops_delta` — `null`.
 5. **DB-пули під час дренажу** — з job-процесу: `silkennet_db_pool_waiting` і
    `silkennet_db_pool_connections` по трьох базах (панелі Grafana «DB Pool»),
    сталий `waiting > 0` = насичення. Сам гарнес їх не друкує: дренажить інший процес.
