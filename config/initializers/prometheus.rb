@@ -229,7 +229,7 @@ module SilkenNet
     )
 
     # [ARCH.54 Шар 0] Dead-man switch Королеви (GatewayStalenessSweepWorker):
-    # переходи offline→faulty (counter) + поточний стан флоту (gauges). Обидва правила, що їх читають, судять КОЖЕН
+    # переходи offline→faulty (counter) + поточний стан флоту (gauges). Правила, що їх читають, судять КОЖЕН
     # кластер окремо: злиті в одне число, різні ділянки глушили б одна одну.
     GATEWAYS_OFFLINE_TOTAL = REGISTRY.counter(
       :silkennet_gateways_offline_total,
@@ -240,6 +240,13 @@ module SilkenNet
     GATEWAYS_FAULTY = REGISTRY.gauge(
       :silkennet_gateways_faulty,
       docstring: "Faulty gateways of a cluster that no gateway hears (0 = some gateway of the cluster is on the air), set on each staleness sweep and at job-process start",
+      labels: [ :cluster_id ]
+    )
+
+    # [INF.17] Протилежний бік: Королеву чути, а по накази вона не приходить. Тривога про тишу такого не бачить.
+    GATEWAYS_NOT_POLLING = REGISTRY.gauge(
+      :silkennet_gateways_not_polling,
+      docstring: "Gateways of a cluster that are on the air but whose last authenticated poll is older than the liveness window or absent (0 = every gateway that is heard comes for its commands), set on each staleness sweep and at job-process start",
       labels: [ :cluster_id ]
     )
 

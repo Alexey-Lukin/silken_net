@@ -230,8 +230,8 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # ⊕ [⚖️ founder 2026-12-13 «Зняти все троє», INF.22] 33 → 32: `sn-alert-rpc-errors` пішов разом зі
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 36: `sn-alert-qatt-bad-signature` ·
   # `sn-alert-unattested-rejects` · `sn-alert-wire-era-mismatch` · `sn-alert-sidekiq-sample-stale`; того ж дня 36 → 35:
-  # `sn-alert-db-pool-saturation`, яке не могло спрацювати.
-  expect(rules.size).to be >= 35, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  # `sn-alert-db-pool-saturation`, яке не могло спрацювати. ⊕ [2026-12-25] 35 → 36: `sn-alert-gateway-not-polling`.
+  expect(rules.size).to be >= 36, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -485,13 +485,13 @@ end
     expect(advice).to include("sn-alert-qatt-bad-signature", "НЕ доказ життя", "[L1 QATT]", "Poll SNET-Q-", "last_poll_at", "їдь")
   end
 
-  # [ARCH.54] Обидва правила про мовчанку Королеви судять кожен кластер окремо: злита в одне число, друга смерть
+  # [ARCH.54 · INF.17] Правила про Королев судять кожен кластер окремо: злита в одне число, друга смерть
   # міняла б лише його, а не стан правила, і нового виклику не було б. Судимо саму агрегацію, а не перелік у `by (…)`:
   # P0 його не має, тож судити було б нічого, а `without (cluster_id)` губить мітку так само.
-  it "keeps every cluster apart in both silent-Queen rules" do
+  it "keeps every cluster apart in the rules about Queens" do
     rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
 
-    %w[sn-alert-gateway-faulty sn-alert-gateway-flapping].each do |uid|
+    %w[sn-alert-gateway-faulty sn-alert-gateway-flapping sn-alert-gateway-not-polling].each do |uid|
       rule = rules.find { |r| r["uid"] == uid }
       expr = rule.fetch("data").filter_map { |d| d.dig("model", "expr") }.fetch(0)
 

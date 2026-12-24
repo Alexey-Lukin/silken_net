@@ -580,6 +580,54 @@ groups:
     rules:
 
       # -----------------------------------------------------------------------
+      # P1: Королеву чути, а по накази вона не приходить (INF.17). Батчу досить Redis, а poll питає
+      # ще базу й ключ шлюзу, тож сирена, час і OTA зникають мовчки: sn-alert-gateway-faulty не
+      # горить, бо батчі йдуть, а протокол реагування вважає Королеву досяжною.
+      # 📏 Обидва числа виведені з каденсу Королеви. «Poll-а немає» каже `Gateway.polling`: те саме
+      # вікно, що база `Gateway.liveness_window_now_s`, — найдовший проміжок між флашами з люфтом, бо
+      # poll іде одразу за флашем. Година `for` поверх нього — бо poll прошивка не повторює: один
+      # загублений гасне раніше, два поспіль — ні. Обидві межі звіряє `gateway_staleness_sweep_worker_spec`.
+      # -----------------------------------------------------------------------
+      - uid: sn-alert-gateway-not-polling
+        title: "⚠️ Queen sends batches but never comes for commands"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: ${DATASOURCE_UID}
+            model:
+              expr: silkennet_gateways_not_polling
+              refId: A
+          - refId: B
+            datasourceUid: "__expr__"
+            model:
+              type: reduce
+              refId: B
+              expression: A
+              reducer: last
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              refId: C
+              expression: B
+              conditions:
+                - evaluator: { params: [0], type: gt }
+                  operator: { type: and }
+                  query: { params: [B] }
+                  reducer: { params: [], type: last }
+        noDataState: OK
+        execErrState: Error
+        for: 1h
+        annotations:
+          summary: "Кластер #{{ $labels.cluster_id }}: {{ $values.B.Value | printf \"%.0f\" }} Королев(а) шле батчі, а по накази не приходить."
+          description: "Батчі цієї Королеви доходять, а два poll-и поспіль — ні. Накази (сирена, клапан), час і OTA їй не дістануться, хоч протокол реагування й екран вважають її досяжною. Котра — gateways.last_poll_at у базі, старший за last_seen_at на понад годину або порожній. Далі — docker logs silkennet-coap на анкері й Sentry. Не поллить жодна — винен демон: батчу досить Redis, а poll питає ще базу й ключ (подія Sentry «coap: …»). «Відхилено (4.01)» з її UID — не сходиться MAC: KEYC у реєстрі не той, що в Королеви, або її прошивка підпису запиту ще не має. Рядка про неї немає зовсім — poll вона шле лише після підтвердженого батча, тож до неї не доходять наші відповіді. На canopy під симулятором лісу горить чесно: він шле лише батчі. 06_08 §1.3 / INF.17."
+        labels:
+          severity: warning
+          component: gateway
+          team: ops
+
+      # -----------------------------------------------------------------------
       # P1: Per-tree тиша — dead-man switch Солдата (SILENCE-1, 06_08 §1.3).
       # Активні дерева мовчать довше порога при ЖИВОМУ кластері (dark-cluster
       # suppression: масова тиша через Queen-down несе P0 gateway-faulty ↑,

@@ -606,6 +606,43 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       end
     end
 
+    # [INF.17] Батчі доходять, а по накази Королева не приходить: сирени, часу й OTA вона не дістане, хоч екран і
+    # аварійний протокол вважають її досяжною. Так виглядає й демон, що приймає батчі (досить Redis), а на poll-ах падає.
+    describe "ґейдж Королев, яких чути, а poll-ів від них немає" do
+      def unserved(cluster) = SilkenNet::Metrics::GATEWAYS_NOT_POLLING.values.fetch({ cluster_id: cluster.id.to_s })
+
+      it "лічить ту, чий poll старший за вікно живості, і ту, що не поллила ніколи, — доки не прийдуть" do
+        overdue = create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago, last_poll_at: (Gateway::LIVENESS_WINDOW_S + 60).seconds.ago)
+        never = create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago, last_poll_at: nil)
+        sweep
+        expect(unserved(cluster)).to eq(2)
+
+        [ overdue, never ].each { |gateway| gateway.update!(last_poll_at: 1.minute.ago) }
+        described_class.new.perform
+        expect(unserved(cluster)).to eq(0)
+      end
+
+      it "мовчить про ту, якої не чути, — її тишу каже P0" do
+        silent_gateway
+        sweep
+
+        expect(unserved(cluster)).to eq(0)
+      end
+
+      # Poll прошивка не повторює: одна спроба на флаш. Тож один загублений — звичайний ефір, а два поспіль — уже ні.
+      it "правило чекає довше, ніж триває один загублений poll, і коротше, ніж два" do
+        rule = YAML.safe_load(Rails.root.join("deploy/grafana/alerts/silkennet-alerts.yaml").read, aliases: true)
+                   .fetch("groups").flat_map { |group| group.fetch("rules") }.find { |r| r["uid"] == "sn-alert-gateway-not-polling" }
+        between_polls = Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S + Downlink::PendingQueueService::FLUSH_SESSION_BUDGET_S
+        # Скільки секунд poll прострочений; ґейдж запалює й гасить його прохід свіпу, тож кожен край рухомий на період крону.
+        overdue_for = ->(lost) { ((lost + 1) * between_polls) - Gateway::LIVENESS_WINDOW_S }
+        sweep_period = 5.minutes.to_i
+
+        expect(rule.fetch("for")).to match(/\A\d+h\z/)
+        expect(rule.fetch("for").to_i.hours.to_i).to be_between(overdue_for[1] + sweep_period, overdue_for[2] - sweep_period)
+      end
+    end
+
     # Правило й лічильник, який воно читає, — дві половини одного твердження: окрема Королева не дає більше за один
     # перехід на вікно живості, тож вужче вікно правила не спрацювало б на ній ніколи.
     describe "правило sn-alert-gateway-flapping" do
