@@ -22,6 +22,11 @@ RSpec.describe Actuators::Show do
                         completed_at: completed_at, user: user)
   end
 
+  # Журнал, що поміщається цілком, — звичайний випадок файлу.
+  def render_component(commands:, commands_total: commands.size, **options)
+    super
+  end
+
   # [UI.3] SR-анонс термінальних станів (присуд 2026-08-20). Живу поведінку
   # (Stimulus + turbo:frame-load) сюїта свідомо не ганяє (04_06 §B.1.4) — тут
   # пінується КОНТРАКТ розмітки, без якого JS-половина глуха: регіон існує до

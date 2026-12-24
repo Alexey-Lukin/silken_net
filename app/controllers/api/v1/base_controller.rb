@@ -672,6 +672,14 @@ module Api
         { page: pagy.page, limit: pagy.limit, count: pagy.count, pages: pagy.last }
       end
 
+      # Перелік без гортання: перші рядки (масивом — за relation компонент платив би запитом на кожне `.size`, `.any?`,
+      # `.each`) і скільки їх Є: стелю називає екран (`panel_heading`). COUNT — лише впершись у неї: нижче показане й ціле
+      # рівні за побудовою.
+      def shown_and_total(records, limit)
+        shown = records.limit(limit).to_a
+        [ shown, shown.size < limit ? shown.size : records.count ]
+      end
+
       # 5а. АКТИВНІ ФІЛЬТРИ СПИСКУ — сторінці їх віддають ЯВНО: вона проводить їх у посилання
       # сторінок (`Pagination`) і каже, що список відфільтровано (`FilterNotice`). Без цього
       # друга сторінка мовчки показує повний список [UI.7].

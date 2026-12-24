@@ -35,7 +35,6 @@ lv:
         view_on_map: Skatīt kartē →
       header:
         eyebrow: Klastera matrica
-      shown: redzami %{shown} no %{total}
       vitals:
         active_trees: Aktīvie koki
         env_config: Vides konfigurācija

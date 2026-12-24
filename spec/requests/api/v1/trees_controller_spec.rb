@@ -227,6 +227,16 @@ RSpec.describe Api::V1::TreesController, type: :request do
     end
   end
 
+  # Двадцять робіт під заголовком читались би як увесь журнал дерева.
+  it "says how many maintenance records the ledger does not show" do
+    tree = create(:tree, cluster: own_cluster)
+    Prosopite.pause { create_list(:maintenance_record, 21, user: user, maintainable: tree) }
+
+    get "/trees/#{tree.id}", headers: html_headers
+
+    expect(response.body).to include("20 of 21 shown")
+  end
+
   # Сторінку дерева й хроніку читає вся організація власника.
   it "never shows the address of a nameless technician from another organization" do
     outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)

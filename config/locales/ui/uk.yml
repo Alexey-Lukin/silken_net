@@ -39,6 +39,7 @@ uk:
       not_set: ще немає
     relative_time:
       ago: "%{time} тому"
+    shown: показано %{shown} з %{total}
     skeleton:
       loading: Завантаження…
     status:

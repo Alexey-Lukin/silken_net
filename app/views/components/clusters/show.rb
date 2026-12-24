@@ -204,14 +204,6 @@ module Clusters
       end
     end
 
-    # Стелю списку називає сам його заголовок.
-    def panel_heading(title, shown, total)
-      div(class: "flex flex-wrap items-baseline justify-between gap-3") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { title }
-        p(class: "text-micro font-mono text-gaia-text-muted") { t(".shown", shown: shown, total: total) } if shown < total
-      end
-    end
-
     def render_geography_panel
       center = @cluster.geo_center
       div(class: "p-6 border border-gaia-border bg-gaia-surface space-y-4") do

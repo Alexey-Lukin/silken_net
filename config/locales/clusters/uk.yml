@@ -35,7 +35,6 @@ uk:
         view_on_map: Переглянути на карті →
       header:
         eyebrow: Матриця кластера
-      shown: показано %{shown} з %{total}
       vitals:
         active_trees: Активні дерева
         env_config: Конфігурація середовища

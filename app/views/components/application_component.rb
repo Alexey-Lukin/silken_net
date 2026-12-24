@@ -184,6 +184,14 @@ class ApplicationComponent < Phlex::HTML
     t("ui.measurement.coverage", measured: measured, total: total)
   end
 
+  # Заголовок переліку без гортання сам називає його стелю: зрізане мовчки читається як повне (скіл `frontend` #26).
+  def panel_heading(title, shown, total)
+    div(class: "flex flex-wrap items-baseline justify-between gap-3") do
+      h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { title }
+      p(class: "text-micro font-mono text-gaia-text-muted") { t("ui.shown", shown: shown, total: total) } if shown < total
+    end
+  end
+
   # ⚖️ [SEC.37] Момент на екрані — з датою й зоною ділянки; форма живе в `SilkenNet::MomentLabel`.
   # 🔴 Голий `strftime` у компоненті друкує UTC застосунку мовчки: підпис засвідчувача
   # виглядав раніше за візит, а триденна пожежа без дати — сьогоднішньою.

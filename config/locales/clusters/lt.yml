@@ -35,7 +35,6 @@ lt:
         view_on_map: Žiūrėti žemėlapyje →
       header:
         eyebrow: Klasterio matrica
-      shown: rodoma %{shown} iš %{total}
       vitals:
         active_trees: Aktyvūs medžiai
         env_config: Aplinkos konfigūracija

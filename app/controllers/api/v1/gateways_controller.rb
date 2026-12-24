@@ -60,15 +60,13 @@ module Api
             # `includes` — бо сітка кличе `under_threat?` на КОЖЕН вузол (до стелі
             # EXISTS'ів на рендер). Порядок — спершу вузли ПІД ЗАГРОЗОЮ, далі id: без
             # нього `limit` лишає в сітці випадкову підмножину, а за самим id — щоразу
-            # ту саму, і 201-ше дерево в біді не побачив би ніхто. `.to_a` — бо компонент
+            # ту саму, і 201-ше дерево в біді не побачив би ніхто. Масив (`shown_and_total`) — бо компонент
             # спершу лічить, а потім ітерує ту саму колекцію: на relation це COUNT +
             # SELECT, на масиві один SELECT. І саме масив робить правдивим докстрінг
             # компонента, який роками ЗАЯВЛЯВ `Array<Tree> pre-loaded`, отримуючи relation.
             active_trees = @gateway.trees.where(status: :active)
-            @active_soldiers = active_trees.includes(:unresolved_ews_alerts).threatened_first
-                                           .order(:id).limit(NODE_GRID_LIMIT).to_a
-            # COUNT — лише впершись у стелю: нижче неї показане й ціле рівні за побудовою.
-            active_total = @active_soldiers.size < NODE_GRID_LIMIT ? @active_soldiers.size : active_trees.count
+            @active_soldiers, active_total =
+              shown_and_total(active_trees.includes(:unresolved_ews_alerts).threatened_first.order(:id), NODE_GRID_LIMIT)
             render_dashboard(
               title: I18n.t("gateways.show_title", uid: @gateway.uid),
               component: Gateways::Show.new(

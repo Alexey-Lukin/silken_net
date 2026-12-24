@@ -68,14 +68,16 @@ module Api
             }
           end
           format.html do
-            @maintenance_records = @tree.maintenance_records.includes(:user).order(performed_at: :desc).limit(20)
+            @maintenance_records, maintenance_total =
+              shown_and_total(@tree.maintenance_records.includes(:user).order(performed_at: :desc), 20)
             render_dashboard(
               title: I18n.t("trees.show_title", did: @tree.did),
               component: Trees::Show.new(
                 tree: @tree,
                 latest_log: @latest_log,
                 active_alerts: @tree.unresolved_ews_alerts.order(severity: :desc).latest_first.to_a,
-                maintenance_history: @maintenance_records
+                maintenance_history: @maintenance_records,
+                maintenance_total: maintenance_total
               )
             )
           end

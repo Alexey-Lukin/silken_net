@@ -39,6 +39,7 @@ lt:
       not_set: dar nėra
     relative_time:
       ago: prieš %{time}
+    shown: rodoma %{shown} iš %{total}
     skeleton:
       loading: Kraunama…
     status:

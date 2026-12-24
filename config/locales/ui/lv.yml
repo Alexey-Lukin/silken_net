@@ -39,6 +39,7 @@ lv:
       not_set: vēl nav
     relative_time:
       ago: pirms %{time}
+    shown: redzami %{shown} no %{total}
     skeleton:
       loading: Ielādē…
     status:

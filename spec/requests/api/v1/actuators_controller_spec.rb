@@ -82,6 +82,18 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(row.keys).not_to include("idempotency_token", "ews_alert_id", "organization_id")
     end
 
+    # Зрізаний журнал читався б як повний: двадцять наказів під заголовком і жодного слова про решту.
+    it "says how many commands the log does not show, on the page and in JSON" do
+      Prosopite.pause { create_list(:actuator_command, 21, actuator: own_actuator, status: :confirmed) }
+
+      get "/actuators/#{own_actuator.id}", headers: headers.merge("Accept" => "text/html")
+      expect(response.body).to include("20 of 21 shown")
+
+      get "/actuators/#{own_actuator.id}", headers: headers, as: :json
+      expect(response.parsed_body["history"].size).to eq(20)
+      expect(response.parsed_body["history_total"]).to eq(21)
+    end
+
     # [SEC.36 ⚖️ founder 2026-09-07] Сестра піна вище на ДРУГОМУ ключі того ж
     # `render json:`. Доти `actuator:` віддавав СИРУ модель — усі одинадцять
     # колонок, — і власний коментар екшена це оголошував: контракту для `Actuator`

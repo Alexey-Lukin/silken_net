@@ -17,8 +17,8 @@ RSpec.describe Trees::Show do
     render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history)
   end
 
-  # Спокійне дерево — звичайний випадок файлу; перелік тривог судять власні приклади.
-  def render_component(active_alerts: [], **options)
+  # Спокійне дерево з журналом, що поміщається цілком, — звичайний випадок файлу; решту судять власні приклади.
+  def render_component(maintenance_history:, active_alerts: [], maintenance_total: maintenance_history.size, **options)
     super
   end
 
@@ -93,7 +93,7 @@ RSpec.describe Trees::Show do
   describe "argument validation" do
     it "raises ArgumentError if tree does not respond to :did" do
       expect {
-        component_class.new(tree: Object.new, latest_log: nil, active_alerts: [], maintenance_history: [])
+        component_class.new(tree: Object.new, latest_log: nil, active_alerts: [], maintenance_history: [], maintenance_total: 0)
       }.to raise_error(ArgumentError, /did/)
     end
   end

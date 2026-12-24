@@ -8,8 +8,9 @@ module Trees
     # @param latest_log [TelemetryLog, nil] pre-loaded latest telemetry
     # @param active_alerts [Array<EwsAlert>] незакриті тривоги дерева, спершу критичні; без дефолту — забута проводка
     #   читалась би як «тривог немає»
-    # @param maintenance_history [Array<MaintenanceRecord>] pre-loaded records (includes :user)
-    def initialize(tree:, latest_log:, active_alerts:, maintenance_history:)
+    # @param maintenance_history [Array<MaintenanceRecord>] pre-loaded records (includes :user) — найновіші, до стелі
+    # @param maintenance_total [Integer] скільки їх Є [UI.4]
+    def initialize(tree:, latest_log:, active_alerts:, maintenance_history:, maintenance_total:)
       raise ArgumentError, "tree must respond to :did" unless tree.respond_to?(:did)
 
       @tree = tree
@@ -17,6 +18,7 @@ module Trees
       @active_alerts = active_alerts
       @family = @tree.tree_family
       @maintenance_history = maintenance_history
+      @maintenance_total = maintenance_total
       @hardware_key = @tree.hardware_key
     end
 
@@ -160,7 +162,7 @@ module Trees
 
     def render_maintenance_ledger
       div(class: "space-y-4") do
-        h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".headings.maintenance") }
+        panel_heading(t(".headings.maintenance"), @maintenance_history.size, @maintenance_total)
 
         div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
           table(role: "table", class: "w-full text-left font-mono text-tiny") do

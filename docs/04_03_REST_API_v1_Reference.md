@@ -556,7 +556,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 23 | GET | `/clusters/:id` | `clusters#show` | 🔑 Auth | Деталі кластера |
 | 24 | GET | `/clusters/:cluster_id/trees` | `trees#index` | 🔑 Auth | Дерева кластера |
 | 25 | GET | `/clusters/:cluster_id/actuators` | `actuators#index` | 🌿 Forester | Актуатори кластера |
-| 26 | GET | `/trees/:id` | `trees#show` | 🔑 Auth | Паспорт дерева (солдата) |
+| 26 | GET | `/trees/:id` | `trees#show` | 🔑 Auth | Паспорт дерева (солдата); JSON — ще останній вимір і добові інсайти семи останніх діб |
 | 27 | GET | `/trees/:id/chronicle` | `trees#chronicle` | 🔑 Auth | Цифровий життєпис дерева (HTML Turbo Frame / JSON) |
 | 28 | GET | `/trees/:id/telemetry` | `telemetry#tree_history` | 🔑 Auth | Телеметрія дерева |
 | **🧬 Біологічні Константи** | | | | | |
@@ -572,7 +572,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 37 | GET | `/gateways/:id/telemetry` | `telemetry#gateway_history` | 🔑 Auth | **Читання** збереженої телеметрії Gateway (Dashboard). ⚠️ **[ARCH.77]** Той самий шлях, інший метод: `POST` цього ж `/gateways/:id/telemetry` — машинний HTTP-uplink, §4.2 row 38. |
 | 39 | GET | `/telemetry/live` | `telemetry#live` | 🔑 Auth | Live-стрім телеметрії (HTML/Turbo) |
 | **⚙️ Актуатори** | | | | | |
-| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + історія команд |
+| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + 20 останніх наказів; JSON — `history`, а скільки їх усього — `history_total` |
 | 48 | POST | `/actuators/:id/execute` | `actuators#execute` | 🌿 Forester | Виконати команду на актуаторі |
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |

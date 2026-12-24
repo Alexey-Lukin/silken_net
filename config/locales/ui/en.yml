@@ -39,6 +39,7 @@ en:
       not_set: not set yet
     relative_time:
       ago: "%{time} ago"
+    shown: "%{shown} of %{total} shown"
     skeleton:
       loading: Loading…
     status:

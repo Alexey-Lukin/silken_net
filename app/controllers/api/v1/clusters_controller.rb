@@ -55,7 +55,7 @@ module Api
 
           # 2. Dashboard Response
           format.html do
-            # [UI.3] `.to_a` — це виконання канон-правила `04_04 §6`, а не мікро-
+            # [UI.3] Масив (`shown_and_total`) — це виконання канон-правила `04_04 §6`, а не мікро-
             # оптимізація: незавантажена relation НЕ Є «попередньо завантаженою в
             # контролері», і компонент платить ЗА КОЖНУ ідіому окремо. Виміряно на
             # цій сторінці: `@gateways` коштували ТРИ запити (`.size` → підзапит
@@ -89,14 +89,6 @@ module Api
             )
           end
         end
-      end
-
-      private
-
-      # COUNT — лише впершись у стелю: нижче неї показане й ціле рівні за побудовою.
-      def shown_and_total(records, limit)
-        shown = records.limit(limit).to_a
-        [ shown, shown.size < limit ? shown.size : records.count ]
       end
     end
   end
