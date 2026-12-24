@@ -802,14 +802,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
     # Королева при цьому здорова на вигляд: підпис вона довела, живість і пульс є. А рядків немає ні від кого, разом із
     # пожежами, і DeadSet скаже про це лише за вікном повторів — тож дзвонить перша ж спроба.
-    it "в обидва боки будить чергового одразу" do
-      expect(alert_rule("sn-alert-wire-era-mismatch").dig("labels", "severity")).to eq("critical")
+    it "в обидва боки будить чергового одразу й лишає в лозі рядок, до якого веде порада" do
+      rule = alert_rule("sn-alert-wire-era-mismatch")
+      advised = rule.dig("annotations", "description")[/рядок «([^»]+)»/, 1]
+      allow(Rails.logger).to receive(:error)
 
       { "false" => ccm_batch, "true" => ecb_batch }.each do |flag, batch|
         ENV["TELEMETRY_CCM_ENABLED"] = flag # cleanup: глобальний ENV-snapshot у rails_helper
         expect { expect { perform_as(SecureRandom.hex(12), batch) }.to raise_error(described_class::WireEraMismatchError) }
           .to change { seen_by("sn-alert-wire-era-mismatch") }.by(1)
       end
+      expect(rule.dig("labels", "severity")).to eq("critical")
+      expect(Rails.logger).to have_received(:error).with(a_string_including(gateway.uid, advised)).twice
     end
   end
 
