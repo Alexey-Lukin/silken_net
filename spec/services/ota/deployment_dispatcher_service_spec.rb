@@ -311,6 +311,16 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(call_service(fw: ccm_firmware).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
     end
 
+    # Королева, чий ключ підпису розійшовся з реєстром, живості не доводить і стає `faulty`, але щогодини приходить по
+    # накази (ARCH.75) — отже жива, і її ECB-Солдати чують кампанію сусідки так само.
+    it "still counts a Queen that only polls — alive, though her signature proves nothing" do
+      polling = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.hours.ago, last_poll_at: 5.minutes.ago)
+      pulse!(polling, at: 3.hours.ago) # ECB, останній прийнятий
+      queen(cluster: cluster, ccm: true)
+
+      expect(call_service(fw: ccm_firmware).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
+    end
+
     # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає й непідписаний батч, з якого ліг рядок.
     it "treats a pulse older than the liveness window before last_seen_at as no pulse" do
       gw = create(:gateway, cluster: cluster)
