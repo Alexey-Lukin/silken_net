@@ -289,7 +289,7 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
 
 
 def torn_rows(b: Board) -> list[list[str]]:
-    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код (Torn_Format)."""
+    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код, 14–15 — два питання поза вироком (Torn_Format)."""
     return [x.split(",") for x in b.rx.decode("ascii", "replace").split("\n")[:-1] if x.startswith("#T,")]
 
 
@@ -304,6 +304,8 @@ def scene_storm(d: Path, build: Path) -> list[str]:
             bad.append(f"обриви йдуть не поспіль: рядків {len(said)}, останній — {said[-1:]}")
         elif said[-1][-1] != "PASS":
             bad.append("вирок стенда: " + ",".join(said[-1]))
+        elif said[-1][14:16] != ["0", "0"]:                # модель читає порваний dw щоразу однаково, а NMI не запізнюється
+            bad.append("стенд побачив те, чого модель не вміє: " + ",".join(said[-1]))
         b.cmd("nrst")
         b.run(1)
         if torn_rows(b)[-1] != said[-1]:

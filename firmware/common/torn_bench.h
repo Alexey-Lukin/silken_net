@@ -16,6 +16,10 @@
  * не самого обірваного dw (RM0461 §3.3.6). У KV значення — підтверджене або наступне за ним, а давній запис, зроблений
  * раз до першого обриву, береже лише ущільнення.
  *
+ * Поза вироком — два питання, на яких стоять припущення коду (flash_kv.c, I4 · logger_journal.h, logj_rd · flash_eccd.h): чи
+ * обірваний dw читається щоразу однаково і чи справний одразу після нього не прочитається нулем, бо NMI запізнився. Їх лічить
+ * torn_reread: хай там що, сховища мусять це витримати, тож на PASS і LOST відповідь не впливає.
+ *
  * PASS стверджує все разом: кожна серія підтвердила не менше записів, ніж вимагає TORN_WROTE · на кожному старті все
  * підтверджене на місці · кожен скид — укус пса в серії, а не кнопка, збій чи старт, що завис · порваний dw читався
  * нечитабельним в обох сховищах. Чого бракує, каже інше слово (Torn_Format).
@@ -43,6 +47,7 @@
 #define TORN_KV_KEY  0xF0u         /* поза реєстром 03_01 §2.3.1: лише стенд, сторінки після нього стирають */
 #define TORN_KV_OLD  0xF1u         /* там само; давній запис: TORN_MAGIC, після збою — плюс його код, після втрати — 0 */
 #define TORN_CAD_MIN 1u            /* найменший: час n × каденс у u32 вистачає довше, ніж служать сторінки */
+#define TORN_REREADS 8u
 
 /* Фаза: старт іще йде · пес озброєний, далі +1 за кожен підтверджений запис · серія писала, а не зависла на початку.
  * Поріг — у кілька разів менший за найкоротшу здорову серію. */
@@ -56,13 +61,15 @@ typedef struct {
     uint8_t  odd_cause;   /* код чужого скиду (reset_cause.h): останнього, а якщо був збій — його */
     uint32_t n_ok;        /* останній вимір, чия пара записалась до кінця */
     uint32_t kv_ok;       /* останнє значення KV, чий запис повернувся */
-    uint16_t unread[2];   /* обривів, що лишили нечитабельний dw (ECCD → 0): журнал · KV */
+    uint8_t  unread[2];   /* обривів, що лишили нечитабельний dw (ECCD → 0): журнал · KV */
     uint16_t garbage;     /* обривів, що лишили в журналі сміття без ECCD: рядок, який бреше */
     uint16_t odd;         /* скидів, що не укус пса в серії */
-    uint32_t lost;        /* звірок, де зникло підтверджене, і серій, що не дійшли TORN_WROTE: має бути 0 */
+    uint16_t lost;        /* звірок, де зникло підтверджене, і серій, що не дійшли TORN_WROTE: має бути 0 */
+    uint16_t fickle;      /* обірваних dw, що читались по-різному */
+    uint16_t late;        /* разів, коли справний dw одразу після обірваного прочитався нулем */
     uint32_t nmi;         /* повернень NMI_Handler за весь прогін */
 } Torn;
-_Static_assert(sizeof(Torn) == 32u, "[FW.70] стан стенда — рівно вісім регістрів");
+_Static_assert(sizeof(Torn) == 32u && TORN_TARGET / 2u <= UINT8_MAX, "[FW.70] стан стенда — рівно вісім регістрів");
 
 /* Що звірка побачила на цьому старті. */
 typedef struct {
@@ -149,9 +156,30 @@ static inline uint8_t torn_kv_tail(const FlashKv *kv)
     return kv->ops->read_dw(kv->io, ((uint32_t)kv->active * kv->page_dws + kv->write_idx - 1u) * 8u) == 0u;
 }
 
+/* Обірваний dw — останній зайнятий, а коли обрив лишив його стертим, то перший вільний; справний — заголовок тієї ж сторінки, бо
+ * його монтування щойно прийняло. Читають повз сховище, по разу, навпереміну: NMI, що запізнився, лягає так лише на заголовок, а
+ * обірваний щоразу береться з Flash наново. Кеш даних образ на цей час вимикає (RM0461 §3.3.5) — сміття без ECC-помилки він
+ * віддавав би тим самим. */
+static inline void torn_reread(Torn *t, uint64_t (*read_dw)(void *io, uint32_t byte_off), void *io, uint32_t head, uint32_t widx, uint32_t page_dws)
+{
+    for (uint32_t i = widx - 1u; i <= widx && i < page_dws; i++) {
+        uint64_t first = 0u;
+        uint16_t fickle = 0u;
+        (void)read_dw(io, head * 8u);
+        for (uint32_t r = 0u; r < TORN_REREADS; r++) {
+            const uint64_t dw = read_dw(io, (head + i) * 8u);
+            if (read_dw(io, head * 8u) == 0u) t->late++;
+            if (r == 0u) first = dw;
+            else if (dw != first) fickle = 1u;
+        }
+        t->fickle += fickle;
+    }
+}
+
 /* Чи все підтверджене в журналі на місці. Кільце тримає всі сторінки, крім тієї, яку саме стирає; пів сторінки
  * запасу — на якорі стартів і порвані dw. Ще одну може забрати сміття, що назвалось рівно «наступною» сторінкою (межа
- * logger_journal.h): історія ціла, а вирок — LOST. Ознака — сотні рядків `#X`; на моделі — раз на тисячі прогонів. */
+ * logger_journal.h): історія ціла, а вирок — LOST. Ознака — сотні рядків `#X`; на моделі — раз на тисячі прогонів. Так само —
+ * плата, чиєї сторінки журнал не бере й обходить: виміри цілі, а обіцяного кільця немає. */
 static inline int torn_whole(const LogJ *j, uint32_t n_ok, const TornScan *s)
 {
     const uint32_t kept = LOGJ_GUARANTEED_MEAS(j->n_pages, j->page_dws) - j->page_dws;
@@ -181,6 +209,8 @@ static inline void Torn_Judge(Torn *t, uint8_t fresh, const LogJ *j, FlashKv *kv
         const uint8_t tail  = store ? torn_kv_tail(kv) : torn_tail(j);
         if (tail == 1u) t->unread[store]++;
         if (tail == 2u) t->garbage++;
+        if (store && kv->write_idx) torn_reread(t, kv->ops->read_dw, kv->io, (uint32_t)kv->active * kv->page_dws, kv->write_idx, kv->page_dws);
+        if (!store && j->open)      torn_reread(t, j->ops->read_dw, j->io, (uint32_t)j->cur * j->page_dws, j->widx, j->page_dws);
         t->tears++;
     }
     (void)FlashKv_Get32(kv, TORN_KV_OLD, &old);
@@ -212,13 +242,14 @@ static inline void Torn_Step(Torn *t, uint32_t *n, LogJ *j, FlashKv *kv, void (*
 }
 
 /* «#T,<рядок>,<нечитабельних: журнал>,<KV>,<сміття>,<втрат>,<чужих скидів>,<код>,<NMI>,<останній вимір>,
- *  <поспіль>,<значення KV>,<хибних рядків>,<#X>[,END,<вирок>]\n». Що каже кожне слово людині — RUNBOOK §6, крок (6).
+ *  <поспіль>,<значення KV>,<хибних рядків>,<#X>,<через раз>,<нулем після порваного>[,END,<вирок>]\n». Що каже кожне слово
+ *  людині — RUNBOOK §6, крок (6).
  * Нечитабельні при нулі NMI — теж PASS: ECCD погасило саме читання (flash_eccd.h). */
 #define TORN_FORMAT_CAP 160u
 static inline size_t Torn_Format(char *o, const Torn *t, const TornScan *s)
 {
     const uint32_t f[] = { t->tears, t->unread[0], t->unread[1], t->garbage, t->lost, t->odd, t->odd_cause, t->nmi,
-                           s->last_n, s->run, s->kv, s->lies, s->broken };
+                           s->last_n, s->run, s->kv, s->lies, s->broken, t->fickle, t->late };
     const char *end = t->tears < TORN_TARGET ? ""
                     : t->lost ? ",END,LOST"
                     : t->odd ? ",END,RESET"

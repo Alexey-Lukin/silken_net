@@ -1715,7 +1715,12 @@ __attribute__((noreturn)) static void Torn_Run(Torn *t, uint8_t fresh, uint8_t r
     (void)LogJ_Mount(&logger_journal, &logger_journal_ops, NULL,
                      LOGGER_JOURNAL_PAGE_DWS, LOGGER_JOURNAL_PAGES, TORN_CAD_MIN);
     (void)FlashKv_Mount(&soldier_kv, &soldier_kv_ops, NULL, LOGGER_JOURNAL_PAGE_DWS);   // відмову судить Torn_Judge: записів не знайде
+    // Звірка перечитує обірваний dw (torn_reread), і мусить дістати його з Flash, а не з кешу. Кеш скидаємо до вмикання:
+    // поки він вимкнений, HAL після стирання його не чистить.
+    __HAL_FLASH_DATA_CACHE_DISABLE();
     Torn_Judge(t, fresh, &logger_journal, &soldier_kv, &silken_flash_eccd_nmi, &s);
+    __HAL_FLASH_DATA_CACHE_RESET();
+    __HAL_FLASH_DATA_CACHE_ENABLE();
     Torn_Save(NULL, t);
     if (MX_Console_Uart_Init()) {
         char line[TORN_FORMAT_CAP];

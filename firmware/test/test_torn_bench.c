@@ -49,6 +49,9 @@ typedef struct {
     uint8_t  ghost[PAGES * DWS];     /* читається стертим, запису не бере */
     int      flaw, from;             /* вада й номер обриву, з якого вона діє */
     int      never_eccd;             /* обірваний dw ніколи не читається нечитабельним */
+    int      flickers;               /* обірваний запис читається через раз: то цілим, то нечитабельним (1) чи стертим (2) */
+    uint8_t  flick[PAGES * DWS];
+    int      late;                   /* NMI нечитабельного dw приходить аж у наступне читання: 1 — сам він і тоді 0, 2 — віддає сміття */
 } Chip;
 
 typedef struct {
@@ -64,9 +67,9 @@ typedef struct {
 static Chip      J, K;               /* журнал · Flash-KV */
 static Rig       G;
 static int32_t   fuse;
-static int       dead, weak_on;
+static int       dead, weak_on, nmi_late;
 static uint64_t *weak, *weak_old;    /* обірваний dw, що раз прочитається цілим, а згодом — ні */
-static uint32_t  rnd_state;
+static uint32_t  rnd_state, flicked;  /* flicked — скільки обірваних dw читаються через раз */
 
 static uint32_t rnd(void) { rnd_state ^= rnd_state << 13; rnd_state ^= rnd_state >> 17; return rnd_state ^= rnd_state << 5; }
 static uint64_t rnd64(void) { return ((uint64_t)rnd() << 32) | rnd(); }
@@ -74,7 +77,16 @@ static int dies(int32_t us) { if (dead) return 1; if (fuse > us) { fuse -= us; r
 static int ends(const char *row, const char *word) { const char *e = strstr(row, ",END,"); return e && !strncmp(e + 5, word, strlen(word)) && e[5 + strlen(word)] == '\n'; }
 static int faulty(const Chip *c, int flaw) { return c->flaw == flaw && G.regs.tears >= c->from; }
 
-static uint64_t chip_read(void *io, uint32_t off) { return ((Chip *)io)->dw[off / 8u]; }
+static uint64_t chip_read(void *io, uint32_t off)
+{
+    const Chip *c = io;
+    const uint64_t dw = c->dw[off / 8u];
+    const int hit = nmi_late;
+    nmi_late = c->late && dw == 0u;
+    if (hit) return 0u;
+    if (c->flick[off / 8u] && (rnd() & 1u)) return c->flickers == 2 ? UINT64_MAX : 0u;
+    return (c->late == 2 && dw == 0u) ? 0x5A5A5A5A5A5A5A5Aull : dw;
+}
 static int chip_program(void *io, uint32_t off, uint64_t v)
 {
     Chip *c = io;
@@ -91,6 +103,8 @@ static int chip_program(void *io, uint32_t off, uint64_t v)
     case 2:  *d = v | rnd64(); break;                      /* недописаний, ECC «зійшовся» */
     default: *d = v;                                       /* дописаний, а відповіді вже немає */
         if (weak_on) weak = d;
+        c->flick[off / 8u] = c->flickers && off / 8u % DWS >= 2u;   /* FINI через раз — стеля flash_kv.c, не про неї тут */
+        flicked += c->flick[off / 8u];
     }
     return 0;
 }
@@ -102,7 +116,7 @@ static int chip_erase(void *io, uint8_t page)
     const int cut = dies(ERASE_US), how = cut ? (int)(rnd() % 3u) : 2;
     if (how == 1) for (int i = 0; i < DWS; i++) d[i] = rnd() % 4u ? d[i] | rnd64() : c->never_eccd ? UINT64_MAX : 0u;
     if (how == 2) {
-        memset(d, 0xFF, DWS * 8u); memset(&c->ghost[(uint32_t)page * DWS], 0, DWS);
+        memset(d, 0xFF, DWS * 8u); memset(&c->ghost[(uint32_t)page * DWS], 0, DWS); memset(&c->flick[(uint32_t)page * DWS], 0, DWS);
         if (weak >= d && weak < d + DWS) weak = NULL;                /* стерта комірка обриву вже не памʼятає */
         if (weak_old >= d && weak_old < d + DWS) weak_old = NULL;
     }
@@ -120,7 +134,7 @@ static void blank(uint32_t seed)
 {
     memset(&J, 0, sizeof J); memset(&K, 0, sizeof K); memset(&G, 0, sizeof G);
     memset(J.dw, 0xFF, sizeof J.dw); memset(K.dw, 0xFF, sizeof K.dw);
-    rnd_state = seed; weak_on = 0; weak = weak_old = NULL;
+    rnd_state = seed; weak_on = nmi_late = 0; weak = weak_old = NULL; flicked = 0;
     G.build = 0xB1D1u; G.cause = SILKEN_RESET_POWER_ON;
 }
 
@@ -458,6 +472,23 @@ static void test_the_clock_outlives_the_pages(void)
     ASSERT_TRUE(G.s.last_n > n && Torn_Time(G.s.last_n) / Torn_Time(1u) == G.s.last_n);
 }
 
+/* Чого довідник не каже, а код припускає: чи обірваний dw читається щоразу однаково і чи справний одразу після нього не
+ * стає нулем. Стенд це лічить і нікого за це не судить: сховища мусять витримати й те, і те. */
+static void test_the_two_open_questions_are_counted_and_never_judged(void)
+{
+    for (uint32_t seed = 81; seed < 84; seed++)
+        for (int who = 0; who < 5; who++) {                 /* спокійна · через раз, двох родів · NMI запізнюється, двох родів */
+            blank(seed);
+            J.flickers = K.flickers = who < 3 ? who : 0;
+            J.late = K.late = who < 3 ? 0 : who - 2;
+            ASSERT_ENDS(verdict(), "PASS");
+            /* майже кожен: недобудову обірваного ущільнення старт стирає раніше, ніж її прочитають */
+            ASSERT_TRUE(shown(G.row, 14) <= flicked && shown(G.row, 14) * 10u >= flicked * 8u);
+            ASSERT_EQ(flicked > 0u, who == 1 || who == 2);
+            ASSERT_EQ(shown(G.row, 15) > 0u, who > 2);
+        }
+}
+
 static void test_a_lying_row_is_counted_as_a_lie(void)
 {
     blank(74);
@@ -477,20 +508,20 @@ static void test_the_line_says_the_verdict_only_at_the_end(void)
     char o[TORN_FORMAT_CAP + 1];
     const uint32_t U = UINT32_MAX;
     TornScan s = { .last_n = 9, .run = 8, .lies = 7, .broken = 6, .kv = 5 };
-    Torn t = { .tears = TORN_TARGET - 1u, .unread = { 3, 4 }, .garbage = 2, .nmi = 1 };
+    Torn t = { .tears = TORN_TARGET - 1u, .unread = { 3, 4 }, .garbage = 2, .nmi = 1, .fickle = 21, .late = 22 };
     o[Torn_Format(o, &t, &s)] = '\0';
-    ASSERT_EQ(strcmp(o, "#T,399,3,4,2,0,0,0,1,9,8,5,7,6\n"), 0);
+    ASSERT_EQ(strcmp(o, "#T,399,3,4,2,0,0,0,1,9,8,5,7,6,21,22\n"), 0);
     t.tears = TORN_TARGET;
     o[Torn_Format(o, &t, &s)] = '\0';
     ASSERT_ENDS(o, "PASS");
     t.odd = 1; t.odd_cause = 2;
     o[Torn_Format(o, &t, &s)] = '\0';
-    ASSERT_EQ(strcmp(o, "#T,400,3,4,2,0,1,2,1,9,8,5,7,6,END,RESET\n"), 0);
+    ASSERT_EQ(strcmp(o, "#T,400,3,4,2,0,1,2,1,9,8,5,7,6,21,22,END,RESET\n"), 0);
     t.lost = 1;
     o[Torn_Format(o, &t, &s)] = '\0';
     ASSERT_ENDS(o, "LOST");
-    t = (Torn){ .tears = UINT16_MAX, .odd = UINT16_MAX, .odd_cause = UINT8_MAX, .garbage = UINT16_MAX, .lost = U, .nmi = U,
-                .unread = { UINT16_MAX, UINT16_MAX } };
+    t = (Torn){ .tears = UINT16_MAX, .odd = UINT16_MAX, .odd_cause = UINT8_MAX, .garbage = UINT16_MAX, .lost = UINT16_MAX, .nmi = U,
+                .unread = { UINT8_MAX, UINT8_MAX }, .fickle = UINT16_MAX, .late = UINT16_MAX };
     s = (TornScan){ .last_n = U, .run = U, .lies = U, .broken = U, .kv = U };
     ASSERT_TRUE(Torn_Format(o, &t, &s) + sizeof ",END,NO-ECCD" <= TORN_FORMAT_CAP);
 }
@@ -513,6 +544,7 @@ int main(void)
     RUN(test_another_build_starts_its_own_run);
     RUN(test_rst_after_the_end_repeats_the_verdict);
     RUN(test_the_clock_outlives_the_pages);
+    RUN(test_the_two_open_questions_are_counted_and_never_judged);
     RUN(test_a_lying_row_is_counted_as_a_lie);
     RUN(test_the_line_says_the_verdict_only_at_the_end);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
