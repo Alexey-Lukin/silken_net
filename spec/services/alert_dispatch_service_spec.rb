@@ -556,6 +556,46 @@ end
     end
   end
 
+  # 🔴 `persisted?` коміту не доводить: обрив зʼєднання рівно на COMMIT лишає його істинним, бо Rails мітить транзакцію
+  # невалідною й стану запису не відкочує. Тривога, якої в базі немає, ставила б власний тип на тишу, і наступний
+  # гарячий кадр гинув би мовчки. Без транзакційних фікстур — під ними COMMIT підмінено на SAVEPOINT.
+  describe "a connection that dies on the COMMIT of the alert" do
+    self.use_transactional_tests = false
+
+    # Гард `rails_helper` вимагає порожньої бази на старті сюїти, тож приклад прибирає за собою все.
+    after do
+      conn = ActiveRecord::Base.connection
+      children = conn.select_values("SELECT inhrelid::regclass::text FROM pg_inherits")
+      tables = conn.tables - children - %w[spatial_ref_sys ar_internal_metadata schema_migrations]
+      conn.execute("TRUNCATE #{tables.map { conn.quote_table_name(_1) }.join(', ')} CASCADE")
+    end
+
+    # Вбиваємо власний бекенд з ІНШОГО зʼєднання пулу; другий аргумент — чекати, доки він справді помре.
+    def sever_connection!
+      pid = ActiveRecord::Base.connection.select_value("SELECT pg_backend_pid()")
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection { _1.select_value("SELECT pg_terminate_backend(#{pid}, 5000)") }
+      end.value
+    end
+
+    it "re-raises, leaves the type unsilenced, and the next hot frame still raises the alarm" do
+      log = create(:telemetry_log, tree: tree, temperature_c: 95)
+      severed = false
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |create, *args, **attrs, &block|
+        create.call(*args, **attrs, &block).tap { severed ||= sever_connection! }
+      end
+
+      expect { described_class.analyze_and_trigger!(log) }.to raise_error(ActiveRecord::ConnectionFailed)
+      expect(severed).to be(true) # ліхтар: зʼєднання справді вбито між INSERT і COMMIT
+      expect(EwsAlert.count).to eq(0)
+      expect(Rails.cache.exist?("ews_silence:#{tree.id}:fire_detected")).to be(false)
+      expect(EmergencyResponseService).not_to have_received(:call)
+
+      expect { described_class.analyze_and_trigger!(log) }.to change(EwsAlert, :count).by(1)
+      expect(EmergencyResponseService).to have_received(:call).once
+    end
+  end
+
   describe "rate limiting (SEC.10)" do
     it "suppresses critical alerts after MAX_ALERTS_PER_DID_PER_WINDOW" do
       target_tree = create(:tree, cluster: cluster, tree_family: family)

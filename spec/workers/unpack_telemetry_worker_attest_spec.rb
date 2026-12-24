@@ -150,6 +150,45 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(gateway.reload.last_attested_at).to be_present
     end
 
+    # 🔴 [ARCH.75] Постановка пульсу — похід у Redis ДО розпакування, і саме на підписаному, тобто польовому, шляху. Її
+    # збій валив джобу раніше, ніж пожежний кадр прочитано, а ретрай OSS лежить у тому самому Redis: батч гинув із сиреною.
+    describe "Redis відмовив у мить постановки пульсу" do
+      let(:tree) { create(:tree, did: "SNET-0000ABCD", cluster: cluster) }
+      let(:tree_key) { create(:hardware_key, device_uid: tree.did, aes_key_hex: SecureRandom.hex(16).upcase) }
+      let(:fire_batch) do
+        frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 85,
+                                dt: 100, status: 0, ttl: 3, fc: 7)
+        Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid,
+                                                    iv_ct: encrypt_body(frame, key_record.binary_key)))
+      end
+
+      before do
+        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+        allow(TelemetryUnpackerService).to receive(:call).and_call_original
+        allow(Sentry).to receive(:capture_exception)
+        create(:actuator, :fire_siren, gateway: gateway)
+      end
+
+      it "підписаний пожежний батч усе одно лягає й замовляє сирену, а втрату пульсу видно" do
+        allow(GatewayTelemetryWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError, "connection refused")
+
+        described_class.new.perform(fire_batch, "10.0.0.1", gateway.uid, Time.current.utc.iso8601)
+
+        expect(TelemetryLog.count).to eq(1)
+        expect(ActuatorCommand.sole.command_payload).to eq("ACTIVATE_SIREN")
+        expect(Sentry).to have_received(:capture_exception)
+          .with(an_instance_of(RedisClient::CannotConnectError), extra: { gateway_uid: gateway.uid })
+      end
+
+      # Дзеркало: rescue вузький — чужий збій постановки лишається гучним, а не «втраченим пульсом».
+      it "інший збій постановки летить далі" do
+        allow(GatewayTelemetryWorker).to receive(:perform_async).and_raise(NoMethodError, "undefined method")
+
+        expect { described_class.new.perform(fire_batch, "10.0.0.1", gateway.uid, Time.current.utc.iso8601) }
+          .to raise_error(NoMethodError)
+      end
+    end
+
     it "[ARCH.54] пульс НЕ енкʼюється без валідного підпису (masking закрито)" do
       tampered = payload.dup
       tampered.setbyte(12, tampered.getbyte(12) ^ 0x01) # байт усередині health

@@ -408,6 +408,13 @@ class UnpackTelemetryWorker
       "cellular_signal_csq" => (csq == QATT_CSQ_NOT_READ ? nil : csq),
       "flags"           => flags
     }, (@received_at || Time.current).utc.iso8601)
+  rescue RedisClient::ConnectionError => e
+    # 🔴 [ARCH.75] Пульс ставиться ДО розпакування, тож його збій забирав би весь батч разом із сиреною, а ретраю OSS
+    # записати нема куди — набір `retry` лежить у тому самому Redis. Втрачений пульс дешевший за батч: наступний
+    # приїде за годину. ⛔ Ширше не ловити — решта збоїв тут наші й мусять летіти.
+    Rails.logger.error "🛑 [L1 QATT] #{gateway.uid}: Redis відмовив, пульс не поставлено в чергу (#{e.class}: #{e.message}) — " \
+                       "батч розпаковуємо далі."
+    Sentry.capture_exception(e, extra: { gateway_uid: gateway.uid })
   end
 
   def decrypt_aes(payload, key)
