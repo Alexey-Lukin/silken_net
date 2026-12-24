@@ -57,6 +57,11 @@ module Api
           end
         end
 
+        # [SEC.3] Дерево, яке створив завод, чекає саме на цей ритуал: координати знає лише поле
+        # (`TreeResolver` їх не пише). Доти ключ, який лишила прошивка, давав 409 назавжди, а
+        # іншого писача координат у дерева немає. Решта випадків ідуть далі — у гард нижче.
+        return respond_registered(tree_did) if tree_did && adopt_factory_tree(tree_did, normalized_uid)
+
         # [ЗАХИСТ ВІД ПОДВІЙНОЇ ІНІЦІАЦІЇ]: перевіряємо той ідентифікатор, під
         # яким provision реально пише HardwareKey (Tree → derived DID; Gateway
         # → uid). До FW.54 тут стояв сирий hardware_uid — для дерев guard був
@@ -137,18 +142,60 @@ module Api
             hw_key.register_attestation_key!(provisioning_params[:ed25519_public_key], user_id: current_user.id)
           end
 
-          # ФІКСАЦІЯ МОНТАЖУ
-          MaintenanceRecord.create!(
-            maintainable: @device,
-            user: current_user,
-            action_type: :installation,
-            performed_at: Time.current,
-            notes: I18n.t("flash.provisioning.node_initiated", did: device_identifier, uid: provisioning_params[:hardware_uid]),
-            system_generated: true
-          )
+          record_installation!(device_identifier)
         end
 
-        unless @device.persisted?
+        respond_registered(device_identifier)
+      rescue StandardError => e
+        # [SEC.25 Ф4] Доти цей локальний перехоплювач стояв ПЕРЕД класовим
+        # `rescue_from` і віддавав голий JSON — тобто локально відтворював рівно
+        # той дефект, який глобально вже закрито (сира JSON у браузері).
+        # Рендер делегується — дублювати `respond_to` немає навіщо, у базового він
+        # повний. ⚠️ Доменний лог лишається СВІДОМО, хоч делегат теж логує (той
+        # пише `fatal` без доменного префікса): аварія провізії лягає в лог двічі,
+        # і це прийнята ціна за те, щоб її можна було грепнути за `[Provisioning]`.
+        Rails.logger.error "🚨 [Provisioning] Збій ініціації: #{e.message}\n#{e.backtrace.first(5).join("\n")}"
+        render_internal_server_error(e)
+      end
+
+      private
+
+      # Заводське дерево стає польовим: координати й порода — від лісника, а ключ, яким прошито
+      # плату, не чіпаємо. nil — не той випадок (інший кластер чи паспорт, чужа організація,
+      # зняте, координати вже є), і форма йде звичайним шляхом. Замок — проти подвійного кліка:
+      # другий запит дочекається першого, побачить координати й дістане 409.
+      def adopt_factory_tree(did, silicon_uid)
+        cluster = acting_organization!.clusters.find_by(id: provisioning_params[:cluster_id])
+        return if cluster.nil?
+
+        ActiveRecord::Base.transaction do
+          tree = cluster.trees.lock.find_by(did: did, silicon_uid_hex: silicon_uid)
+          next if tree.nil? || tree.geolocated? || tree.removed? || tree.deceased?
+
+          @device = tree
+          tree.assign_attributes(provisioning_params.slice(:latitude, :longitude))
+          tree.tree_family_id = provisioning_params[:family_id] if provisioning_params[:family_id].present?
+          # Без координат цей ритуал нічого не робить, а запис монтажу лишав би щоразу новий.
+          %i[latitude longitude].each { |field| tree.errors.add(field, :blank) if tree[field].nil? }
+          record_installation!(did) if tree.errors.empty? && tree.save
+          tree
+        end
+      end
+
+      # ФІКСАЦІЯ МОНТАЖУ
+      def record_installation!(device_identifier)
+        MaintenanceRecord.create!(
+          maintainable: @device,
+          user: current_user,
+          action_type: :installation,
+          performed_at: Time.current,
+          notes: I18n.t("flash.provisioning.node_initiated", did: device_identifier, uid: provisioning_params[:hardware_uid]),
+          system_generated: true
+        )
+      end
+
+      def respond_registered(device_identifier)
+        if @device.errors.any?
           return respond_to do |format|
             format.json { render_validation_error(@device) }
             format.html { render_new_with_errors }
@@ -189,19 +236,7 @@ module Api
                                        uid: provisioning_params[:hardware_uid])
           end
         end
-      rescue StandardError => e
-        # [SEC.25 Ф4] Доти цей локальний перехоплювач стояв ПЕРЕД класовим
-        # `rescue_from` і віддавав голий JSON — тобто локально відтворював рівно
-        # той дефект, який глобально вже закрито (сира JSON у браузері).
-        # Рендер делегується — дублювати `respond_to` немає навіщо, у базового він
-        # повний. ⚠️ Доменний лог лишається СВІДОМО, хоч делегат теж логує (той
-        # пише `fatal` без доменного префікса): аварія провізії лягає в лог двічі,
-        # і це прийнята ціна за те, щоб її можна було грепнути за `[Provisioning]`.
-        Rails.logger.error "🚨 [Provisioning] Збій ініціації: #{e.message}\n#{e.backtrace.first(5).join("\n")}"
-        render_internal_server_error(e)
       end
-
-      private
 
       # Дерево і Королева мають різні сторінки; обидві вже показують ідентифікатор,
       # який лісник звіряє з кремнієм.

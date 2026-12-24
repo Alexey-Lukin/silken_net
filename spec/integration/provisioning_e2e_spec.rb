@@ -308,4 +308,112 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(response.parsed_body["error"]).to include("already registered")
     end
   end
+
+  # ---------------------------------------------------------------------------
+  # 6. [SEC.3] Завод → поле: дерево з прошитою платою дістає координати
+  # ---------------------------------------------------------------------------
+  # Обидві половини були зелені нарізно: фабрична спека кінчалась на execute, а 409 тут
+  # пінився на ключі, створеному руками БЕЗ дерева. Разом вони означали, що жодне заводське
+  # дерево координат не дістане ніколи: форма казала «вже зареєстрований».
+  describe "tree created by the factory" do
+    let(:uid) { "0039002F3138511538323634" } # golden g1
+    let(:did) { "SNET-80B12004" }
+    let(:batch_family) { create(:tree_family) }
+    let!(:factory_tree) do
+      FactoryFlashing::TreeResolver.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: batch_family.id)
+    end
+
+    def flash_board!
+      supervisor = create(:user, :admin, organization: organization)
+      session = create(:provisioning_session, :supervisor_approved, operator: forester, supervisor: supervisor, device_uid: did)
+      FactoryFlashing::Session.run(session: session, executor: FactoryFlashing::Executor.new(io: StringIO.new),
+                                   master_key_source: instance_double(FactoryFlashing::MasterKeySource::EnvAdapter,
+                                                                      fetch_master_key: "factory-master"))
+    end
+
+    def register(overrides = {}, **request)
+      post "/provisioning/register",
+           params: { provisioning: { hardware_uid: uid, device_type: "tree", cluster_id: cluster.id, family_id: tree_family.id,
+                                     latitude: 49.4285, longitude: 32.0620 }.merge(overrides) },
+           headers: headers.merge(request.fetch(:headers, {})), **request.except(:headers)
+    end
+
+    it "gets its coordinates and species from the field form, keeping the flashed key" do
+      flash_board!
+      key = HardwareKey.find_by!(device_uid: did)
+
+      expect { register(as: :json) }
+        .to change(MaintenanceRecord, :count).by(1)
+        .and not_change(Tree, :count).and not_change(HardwareKey, :count)
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to include("did" => did, "key_derivation" => "hkdf-sha256")
+      expect(factory_tree.reload).to have_attributes(latitude: 49.4285, longitude: 32.0620, tree_family: tree_family)
+      expect(HardwareKey.find_by!(device_uid: did).aes_key_hex).to eq(key.aes_key_hex)
+      expect(MaintenanceRecord.last).to have_attributes(maintainable: factory_tree, user: forester,
+                                                        system_generated: true, hardware_verified: false)
+    end
+
+    # Другий клік бачить координати — звичайна повторна відправка, а не новий монтаж.
+    it "answers a repeated submission with 409 and no second installation" do
+      flash_board!
+      register(as: :json)
+
+      expect { register({ latitude: 50.0 }, as: :json) }.not_to change(MaintenanceRecord, :count)
+      expect(response).to have_http_status(:conflict)
+      expect(factory_tree.reload.latitude).to eq(49.4285)
+    end
+
+    # Сесію створено, та ще не виконано: ключа немає, і форма його не вигадує — напише прошивка.
+    it "registers a board whose session has not run yet without inventing a key" do
+      expect { register(as: :json) }.not_to change(HardwareKey, :count)
+
+      expect(response).to have_http_status(:created)
+      expect(factory_tree.reload).to be_geolocated
+    end
+
+    it "refuses blank coordinates — that would leave only an empty installation record" do
+      flash_board!
+
+      expect { register({ latitude: "" }, as: :json) }.not_to change(MaintenanceRecord, :count)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(factory_tree.reload.longitude).to be_nil
+    end
+
+    it "redirects the browser to the tree, like any other registration" do
+      flash_board!
+      register(headers: { "Accept" => "text/html" })
+
+      expect(response).to redirect_to(tree_path(factory_tree))
+    end
+
+    describe "keeps the 409" do
+      before { flash_board! }
+
+      def expect_conflict(overrides = {})
+        register(overrides, as: :json)
+        expect(response).to have_http_status(:conflict)
+        expect(factory_tree.reload).not_to be_geolocated
+      end
+
+      it "for another cluster of the same organization" do
+        expect_conflict({ cluster_id: create(:cluster, organization: organization).id })
+      end
+
+      it "for a tree in another organization's cluster, even when the form names that cluster" do
+        cluster.update!(organization: create(:organization))
+        expect_conflict
+      end
+
+      it "for a board whose chip is not the one on record" do
+        factory_tree.update_columns(silicon_uid_hex: "AAAAAAAABBBBBBBBCCCCCCCC")
+        expect_conflict
+      end
+
+      it "for a decommissioned tree" do
+        factory_tree.decommission!
+        expect_conflict
+      end
+    end
+  end
 end
