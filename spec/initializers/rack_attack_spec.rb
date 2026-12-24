@@ -51,6 +51,13 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(Rack::Attack.safelists["allow-localhost"].matched_by?(foreign)).to be(false)
     end
 
+    # Повз Cloudflare найдальшу адресу ланцюга пише сам відвідувач, і сканер шле там що завгодно.
+    it "answers a request whose X-Forwarded-For holds no address" do
+      get "/up", headers: { "X-Forwarded-For" => "${jndi:ldap://x}, 10.0.0.2, 172.18.0.3" }
+
+      expect(response).to have_http_status(:ok)
+    end
+
     # ✅ [SEC.32] ПРИСУД founder 2026-08-14: обмежувачі лишаються ДВОМА
     # незалежними політиками, і safelist свідомо НЕ поширюється на
     # контролерний ліміт.
