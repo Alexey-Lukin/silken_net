@@ -19,7 +19,7 @@ RSpec.describe Clusters::Item do
   end
 
   let(:cluster) { mock_cluster }
-  let(:html)    { render_component(cluster: cluster) }
+  let(:html)    { render_component(cluster: cluster, heard: true) }
 
   # [UI.3 08-20] Деталь-лінк несе видимий фокус-індикатор (WCAG 2.4.7): доти файл
   # мав нуль focus-visible при структурному близнюку в gateways/index із трійкою.
@@ -50,15 +50,23 @@ RSpec.describe Clusters::Item do
 
     it "renders red pulsing LED when cluster has active threats" do
       threat_cluster = mock_cluster(id: 2, name: "Threat-Node", active_threats: true)
-      html = render_component(cluster: threat_cluster)
+      html = render_component(cluster: threat_cluster, heard: true)
       expect(html).to include("bg-status-danger-accent")
     end
 
     it "does not render emerald LED when threats are active" do
       threat_cluster = mock_cluster(id: 2, active_threats: true)
-      html = render_component(cluster: threat_cluster)
+      html = render_component(cluster: threat_cluster, heard: true)
       expect(html).not_to include("bg-gaia-primary-strong")
     end
+  end
+
+  it "says in words what the lamp shows, and does not call a silent sector calm" do
+    silent = render_component(cluster: cluster, heard: false)
+
+    expect(html).to include("No critical threats")
+    expect(silent).to include("No signal")
+    expect(silent).not_to include("bg-gaia-primary-strong")
   end
 
   describe "stats section" do
@@ -82,7 +90,7 @@ RSpec.describe Clusters::Item do
     # ставили `health_index` явно, тож 500 на невиміряному кластері ловився лише
     # request-рівнем. Пін доводить стан ПРОТИ сусіда, у який він злипався, — 0%.
     it "renders «not measured» for a cluster with no reading, never 0%" do
-      unmeasured = render_component(cluster: mock_cluster(health_index: nil))
+      unmeasured = render_component(cluster: mock_cluster(health_index: nil), heard: true)
 
       expect(unmeasured).to include(I18n.t("ui.measurement.not_measured"))
       expect(unmeasured).not_to include("0%")
@@ -111,7 +119,7 @@ RSpec.describe Clusters::Item do
       real_cluster = Cluster.new(id: 1, name: "Carpathian-Alpha", health_index: 0.91, active_trees_count: 42)
       allow(real_cluster).to receive(:active_threats?).and_return(true)
 
-      render_component(cluster: real_cluster)
+      render_component(cluster: real_cluster, heard: true)
 
       expect(real_cluster).to have_received(:active_threats?).once
     end

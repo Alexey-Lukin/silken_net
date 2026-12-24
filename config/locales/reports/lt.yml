@@ -8,10 +8,12 @@ lt:
         health_score: Sveikatos rodiklis
         health_score_sub: Indeksas
         sectors: Sektoriai
+        sectors_heard: girdimi %{heard} iš %{total}
         sectors_sub: Klasteriai
         threat_active: AKTYVUS
-        threat_clear: SAUGU
         threat_level: Grėsmės lygis
+        threat_no_signal: SIGNALO NĖRA
+        threat_none_critical: KRITINIŲ NĖRA
       organization: 'Organizacija:'
       subtitle: 'Konsoliduotos ataskaitos klientams: aplinkos auditai.'
       title: "📊 Archyvas — Ataskaitų centras"

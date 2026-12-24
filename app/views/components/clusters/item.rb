@@ -4,8 +4,9 @@
 
 module Clusters
   class Item < ApplicationComponent
-    def initialize(cluster:)
+    def initialize(cluster:, heard:)
       @cluster = cluster
+      @heard = heard
     end
 
     def view_template
@@ -19,24 +20,16 @@ module Clusters
     private
 
     def header_section
-      div(class: "flex justify-between items-start mb-6") do
-        div do
-          h3(class: "text-lg font-light tracking-widest text-gaia-text-strong uppercase") { @cluster.name }
-          p(class: "text-tiny font-mono text-gaia-text-subtle") { t(".id", id: @cluster.id) }
-        end
+      div(class: "mb-6 space-y-2") do
+        h3(class: "text-lg font-light tracking-widest text-gaia-text-strong uppercase") { @cluster.name }
+        p(class: "text-tiny font-mono text-gaia-text-subtle") { t(".id", id: @cluster.id) }
 
-        # Статус кластера (на основі AI інсайтів або алертів).
-        # 🔴 Предикат ЗАПИТУЄ БД (`ews_alerts.unresolved.critical.exists?`) і НЕ мемоїзується —
+        # 🔴 `active_threats?` ЗАПИТУЄ БД (`ews_alerts.unresolved.critical.exists?`) і НЕ мемоїзується —
         # тож він читається рівно один раз на рендер. Це не мікрооптимізація: рядок їде в циклі
         # `Clusters::Grid`, тобто кожен зайвий виклик множиться на кількість кластерів. Свідомий
         # tradeoff контролера («EXISTS з composite index — `includes` не потрібен») рахований на
         # ОДИН запит на рядок, і саме цей рядок його таким тримає.
-        threats = @cluster.active_threats?
-        div(class: tokens(
-          "h-2 w-2 rounded-full",
-          "bg-status-danger-accent animate-pulse": threats,
-          "bg-gaia-primary-strong": !threats
-        ))
+        render Clusters::Status.new(threats: @cluster.active_threats?, heard: @heard)
       end
     end
 

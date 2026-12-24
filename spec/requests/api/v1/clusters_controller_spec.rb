@@ -132,6 +132,32 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Німій від народження техніці тривоги не буде ніколи: обидва сторожі відкидають `last_seen_at NULL`. Тож «тривог
+    # немає» про сектор, якого не чути, — не вирок, а мовчання.
+    describe "the verdict on a sector nobody can hear" do
+      let(:verdicts) { [ "/clusters", "/clusters/#{own_cluster.id}" ].map { |path| verdict_on(path) } }
+
+      def verdict_on(path)
+        get path, headers: html_headers
+        Nokogiri::HTML5(response.body).at_css("main").text
+      end
+
+      it "says there is no signal instead of calling the sector normal" do
+        create(:tree, cluster: own_cluster, last_seen_at: nil)
+        create(:gateway, cluster: own_cluster, last_seen_at: nil)
+
+        expect(verdicts).to all(include("No signal"))
+        expect(verdicts.join).not_to match(/nominal|no critical threats/i)
+      end
+
+      it "says only what was checked about a sector that speaks" do
+        create(:tree, cluster: own_cluster, last_seen_at: 1.hour.ago)
+
+        expect(verdicts).to all(include("No critical threats"))
+        expect(verdicts.join).not_to include("No signal")
+      end
+    end
+
     it "keeps a fire that recurred in an old alert among the five latest" do
       create(:ews_alert, :fire_recurred, cluster: own_cluster, created_at: 40.days.ago)
       create_list(:ews_alert, 5, cluster: own_cluster, tree: nil, created_at: 2.days.ago)

@@ -45,8 +45,21 @@ module Reports
       end
       div(class: "grid grid-cols-1 md:grid-cols-2 gap-6 mt-6") do
         render Views::Shared::UI::StatCard.new(label: t(".hero.sectors"), value: @summary[:total_clusters], sub: t(".hero.sectors_sub"))
-        render Views::Shared::UI::StatCard.new(label: t(".hero.threat_level"), value: @summary[:under_threat] ? t(".hero.threat_active") : t(".hero.threat_clear"), danger: @summary[:under_threat])
+        render Views::Shared::UI::StatCard.new(label: t(".hero.threat_level"), value: threat_level, sub: threat_basis, danger: @summary[:under_threat])
       end
+    end
+
+    # Звіт іде замовникові, тож «критичних немає» каже лише про сектори, які чути: доти «чисто» діставав і фонд, що не
+    # подав жодного сигналу.
+    def threat_level
+      return t(".hero.threat_active") if @summary[:under_threat]
+
+      @summary[:clusters_heard].zero? ? t(".hero.threat_no_signal") : t(".hero.threat_none_critical")
+    end
+
+    def threat_basis
+      heard, total = @summary.values_at(:clusters_heard, :total_clusters)
+      t(".hero.sectors_heard", heard: heard, total: total) if heard.positive? && heard < total
     end
   end
 end

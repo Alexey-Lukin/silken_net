@@ -20,8 +20,9 @@ module Clusters
     # обовʼязковий kwarg їх розводить, і робить це гучно.
     # ⊕ [DOC-T.131 · W1] Рядок емісії кластера (`cluster_emission:`, ARCH.103) знято разом із мінтом.
     # ⊕ [ARCH.123] Панель договору NaaS (`active_contract:`) знято разом із договором (⚖️ 2026-12-20).
+    # @param heard [Boolean] чи чути сектор зараз (`Cluster.heard`) — теж без дефолту
     # @param current_user [User, nil] актор — лише для дверей до актуаторів [UI.6]; `nil` fail-CLOSED
-    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:, current_user: nil)
+    def initialize(cluster:, gateways:, recent_alerts:, health_measured:, health_total:, heard:, current_user: nil)
       raise ArgumentError, "cluster must respond to :name" unless cluster.respond_to?(:name)
 
       @cluster = cluster
@@ -29,6 +30,7 @@ module Clusters
       @health_measured = health_measured
       @health_total = health_total
       @recent_alerts = recent_alerts
+      @heard = heard
       @current_user = current_user
     end
 
@@ -62,18 +64,7 @@ module Clusters
             h2(class: "text-3xl font-extralight tracking-tighter text-gaia-text-strong") { @cluster.name }
             p(class: "text-tiny font-mono text-gaia-text-muted mt-2") { "#{@cluster.region} // ID: #{@cluster.id}" }
           end
-          # Один читок предиката на рендер — він б'є в БД і не мемоїзується (див. `Clusters::Item`).
-          threats = @cluster.active_threats?
-          div(class: "flex items-center gap-4") do
-            div(class: tokens(
-              "h-3 w-3 rounded-full",
-              "bg-status-danger-accent animate-pulse": threats,
-              "bg-gaia-primary-strong": !threats
-            ))
-            span(class: "text-tiny font-mono text-gaia-text-subtle uppercase") do
-              threats ? t(".header.threat_detected") : t(".header.nominal")
-            end
-          end
+          render Clusters::Status.new(threats: @cluster.active_threats?, heard: @heard)
         end
         render_doors
       end
@@ -197,7 +188,7 @@ module Clusters
               end
             end
           else
-            p(class: "text-compact text-gaia-text italic") { t(".alerts.nominal") }
+            p(class: "text-compact text-gaia-text italic") { t(".alerts.empty") }
           end
         end
       end

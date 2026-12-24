@@ -12,8 +12,8 @@ en:
       trees: Trees
     show:
       alerts:
+        empty: No active alerts.
         heading: Active Threats
-        nominal: No active threats. Sector is nominal.
       doors:
         actuators: Actuators and emergency stop →
         trees: Sector trees →
@@ -34,8 +34,6 @@ en:
         view_on_map: View on Map →
       header:
         eyebrow: Cluster Matrix
-        nominal: Nominal
-        threat_detected: Threat Detected
       vitals:
         active_trees: Active Trees
         env_config: Environmental Config
@@ -46,3 +44,7 @@ en:
         seismic_sensitivity: Seismic Sensitivity
         timezone: Timezone
     show_title: 'Sector: %{name}'
+    status:
+      no_critical_threats: No critical threats
+      no_signal: No signal
+      threat_detected: Threat Detected

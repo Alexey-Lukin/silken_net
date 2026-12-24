@@ -55,6 +55,19 @@ RSpec.describe Api::V1::ReportsController, type: :request do
       expect(response.content_type).to include("text/html")
     end
 
+    # Звіт іде замовникові: «чисто» про фонд, якого ніхто не чує, — вирок без жодного свідчення.
+    it "does not call a fund clear when none of its sectors can be heard, and says how many can" do
+      silent = create(:cluster, organization: organization)
+      create(:tree, cluster: silent, last_seen_at: nil)
+
+      get "/reports", headers: html_headers
+      expect(response.body).to include("Threat Level: NO SIGNAL")
+
+      create(:tree, cluster: create(:cluster, organization: organization), last_seen_at: 1.hour.ago)
+      get "/reports", headers: html_headers
+      expect(response.body).to include("Threat Level: NO CRITICAL THREATS heard 1 of 2")
+    end
+
     # Зі знятого й загиблого дерева свідчень немає: картка мусить казати те саме, що рядки кластерів і дашборд.
     it "counts under «Monitored Trees» only the trees still standing watch" do
       cluster = create(:cluster, organization: organization)

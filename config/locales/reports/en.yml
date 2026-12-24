@@ -8,10 +8,12 @@ en:
         health_score: Health Score
         health_score_sub: Index
         sectors: Sectors
+        sectors_heard: heard %{heard} of %{total}
         sectors_sub: Clusters
         threat_active: ACTIVE
-        threat_clear: CLEAR
         threat_level: Threat Level
+        threat_no_signal: NO SIGNAL
+        threat_none_critical: NO CRITICAL THREATS
       organization: 'Organization:'
       subtitle: 'Consolidated reporting for clients: environmental audits.'
       title: "📊 The Archive — Reports Hub"

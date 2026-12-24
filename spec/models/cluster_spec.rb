@@ -248,6 +248,20 @@ RSpec.describe Cluster, type: :model do
     end
   end
 
+  describe ".heard" do
+    it "names a sector by a fresh tree or by a Queen on the air — and nobody else" do
+      by_tree, by_queen, silent, stale = create_list(:cluster, 4)
+      create(:tree, cluster: by_tree, last_seen_at: 1.hour.ago)
+      create(:gateway, :online, cluster: by_queen)
+      create(:tree, cluster: silent, last_seen_at: nil)
+      create(:gateway, cluster: silent, last_seen_at: nil)
+      create(:tree, cluster: stale, last_seen_at: 2.days.ago)
+      create(:gateway, cluster: stale, last_seen_at: 2.days.ago)
+
+      expect(described_class.heard).to contain_exactly(by_tree, by_queen)
+    end
+  end
+
   describe ".under_threat scope" do
     it "returns clusters with active critical alerts" do
       cluster = create(:cluster)

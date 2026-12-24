@@ -24,7 +24,8 @@ module Api
           health_score: health.average,
           clusters_measured: health.measured,
           clusters_total: health.total,
-          under_threat: org.under_threat?
+          under_threat: org.under_threat?,
+          clusters_heard: org.clusters.heard.count
         }
 
         respond_to do |format|

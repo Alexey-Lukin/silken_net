@@ -29,7 +29,10 @@ module Api
           format.html do
             render_dashboard(
               title: I18n.t("clusters.index_title"),
-              component: Clusters::Grid.new(clusters: @clusters, pagy: @pagy)
+              component: Clusters::Grid.new(
+                clusters: @clusters, pagy: @pagy,
+                heard_ids: Cluster.heard.where(id: @clusters.map(&:id)).ids
+              )
             )
           end
         end
@@ -72,6 +75,7 @@ module Api
                 recent_alerts: @recent_alerts,
                 health_measured: @health_insight&.measured_trees,
                 health_total: @health_insight&.total_trees,
+                heard: Cluster.heard.exists?(@cluster.id),
                 current_user: current_user
               )
             )

@@ -8,10 +8,12 @@ lv:
         health_score: Veselības rādītājs
         health_score_sub: Indekss
         sectors: Sektori
+        sectors_heard: dzirdami %{heard} no %{total}
         sectors_sub: Klasteri
         threat_active: AKTĪVS
-        threat_clear: DROŠS
         threat_level: Draudu līmenis
+        threat_no_signal: SIGNĀLA NAV
+        threat_none_critical: KRITISKU NAV
       organization: 'Organizācija:'
       subtitle: 'Konsolidētas atskaites klientiem: vides auditi.'
       title: "📊 Arhīvs — Atskaišu centrs"
