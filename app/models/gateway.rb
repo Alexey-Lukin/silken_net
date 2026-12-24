@@ -279,9 +279,10 @@ class Gateway < ApplicationRecord
   # чути, стан зняв би лише свіп за ≤ 5 хв, а повтору немає — наступні кадри є дублями тієї ж тривоги.
   # ⛔ Правила «`faulty` відмовляє» (`COMMAND_REFUSING_STATES`) це не послаблює: коротшає сам стан, і межа
   # «чути» — `online?`, та сама, що в скоупі свіпу (батч, що перележав вікно в черзі, не повертає).
+  # Стан питаємо в БАЗИ: рядок у памʼяті старший за батч, і свіп міг оголосити її мовчазною, доки той розпаковувався.
   def heard!(new_ip: nil, at: nil)
     mark_seen!(new_ip: new_ip, at: at)
-    GatewayStalenessSweepWorker.return_to_service!(self) if faulty?
+    GatewayStalenessSweepWorker.return_to_service!(self) if self.class.faulty.exists?(id)
   end
 
   # [ARCH.115] Те саме вікно, що в скоупах `online`/`offline` — і спільна константа тут

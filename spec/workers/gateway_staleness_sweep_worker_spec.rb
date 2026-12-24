@@ -73,7 +73,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       gateway = silent_gateway
       create(:ews_alert, cluster: cluster, severity: :critical,
                          alert_type: :queen_offline, status: :active,
-                         message_params: { uid: gateway.uid })
+                         message_key: "queen_silent", message_params: { uid: gateway.uid })
 
       expect { sweep }.not_to change { EwsAlert.alert_type_queen_offline.count }
       expect(gateway.reload.state).to eq("faulty") # ліхтар: шлюз БУВ у скоупі
@@ -97,7 +97,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
 
         reminder = offline_alerts.unresolved.sole
         expect(reminder).to have_attributes(severity: "critical", cluster_id: cluster.id,
-                                            message_key: described_class::REMINDER_MESSAGE_KEY)
+                                            message_key: "queen_still_silent")
         expect(reminder.message).to include(gateway.uid, "26 h")
       end
 
@@ -147,10 +147,182 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_silent")
     end
 
-    it "faulty-шлюз без жодної тривоги дістає її тим самим проходом" do
+    # Те саме, коли попередню закрила ЛЮДИНА, а Королева після того озивалась: про нинішню мовчанку ще не казав ніхто.
+    it "нова мовчанка — не нагадування, хоч попередню тривогу людина закрила пів години тому" do
+      gateway = silent_gateway
+      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                         message_key: "queen_silent", message_params: { uid: gateway.uid }, created_at: 5.hours.ago,
+                         status: :resolved, resolved_at: 30.minutes.ago, resolver: create(:user, :forester))
+
+      sweep
+
+      expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_silent")
+    end
+
+    it "faulty-шлюз без жодної тривоги дістає її тим самим проходом — першою, не нагадуванням" do
       silent_gateway(state: :faulty)
 
-      expect { sweep }.to change { EwsAlert.unresolved.alert_type_queen_offline.count }.by(1)
+      sweep
+
+      expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_silent")
+    end
+
+    # Пачка `find_each` старіша за прохід: батч другої Королеви лягає, доки пишеться тривога про першу.
+    it "Королева, чий батч доїхав посеред проходу, листа «мовчить» не дістає" do
+      silent = silent_gateway
+      heard  = silent_gateway
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |original, **attributes|
+        Gateway.find(heard.id).heard!
+        original.call(**attributes)
+      end
+
+      sweep
+
+      expect(heard.reload.state).to eq("active")
+      expect(EwsAlert.alert_type_queen_offline.sole.message_params["uid"]).to eq(silent.uid)
+    end
+
+    it "Королева, яку посеред проходу взяли на обслуговування, листа не дістає" do
+      silent_gateway
+      serviced = silent_gateway
+      allow(EwsAlert).to receive(:create!).and_wrap_original do |original, **attributes|
+        Gateway.find(serviced.id).update!(state: :maintenance)
+        original.call(**attributes)
+      end
+
+      sweep
+
+      expect(serviced.reload.state).to eq("maintenance")
+      expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
+    end
+
+    # 🔴 На звʼязку, а доказу немає: «мовчить, кластер без uplink» гнало б людину до лісу, коли лагодити треба ключ.
+    describe "приходить по накази, а жоден її батч не проходить перевірки" do
+      let(:open_keys) { -> { EwsAlert.unresolved.alert_type_queen_offline.pluck(:message_key) } }
+
+      def unproven_gateway = silent_gateway.tap { |gateway| gateway.update!(last_poll_at: 5.minutes.ago) }
+
+      it "тривога каже саме це, з часом останнього poll-а" do
+        gateway = unproven_gateway
+
+        sweep
+
+        alert = EwsAlert.alert_type_queen_offline.sole
+        expect(alert.message_key).to eq("queen_unproven")
+        expect(alert.message_params).to include("uid" => gateway.uid, "last_poll_at" => gateway.last_poll_at.utc.iso8601)
+        expect(gateway.reload.state).to eq("faulty")
+      end
+
+      it "нагадування — з власним ключем" do
+        gateway = unproven_gateway
+        sweep
+        EwsAlert.alert_type_queen_offline.sole.resolve!(user: create(:user, :forester))
+
+        travel(25.hours) do
+          gateway.update_columns(last_poll_at: 5.minutes.ago)
+          described_class.new.perform
+        end
+
+        expect(open_keys.call).to eq([ "queen_still_unproven" ])
+      end
+
+      # 🔴 Саме тут спільний дедуп мовчав би: тривога «без підпису» стоїть, а Королеву тим часом украли.
+      it "щойно вщухли й poll-и, «мовчить» іде тим самим проходом, хоч перша тривога ще відкрита" do
+        gateway = unproven_gateway
+        sweep
+        gateway.update_columns(last_poll_at: (Gateway::LIVENESS_WINDOW_S + 60).seconds.ago)
+
+        described_class.new.perform
+
+        expect(open_keys.call).to contain_exactly("queen_unproven", "queen_silent")
+      end
+
+      it "повернення закриває обидві" do
+        gateway = unproven_gateway
+        sweep
+        gateway.update_columns(last_poll_at: nil)
+        described_class.new.perform
+
+        gateway.reload.heard!
+
+        expect(open_keys.call).to be_empty
+      end
+
+      # Останній poll мертвої Королеви на секунди новіший за її останній батч — живою це її не робить.
+      it "щойно померлу «на звʼязку» не називає" do
+        gateway = silent_gateway(silent_for: (Gateway::LIVENESS_WINDOW_S + 10).seconds)
+        gateway.update!(last_poll_at: (Gateway::LIVENESS_WINDOW_S - 20).seconds.ago)
+
+        sweep
+
+        expect(open_keys.call).to eq([ "queen_silent" ])
+      end
+    end
+
+    # 🔴 База лежала, а демон далі підтверджував батчі: вони чекають у наборі повторів, мітка живості стоїть, і перший
+    # прохід після її повернення читав власну відмову як мовчанку флоту.
+    describe "мовчить наша база, а не Королева" do
+      after { Sidekiq::RetrySet.new.clear }
+
+      def batch_awaiting_retry(uid, error_class: "ActiveRecord::ConnectionNotEstablished", received_at: 10.minutes.ago)
+        Sidekiq::RetrySet.new.schedule(5.minutes.from_now, {
+          "class" => "UnpackTelemetryWorker", "jid" => SecureRandom.hex(12), "error_class" => error_class,
+          "args" => [ "AAAA", "10.0.0.1", uid, received_at.iso8601(6) ]
+        })
+      end
+
+      it "Королеву, чий свіжий батч чекає повтору через базу, не судить, а сусідку без батча — судить" do
+        waiting = silent_gateway
+        silent  = silent_gateway
+        batch_awaiting_retry(waiting.uid.downcase) # UID — такий, яким його приніс CoAP
+
+        sweep
+
+        expect(waiting.reload.state).to eq("active")
+        expect(silent.reload.state).to eq("faulty")
+        expect(EwsAlert.alert_type_queen_offline.sole.message_params["uid"]).to eq(silent.uid)
+      end
+
+      it "бере обидва імені недоступної бази: не підʼєднатись і втратити зʼєднання посеред запиту" do
+        gateway = silent_gateway
+        batch_awaiting_retry(gateway.uid, error_class: "ActiveRecord::ConnectionFailed")
+
+        expect { sweep }.not_to change { gateway.reload.state }
+      end
+
+      # ⛔ Весь набір тут узяти не можна: один битий батч осліпив би сторожа на весь строк повторів.
+      it "битий батч сторожа не сліпить" do
+        gateway = silent_gateway
+        batch_awaiting_retry(gateway.uid, error_class: "ArgumentError")
+
+        expect { sweep }.to change { gateway.reload.state }.to("faulty")
+      end
+
+      it "батч, прийнятий раніше за вікно живості, про «зараз» не каже нічого" do
+        gateway = silent_gateway
+        batch_awaiting_retry(gateway.uid, received_at: (Gateway::LIVENESS_WINDOW_S + 60).seconds.ago)
+
+        expect { sweep }.to change { gateway.reload.state }.to("faulty")
+      end
+
+      it "набору не читає, доки судити нема кого" do
+        create(:gateway, cluster: cluster, state: :active, last_seen_at: 1.minute.ago)
+        allow(Sidekiq::RetrySet).to receive(:new).and_call_original
+
+        sweep
+
+        expect(Sidekiq::RetrySet).not_to have_received(:new)
+      end
+
+      # `fail!` незворотний, а наказ людини вдруге ніхто не подасть.
+      it "наказів до такої Королеви не гасить" do
+        gateway = create(:gateway, cluster: cluster, state: :idle, last_seen_at: 1.minute.ago)
+        command = create(:actuator_command, status: :issued, actuator: create(:actuator, gateway: gateway))
+        gateway.update_columns(state: Gateway.states[:faulty], last_seen_at: 3.hours.ago)
+        batch_awaiting_retry(gateway.uid)
+
+        expect { sweep }.not_to change { command.reload.status }
+      end
     end
 
     # Про ту саму ділянку вже сказав Helium-SOS — друга критична поруч нічого не додає.
@@ -234,6 +406,24 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
 
       Downlink::PendingQueueService.poll_reply(gateway: gateway, query: { "fw" => "0" })
       expect(gateway.reload.state).to eq("updating")
+    end
+
+    # Кінець мовчанки, яку людина закрила раніше, знає лише повернення: глушник тиші дерев рахує поріг від нього.
+    it "на тривозі, закритій людиною, повернення дописує свій час — один раз" do
+      gateway = silent_gateway
+      sweep
+      alert = EwsAlert.alert_type_queen_offline.sole
+      alert.resolve!(user: create(:user, :forester))
+
+      gateway.reload.heard!
+      first_return = gateway.last_seen_at.utc.iso8601
+      expect(alert.reload.message_params["returned_at"]).to eq(first_return)
+
+      gateway.update_columns(state: Gateway.states[:faulty], last_seen_at: 10.minutes.from_now)
+      described_class.new.perform
+
+      expect(gateway.reload.state).to eq("idle") # ліхтар: друге повернення було
+      expect(alert.reload.message_params["returned_at"]).to eq(first_return)
     end
 
     # Дзеркало пари «перехід + тривога»: `recover!` без закриття вивів би шлюз зі скоупу, а рядок «мовчить» лишився б.

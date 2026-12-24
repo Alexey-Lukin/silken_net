@@ -129,6 +129,17 @@ RSpec.describe Gateway, type: :model do
       expect(gateway.reload).to be_faulty
     end
 
+    # Свіп міг оголосити її мовчазною, доки батч розпаковувався: рядок у памʼяті того не знає.
+    it "returns a Queen declared silent while her batch was being unpacked" do
+      loaded_earlier = create(:gateway, state: :active, last_seen_at: 3.hours.ago)
+      GatewayStalenessSweepWorker.new.perform
+      expect(described_class.find(loaded_earlier.id)).to be_faulty
+
+      loaded_earlier.heard!
+
+      expect(described_class.find(loaded_earlier.id)).to be_idle
+    end
+
     # Стан, поставлений людиною, сигналом не знімається.
     it "leaves a gateway in maintenance where the human put it" do
       gateway = create(:gateway, state: :maintenance, last_seen_at: 3.hours.ago)

@@ -37,6 +37,10 @@ class TreeStalenessSweepWorker
 
   def perform
     threshold = silence_threshold
+    # Кінець мовчанки Королеви пише лише її повернення в стрій, а цей прохід міг його випередити: без кінця дерева,
+    # яких вона ще не переслала, дістали б повістки всі разом.
+    Gateway.online.faulty.find_each { |gateway| GatewayStalenessSweepWorker.return_to_service!(gateway) }
+
     flagged   = escalate_silent_trees(threshold)
     resolved  = resolve_returned_trees(threshold)
 
@@ -81,10 +85,13 @@ class TreeStalenessSweepWorker
   # delta_t розмазує його в часі, cap не вводимо (YAGNI до реального інциденту).
   def escalate_silent_trees(threshold)
     count = 0
-    dark_ids = dark_cluster_ids(threshold)
+    dark_ids = dark_cluster_ids
     scope = silent_without_audit(threshold)
     scope = scope.where("cluster_id IS NULL OR cluster_id NOT IN (?)", dark_ids) if dark_ids.any?
+    silences = queen_silences_since(scope.minimum(:last_seen_at))
     scope.includes(:cluster).find_each do |tree|
+      next if audible_silence(tree, silences.fetch(tree.cluster_id, [])) < threshold
+
       silent_for_h = ((Time.current - tree.last_seen_at) / 1.hour).round
       alert = EwsAlert.escalate_field_audit!(
         cluster: tree.cluster, tree: tree,
@@ -106,21 +113,44 @@ class TreeStalenessSweepWorker
     )
   end
 
-  # Кластери, де тиша дерева про саме дерево не свідчить:
-  #   1. активна comms-тривога (Queen мовчить/без uplink) або cluster-level Field-Audit, що
-  #      СТВЕРДЖУЄ нечутність, — кластер ВЖЕ ескальовано;
-  #   2. comms-тривогу закрито менш ніж поріг тому: перший флаш Королеви, що повернулась, несе
-  #      до 50 записів CIFO, решту вона ще не переслала, — тож тиша дерев рахується від
-  #      закриття, а не від часу, коли їх чула Королева ДО мовчанки;
-  #   3. `deaf_cluster_ids` — за СТАНОМ шлюзів, без огляду на рядок тривоги.
-  # 🔴 Доти глушник тримався лише на (1): закритий рядок — людиною при мертвій Королеві чи
-  # машиною в мить її повернення — за пʼять хвилин давав критичну повістку й лист на КОЖНЕ дерево.
-  # ⚠️ Стеля (2): якщо тривогу закрила людина, а Королева повернулась під кінець цього вікна,
-  # поблажки деревам лишається менше за поріг — моменту повернення поза тривогою не пише ніхто.
-  # ⚠️ Нагадування про мертву Королеву поруч із ЖИВОЮ не рахується: воно вертається щодоби, доки
-  # шлюз `faulty`, тож глушило б сторожа всього кластера безстроково. Ціна — разові повістки по
-  # деревах, яких чула лише мертва.
+  # Скільки зі своєї тиші дерево було КОМУ чути: лише вона про нього й свідчить. Мовчанку Королеви віднімаємо, якщо
+  # почалась вона вже після останнього кадру дерева; озвалось воно пізніше — його чує інша, і далі тиша його власна.
   #
+  # 🔴 Віднімаємо сам час, а не глушимо кластер на поріг після кожного закриття: тоді один пропущений флаш на добу — чи
+  # Королева, що взимку мовчить щоночі, — тримали кластер темним без кінця, і вкрадене дерево повістки не діставало
+  # ніколи. Повернення шторму теж не дає: перший флаш несе до 50 записів CIFO, а решта дерев має на відгук майже
+  # цілий поріг — тиша, набрана до мовчанки, лишається з ними.
+  def audible_silence(tree, silences)
+    counted_until = tree.last_seen_at
+    inaudible = silences.sum do |from, to|
+      next 0 if from < tree.last_seen_at
+
+      start = [ from, counted_until ].max
+      counted_until = [ counted_until, to ].max
+      [ to - start, 0 ].max
+    end
+    Time.current - tree.last_seen_at - inaudible
+  end
+
+  # { кластер => [[від, до], …] } за тривогами про Королеву, найстаріші перші. Кінець — повернення: машина закриває
+  # рядок саме тоді, а після людського закриття його дописує `returned_at` (`GatewayStalenessSweepWorker`). Людина
+  # закрила, а Королева не повернулась — кінець тут закриття: цієї Королеви більше не чекають.
+  # ⛔ Нагадування не рахуються: мовчанку вже описує перша тривога, а нагадування про мертву Королеву стоїть, доки його
+  # не закриють, і ховало б дерево сусідки, що замовкло незадовго до нього.
+  # ⚠️ Стеля: котра Королева чула дерево, тут не питаємо, тож так само ховає й перша тривога: дерево сусідки, що замовкло
+  # за добу до смерті Королеви, чекає, доки тривогу про неї закриють.
+  def queen_silences_since(moment)
+    return {} if moment.nil?
+
+    EwsAlert.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES, created_at: moment..)
+            .where.not(message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEYS).order(:created_at)
+            .pluck(:cluster_id, :message_params, :created_at, :resolved_at)
+            .each_with_object({}) do |(cluster_id, params, from, closed_at), silences|
+      returned_at = params["returned_at"]&.then { |iso| Time.zone.iso8601(iso) }
+      (silences[cluster_id] ||= []) << [ from, returned_at || closed_at || Time.current ]
+    end
+  end
+
   # 🔴 [ARCH.110] Фільтр за `SILENCE_ASSERTING_KEYS` несучий, а не оптимізація.
   # Доти сюди входив БУДЬ-ЯКИЙ cluster-level `field_audit`, тож slash-freeze,
   # порожній баланс чи озброєний страховий кандидат викидали ВСІ дерева кластера
@@ -129,25 +159,19 @@ class TreeStalenessSweepWorker
   # `joins(:tree)`), тож глушник жив, доки алерт не закриє людина.
   # Канон [`06_08 §1.3`] описував намір саме так («cluster-level field_audit
   # (blackout)») — код лише тепер його виконує.
-  def dark_cluster_ids(threshold = silence_threshold)
-    placed  = EwsAlert.where.not(cluster_id: nil)
-    # rubocop:disable Rails/WhereNotWithMultipleConditions -- НЕ(І) тут свідоме: відпадає лише пара
-    # «нагадування ∧ кластер із живою Королевою», а не кожна з умов окремо.
-    comms   = placed.where(alert_type: EwsAlert::COMMS_SILENCE_TYPES)
-                    .where.not(message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEY,
-                               cluster_id: Gateway.online.select(:cluster_id))
-    # rubocop:enable Rails/WhereNotWithMultipleConditions
-    audited = placed.where(alert_type: :field_audit, tree_id: nil, message_key: EwsAlert::SILENCE_ASSERTING_KEYS)
-
-    comms.unresolved.or(comms.where(resolved_at: threshold.ago..)).or(audited.unresolved)
-         .distinct.pluck(:cluster_id) | deaf_cluster_ids
+  def dark_cluster_ids
+    audited = EwsAlert.unresolved.where.not(cluster_id: nil)
+                      .where(alert_type: :field_audit, tree_id: nil, message_key: EwsAlert::SILENCE_ASSERTING_KEYS)
+                      .distinct.pluck(:cluster_id)
+    audited | deaf_cluster_ids
   end
 
-  # Кластери, яких зараз не чує ЖОДНА Королева: є `faulty`, що мовчить, а живої немає.
-  # ⛔ «Хоч одна faulty» замало: стану списання в шлюзу немає (ARCH.76), тож замінена Королева
+  # Кластери, яких зараз не чує ЖОДНА Королева, — за станом шлюзів, без огляду на рядок тривоги: його могла закрити
+  # людина, а до найближчого проходу свіпу шлюзів його ще й немає.
+  # ⛔ «Хоч одна мовчить» замало: стану списання в шлюзу немає (ARCH.76), тож замінена Королева
   # осліпила б сторожа дерев назавжди поруч із живою.
   def deaf_cluster_ids
-    Gateway.faulty.offline.where.not(last_seen_at: nil)
+    Gateway.offline.where.not(last_seen_at: nil)
            .where.not(cluster_id: Gateway.online.select(:cluster_id)).distinct.pluck(:cluster_id)
   end
 

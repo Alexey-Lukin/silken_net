@@ -211,6 +211,11 @@ class EwsAlert < ApplicationRecord
   # один факт — вона знову в ефірі, — тож резолвер, глушник тиші дерев і запис обслуговування читають цей дім.
   COMMS_SILENCE_TYPES = %i[queen_offline queen_uplink_lost].freeze
 
+  # Ті самі тривоги про ОДНУ Королеву: пара кластер + `uid`, бо сусідка по кластеру — інше свідчення [ARCH.54].
+  def self.comms_silence_of(gateway)
+    where(cluster_id: gateway.cluster_id, alert_type: COMMS_SILENCE_TYPES).where("message_params ->> 'uid' = ?", gateway.uid)
+  end
+
   # =========================================================================
   # ЖИТТЄВИЙ ЦИКЛ ТРИВОГИ (AASM State Machine)
   # =========================================================================

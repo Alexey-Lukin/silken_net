@@ -102,73 +102,238 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
   # Анти-шторм: gateway на кластер один, дерев — тисячі; Queen падає → через
   # поріг УВЕСЬ кластер «мовчазний» → без глушника N critical-алертів разом.
   describe "dark-cluster suppression (корельована тиша)" do
-    it "активний queen_offline кластера глушить per-tree fan-out" do
-      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical,
-                         alert_type: :queen_offline, status: :active)
-      silent_tree
+    include FleetClock
 
-      expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+    let(:summons) { EwsAlert.alert_type_field_audit }
+
+    def queen(last_seen_at:, state: :active) = create(:gateway, cluster: cluster, state: state, last_seen_at: last_seen_at)
+
+    # Дерево, почуте за `before` до того, як Королева замовкла: до її останнього доказу.
+    def tree_heard_by(gateway, before: 20.minutes)
+      create(:tree, cluster: cluster).tap { |tree| tree.update_columns(last_seen_at: gateway.last_seen_at - before) }
     end
 
-    # 🔴 Закритий рядок глушника не знімає: перший флаш після повернення несе до 50 записів, а решта дерев
-    # озветься згодом. Доти кожне ще не почуте дерево діставало критичну тривогу й лист за пʼять хвилин.
-    it "тривогу Королеви щойно закрито — тиша дерев рахується від закриття, а не від їхнього останнього ефіру" do
-      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
-                         status: :resolved, resolved_at: 1.minute.ago)
-      3.times { silent_tree(silent_for: 30.hours) }
+    def gateway_sweep = GatewayStalenessSweepWorker.new.perform
 
-      expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+    # Королева замовкла `silent_for` тому; тривогу про це ставить справжній свіп.
+    def silent_queen(silent_for:)
+      queen(last_seen_at: (Gateway::LIVENESS_WINDOW_S + 60).seconds.ago).tap do |gateway|
+        gateway_sweep
+        time_passes(silent_for - (Gateway::LIVENESS_WINDOW_S + 60).seconds)
+        gateway.reload
+      end
     end
 
-    it "минув поріг від закриття — дерево, що так і не озвалось, дістає повістку" do
-      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
-                         status: :resolved, resolved_at: 25.hours.ago)
-      silent_tree(silent_for: 50.hours)
+    def close_her_alert = EwsAlert.unresolved.alert_type_queen_offline.sole.resolve!(user: create(:user, :forester))
 
-      expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+    it "Королева мовчить — жодне з її дерев повістки не дістає" do
+      gateway = silent_queen(silent_for: 30.hours)
+      3.times { tree_heard_by(gateway) }
+
+      expect { sweep }.not_to change(summons, :count)
     end
 
-    # Стан шлюзів ⊥ рядок тривоги: закриття рядка чутності не повертає.
-    describe "Королева мертва, а тривогу давно закрито" do
+    # 🔴 Перший флаш після повернення несе до 50 записів, а решта дерев озветься згодом: без цього кожне ще не почуте
+    # дерево діставало критичну тривогу й лист за пʼять хвилин після ремонту.
+    it "щойно повернулась — ще не почутих дерев не викликаємо, а за поріг викликаємо" do
+      gateway = silent_queen(silent_for: 30.hours)
+      3.times { tree_heard_by(gateway) }
+      gateway.heard!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(25.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(3)
+    end
+
+    # 🔴 Доти виняток «нагадування поруч із живою Королевою» приймав за живу сусідку її саму, щойно вона повернулась, —
+    # і всі ще не почуті дерева кластера діставали повістки одним проходом.
+    describe "повернулась після нагадування" do
+      let!(:gateway) { silent_queen(silent_for: 26.hours) }
+
       before do
-        create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.days.ago)
-        create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
-                           status: :resolved, resolved_at: 2.days.ago)
-        silent_tree(silent_for: 3.days)
+        3.times { tree_heard_by(gateway) }
+        close_her_alert
+        time_passes(25.hours)
+        gateway_sweep
       end
 
-      it "кластер, якого не чує жодна Королева, лишається темним" do
-        expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+      # Ліхтар в обох прикладах: справді нагадування, а не перша тривога.
+      it "нагадування закрито поверненням — дерев, яких вона ще не переслала, не викликаємо" do
+        gateway.reload.heard!
+        expect(EwsAlert.find_by!(message_key: "queen_still_silent").status).to eq("resolved")
+
+        expect { sweep }.not_to change(summons, :count)
       end
 
-      # Друга половина тієї самої умови: замінена Королева не сміє осліпити сторожа поруч із живою.
-      it "поруч є жива Королева — кластер чує, повістка є" do
-        create(:gateway, cluster: cluster, state: :active, last_seen_at: 1.minute.ago)
+      # Свіп дерев випередив повернення в стрій: нагадування ще відкрите, а Королева вже в ефірі.
+      it "нагадування ще відкрите — те саме" do
+        gateway.reload.mark_seen!
+        expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_still_silent")
 
-        expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+        expect { sweep }.not_to change(summons, :count)
       end
     end
 
-    # Нагадування вертається щодоби, доки шлюз `faulty`, тож поруч із живою Королевою воно глушило б сторожа
-    # всього кластера без кінця. Без живої — глушить: кластера не чує ніхто.
-    describe "активне нагадування про мертву Королеву" do
-      before do
-        dead = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 5.days.ago)
-        create(:ews_alert, cluster: cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
-                           message_key: GatewayStalenessSweepWorker::REMINDER_MESSAGE_KEY,
-                           message_params: { uid: dead.uid })
-        silent_tree
+    # Закрила людина ще до повернення: кінець мовчанки дописує саме повернення.
+    it "тривогу закрито людиною, а Королева повернулась за десять годин — тиша дерев іде від повернення" do
+      gateway = silent_queen(silent_for: 14.hours)
+      3.times { tree_heard_by(gateway) }
+      close_her_alert
+      time_passes(10.hours)
+      gateway.reload.heard!
+      time_passes(20.hours) # від закриття — 30 год, від повернення — 20
+      gateway.reload.heard!
+
+      expect { sweep }.not_to change(summons, :count)
+
+      time_passes(5.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(3)
+    end
+
+    # Мовчанка забирає з тиші дерева рівно себе: дві години нечутності відкладають повістку на дві години.
+    it "дві години мовчанки відкладають повістку на той самий час, а не на добу" do
+      gateway = silent_queen(silent_for: Gateway::LIVENESS_WINDOW_S.seconds + 61.seconds + 2.hours)
+      tree_heard_by(gateway, before: 23.hours) # тиша 26 год 17 хв, з них чутних — 24 год 17 хв
+      other = tree_heard_by(gateway, before: 21.hours)
+      gateway.heard!
+
+      expect { sweep }.to change(summons, :count).by(1)
+      expect(summons.pluck(:tree_id)).not_to include(other.id)
+
+      time_passes(2.hours)
+      gateway.reload.heard!
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1)
+    end
+
+    # 🔴 Обидві історії тримали кластер темним без кінця: вкрадене дерево повістки не діставало ніколи.
+    { "губить кожен другий годинний флаш" => [ 80.minutes, 40.minutes, 20 ],
+      "мовчить щоночі по чотирнадцять годин" => [ 10.hours, 14.hours, 3 ] }.each do |story, (heard_for, silent_for, cycles)|
+      it "Королева, що #{story}, сторожа дерев не вимикає" do
+        gateway = queen(last_seen_at: Time.current)
+        stolen = create(:tree, cluster: cluster)
+        stolen.update_columns(last_seen_at: Time.current)
+
+        cycles.times do
+          gateway.reload.update_columns(last_seen_at: heard_for.from_now - 80.minutes) # останній флаш перед обривом
+          time_passes(heard_for)
+          gateway_sweep
+          time_passes(silent_for)
+          gateway.reload.heard!
+          described_class.new.perform
+        end
+
+        expect(EwsAlert.alert_type_queen_offline.count).to eq(cycles) # ліхтар: обриви справді були
+        expect(summons.sole.tree).to eq(stolen)
+      end
+    end
+
+    # Рядок тривоги могла закрити людина, його може ще не бути, а на обслуговуванні його й не буває: судимо стан шлюзів.
+    %i[faulty active maintenance].each do |state|
+      it "кластер, чия єдина Королева (#{state}) не в ефірі, темний і без жодної тривоги" do
+        tree_heard_by(queen(last_seen_at: 3.days.ago, state: state))
+
+        expect { sweep }.not_to change(summons, :count)
+      end
+    end
+
+    describe "у кластері чує інша Королева" do
+      let!(:gateway) { silent_queen(silent_for: 30.hours) }
+
+      # Дерева, яких чула лише вона, пояснює ЇЇ мовчанка: без цього за добу після її смерті пішло б по листу на кожне.
+      it "дерев, яких не чув ніхто, відколи вона замовкла, не викликаємо, доки тривога про неї відкрита" do
+        3.times { tree_heard_by(gateway) }
+        queen(last_seen_at: 1.minute.ago)
+
+        expect { sweep }.not_to change(summons, :count)
+
+        time_passes(10.days)
+        Gateway.where.not(id: gateway.id).sole.heard!
+        gateway_sweep
+
+        expect { described_class.new.perform }.not_to change(summons, :count)
       end
 
-      it "поруч із живою Королевою повістки не глушить" do
-        create(:gateway, cluster: cluster, state: :active, last_seen_at: 1.minute.ago)
+      # 🔴 Королеву A замінено на B, а тривогу про A не закрито: сторож дерев мовчав безстроково.
+      it "дерево, яке вона чула вже по тому, повістку дістає — і лише воно" do
+        tree_heard_by(gateway)
+        heir = queen(last_seen_at: 1.minute.ago)
+        stolen = create(:tree, cluster: cluster)
+        stolen.update_columns(last_seen_at: 25.hours.ago)
 
-        expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
+        expect { sweep }.to change(summons, :count).by(1)
+        expect(heir.reload).to be_online # ліхтар: чує справді вона
+        expect(summons.sole.tree).to eq(stolen)
       end
 
-      it "без живої Королеви глушить" do
-        expect { sweep }.not_to change { EwsAlert.alert_type_field_audit.count }
+      # Тривогу закрила людина, тобто цієї Королеви більше не чекають, — і за поріг дерева питають про себе самі.
+      it "тривогу закрито, а Королева не повернулась — за поріг дерева дістають повістки, і нагадування їх не глушить" do
+        tree_heard_by(gateway)
+        heir = queen(last_seen_at: 1.minute.ago)
+        close_her_alert
+
+        expect { sweep }.not_to change(summons, :count)
+
+        time_passes(25.hours)
+        heir.reload.heard!
+        gateway_sweep
+        expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_still_silent") # ліхтар
+
+        expect { described_class.new.perform }.to change(summons, :count).by(1)
       end
+
+      # Нагадування стоїть відкритим, доки його не закриють, тож дерево, що замовкло незадовго до нього, чекало б вічно.
+      it "дерево, яке сусідка чула ще за годину до нагадування, повістку дістає" do
+        heir = queen(last_seen_at: 1.minute.ago)
+        close_her_alert
+        time_passes(25.hours)
+        heir.reload.heard!
+        stolen = create(:tree, cluster: cluster)
+        stolen.update_columns(last_seen_at: 1.hour.ago)
+        gateway_sweep
+        expect(EwsAlert.unresolved.alert_type_queen_offline.sole.message_key).to eq("queen_still_silent") # ліхтар
+        time_passes(24.hours)
+        heir.reload.heard!
+
+        expect { sweep }.to change(summons, :count).by(1)
+        expect(summons.sole.tree).to eq(stolen)
+      end
+    end
+
+    # Дві Королеви мовчали навперехресть: спільний час віднімається раз, а не двічі.
+    it "мовчанки, що накладаються, рахуються один раз" do
+      first = queen(last_seen_at: 30.hours.ago)
+      second = queen(last_seen_at: 30.hours.ago)
+      gateway_sweep
+      EwsAlert.alert_type_queen_offline.update_all(created_at: 28.hours.ago)
+      tree = create(:tree, cluster: cluster)
+      tree.update_columns(last_seen_at: 29.hours.ago)
+      time_passes(1.hour) # чули 29 → 28 год тому, далі мовчали обидві
+      [ first, second ].each { |gateway| gateway.reload.heard! }
+      time_passes(20.hours)
+      [ first, second ].each { |gateway| gateway.reload.heard! }
+
+      expect { sweep }.not_to change(summons, :count) # чутних — 21 год
+
+      time_passes(4.hours)
+      [ first, second ].each { |gateway| gateway.reload.heard! }
+
+      expect { described_class.new.perform }.to change(summons, :count).by(1) # 25 — а подвійний лік дав би 25 − 29 < 0
+    end
+
+    # Батч, що перечекав відмову бази в повторах, пишеться ПІСЛЯ тривоги, а прийнятий до неї.
+    it "дерева з батча, записаного вже після тривоги, після повернення не викликаємо" do
+      gateway = silent_queen(silent_for: 26.hours)
+      late = create(:tree, cluster: cluster)
+      late.update_columns(last_seen_at: gateway.last_seen_at + 30.minutes)
+      gateway.heard!
+
+      expect { sweep }.not_to change(summons, :count)
     end
 
     # ⊕ [ARCH.123] Реєстр порожній з «П4 — договір NaaS» Р2 — продюсера немає, а гілку
@@ -197,10 +362,9 @@ RSpec.describe TreeStalenessSweepWorker, type: :worker do
     end
 
     it "cluster-less дерево НЕ глушиться темним чужим кластером (NOT IN NULL-пастка)" do
-      create(:ews_alert, cluster: cluster, tree: nil, severity: :critical,
-                         alert_type: :queen_offline, status: :active)
+      silent_queen(silent_for: 30.hours)
       orphan = create(:tree, cluster: nil)
-      orphan.update_columns(last_seen_at: 25.hours.ago)
+      orphan.update_columns(last_seen_at: 31.hours.ago)
 
       expect { sweep }.to change { EwsAlert.alert_type_field_audit.count }.by(1)
       expect(EwsAlert.alert_type_field_audit.last.tree_id).to eq(orphan.id)
