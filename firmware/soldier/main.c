@@ -535,7 +535,7 @@ static void Standby_Load_Pulls(void)
 static void Standby_Pull_Config(void)        { HAL_PWREx_EnablePullUpPullDownConfig(); }   // APC = 1
 static void Standby_No_Sram_Retention(void)  { HAL_PWREx_DisableSRAMRetention(); }        // RRS = 0
 static void Standby_Clear_Wakeup(void)       { __HAL_PWR_CLEAR_FLAG(PWR_FLAG_WU); }
-static void Standby_Enter_Hw(void)           { HAL_PWR_EnterSTANDBYMode(); }
+static void Standby_Enter_Hw(void)           { HAL_SuspendTick(); HAL_PWR_EnterSTANDBYMode(); HAL_ResumeTick(); }   // живий SysTick під зондом — HardFault (ES0506 §2.2.9); тік вертається, лише коли сон не настав
 // Поля — іменами: усі вони `void (*)(void)`, і переставлені позиційні записи компілювались би мовчки.
 static const SilkenStandbyOps g_standby_ops = {
     .write_wake_marker      = Standby_Write_Wake_Marker,
@@ -640,6 +640,7 @@ static int Soldier_KvProgramDw(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
                                              FLASH_KV_BASE_ADDR + byte_off, v);
     HAL_FLASH_Lock();
@@ -655,6 +656,7 @@ static int Soldier_KvErasePage(void *io, uint8_t page)
     erase.Page      = FLASH_KV_FIRST_PAGE + page;
     erase.NbPages   = 1;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&erase, &page_error);
     HAL_FLASH_Lock();
     return st == HAL_OK;
@@ -1302,7 +1304,10 @@ static void Bme280_Hal_Power(void *io, int on)
   (void)io;
   HAL_GPIO_WritePin(BME280_PWR_GPIO_Port, BME280_PWR_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
-static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay };
+// Після збою шини: пауза дає майстрові дотягти байт до розтягування такту — лише там PE = 0 (його
+// ставить HAL_I2C_Init) відпускає датчик, а не лишає його тримати SDA (RM0461 §32.4.7).
+static void Bme280_Hal_Recover(void *io) { (void)io; HAL_Delay(1u); MX_I2C_Sense_Init(); }
+static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay, Bme280_Hal_Recover };
 #endif
 #if defined(BME280_SELFTEST)
 // [HW.32] Бенч-POST: один замір на старті тим самим Bme280_Sense, що й кадр, у слова, які
@@ -1346,6 +1351,8 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0);
 static uint32_t Wall_Seconds_Now(void);          // [FW.49 S1] RTC-календар → unix-секунди
 static void Wall_Calendar_Set(uint32_t unix_ts); // [FW.49 S1] beacon-UTC → RTC-календар
 static void Silken_Rtc_Resync(void);             // [FW.49 · FW.54] тіньові регістри календаря — до читання
+static void Soldier_Stop2_Prepare(void);         // [FW.54 · FW.70] чого вимагає вхід у Stop 2, а HAL не робить
+static void Soldier_Stop2_Enter(void);
 // [SEC.42] Шов календаря для Silken_Beacon_Commit (wall_time.h): запис судить перечитування.
 static const SilkenCalendarOps soldier_calendar_ops = { Wall_Seconds_Now, Wall_Calendar_Set };
 /* USER CODE END PFP */
@@ -1556,7 +1563,9 @@ static void Logger_Measure(void *io, LogCMeas *m)
     PotDendro_Sense(&logger_pot_ops, NULL, &pr);
     Soldier_Adc_Power_Down();
     Bme280_Reading br;
+    MX_I2C_Sense_Init();   // Stop 2 скидає I2C2 (гоча firmware #33), і попередній вимір лишив його погашеним
     Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, &br);
+    __HAL_I2C_DISABLE(&hi2c_sense);
     LogM_From_Sensors(m, &pr, &br);
 }
 
@@ -1619,24 +1628,16 @@ static uint8_t Soldier_Wut_Arm(uint32_t period_s)
 void RTC_WKUP_IRQHandler(void) { HAL_RTCEx_WakeUpTimerIRQHandler(&hrtc); }
 
 static void Logger_Cycle_Dog(void *io) { (void)io; HAL_IWDG_Refresh(&hiwdg); }
-static void Logger_Cycle_Measure(void *io, LogCMeas *m)
-{
-    MX_I2C_Sense_Init();   // Stop 2 скидає I2C2 (гоча firmware #33); АЦП вертає дужка Logger_Measure
-    Logger_Measure(io, m);
-}
 static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }
 static void Logger_Cycle_Sleep(void *io)
 {
     (void)io;
-    HAL_SuspendTick();
-    HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);
-    HAL_ResumeTick();
-    Silken_Rtc_Resync();   // тіньові регістри застигли на мить сну — до першого читання календаря
+    Soldier_Stop2_Enter();
 }
 static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }
 // Поля — іменами: dog і sleep мають один тип, і переставлену пару компілятор пропустив би.
 static const LogRunOps logger_run_ops = {
-    .dog = Logger_Cycle_Dog,     .now = Logger_Con_Now,         .measure = Logger_Cycle_Measure,
+    .dog = Logger_Cycle_Dog,     .now = Logger_Con_Now,         .measure = Logger_Measure,
     .arm = Logger_Cycle_Arm,     .sleep = Logger_Cycle_Sleep,   .wait = Logger_Cycle_Wait };
 
 // Не повертається: ключів, грошового циклу й рефлексу PVD образ логера не бачить (⚖️ 03_01 §12.4).
@@ -3206,10 +3207,7 @@ int main(void)
     // [FW.54] Ціль: Standby. Не повертається — наступне пробудження йде через reset у main().
     Silken_Standby_Enter(&g_standby_ops);
 #else
-    HAL_SuspendTick();
-    HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);
-    HAL_ResumeTick();
-    Silken_Rtc_Resync();   // [FW.49] тіньові регістри застигли на мить сну — до першого читання календаря
+    Soldier_Stop2_Enter();
 
     // [FIX: AUDIT Energy] Відновлюємо периферію після пробудження. Stop 2 скидає все поза
     // переліком RM0461 §5.4.9 (гоча firmware #33): АЦП вертає дужка Фази 1, решту — тут.
@@ -3351,7 +3349,7 @@ void HAL_PWR_PVDCallback(void)
         NVIC->ICER[k] = ~keep;
         NVIC->ICPR[k] = ~keep;
     }
-    HAL_SuspendTick();
+    Soldier_Stop2_Prepare();
     MODIFY_REG(PWR->CR1, PWR_CR1_LPMS, PWR_LOWPOWERMODE_STOP2);
     SET_BIT(SCB->SCR, SCB_SCR_SLEEPDEEP_Msk);
     HAL_PWR_EnableSleepOnExit();
@@ -3701,6 +3699,27 @@ static void Silken_Rtc_Resync(void)
     __HAL_RTC_WRITEPROTECTION_DISABLE(&hrtc);
     (void)HAL_RTC_WaitForSynchro(&hrtc);
     __HAL_RTC_WRITEPROTECTION_ENABLE(&hrtc);
+}
+
+// [FW.54 · FW.70] Перед Stop 2 — чого HAL не робить, а кремній вимагає: I2C2 з PE = 0
+// (RM0461 §32.4.16) · LDORDY = 1 (ES0506 §2.2.11, ревізія Z: сон раніше ніж за 60 мкс після
+// пробудження; чи коротший за це наш порожній тік, скаже лише стенд, тож це дешева страховка) ·
+// тік погашено. Кличуть усі три входи: цикл логера, Фаза 5, кома PVD.
+#define SOLDIER_LDORDY_POLLS 1000u
+static void Soldier_Stop2_Prepare(void)
+{
+#if BME280_GLUE_ENABLED
+    if (hi2c_sense.Instance != NULL) __HAL_I2C_DISABLE(&hi2c_sense);
+#endif
+    for (uint32_t n = 0u; n < SOLDIER_LDORDY_POLLS && READ_BIT(PWR->SR2, PWR_SR2_LDORDY) == 0u; n++) { }
+    HAL_SuspendTick();
+}
+static void Soldier_Stop2_Enter(void)
+{
+    Soldier_Stop2_Prepare();
+    HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);
+    HAL_ResumeTick();
+    Silken_Rtc_Resync();   // тіньові регістри застигли на мить сну — до першого читання календаря
 }
 
 // [FW.49 S1] Beacon-UTC → RTC-календар: відтепер wall-clock абсолютний, і

@@ -831,6 +831,7 @@ static int Queen_KvProgramDw(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
                                              FLASH_KV_BASE_ADDR + byte_off, v);
     HAL_FLASH_Lock();
@@ -846,6 +847,7 @@ static int Queen_KvErasePage(void *io, uint8_t page)
     erase.Page      = FLASH_KV_FIRST_PAGE + page;
     erase.NbPages   = 1;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&erase, &page_error);
     HAL_FLASH_Lock();
     return st == HAL_OK;
@@ -876,6 +878,7 @@ static int Queen_OtaSha_Hal_Erase(void *io, uint8_t page)
     FLASH_EraseInitTypeDef erase = { .TypeErase = FLASH_TYPEERASE_PAGES, .Page = page, .NbPages = 1 };
     uint32_t page_error = 0;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&erase, &page_error);
     HAL_FLASH_Lock();
     return (st == HAL_OK && page_error == 0xFFFFFFFFu) ? 1 : 0;
@@ -885,6 +888,7 @@ static int Queen_OtaSha_Hal_Program(void *io, uint32_t byte_off, uint64_t v)
 {
     (void)io;
     HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
     HAL_StatusTypeDef st = HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD,
                                              QUEEN_OTA_SHA_BASE_ADDR + byte_off, v);
     HAL_FLASH_Lock();

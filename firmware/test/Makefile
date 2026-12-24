@@ -309,18 +309,18 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  f == 1 && /^[ \t]*\/\// { next } \
 	  f == 1 && /^[ \t]*$$/ { next } \
 	  f == 1 { if ($$0 !~ /^[ \t]*Radio\.Sleep\(\);/) { print "FAIL [FW.54]: перший оператор після phase5_kenosis: — не Radio.Sleep(): " $$0; bad = 1 } f = 2; next } \
-	  f == 2 && /HAL_PWREx_EnterSTOP2Mode\(/ { f = 3 } \
+	  f == 2 && /^[ \t]*Soldier_Stop2_Enter\(\);/ { f = 3 } \
 	  f == 2 && /^[^\/]*(Lora_Phy_[A-Za-z_]+|Radio\.[A-Za-z]+)\(/ { print "FAIL [FW.54]: радіо будять після сну Фази 5, рядок " NR ": " $$0; bad = 1 } \
 	  /^void HAL_PWR_PVDCallback/ { p = 1; ps = 0 } \
 	  p == 1 && /^[ \t]*Radio\.Standby\(\);/ { ps = 1 } \
 	  p == 1 && /^[ \t]*Radio\.Sleep\(\);/ { if (!ps) { print "FAIL [FW.54]: PVD-колбек присипляє радіо без Radio.Standby() перед тим"; bad = 1 } p = 2 } \
-	  p == 1 && /(Silken_Standby_Enter|HAL_PWREx_EnterSTOP2Mode)\(/ { print "FAIL [FW.54]: PVD-колбек входить у сон до Radio.Sleep()"; bad = 1; p = 3 } \
+	  p == 1 && /(Silken_Standby_Enter|HAL_PWREx_EnterSTOP2Mode|Soldier_Stop2_Enter|Soldier_Stop2_Prepare)\(/ { print "FAIL [FW.54]: PVD-колбек входить у сон до Radio.Sleep()"; bad = 1; p = 3 } \
 	  p == 1 && /^}/ { print "FAIL [FW.54]: PVD-колбек закінчився без Radio.Sleep()"; bad = 1; p = 3 } \
 	  END { if (f < 3) { print "FAIL [FW.54]: немає ланцюга phase5_kenosis: → Radio.Sleep() → вхід у STOP2"; bad = 1 } \
 	        if (p == 0) { print "FAIL [FW.54]: не знайдено HAL_PWR_PVDCallback"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 	@awk 'BEGIN { B = "(^|[^A-Za-z0-9_])(if|for|while|switch|goto|return|break|continue)([^A-Za-z0-9_]|$$)"; \
-	              S = "(__WFI|__WFE|HAL_PWREx_EnterSTOP[0-2]Mode|HAL_PWR_EnterSTOPMode|HAL_PWR_EnterSLEEPMode|HAL_PWR_EnterSTANDBYMode|Silken_Standby_Enter|HAL_PWR_EnableSleepOnExit)[(]"; \
+	              S = "(__WFI|__WFE|HAL_PWREx_EnterSTOP[0-2]Mode|HAL_PWR_EnterSTOPMode|HAL_PWR_EnterSLEEPMode|HAL_PWR_EnterSTANDBYMode|Silken_Standby_Enter|Soldier_Stop2_Enter|HAL_PWR_EnableSleepOnExit)[(]"; \
 	              U[0] = "^[ \t]*[(]void[)]HAL_ADC_Init[(]&hadc[)];[ \t]*$$"; \
 	              U[1] = "^[ \t]*[(]void[)]HAL_ADCEx_Calibration_Start[(]&hadc[)];[ \t]*$$"; \
 	              U[2] = "^[ \t]*LL_ADC_SetCommonPathInternalCh[(]__LL_ADC_COMMON_INSTANCE[(]hadc[.]Instance[)], LL_ADC_PATH_INTERNAL_TEMPSENSOR [|] LL_ADC_PATH_INTERNAL_VREFINT[)];[ \t]*$$"; \
@@ -380,7 +380,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	              R[1] = "^[ \t]*[(]void[)]HAL_RTC_WaitForSynchro[(]&hrtc[)];[ \t]*$$"; \
 	              R[2] = "^[ \t]*__HAL_RTC_WRITEPROTECTION_ENABLE[(]&hrtc[)];[ \t]*$$" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c) } \
-	  /^static void Logger_Cycle_Sleep\(void \*io\)[ \t]*$$/ { lcs = 1; next } \
+	  /^static void (Logger_Cycle_Sleep\(void \*io\)|Soldier_Stop2_Enter\(void\))[ \t]*$$/ { lcs = 1; next } \
 	  lcs == 1 { if ($$0 ~ /^}/) lcs = 0; next } \
 	  /^static void Silken_Rtc_Resync\(void\)[ \t]*$$/ { rb = 1; rs = 0; nr++; next } \
 	  rb == 1 { if ($$0 ~ /^}/) { if (rs != 3) { print "FAIL [FW.49]: тіло Silken_Rtc_Resync — не рівно WRITEPROTECTION_DISABLE → HAL_RTC_WaitForSynchro → WRITEPROTECTION_ENABLE, рядок " NR; bad = 1 } rb = 2; next } \
@@ -391,10 +391,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  /^void HAL_PWR_PVDCallback/ { p = 1; p1 = ""; p2 = "" } \
 	  p == 1 && c ~ /^[ \t]*Radio\.Standby\(\);/ { if (p1 !~ /^[ \t]*MX_SUBGHZ_Init\(\);[ \t]*$$/ || p2 ~ /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif)/ || p2 ~ B) { print "FAIL [FW.54]: у PVD-колбеку рядок перед Radio.Standby() — не безумовний MX_SUBGHZ_Init() (PVD будить і зі STOP2), рядок " NR; bad = 1 } else pv = 1; p = 2 } \
 	  p == 1 && c !~ /^[ \t]*$$/ { p2 = p1; p1 = c } \
-	  c ~ /HAL_PWREx_EnterSTOP2Mode\(/ { w = 1; dep = 0; seq = 0; n++; next } \
-	  w == 1 && seq < 2 && c !~ /^[ \t]*$$/ { if (seq == 0 && c !~ /^[ \t]*HAL_ResumeTick\(\);[ \t]*$$/) { print "FAIL [FW.54]: першим після входу в STOP2 — не HAL_ResumeTick() (без тіку HAL_Delay і тайм-аути стоять), рядок " NR; bad = 1 } \
-	                                           if (seq == 1) { if (c ~ /^[ \t]*Silken_Rtc_Resync\(\);[ \t]*$$/) r0 = 1; else { print "FAIL [FW.49]: одразу після HAL_ResumeTick() — не Silken_Rtc_Resync() (до нього календар віддає мить засинання), рядок " NR; bad = 1 } } \
-	                                           seq++; next } \
+	  c ~ /HAL_PWREx_EnterSTOP2Mode\(/ { print "FAIL [FW.54]: вхід у STOP2 повз Soldier_Stop2_Enter, рядок " NR; bad = 1 } \
+	  c ~ /^[ \t]*Soldier_Stop2_Enter\(\);[ \t]*$$/ { w = 1; dep = 0; r0 = 1; n++; next } \
 	  w == 1 && c ~ /^[ \t]*#[ \t]*if/ { if (dep || c !~ /^[ \t]*#if BME280_GLUE_ENABLED[ \t]*$$/) { print "FAIL [FW.54]: препроцесор у вікні пробудження (дозволено лише #if BME280_GLUE_ENABLED), рядок " NR; bad = 1 } dep++; next } \
 	  w == 1 && c ~ /^[ \t]*#[ \t]*(else|elif)/ { print "FAIL [FW.54]: #else/#elif у вікні пробудження, рядок " NR; bad = 1; next } \
 	  w == 1 && c ~ /^[ \t]*#[ \t]*endif/ { if (dep) dep--; else w = 2; next } \
@@ -430,9 +428,12 @@ standby_wake: $(BINDIR)/test_standby_wake
 # Стеля: текст, не кремній — пробудження судить стенд. ⚠️ У рядках awk — голий «#», не «\#»: mawk (Ubuntu)
 # лишає зворотну риску, macOS awk знімає, і пін був би червоним лише в CI.
 	@awk 'BEGIN { \
-	    E["sleep",0] = "(void)io;"; E["sleep",1] = "HAL_SuspendTick();"; E["sleep",2] = "HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);"; \
-	    E["sleep",3] = "HAL_ResumeTick();"; E["sleep",4] = "Silken_Rtc_Resync();"; N["sleep"] = 5; \
-	    E["meas",0] = "MX_I2C_Sense_Init();"; E["meas",1] = "Logger_Measure(io, m);"; N["meas"] = 2; \
+	    E["sleep",0] = "(void)io;"; E["sleep",1] = "Soldier_Stop2_Enter();"; N["sleep"] = 2; \
+	    E["enter",0] = "Soldier_Stop2_Prepare();"; E["enter",1] = "HAL_PWREx_EnterSTOP2Mode(PWR_STOPENTRY_WFI);"; \
+	    E["enter",2] = "HAL_ResumeTick();"; E["enter",3] = "Silken_Rtc_Resync();"; N["enter"] = 4; \
+	    E["prep",0] = "#if BME280_GLUE_ENABLED"; E["prep",1] = "if (hi2c_sense.Instance != NULL) __HAL_I2C_DISABLE(&hi2c_sense);"; E["prep",2] = "#endif"; \
+	    E["prep",3] = "for (uint32_t n = 0u; n < SOLDIER_LDORDY_POLLS && READ_BIT(PWR->SR2, PWR_SR2_LDORDY) == 0u; n++) { }"; \
+	    E["prep",4] = "HAL_SuspendTick();"; N["prep"] = 5; \
 	    E["arm",0] = "uint32_t counter;"; E["arm",1] = "if (!Silken_Wut_Counter(period_s, &counter)) return 0u;"; \
 	    E["arm",2] = "HAL_PWR_EnableBkUpAccess();"; E["arm",3] = "HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 1, 0);"; E["arm",4] = "HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);"; \
 	    E["arm",5] = "return (HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, counter, RTC_WAKEUPCLOCK_CK_SPRE_16BITS, 0u) == HAL_OK) ? 1u : 0u;"; N["arm"] = 6; \
@@ -442,7 +443,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	    Q[2] = "static void Logger_Cycle_Dog(void *io) { (void)io; HAL_IWDG_Refresh(&hiwdg); }"; \
 	    Q[3] = "static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }"; \
 	    Q[4] = "static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }"; \
-	    Q[5] = ".dog = Logger_Cycle_Dog, .now = Logger_Con_Now, .measure = Logger_Cycle_Measure,"; \
+	    Q[5] = ".dog = Logger_Cycle_Dog, .now = Logger_Con_Now, .measure = Logger_Measure,"; \
 	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait };"; nq = 6 } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -450,7 +451,9 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  { for (q = 1; q <= nq; q++) if (c == Q[q]) got[q]++ } \
 	  c ~ /^#define[ \t]+FW70_LOGGER_CYCLE_ENABLED[ \t]/ { nd++; if (c !~ /[ \t]0$$/) { print "FAIL [FW.70]: дефолт FW70_LOGGER_CYCLE_ENABLED — не 0: пробудження на стенді ще не доведено, рядок " NR; bad = 1 } } \
 	  c == "static void Logger_Cycle_Sleep(void *io)" { b = "sleep"; k = 0; seen[b]++; next } \
-	  c == "static void Logger_Cycle_Measure(void *io, LogCMeas *m)" { b = "meas"; k = 0; seen[b]++; next } \
+	  c == "static void Soldier_Stop2_Enter(void)" { b = "enter"; k = 0; seen[b]++; next } \
+	  c == "static void Soldier_Stop2_Prepare(void)" { b = "prep"; k = 0; seen[b]++; next } \
+	  c == "Soldier_Stop2_Prepare();" { npr++ } \
 	  c == "static uint8_t Soldier_Wut_Arm(uint32_t period_s)" { b = "arm"; k = 0; seen[b]++; next } \
 	  c == "__attribute__((noreturn)) static void Logger_Run(void)" { b = "run"; k = 0; seen[b]++; next } \
 	  b != "" && c == "{" { next } \
@@ -462,7 +465,8 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  END { if (nw != 1) { print "FAIL [SEC.15]: писачів таймера пробудження — " nw + 0 ", має бути один (Soldier_Wut_Arm)"; bad = 1 } \
 	        if (nd != 1) { print "FAIL [FW.70]: дефолтів гейта FW70_LOGGER_CYCLE_ENABLED — " nd + 0 ", має бути один"; bad = 1 } \
 	        for (q = 1; q <= nq; q++) if (got[q] != 1) { print "FAIL [FW.70]: рука циклу логера — рядків «" Q[q] "» " got[q] + 0 ", має бути рівно один"; bad = 1 } \
-	        if (seen["sleep"] != 1 || seen["meas"] != 1 || seen["arm"] != 1 || seen["run"] != 1) { print "FAIL [FW.70]: тіл сну · виміру · армінгу · Logger_Run — " seen["sleep"] + 0 " · " seen["meas"] + 0 " · " seen["arm"] + 0 " · " seen["run"] + 0 ", має бути по одному"; bad = 1 } \
+	        if (seen["sleep"] != 1 || seen["enter"] != 1 || seen["prep"] != 1 || seen["arm"] != 1 || seen["run"] != 1) { print "FAIL [FW.70]: тіл сну · входу в Stop 2 · підготовки · армінгу · Logger_Run — " seen["sleep"] + 0 " · " seen["enter"] + 0 " · " seen["prep"] + 0 " · " seen["arm"] + 0 " · " seen["run"] + 0 ", має бути по одному"; bad = 1 } \
+	        if (npr != 2) { print "FAIL [FW.54]: Soldier_Stop2_Prepare — викликів " npr + 0 ", має бути два (Soldier_Stop2_Enter і кома PVD)"; bad = 1 } \
 	        if (nrun != 1) { print "FAIL [FW.70]: Logger_Run() не стоїть одразу за Logger_Boot під гейтом циклу"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 

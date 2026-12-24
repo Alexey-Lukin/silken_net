@@ -19,7 +19,10 @@
   · епохи живлення: календар скидається разом із backup-доменом (втрата живлення, зміна джерела
     RTC) і стартує знову з 2000-01-01, тож межа — якір BOOT із кодом POWER_ON або із секундами
     ≤ попереднього запису, якір TIME_SET, будь-який інший запис із секундами < попереднього
-    (заголовок сторінки `#P` несе сітковий час і сам «попереднім» не стає);
+    (заголовок сторінки `#P` несе сітковий час і сам «попереднім» не стає). Виняток — порваний dw,
+    який кремній видав за «одну виправлену помилку» (за нашим розрахунком для коду (72,64) — ≈ 28 %
+    випадкового вмісту; RM0461 §3.3.3): сміття без `#X` і зі слотом у майбутньому. Якщо без останнього
+    dw кроку назад немає, його позначено битим, а епоха триває;
   · якір зчитування (перший у файлі) — ОСТАННІЙ епосі, якщо дамп цілий і якір не менший за її
     останній запис мінус каденс/4; якір раннього файла — лише епосі, де стоїть ОСТАННЯ ПАРА
     вимірів останньої епохи того самого захоплення разом із seq сторінки, на якій вона лежить
@@ -221,22 +224,31 @@ def dump_whole(d: dict) -> bool:
 
 
 def split_epochs(records: list[dict]) -> list[list[dict]]:
-    """Записи дампа → епохи живлення (межі — шапка)."""
+    """Записи дампа → епохи живлення (межі й виняток для порваного dw — шапка)."""
     epochs: list[list[dict]] = [[]]
-    last_s: int | None = None
+    top: list[int] = []      # найбільша секунда епохи після кожного запису; −1 — ще жодної
+    n_ok: list[int] = []     # вимірів епохи до запису включно
     for r in records:
-        s = r.get("s")
-        anchor = r["kind"] == "anchor"
-        boot = anchor and r["reason"] == REASON_BOOT
-        if s is not None and last_s is not None and (
-                s < last_s
-                or (boot and (s <= last_s or r["code"] == RESET_POWER_ON))
-                or (anchor and r["reason"] == REASON_TIME_SET)):
-            epochs.append([])
-            last_s = None
+        ep, s = epochs[-1], r.get("s")
+        boot = r["kind"] == "anchor" and r["reason"] == REASON_BOOT
+        if s is not None and top and top[-1] >= 0:
+            cut = (boot and r["code"] == RESET_POWER_ON) or (r["kind"] == "anchor" and r["reason"] == REASON_TIME_SET)
+            if not cut and (s < top[-1] or (boot and s <= top[-1])):
+                k = len(ep)          # останній dw епохи: один-два виміри поспіль, не раніші за новий запис
+                while k > 0 and len(ep) - k < 2 and ep[k - 1]["kind"] == "meas" and ep[k - 1]["s"] >= s:
+                    k -= 1
+                if 0 < k < len(ep) and 0 <= top[k - 1] <= s and n_ok[k - 1] > 0:
+                    for i in range(k, len(ep)):
+                        ep[i], top[i], n_ok[i] = {"kind": "corrupt"}, top[k - 1], n_ok[k - 1]
+                else:
+                    cut = True
+            if cut:
+                epochs.append([])
+                top, n_ok = [], []
         epochs[-1].append(r)
-        if s is not None and r["kind"] != "page":   # заголовок сторінки несе сітковий час, не годинник
-            last_s = s if last_s is None else max(last_s, s)
+        prev = top[-1] if top else -1
+        top.append(max(prev, s) if s is not None and r["kind"] != "page" else prev)   # `#P` — сітковий час, не годинник
+        n_ok.append((n_ok[-1] if n_ok else 0) + (r["kind"] == "meas"))
     return [e for e in epochs if e]
 
 
@@ -441,7 +453,7 @@ def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
         report.append(f"дамп: `#E`={dump['end']}, розібрано {len(dump['records'])}, битих {dump['bad']} — "
                       f"рядки загублені чи биті")
     rows: list[dict] = []
-    corrupt = 0
+    corrupt = garbage = 0
     infos: list[dict] = []
     boots: list[tuple[int, float | None]] = []
     reset_after = False
@@ -451,9 +463,13 @@ def build(texts: list[str], clock: str, guess: float | None = None) -> dict:
         seam = len(infos)
         reset_after = _map_group([parsed[n] for n in g["files"]], g["files"], epochs, clock, guess, rows, report, infos, boots)
         infos[seam]["seam"] = seam > 0
-        corrupt += sum(1 for r in g["records"] if r["kind"] == "corrupt")
+        seen = sum(1 for r in g["records"] if r["kind"] == "corrupt")
+        corrupt += seen
+        garbage += sum(1 for e in epochs for r in e if r["kind"] == "corrupt") - seen
     if corrupt:
         report.append(f"рядків #X (нечитабельний dw): {corrupt}")
+    if garbage:
+        report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
     return {"rows": rows, "report": report, "clock": clock, "whole": whole and len(groups) == 1, "epochs": infos,
             "visits": [t["anchors"][0][1] for t in parsed if t["anchors"] and dump_whole(t["dump"])],
             "reset_after": reset_after, "boots": boots}
@@ -847,6 +863,13 @@ def selftest() -> int:
     torn = (p1 + p2 + p3).replace(f"{o + 1800 * 59},0,31059,-1.5\n{o + 1800 * 60},0,31060,-1.5\n", "#X,00000000000000ff\n")
     rows, rep, whole = map_captures([v[1], cap(o + 1800 * 80 + 100, ru(o + 1800 * 80 + 100), torn)])
     assert whole and [int(r["reading"]) for r in rows] == list(range(31001, 31081)), (len(rows), rep)
+    # порваний dw, який кремній видав за справний: слот у майбутньому. Без втрати живлення епоха одна —
+    # чи стоїть за ним вимір, чи якір скиду; з кодом POWER_ON — дві: календар справді почався знову
+    junk = f"{o + 1800 * 2058},0,40000,21.5\n{o + 1800 * 2059},0,27418,-44.0\n"
+    for tail, want in (("", 1), (f"#R,0,2,{o + 1800 * 20 + 60},0,30\n", 1), (f"#R,0,1,{o + 40},0,30\n", 2)):
+        recs = parse_capture(cap(o, u0, p0 + junk + tail + p1))["dump"]["records"]
+        eps = split_epochs(recs)
+        assert len(eps) == want and sum(r["kind"] == "corrupt" for e in eps for r in e) == (2 if want == 1 else 0), (want, eps)
     # різні пари нечитабельні в двох дампах — ряд бере кожну там, де вона ціла
     def spoil(body: str, k: int) -> str:
         return body.replace(f"{o + 1800 * k},0,{31000 + k},-1.5\n{o + 1800 * (k + 1)},0,{31001 + k},-1.5\n",

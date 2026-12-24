@@ -1773,7 +1773,7 @@ static int fx_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
 static const PotDendroOps FX_POT = { fx_pwr, fx_ms, fx_sum };
 static int fx_no_rd(void *io, uint8_t reg, uint8_t *buf, uint16_t len) { (void)io; (void)reg; (void)buf; (void)len; return 0; }
 static int fx_no_wr(void *io, uint8_t reg, uint8_t val) { (void)io; (void)reg; (void)val; return 0; }
-static const Bme280_Ops FX_DEAD_BUS = { fx_no_rd, fx_no_wr, fx_ms };
+static const Bme280_Ops FX_DEAD_BUS = { fx_no_rd, fx_no_wr, fx_ms, NULL };
 
 static LogCMeas fx_sense(uint32_t wiper, int pot_ok, int bme_ok, int32_t t_centi)
 {

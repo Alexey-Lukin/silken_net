@@ -169,7 +169,7 @@ static int MX_Console_Uart_Init(void)
     huart_console.Init.Mode                   = UART_MODE_TX_RX;
     huart_console.Init.HwFlowCtl              = UART_HWCONTROL_NONE;
     huart_console.Init.OverSampling           = UART_OVERSAMPLING_16;
-    huart_console.Init.OneBitSampling         = UART_ONE_BIT_SAMPLE_DISABLE;
+    huart_console.Init.OneBitSampling         = UART_ONE_BIT_SAMPLE_ENABLE;
     huart_console.Init.ClockPrescaler         = UART_PRESCALER_DIV1;
     huart_console.AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
     return HAL_UART_Init(&huart_console) == HAL_OK;
@@ -291,7 +291,16 @@ void HAL_UART_MspInit(UART_HandleTypeDef *h)
     RCC_PeriphCLKInitTypeDef clk = {0};
     if (h->Instance != USART2) return;
     clk.PeriphClockSelection = RCC_PERIPHCLK_USART2;
-    clk.Usart2ClockSelection = RCC_USART2CLKSOURCE_PCLK1;   // 48 МГц — скидне джерело, назване явно
+    // Від HSI16, не від MSI: на морозі MSI відходить до −8 % (DS13105 Table 63), а приймач терпить
+    // ≤ 3.88 % (RM0461 Table 233, один відлік на біт) — взимку біля дерева консоль була б глуха.
+    // HSI16 живе лише у вікні консолі. Не встав — лишаємось на PCLK1: журнал мусить писати й без неї.
+    RCC_OscInitTypeDef hsi = {0};
+    hsi.OscillatorType      = RCC_OSCILLATORTYPE_HSI;
+    hsi.HSIState            = RCC_HSI_ON;
+    hsi.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+    hsi.PLL.PLLState        = RCC_PLL_NONE;
+    clk.Usart2ClockSelection = HAL_RCC_OscConfig(&hsi) == HAL_OK ? RCC_USART2CLKSOURCE_HSI
+                                                                 : RCC_USART2CLKSOURCE_PCLK1;
     (void)HAL_RCCEx_PeriphCLKConfig(&clk);
     __HAL_RCC_USART2_CLK_ENABLE();
     __HAL_RCC_GPIOA_CLK_ENABLE();
@@ -307,6 +316,7 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef *h)
 {
     if (h->Instance != USART2) return;
     __HAL_RCC_USART2_CLK_DISABLE();
+    __HAL_RCC_HSI_DISABLE();
     HAL_GPIO_DeInit(GPIOA, GPIO_PIN_2 | GPIO_PIN_3);   // назад в аналог — найменший витік у сні
 }
 #endif
@@ -319,6 +329,9 @@ void HAL_RNG_MspInit(RNG_HandleTypeDef *h)
     p.RngClockSelection    = RCC_RNGCLKSOURCE_MSI;   // скидний PLLQ мовчить: PLL не вмикається
     if (HAL_RCCEx_PeriphCLKConfig(&p) != HAL_OK) Error_Handler();
     __HAL_RCC_RNG_CLK_ENABLE();
+    // Набір із AN4230 Rev 15, Table 3 (STM32WLx, такт 48 МГц): HAL_RNG_Init міняє в CR лише CED і CONDRST, а
+    // HTCR пише сам, тож без цього рядка шумове джерело йшло б на дефолтах скиду (RM0461 §20.7.1).
+    RNG->CR = RNG_CR_CONDRST | 0x00F00D00u;
 }
 
 void HAL_RNG_MspDeInit(RNG_HandleTypeDef *h)

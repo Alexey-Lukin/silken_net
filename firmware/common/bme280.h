@@ -40,6 +40,7 @@
 #ifndef SILKEN_BME280_H
 #define SILKEN_BME280_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -207,6 +208,7 @@ typedef struct {
     int  (*read)(void *io, uint8_t reg, uint8_t *buf, uint16_t len);
     int  (*write)(void *io, uint8_t reg, uint8_t val);
     void (*delay_ms)(void *io, uint32_t ms);
+    void (*recover)(void *io);   /* після BME280_ERR_I2C, перед єдиним повтором; NULL — без повтору */
 } Bme280_Ops;
 
 /* Сирі відліки АЦП — входи Bme280_Compensate_*: T/P 20 біт, H 16 біт (§4). */
@@ -354,8 +356,8 @@ typedef struct {
     uint8_t  vpd_index; /* байт 19 CCM-кадру; BME280_VPD_INDEX_NONE на збої */
 } Bme280_Reading;
 
-static inline void Bme280_Sense(const Bme280_Ops *ops, void *io,
-                                void (*power)(void *io, int on), Bme280_Reading *r)
+static inline void Bme280_Sense_Once(const Bme280_Ops *ops, void *io,
+                                     void (*power)(void *io, int on), Bme280_Reading *r)
 {
     Bme280_Calib c;
     Bme280_Raw raw;
@@ -381,6 +383,18 @@ static inline void Bme280_Sense(const Bme280_Ops *ops, void *io,
         r->vpd_index = Bme280_Vpd_Index_From_Compensated(r->t_centi, r->rh_q10);
     }
     power(io, 0);
+}
+
+/* Замір з одним повтором після збою шини — спільний для кадру, логера й POST. Навіщо: вендорний
+ * HAL кидає обмін на першому BERR, хоч errata каже, що хибний обміну не псує (ES0506 §2.7.2), тож
+ * без повтору один збій лишав би вимір без температури. Мертва шина — ті самі два NACK, не петля. */
+static inline void Bme280_Sense(const Bme280_Ops *ops, void *io,
+                                void (*power)(void *io, int on), Bme280_Reading *r)
+{
+    Bme280_Sense_Once(ops, io, power, r);
+    if (r->rc != BME280_ERR_I2C || ops->recover == NULL) return;
+    ops->recover(io);
+    Bme280_Sense_Once(ops, io, power, r);
 }
 
 static inline uint8_t Bme280_Sense_Vpd_Index(const Bme280_Ops *ops, void *io,

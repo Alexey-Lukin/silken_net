@@ -326,7 +326,7 @@ static void fake_delay(void *io, uint32_t ms)
     f->delayed_ms += ms;
 }
 
-static const Bme280_Ops FAKE_OPS = { fake_read, fake_write, fake_delay };
+static const Bme280_Ops FAKE_OPS = { fake_read, fake_write, fake_delay, NULL };
 
 static void fake_power(void *io, int on)
 {
@@ -601,6 +601,44 @@ static void test_sense_every_bus_failure_is_sentinel_and_powers_off(void)
     }
 }
 
+/* Повтор після збою шини: один збій де завгодно — і замір усе одно той самий; мертва шина —
+ * рівно дві спроби; несправність, що не шина (чужий чіп), повтору не варта. */
+static int fake_recovers;
+static void fake_recover(void *io) { (void)io; fake_recovers++; }
+static void test_sense_retries_one_bus_failure_once(void)
+{
+    static const Bme280_Ops OPS = { fake_read, fake_write, fake_delay, fake_recover };
+    FakeBme probe;
+    fake_init(&probe);
+    probe.require_power = 1;
+    const uint8_t want = Bme280_Sense_Vpd_Index(&OPS, &probe, fake_power);
+    ASSERT_EQ(want, expected_vpd_from_fake());
+    for (int k = 1; k <= probe.calls; k++) {
+        FakeBme f;
+        fake_init(&f);
+        f.require_power = 1;
+        f.fail_call = k;
+        fake_recovers = 0;
+        ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &f, fake_power), want);
+        ASSERT_EQ(fake_recovers, 1);
+        ASSERT_EQ(f.powered, 0);
+        ASSERT_EQ(f.n_power, 4);
+    }
+    FakeBme dead;
+    fake_init(&dead);
+    dead.require_power = 1;
+    fake_recovers = 0;
+    ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &dead, fake_power_stuck_off), BME280_VPD_INDEX_NONE);
+    ASSERT_EQ(fake_recovers, 1);
+    ASSERT_EQ(dead.n_power, 4);
+    FakeBme foreign;
+    fake_init(&foreign);
+    foreign.reg[BME280_REG_ID] = 0x58;
+    fake_recovers = 0;
+    ASSERT_EQ(Bme280_Sense_Vpd_Index(&OPS, &foreign, fake_power), BME280_VPD_INDEX_NONE);
+    ASSERT_EQ(fake_recovers, 0);
+}
+
 static void test_sense_dead_switch_foreign_chip_and_stuck_status(void)
 {
     FakeBme f;
@@ -695,6 +733,7 @@ int main(void)
     printf("\n— Замір для кадру: ключ TPS22860 · settle · сентинель (HW.32) —\n");
     RUN(test_sense_powers_settles_then_measures);
     RUN(test_sense_every_bus_failure_is_sentinel_and_powers_off);
+    RUN(test_sense_retries_one_bus_failure_once);
     RUN(test_sense_dead_switch_foreign_chip_and_stuck_status);
     RUN(test_sense_reading_carries_values_and_first_failure);
 

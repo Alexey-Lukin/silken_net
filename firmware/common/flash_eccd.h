@@ -13,16 +13,26 @@
  * старт до укусу пса, і так на кожному наступному старті. Первинка класу — порт X-CUBE-EEPROM
  * 3.0.0 для STM32WL: EE_Init спершу перечитує кожен рядок своїх сторінок, «to delete
  * corrupted lines detectable through NMI», а його NMI_Handler на ECCD гасить прапорець і
- * повертається. RM0461 не прочитано (st.com машинним каналом недосяжний): які дані віддає
- * ECCD-читання, коли саме приходить NMI і чи кешується рядок із помилкою — питання стенду.
+ * повертається.
+ *
+ * Що каже довідник (прочитано 2026-12-24). RM0461 Rev 11 §3.3.3: доки в FLASH_ECCR стоїть ECCC чи
+ * ECCD, нова помилка його не оновлює й NMI не дає — тому гасимо ОБИДВА; рядок із помилкою
+ * лишається в кеші («the user must reset the cache») — тому кеш скидаємо; на майже стертому dw
+ * подвійної помилки кремній ловити не обіцяє («For virgin data … the two errors detection mode
+ * is not supported»). ES0506 Rev 5 §2.2.5 (ревізії Z і Y): після обірваного запису сам FLASH_ECCR
+ * може бути зіпсований — тому у вікні читання нечитабельний КОЖЕН NMI, без огляду на біт ECCD.
+ * Які дані віддає ECCD-читання і чи ставить ECCC справді стертий dw — лишається стендові.
  *
  * Форма. Повертається обробник ЛИШЕ під час перевіреного читання (silken_flash_reading): гасить
- * ECCD, ставить прапорець — і читання, що вже віддало сміття, повертає замість нього 0. Саме
- * читання кличуть лише з потоку, не з ISR: воно не реентерабельне, а вікно приписує собі будь-який
- * ECCD (ADDR_ECC обробник не звіряє — без RM0461 одиниця поля невідома).
+ * ECCC і ECCD, ставить прапорець — і читання, що вже віддало сміття, повертає замість нього 0.
+ * Саме читання кличуть лише з потоку, не з ISR: воно не реентерабельне, а вікно приписує собі
+ * будь-який NMI (ADDR_ECC не звіряємо: одиниця поля в RM0461 суперечлива — «ADDR_ECC[2:0] bits
+ * are always cleared», §3.3.3, ⊥ «double-word address», §3.8.6, — а errata не ручається за вміст
+ * регістра; вендорний порт для WL теж веде власну змінну адреси).
  * Поза перевіреним читанням (сирий вказівник, вибірка інструкції) і для інших джерел NMI —
  * петля до пса, як доти: повернення там дало б мовчазне сміття замість гучної петлі. Інше
- * джерело NMI У ВІКНІ обробник не гасить і повертається (CSS у дереві не ввімкнено).
+ * джерело NMI У ВІКНІ зробило б справний dw нечитабельним; їх у дереві не ввімкнено (CSS кварцу
+ * HSE32 і парність SRAM2 — RM0461 табл. 78).
  * Silken_Flash_Read_Dw читає dw двома 32-бітними словами (не ldrd: питання рестарту
  * інструкції посеред пари слів не виникає), після DSB+ISB сам опитує FLASH->ECCR.ECCD і,
  * якщо прапорець стоїть, а обробник ще не прийшов, чекає його (обмежено) — тож запізнілий NMI
@@ -33,12 +43,19 @@
  * лічильник, не значення):
  * монтування його пропускає, курсор запису поверх нього не програмує, дамп журналу друкує
  * «#X,0000000000000000». Кеш даних Flash (DATA_CACHE_ENABLE у hal_conf) на ECCD скидається:
- * рядок зі сміттям, якщо ліг у кеш, повторне читання віддало б уже без NMI. Два лічильники
- * читає стенд через SWD (адреси дає nm образу): silken_flash_eccd_hits — нечитабельних читань,
- * silken_flash_eccd_nmi — повернень обробника; hits > nmi — NMI не встиг, і ECCD погасило саме
- * читання.
+ * рядок зі сміттям, якщо ліг у кеш, повторне читання віддало б уже без NMI. Три слова читає
+ * стенд через SWD (адреси дає nm образу): silken_flash_eccd_hits — нечитабельних читань,
+ * silken_flash_eccd_nmi — повернень обробника (від hits до 2 × hits: слів у dw два, а друге §3.3.3
+ * дозволяє віддати без нової помилки; hits > nmi — NMI не встиг, і ECCD погасило саме читання),
+ * silken_flash_eccr_nmi — FLASH_ECCR останнього NMI: без біта ECCD — той самий зіпсований регістр.
  *
  * Стелі, названі вголос:
+ *   · самотній ECCC — виправлене читання, і дані йдуть далі: «ECCC і всі одиниці» порваним не
+ *     вважаємо, бо §3.3.3 дозволяє його й справді стертому dw — таке правило вбило б порожній журнал;
+ *   · ECCC від вибірки коду МІЖ гасінням і самим читанням ще може заглушити ECCD, а зіпсований
+ *     ECCR — не дати NMI зовсім: таке сміття ловить лише формат або зчитувач журналу
+ *     (08_logger_readout.py, «порваний dw, який кремній видав»); обхід ST для §2.2.5 — стерти
+ *     сторінку — журналові не підходить: ціна — до 510 вимірів;
  *   · порваний dw, що читається стертим, курсор запису бере як стертий і програмує поверх
  *     частково заряджених комірок; порваний dw, що читається сміттям без NMI, ловить лише
  *     формат — crc16 у Flash-KV, SHA в ota_sha_guard; у журналі логера CRC має лише заголовок
@@ -80,15 +97,27 @@ static volatile uint8_t  silken_flash_reading;
 static volatile uint8_t  silken_flash_eccd;
 static volatile uint32_t silken_flash_eccd_hits;
 static volatile uint32_t silken_flash_eccd_nmi;
+static volatile uint32_t silken_flash_eccr_nmi;     /* FLASH_ECCR у мить останнього NMI */
 
+/* RM0461 §3.3.3: доки в FLASH_ECCR стоїть ECCC чи ECCD, нова помилка його не оновлює — ні
+ * прапорця, ні NMI. Однобітна помилка (ECCC), виправлена будь-коли раніше, навіть на вибірці
+ * коду, так сховала б порваний dw, і сміття пішло б далі виміром. Тож гасимо обидва. */
+static inline void Silken_Flash_Eccr_Clear(void)
+{
+    if (READ_BIT(FLASH->ECCR, FLASH_FLAG_ECCR_ERRORS) != 0U) __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCR_ERRORS);
+}
+
+/* У вікні читання нечитабельний КОЖЕН NMI, без огляду на біт ECCD: після обірваного запису
+ * ST не ручається за вміст ECCR (ES0506 §2.2.5, ревізії Z і Y), а інших джерел NMI в наших
+ * образах не ввімкнено (CSS кварцу HSE32, парність SRAM2). */
 void NMI_Handler(void)
 {
     if (silken_flash_reading != 0u) {
-        if (READ_BIT(FLASH->ECCR, FLASH_ECCR_ECCD) != 0U) {
-            silken_flash_eccd = 1u;
-            silken_flash_eccd_nmi++;
-            __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCD);
-        }
+        silken_flash_eccd = 1u;
+        silken_flash_eccd_nmi++;
+        silken_flash_eccr_nmi = FLASH->ECCR;   /* форма псування — для стенда, RUNBOOK §6 */
+        Silken_Flash_Eccr_Clear();
+        __DSB();                               /* гасіння мусить дійти до виходу (ES0506 §2.1.2) */
         return;
     }
     for (;;) { }
@@ -97,9 +126,7 @@ void NMI_Handler(void)
 /* Прочитати dw внутрішньої Flash; 0 — якщо читання дало ECC double error. */
 static inline uint64_t Silken_Flash_Read_Dw(uint32_t addr)
 {
-    if (READ_BIT(FLASH->ECCR, FLASH_ECCR_ECCD) != 0U) {
-        __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCD);     /* чужий слід не приписувати цьому читанню */
-    }
+    Silken_Flash_Eccr_Clear();                       /* чужий слід не приписувати цьому читанню */
     silken_flash_eccd = 0u;
     silken_flash_reading = 1u;
     uint32_t lo = *(const volatile uint32_t *)addr;
@@ -109,7 +136,7 @@ static inline uint64_t Silken_Flash_Read_Dw(uint32_t addr)
     for (uint32_t n = 0u; n < SILKEN_FLASH_ECCD_WAIT && READ_BIT(FLASH->ECCR, FLASH_ECCR_ECCD) != 0U; n++) { }
     if (READ_BIT(FLASH->ECCR, FLASH_ECCR_ECCD) != 0U) {   /* NMI так і не прийшов */
         silken_flash_eccd = 1u;
-        __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_ECCD);
+        Silken_Flash_Eccr_Clear();
     }
     silken_flash_reading = 0u;
     if (silken_flash_eccd == 0u) return ((uint64_t)hi << 32) | lo;
