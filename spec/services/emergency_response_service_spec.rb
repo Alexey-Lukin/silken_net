@@ -230,6 +230,7 @@ RSpec.describe EmergencyResponseService do
       raised = EwsAlert.alert_type_emergency_response_undeliverable
       expect(raised.pluck(:message_key, Arel.sql("message_params ->> 'actuator_id'")))
         .to eq([ [ "emergency_response_gateway_silent", behind_silence.id.to_s ] ])
+      expect(raised.sole.named_gateway).to eq(silent)
       expect(alert.reload.answered_steps).to eq([ "water_valve" ])
     end
 

@@ -402,6 +402,20 @@ RSpec.describe Api::V1::AlertsController, type: :request do
         expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
       end
 
+      # Поламаний актуатор стоїть на шлюзі: точка є, а патруль їхав би в центр сектора.
+      it "точка шлюзу, на якому стоїть актуатор, — і польовий аудит про нього ж" do
+        own_cluster.update!(geojson_polygon: polygon)
+        queen = create(:gateway, cluster: own_cluster, latitude: 49.41123, longitude: 31.82456)
+        create(:actuator, gateway: queen).require_maintenance!("CoAP timeout")
+        fault = EwsAlert.alert_type_hardware_fault.sole
+        place = place_of(fault)
+
+        expect(place.text).to include("Coordinates", "49.41123, 31.82456")
+        expect(place.css("a").map { |link| link["href"] }).to include("/gateways/#{queen.id}")
+        expect(Nokogiri::HTML5(response.body).css("a").map { |link| link["href"] })
+          .to include("/maintenance_records/new?ews_alert_id=#{fault.id}&maintainable_id=#{queen.id}&maintainable_type=Gateway")
+      end
+
       # Королева — рухома: перевезли її до іншого клієнта, а `uid` у старій тривозі лишився.
       it "Королеви, що стоїть тепер в іншій організації, не видає — ні сторінкою, ні списком" do
         own_cluster.update!(geojson_polygon: polygon)
@@ -420,7 +434,7 @@ RSpec.describe Api::V1::AlertsController, type: :request do
         own_cluster.update!(geojson_polygon: polygon)
         place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
 
-        expect(place.text).to include("Sector centre", "49.5, 31.5")
+        expect(place.text).to include("Sector centre: 49.5, 31.5")
         expect(place.text).not_to include("Coordinates")
       end
 
@@ -436,7 +450,7 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       it "без жодної точки каже це словами й на мапу не веде" do
         place = place_of(create(:ews_alert, cluster: own_cluster, tree: nil))
 
-        expect(place.text).to include("No coordinates yet")
+        expect(place.text).to include("No coordinates yet: the sector is not mapped.")
         expect(place.at_css("a[href*='google']")).to be_nil
       end
     end

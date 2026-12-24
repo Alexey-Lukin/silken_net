@@ -95,9 +95,9 @@ lv:
         node: Mezgls
         open_map: Atvērt kartē →
         sector: Sektors
-        sector_centre: Sektora centrs (mezglam nav koordinātu)
+        sector_centre: Sektora centrs
         title: Kur
-        unknown: 'Koordinātu vēl nav: kartē nav ne mezgla, ne sektora.'
+        unknown: 'Koordinātu vēl nav: sektors kartē nav atzīmēts.'
       sop:
         domain:
           pending: 'Platforma nesniedz domēna taktiku šim brīdinājuma veidam: to izstrādās pēc spēkā esošajām civilās aizsardzības vadlīnijām; šim veidam teksts vēl nav uzrakstīts.'

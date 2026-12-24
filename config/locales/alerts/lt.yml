@@ -95,9 +95,9 @@ lt:
         node: Mazgas
         open_map: Atidaryti žemėlapyje →
         sector: Sektorius
-        sector_centre: Sektoriaus centras (mazgas neturi koordinačių)
+        sector_centre: Sektoriaus centras
         title: Kur
-        unknown: 'Koordinačių dar nėra: žemėlapyje nepažymėtas nei mazgas, nei sektorius.'
+        unknown: 'Koordinačių dar nėra: sektorius žemėlapyje nepažymėtas.'
       sop:
         domain:
           pending: 'Platforma nepateikia šio įspėjimo tipo srities taktikos: ji bus parengta pagal galiojančias civilinės saugos gaires; šio tipo tekstas dar neparašytas.'

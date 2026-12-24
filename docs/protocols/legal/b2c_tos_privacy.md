@@ -334,7 +334,7 @@ DPO обовʼязковий (Art. 37) лише за: (а) публічний о
 | GitHub Container Registry (GHCR) | Дзеркало образів контейнерів (канон [`06_07`](../../06_07_CICD_and_Runbook_Index.md)) | Не персональні дані (Docker-образи коду) | — | — | Поза скоупом DPA | 🟢 (свідомо виключено, не забуто) |
 
 **Ще без рядка — заводяться ТИМ САМИМ комітом, що й активація:**
-- 🔴 **Поштовий вендор (ESP) — не обрано**, і канал ОБОВʼЯЗКОВИЙ: лист про скидання пароля несе `users.email_address`, лист про критичну тривогу — `organizations.billing_email`, DID і координати дерева (тривога про шлюз — UID і координати Королеви), а `config/initializers/mail_transport_check.rb` **відмовляє продові в завантаженні**, доки транспорт мертвий (`config/deploy.yml`: `MAIL_FROM`/`SMTP_ADDRESS` = `REQUIRED_SECRET_NOT_SET`). Рядок і DPA — з першим реальним ESP.
+- 🔴 **Поштовий вендор (ESP) — не обрано**, і канал ОБОВʼЯЗКОВИЙ: лист про скидання пароля несе `users.email_address`, лист про критичну тривогу — `organizations.billing_email`, DID і координати дерева (тривога про шлюз чи його актуатор — UID і координати Королеви), а `config/initializers/mail_transport_check.rb` **відмовляє продові в завантаженні**, доки транспорт мертвий (`config/deploy.yml`: `MAIL_FROM`/`SMTP_ADDRESS` = `REQUIRED_SECRET_NOT_SET`). Рядок і DPA — з першим реальним ESP.
 - **Helium Console** — вхідний вебхук під спільним HMAC-секретом (`HELIUM_WEBHOOK_SECRET`, `POST telemetry/helium`): труба спрямована всередину, у прошивці вимкнено.
 - **KYC-провайдер** — не обрано, і чи потрібен він узагалі, вирішує [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.20; продукту «Polygon Hadron», чиє імʼя носив рядок, не існує ([`00_04 §1.1`](../../00_04_Nature_as_a_Service_Contracts.md)).
 
