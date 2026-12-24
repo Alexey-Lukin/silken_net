@@ -110,6 +110,12 @@ RSpec.describe "Sidekiq initializer" do # rubocop:disable RSpec/DescribeClass
       )
     end
 
+    # Інакше його народжував би перший обрив, одразу одиницею, — і `increase()` правила мерехтіння того обриву не бачив би.
+    it "ряд переходів кожного кластера зі шлюзами віддає нулем ще до першого обриву" do
+      expect(first_scrape_of_a_process(queues: %w[alerts web3_low]))
+        .to include("silkennet_gateways_offline_total{cluster_id=\"#{gateway.cluster_id}\"} 0.0")
+    end
+
     # Знятий на старті ряд оновлює лише процес, чия черга ганяє його писача: в іншого він застиг би до рестарту.
     it "чужого стану не знімає" do
       expect(first_scrape_of_a_process(queues: %w[uplink web3_low]))

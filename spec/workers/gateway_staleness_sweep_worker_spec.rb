@@ -132,7 +132,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
         travel(25.hours) { described_class.new.perform }
 
         expect(offline_alerts.count).to eq(2) # ліхтар: нагадування справді було
-        expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).not_to have_received(:increment)
+        expect(SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL).not_to have_received(:increment).with(labels: anything)
       end
     end
 
@@ -657,6 +657,15 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
         3.times { create(:gateway, cluster: create(:cluster), state: :active, last_seen_at: 3.hours.ago) }
 
         expect(worst_increase { sweep }).to be_between(1, threshold)
+      end
+
+      # Мітки `uid` бюджет серій не дає, тож спільний збій каналу росте так само, як мерехтіння: розвести їх може лише
+      # людина, за UID, — і опис мусить їй про це сказати.
+      it "говорить і про три Королеви ОДНОГО кластера, що замовкли по разу, — і опис їх мерехтінням не зве" do
+        3.times { silent_gateway }
+
+        expect(worst_increase { sweep }).to be > threshold
+        expect(rule.dig("annotations", "description")).to include("РІЗНІ UID по разу", "спільний збій")
       end
     end
   end
