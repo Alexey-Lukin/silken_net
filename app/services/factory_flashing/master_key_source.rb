@@ -10,7 +10,8 @@
 #   1. EnvAdapter        — read PROVISIONING_MASTER_KEY directly from ENV.
 #                          Acceptable for dev / lab; production use requires
 #                          the WeakKeyDetector gate (SEC.9) to refuse known
-#                          test vectors.
+#                          test vectors. The server's boot guard judges its own
+#                          copy with the same adapter.
 #   2. BitwardenAdapter  — short-lived token (TTL 15 min) issued by
 #                          Bitwarden Secrets Manager. Live integration is
 #                          out of scope for this iteration; the adapter
@@ -47,7 +48,7 @@ module FactoryFlashing
 
         unless value.match?(KEY_FORMAT)
           raise UnavailableError, "#{ENV_NAME} rejected: #{value.length} characters, expected exactly 64 lowercase hex " \
-                                  "(SecureRandom.hex(32)) — truncated, re-cased or padded in transit"
+                                  "(SecureRandom.hex(32)) — mangled in transit? Take it from the vault again, do not mend it by hand"
         end
 
         value

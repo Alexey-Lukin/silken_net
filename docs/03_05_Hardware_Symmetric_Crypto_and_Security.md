@@ -833,7 +833,7 @@ Load_AES_Key();  // reads from FLASH_KEY_ADDR, validates magic "KEYL",
 Щоб історична регресія FIPS-197 Appendix B не повторилась тихою підстановкою тест-вектора у `PROVISIONING_MASTER_KEY` під час майбутньої ротації, додано автоматичний детектор слабких master-ключів:
 
 - **Сервіс:** `app/services/security/weak_key_detector.rb` (`Security::WeakKeyDetector.detect(value, hint:)`).
-- **Boot-time guard:** `config/initializers/master_key_strength_check.rb` — у `RAILS_ENV=production` (включно з canopy) перевіряє `ENV["PROVISIONING_MASTER_KEY"]` і **raise'ить `SecurityError`** до запуску додатку, якщо ключ співпадає з відомим патерном.
+- **Boot-time guard:** `config/initializers/master_key_strength_check.rb` — у `RAILS_ENV=production` (включно з canopy) судить `ENV["PROVISIONING_MASTER_KEY"]` тим самим адаптером, що й станція прошивки (`FactoryFlashing::MasterKeySource::EnvAdapter`: ключ є · детектор мовчить · форма — рівно 64 символи `0-9a-f`), і **raise'ить `SecurityError`** до запуску додатку. Суддя один, бо корінь мусить бути один: станція виводить із нього ключі плат, сервер — печатку OTA, а HKDF бере рядок побайтно.
 - **Bypass:** `SILKENNET_SKIP_MASTER_KEY_STRENGTH_CHECK=1` для аварійного rescue-boot (логується гучно, не для рутини).
 - **Тест/dev:** перевірка пропускається — `spec/rails_helper.rb` піннить детермінований fixture (`silken-net-test-master-key-32b!!`), який сам по собі позначений у блок-листі.
 
@@ -856,11 +856,12 @@ Load_AES_Key();  // reads from FLASH_KEY_ADDR, validates magic "KEYL",
 1. Згенерувати: `bundle exec ruby -rsecurerandom -e 'puts SecureRandom.hex(32)'` (або апаратний HRNG).
 2. **Локальна перевірка перед записом у vault:**
    ```bash
-   bundle exec ruby -rdotenv -e '
+   # суддя — той самий, що на станції й на буті; chomp знімає лише перенос самого файлу, зайвий пробіл — відмова
+   bundle exec ruby -ractive_support/all -e '
      require_relative "app/services/security/weak_key_detector"
-     k = STDIN.read.strip
-     r = Security::WeakKeyDetector.detect(k, hint: "PROVISIONING_MASTER_KEY")
-     abort "WEAK: #{r}" if r
+     require_relative "app/services/factory_flashing/master_key_source"
+     ENV["PROVISIONING_MASTER_KEY"] = STDIN.read.chomp
+     FactoryFlashing::MasterKeySource::EnvAdapter.new.fetch_master_key
      puts "OK"
    ' < /path/to/new_key.txt
    ```

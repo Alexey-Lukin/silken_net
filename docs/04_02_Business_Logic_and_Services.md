@@ -428,7 +428,7 @@
 | **Зовнішні виклики** | — (in-memory). Залежить від `OpenSSL`, `Base64`. |
 | **Публічні методи** | `.detect(value, hint:) → nil \| String` (повертає reason-string з опц. префіксом hint, якщо знайдено патерн); `.weak?(value, hint:) → Boolean` |
 | **Тест coverage** | `spec/services/security/weak_key_detector_spec.rb` — 30+ examples, fuzz через RFC vectors, edge-cases для round-trip base64 та bytestring-encoding |
-| **Інвокери** | `config/initializers/master_key_strength_check.rb` (boot-time guard, див. нижче) · `FactoryFlashing::MasterKeySource::EnvAdapter` (станція прошивки) · `Security::EncryptionKeyGuard` (AR-ключі) |
+| **Інвокери** | `FactoryFlashing::MasterKeySource::EnvAdapter` (станція прошивки й boot-time guard, див. нижче) · `Security::EncryptionKeyGuard` (AR-ключі) |
 | **Cross-ref** | [`03_05 §3.1а`](03_05_Hardware_Symmetric_Crypto_and_Security), [`00_07` — SEC.9](00_07_Action_Plan_Tracker). Закриває оригінальний BLOCKER (firmware AES key перших 16 байт співпадали з FIPS-197 Appendix B). |
 
 #### Boot-time master key guard (initializer)
@@ -436,7 +436,7 @@
 | | |
 |---|---|
 | **Файл** | `config/initializers/master_key_strength_check.rb` |
-| **Що робить** | У `Rails.env.production?` (включно з canopy) після `after_initialize` перевіряє `ENV["PROVISIONING_MASTER_KEY"]`: (1) blank → raise `SecurityError` з посиланням на `docs/03_06 §2`; (2) непустий, але `Security::WeakKeyDetector.detect` повертає reason → raise `SecurityError` з cause. У dev/test guard вимкнений (там зафіксований стабільний non-secret fixture у `spec/rails_helper.rb` — інакше весь suite не завантажиться). |
+| **Що робить** | У `Rails.env.production?` (включно з canopy) після `after_initialize` віддає `ENV["PROVISIONING_MASTER_KEY"]` тому самому судді, що й станція прошивки, — `FactoryFlashing::MasterKeySource::EnvAdapter#fetch_master_key`: порожній, слабкий (`Security::WeakKeyDetector`) чи не тієї форми (рівно 64 символи `0-9a-f`) → raise `SecurityError` з причиною. Інакше сервер жив би на ключі, якого станція не візьме, а печатку OTA підписував би коренем, якого на платах немає. Ту саму форму `verify-secrets` обох деплой-воркфлоу питає ще до деплою. У dev/test guard вимкнений (там зафіксований стабільний non-secret fixture у `spec/rails_helper.rb` — інакше весь suite не завантажиться). |
 | **Bypass** | `SILKENNET_SKIP_MASTER_KEY_STRENGTH_CHECK=1` — для one-off rescue-boot при флеші zaжатого кластера. Логується гучно, не може стати рутиною. |
 | **Зв'язок з HKDF tree** | Captured-критично: master-ключ є коренем для **пʼяти** живих info-strings (post-FW.2 (в)): `HardwareKeyService.derive_lora_key` (Tree session AES-128, info `"silken-aes-128-lora-key"`), `derive_broadcast_key` (cluster KEYB AES-128, info `"silken-aes-128-broadcast-key"`), `derive_device_key` (Gateway AES-256 CoAP, info `"silken-aes-256-device-key"`), `OtaSealKeyService` (seed Ed25519-печатки OTA, info `silken-ota-ed25519-v1`), `SilkenNet::SeedDerivation` (Lorenz `K_seed`, info `silken-lorenz-seed`). Шостий рядок, `silken-ed25519-iotex-v1`, після зрізу IoTeX (W5) зарезервовано у спеці доменного розділення. Компрометація master = каскадна компрометація всіх деривованих — тому guard працює fail-closed до запуску HTTP-сервера. |
 

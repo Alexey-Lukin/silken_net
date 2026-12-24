@@ -217,7 +217,8 @@ STEP 1: Генерація MASTER KEY (одноразово, до виробни
 ═══════════════════════════════════════════════════════════════════════
 
 Backend (Rails):
-  master_key = SecureRandom.bytes(32)       # CSPRNG, 256 bits
+  master_key = SecureRandom.hex(32)         # CSPRNG, 256 bits: рівно 64 символи 0-9a-f. HKDF бере цей
+  #   рядок побайтно; іншої форми не беруть ні станція, ні бут-гард (перевірка — 03_05 §3.1а)
   # Custody СЬОГОДНІ: master → deploy-ENV PROVISIONING_MASTER_KEY (Тір-0, §5.A);
   #   fetch = EnvAdapter (master_key_source.rb) + boot-guard SEC.9. НЕ HardwareKey-Vault-record
   #   (той тримає лише ДЕРИВОВАНІ device-ключі, §2).
@@ -880,7 +881,7 @@ Ota_Seal_Try_Finalize(buf, bytes_received, chunks_received, total_chunks,
 
 - Нова сесія починається лише після верифікації нового ключа через `Security::WeakKeyDetector` (CLI runbook у [`03_05 §3.1а`](03_05_Hardware_Symmetric_Crypto_and_Security)), а новий master оголошують на пристрій — `NEW_MASTER_ACK=<device_uid>`: доки під ним не дошито жодного дерева, кожна сесія, і Королеви теж, без цього дістає відмову.
 - `previous_aes_key_hex` (Dual-Key Grace Period у `HardwareKey`) активний до підтвердження прошивки всіх пристроїв у партії. ⚠️ **Механізм під цим рядком — лише половина:** з 2026-09-28 re-provision дерева пише новий KEYL (нова епоха від поточного master, [`03_05 §3.8`](03_05_Hardware_Symmetric_Crypto_and_Security)), а з 2026-09-29 і K_seed — поточним master, тією ж транзакцією, що й рядок (⚖️ founder, врізка «Провіжн дерева» в §5; доти K_seed брався з рядка й під новим master лишався старим). Відкритими лишаються кластерні похідні, які бекенд деривує з master на льоту (ключ печатки OTA — `OtaSealKeyService`), на бекенді зміняться для всього флоту одразу, тоді як пристрої триматимуть старий публічний ключ — печатка розійдеться з кожним вузлом. Ротація master сьогодні = перевипуск усього, що з нього деривовано (fleet re-flash), а на компрометацію master він «effectively un-rotatable»: порядок дій — ранбук [`06_04 §5.8`](06_04_Secrets_Checklist) A (перешивка досяжних плат; L2 — заміна), рядок `PROVISIONING_MASTER_KEY` у [`06_04`](06_04_Secrets_Checklist); ратчет FW.17 цих ключів не торкається.
-- Fail-closed boot guard: `config/initializers/master_key_strength_check.rb` відмовляє у запуску Rails якщо `PROVISIONING_MASTER_KEY` = тест-вектор (SEC.9).
+- Fail-closed boot guard: `config/initializers/master_key_strength_check.rb` відмовляє у запуску Rails, якщо `PROVISIONING_MASTER_KEY` немає, він слабкий або не тієї форми, яку бере станція (SEC.9; суддя в них один — `EnvAdapter`).
 
 ---
 

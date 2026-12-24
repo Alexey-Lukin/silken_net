@@ -272,8 +272,8 @@ jobs:
           fi
 
           # Present-but-malformed is a real misconfig → stay loud (red).
-          if [ "${#PROVISIONING_MASTER_KEY}" -lt 64 ]; then
-            echo "::error::PROVISIONING_MASTER_KEY too short (${#PROVISIONING_MASTER_KEY} chars; expected >=64 hex). See SEC.11/SEC.9."
+          if [[ ! "$PROVISIONING_MASTER_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::PROVISIONING_MASTER_KEY (${#PROVISIONING_MASTER_KEY} chars) is not exactly 64 lowercase hex — the boot guard refuses it. See SEC.11/SEC.9."
             exit 1
           fi
 
