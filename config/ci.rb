@@ -20,8 +20,9 @@ CI.run do
   step "Security: Gem audit", "bin/bundler-audit"
   step "Security: Importmap vulnerability audit", "bin/importmap audit"
   step "Security: Brakeman code analysis", "bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error"
-  step "Tests: RSpec", "bundle exec rspec"
-  step "Tests: Seeds", "env RAILS_ENV=test bin/rails db:seed:replant"
+  # Сід — ДО сюїти, як у `ci.yml`: він лишає тестову базу повною, а сюїта на непорожній не стартує.
+  step "Tests: Seeds", "env RAILS_ENV=test bin/rails db:test:prepare && env RAILS_ENV=test bin/rails db:seed"
+  step "Tests: RSpec", "env RAILS_ENV=test bin/rails db:test:prepare && bundle exec rspec"
 
   # Optional: Run system tests
   # step "Tests: System", "bin/rails test:system"
