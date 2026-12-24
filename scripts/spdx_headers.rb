@@ -429,13 +429,14 @@ module SpdxHeaders
   # this reports it: a file whose extension IS a language we know, that no rule admits and
   # no rule denies, means somebody added a tree nobody has licensed yet. Decide it, then
   # record the decision in ALLOW or DENY — the gate refuses to guess.
-  def unclassified(root, paths = [])
-    tracked_files(root, paths).select do |rel|
-      next false if DENY.any? { |re| re.match?(rel) }
-      next false unless LINE_COMMENT.key?(File.extname(rel)) || NAMED_BUILD_FILES.include?(File.basename(rel))
+  def unclassified(root, paths = []) = tracked_files(root, paths).select { |rel| unclassified?(rel) }
 
-      licence_for(rel).nil?
-    end
+  # Про один шлях — щоб ліхтар docs_band питав і про файл, якого в індексі ще немає.
+  def unclassified?(rel)
+    return false if DENY.any? { |re| re.match?(rel) }
+    return false unless LINE_COMMENT.key?(File.extname(rel)) || NAMED_BUILD_FILES.include?(File.basename(rel))
+
+    licence_for(rel).nil?
   end
 
   # Applies one :insert action; any other status is a no-op. Returns the resulting leading

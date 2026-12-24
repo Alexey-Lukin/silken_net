@@ -54,8 +54,21 @@ RSpec.describe "scripts/docs_band.rb — ліхтар незастейджени
     expect(reported).to eq([ 1, [ "docs/чернетка.md" ] ])
   end
 
-  it "мовчить про файл поза цими теками" do
+  # Такий файл той самий гейт червонить теж: ліцензії для теки ніхто не вирішив.
+  it "називає джерельний файл у теці, якої SPDX-гейт не знає" do
     write("notes/x.rb", "x\n")
+
+    expect(reported).to eq([ 1, [ "notes/x.rb" ] ])
+  end
+
+  it "називає новий вендорений файл — його інвентар теж читає індекс" do
+    write("vendor/javascript/probe.js", "x\n")
+
+    expect(reported).to eq([ 1, [ "vendor/javascript/probe.js" ] ])
+  end
+
+  it "мовчить про файл, якого не судить жоден крок" do
+    write("notes/x.txt", "x\n")
 
     expect(reported).to eq([ 0, [] ])
   end
