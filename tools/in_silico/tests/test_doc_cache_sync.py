@@ -8021,7 +8021,7 @@ def test_bark_overgrowth_documents_follow_the_cache():
     assert inst["deep_edge"] > inst["mid_seat"] > inst["shallow_edge"] and inst["deep_edge"] > 0 > inst["mid_seat"], \
         "«highest at the deep edge, lowest at the shallow one»; «ABOVE on its deep edge», «below on its mid-line»"
     rim = m["clock"]["radome_rim"]["by_install_reference"]["shallow_edge"]["yr_fast_slow"]
-    assert max(rim) < 5.0, ("«швидше за візит раз на 5–7 років на обох краях ходу» (02_06 §6 ⊕ · forester_visit_protocol; "
+    assert max(rim) < 5.0, ("«швидше за візит раз на 5–7 років на обох краях ходу» (forester_visit_protocol; "
                             "01_04 §3.1 ⊕ — in tag pre-b2-cut-2026-12-04)")
     for pol in ("TM", "TE"):
         block = d["radio_same_current"][pol]

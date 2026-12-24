@@ -46,7 +46,7 @@ silicon-атестація (µА-профілі, crypto-KAT) — у `firmware/sc
 | [`02_03`](02_03_BQ25570_MPPT_Nano_Power) | Ціна кадру й сну, з якою порівнюють виміри стенда (§9.4 · §9.6 · §9.8); плечі дільників BQ25570 (§5) сплять із гібридом |
 | [`02_05`](02_05_Queen_Hardware_and_Starlink) | Королева HW: SIM7070G модем, solar/BMS/Victron, Starlink (Частина II) |
 | [`02_01 §3`](02_01_Hardware_Architecture_and_BOM) | Electronics BOM (production-специфікація + ціни) |
-| [`02_06 §1.2`](02_06_Unit_Economics_and_BOM) | Повна вартість вузла (node-rollup) |
+| [`02_06 §1.2`](02_06_Unit_Economics_and_BOM) | Вартість вузла (node-rollup) — суми сьогодні немає |
 | [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security) / [`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker) | Secure Element (SE05x, роль/eval) |
 | `firmware/scripts/bench/RUNBOOK.md` | Silicon-атестація на готовій платі (crypto/power/timing) |
 | [`bench_desk_map`](protocols/hardware/bench_desk_map.md) | Робоче місце стендів: зони столу, коробки за слагами сеансів RUNBOOK §6, тривалі установки (🟡 чернетка; стан — [`00_07`](00_07_Action_Plan_Tracker) HW.58) |

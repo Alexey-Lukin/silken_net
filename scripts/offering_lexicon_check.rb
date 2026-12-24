@@ -386,7 +386,7 @@ if __FILE__ == $PROGRAM_NAME
     warn "offering_lexicon_check ✗ — offering lexicon returned to a customer-facing surface (BIZ.22):"
     r[:hard].each { |h| warn "  ✗ #{h}" }
     warn "\nThese surfaces are what the acquirer receives. Use service wording " \
-         "(contracted / service fee / emission / cluster health) — canon 00_04 §1. " \
+         "(contracted / service fee / emission / cluster health); the grounds are in this script's header. " \
          "A ratified ⛔ site is exempted BY PATH in RATIFIED_CODE_SITES, never by term."
     exit 1
   end

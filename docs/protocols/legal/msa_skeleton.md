@@ -21,7 +21,7 @@
 > 1. [`securities_review`](securities_review.md) — 🔴 **securities fact-pattern**. Цей каркас written так, щоб НЕ підсилювати F1–F13 звідти.
 > 2. [`carbon_registry_matrix`](../business/carbon_registry_matrix.md) — metrology-gap: SCC-токен = Condition/Proof-of-Growth токен, НЕ сертифікований tCO₂; carbon-credit продаж — через зовнішній реєстр.
 > 3. [`sla_exhibit`](../business/sla_exhibit.md) — Availability-SLA, хукається сюди як **Exhibit A**.
-> 4. [`00_04`](../../00_04_Nature_as_a_Service_Contracts.md) — NaaS lifecycle (код-реальність) + [`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md) «Таблиця SLA» (legal-event→tx mapping — **інше значення**, ніж Exhibit A) + [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) (юр-передумови, BIZ.2/9/18/20/21).
+> 4. [`00_04`](../../00_04_Nature_as_a_Service_Contracts.md) — чинні межі договірного шару (NaaS lifecycle з коду знято 2026-12-21) + [`00_04 §2`](../../00_04_Nature_as_a_Service_Contracts.md) «Таблиця SLA» (що система фіксує сама; договірні рядки знято — **інше значення**, ніж Exhibit A) + [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) (юр-передумови, BIZ.2/9/18/20/21).
 >
 > **Канон-маршрут:** [`00_07`](../../00_07_Action_Plan_Tracker.md) BIZ.2 (цей item) → [`00_02 §1.4/§4.2`](../../00_02_Academic_Integration_and_IP.md) (UA-юр-канал) → [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md).
 

@@ -25,7 +25,7 @@
 **Джерела (не переказ «зі слів», а прямі цитати/факти):**
 - **R5** = [`research/R5_trademark_ip.md`](../research/R5_trademark_ip.md) (trademark-scope, AGPL §13-нюанс, CLA/DCO)
 - **R6** = [`research/R6_insurance_dpa.md`](../research/R6_insurance_dpa.md) (insurance-матриця, GDPR/DPA-факти)
-- [`00_04 §1.2`](../../00_04_Nature_as_a_Service_Contracts.md) (B2C Individual — реальна бізнес-модель)
+- [`00_04 §1.2`](../../00_04_Nature_as_a_Service_Contracts.md) (B2C Individual — модель знято 2026-12-01; живе — кластер одного дерева й онбординг)
 - [`04_01`](../../04_01_Data_Models_and_Entities.md) (реальні моделі даних — джерело правди для Privacy Policy §3)
 - **NOTICE** = `/NOTICE` (репо-корінь — ліцензійні зони, copyright holder, patent pledge)
 - Прямі grep-звірки коду (сесія 2026-07-24): `config/initializers/session_store.rb`, `config/initializers/sentry.rb`, `config/initializers/filter_parameter_logging.rb`, `config/deploy.yml`, `app/models/identity.rb`, `app/models/organization.rb`, `app/models/wallet.rb`, `config/routes.rb` — цитую де релевантно, щоб Privacy Policy/DPA-нота не вигадували collection, якого нема.
@@ -400,7 +400,7 @@ DPO обов'язковий (Art. 37) лише за: (а) публічний о�
 
 - [`R5`](../research/R5_trademark_ip.md) §4 (AGPL §13 SaaS-нюанс, Corresponding Source exclusions, trademark-незалежність)
 - [`R6`](../research/R6_insurance_dpa.md) §2.3 (anchor-install liability chain), §3 (усі GDPR/DPA-факти — controller-роль, Art.27, SCC-2021, DPO, §3.5 geo-reidentification)
-- [`00_04 §1.2`](../../00_04_Nature_as_a_Service_Contracts.md) (B2C Individual — реальна бізнес-модель), [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) (BIZ.3/BIZ.21 tracker-контекст)
+- [`00_04 §1.2`](../../00_04_Nature_as_a_Service_Contracts.md) (B2C Individual — модель знято 2026-12-01), [`00_04 §8`](../../00_04_Nature_as_a_Service_Contracts.md) (BIZ.3/BIZ.21 tracker-контекст)
 - [`04_01 §5`](../../04_01_Data_Models_and_Entities.md) (User/Identity/Session), [`04_01 §6`](../../04_01_Data_Models_and_Entities.md) (Wallet — ⊕ знято зрізом W1), [`04_01 §2/§3`](../../04_01_Data_Models_and_Entities.md) (Tree/TelemetryLog geo+sensor fields)
 - [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md) (IP-розподіл — тришар entity/IP/token), [`00_02 §4.2`](../../00_02_Academic_Integration_and_IP.md) (UA-юр-review контакти)
 - [`entity_structure`](entity_structure.md) (BIZ.20 — повна тришар-матриця), [`securities_review`](securities_review.md) (UNI.16/BIZ.22 — securities fact-pattern)
