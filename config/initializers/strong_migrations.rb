@@ -30,6 +30,11 @@ StrongMigrations.start_after = File.basename(squash_anchor)[/\A\d+/].to_i
 # 10 секунд — безпечний ліміт для IoT uplink pipeline (телеметрія не чекатиме довше).
 StrongMigrations.lock_timeout = 10.seconds
 
+# Відміна за цим лімітом лишає по собі негодящий індекс: `CREATE INDEX CONCURRENTLY` не відкочується, а імʼя вже зайняте.
+# Міграцію жене entrypoint web-контейнера, і Docker повторює її сам, раніше за людину, — тож зняти його мусить сам
+# повтор: інакше кожен наступний деплой падав би на «already exists».
+StrongMigrations.remove_invalid_indexes = true
+
 # Час виконання одного SQL statement.
 # 1 година — для масивних backfill на мільярдах рядків (telemetry_logs).
 StrongMigrations.statement_timeout = 1.hour
