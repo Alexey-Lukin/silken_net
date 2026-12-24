@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
  * cifo_cache.h — [FW.3 · E.8 · FW.2] ядро edge-кешу Королеви: дедуп DID,
- *                вставка у вільний слот, priority-aware витіснення (CIFO).
+ *                вставка у вільний слот, priority-aware витіснення (CIFO),
+ *                батчі флашу: що їде одним PDU і які слоти він звільняє.
  *
  * Pure header (без HAL): цей самий код компілюють main.c і host-тести
  * (test_queen_logic.c). ⛔ Не повертай у тест рукописну копію цих функцій:
@@ -21,6 +22,8 @@
 #include <string.h>
 /* FW2_CCM_AIR_PACKET_LEN — у гейтованій гілці ширини слота нижче */
 #include "../common/lora_ccm.h" // IWYU pragma: keep
+#include "../common/queen_attest.h"
+#include "coap_pdu.h"
 
 #define CACHE_MAX_ENTRIES 50 /* місткість RAM-кешу (слотів) */
 
@@ -160,6 +163,65 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
     if (out != CIFO_DEDUP) c[i].is_active = 1;
     if (out == CIFO_INSERT) (*count)++;
     return out;
+}
+
+/* ── Батч: що їде одним PDU ──────────────────────────────────────────────
+ * PDU йде одним AT+CASEND, а модем бере за раз менше, ніж важить повний CCM-кеш, — тож один флаш шле стільки повних
+ * батчів, скільки треба. Межа нижча і за стелю команди, і за найменший вільний буфер, який бачили на живих модемах
+ * (03_02 §3): впритул вона не дала б жодного батча менше. */
+#define FLUSH_PDU_MAX 1280u
+
+/* Записів в одному PDU: підписаний конверт (queen_attest.h) під найдовшим іменем Королеви. */
+#define FLUSH_PDU_OVERHEAD \
+    (COAP_PUT_OVERHEAD(sizeof("telemetry") - 1u, sizeof("batch") - 1u, QATT_UID_MAX) + \
+     QATT_HEADER_LEN + QATT_IV_LEN + QATT_SIG_LEN)
+#define FLUSH_BATCH_RECORDS(rec_len) ((FLUSH_PDU_MAX - FLUSH_PDU_OVERHEAD) / 16u * 16u / (rec_len))
+
+/* Наступний батч: перші активні слоти за зростанням, скільки везе один PDU. Запис: [DID:4 BE][|RSSI|][payload] — 21 Б
+ * у ECB-ері, 31 (air+1, хвіст ефіру незайманим) у CCM. Слотів тут НЕ звільняють: до підтвердження вони — єдина копія
+ * (FW.51). Батч однорідний, бо Rails тримає один крок на весь буфер; слот іншого формату за побудовою неможливий, та
+ * лишений активним він не поїхав би ніколи й збив би звільнення нижче, — тож його гасимо.
+ * Повертає довжину, *packed — скільки слотів. */
+static inline uint16_t Cifo_Pack_Batch(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count, uint8_t fmt,
+                                       uint8_t *out, uint8_t *packed)
+{
+    const uint8_t tail = Cifo_Payload_Len(fmt);
+    uint16_t len = 0;
+    uint8_t  n   = 0;
+
+    for (int i = 0; i < CACHE_MAX_ENTRIES && n < FLUSH_BATCH_RECORDS(5u + tail); i++) {
+        if (!c[i].is_active) continue;
+        if (c[i].fmt != fmt) {
+            c[i].is_active = 0;
+            (*count)--;
+            continue;
+        }
+        out[len++] = (uint8_t)(c[i].uid >> 24);
+        out[len++] = (uint8_t)(c[i].uid >> 16);
+        out[len++] = (uint8_t)(c[i].uid >> 8);
+        out[len++] = (uint8_t)(c[i].uid);
+        out[len++] = (uint8_t)(-(int16_t)c[i].rssi);   /* int16: -128 без UB */
+        memcpy(&out[len], c[i].payload, tail);
+        len = (uint16_t)(len + tail);
+        n++;
+    }
+    *packed = n;
+    return len;
+}
+
+/* Сервер підтвердив: звільнити рівно той батч — перші `packed` активних слотів, бо від пакування кеша ніхто не чіпав.
+ * Повертає, скільки з них перелито з кільця (ARCH.35): слоти стоять за зростанням записів, тож це найстаріші з них. */
+static inline uint8_t Cifo_Release_Batch(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count, uint8_t packed)
+{
+    uint8_t from_ring = 0;
+    for (int i = 0; i < CACHE_MAX_ENTRIES && packed > 0u; i++) {
+        if (!c[i].is_active) continue;
+        if (c[i].is_active == 2u) from_ring++;
+        c[i].is_active = 0;
+        (*count)--;
+        packed--;
+    }
+    return from_ring;
 }
 
 /* ── Коли кеш їде на сервер ──────────────────────────────────────────────

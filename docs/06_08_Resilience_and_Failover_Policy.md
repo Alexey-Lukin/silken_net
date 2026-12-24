@@ -60,7 +60,7 @@
 
 ### 1.3 Queen Health Heartbeat → Rails [ARCH.54 ✅ 2026-07-03]
 
-Пульс Королеви — **health-блок у ПІДПИСАНОМУ QATT-v2 конверті** кожного flush (8 Б: `uptime_min/cifo_fill/lora_rx_drops/coap_fail/csq/flags`; wire — [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security), розкладка One-Home `firmware/common/queen_attest.h`). Порожній CIFO → **empty-flush heartbeat** (конверт без записів). Стара DID=0-псевдотелеметрія ВБИТА ([`03_02 §7`](03_02_Queen_Gateway_Firmware) — вона брехала полями і ламала CCM-stride); `vcap_mv`/`starlink_rssi` з попередньої редакції — чесно ВІДСУТНІ (Королева без ADC-тракту; CSQ модема — є). Backend: `UnpackTelemetryWorker#enqueue_envelope_health` → `GatewayTelemetryWorker` → `GatewayTelemetryLog`.
+Пульс Королеви — **health-блок у кожному ПІДПИСАНОМУ QATT-v2 конверті** (8 Б: `uptime_min/cifo_fill/lora_rx_drops/coap_fail/csq/flags`; wire — [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security), розкладка One-Home `firmware/common/queen_attest.h`). Порожній CIFO → **empty-flush heartbeat** (конверт без записів). Стара DID=0-псевдотелеметрія ВБИТА ([`03_02 §7`](03_02_Queen_Gateway_Firmware) — вона брехала полями і ламала CCM-stride); `vcap_mv`/`starlink_rssi` з попередньої редакції — чесно ВІДСУТНІ (Королева без ADC-тракту; CSQ модема — є). Backend: `UnpackTelemetryWorker#enqueue_envelope_health` → `GatewayTelemetryWorker` → `GatewayTelemetryLog`.
 
 **Dead-man switch (первинний, Шар 0):** `GatewayStalenessSweepWorker` (cron */5 хв, черга alerts):
 

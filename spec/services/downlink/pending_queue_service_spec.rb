@@ -960,6 +960,9 @@ RSpec.describe Downlink::PendingQueueService do
     conversations = main_c.scan("AT_LIMITS_NET(HAL_GetTick())").size
     # Арифметика нижче знає саме цю форму: CSQ і ворота; мережа й подія — по разу, батч · poll · OTA — циклами.
     expect([ commands.size, conversations ]).to eq([ 2, 5 ])
+    # [FW.2] Батчів у флаші кілька, а спроби на них спільні: лічені на кожен батч, вони множили б суму на число батчів.
+    expect(main_c.scan("attempts = 0;").size).to eq(1)
+    expect(main_c).to include("for (; *attempts < COAP_MAX_RETRIES")
 
     loops = %w[COAP_MAX_RETRIES QUEEN_POLL_MAX_PER_FLUSH QUEEN_OTA_FETCH_PER_FLUSH].sum { |name| queen_define(name) }
     longest_ms = (commands.sum * queen_define("AT_INIT_BUDGET_MS", "firmware/queen/sim7070_coap.h")) +

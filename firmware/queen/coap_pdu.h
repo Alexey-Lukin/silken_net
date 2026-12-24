@@ -48,6 +48,11 @@ static inline uint16_t Coap_Emit_Option(uint8_t *out, uint16_t pos, uint16_t out
     return (uint16_t)(pos + len);
 }
 
+/* Скільки PDU нижче бере понад payload, за довжинами трьох сегментів: заголовок, опції (понад 12 Б — з розширеним
+ * байтом довжини), маркер. Звідси межа батча (cifo_cache.h); рівність із самим білдером тримає test_at_engine.c. */
+#define COAP_OPTION_LEN(len)              (1u + ((len) > 12u) + (len))
+#define COAP_PUT_OVERHEAD(l1, l2, l3)     (4u + COAP_OPTION_LEN(l1) + COAP_OPTION_LEN(l2) + COAP_OPTION_LEN(l3) + 1u)
+
 /* CON PUT /<seg1>/<seg2>/<seg3> + payload. Повертає довжину PDU, 0 = буфер
  * замалий / порожній сегмент. message_id — лічильник викликача (анти-дублі
  * на боці CoAP-сервера). */

@@ -134,53 +134,31 @@ static void Process_And_Cache_Data(uint32_t uid, uint8_t* payload, int8_t rssi, 
     Process_And_Cache_Data_Fmt(uid, payload, rssi, snr, EDGE_FMT_ECB16);
 }
 
-/* Batch packing — mirrors the Flush_Cache_To_Rails packing step.
- * [FIX: AUDIT] Use (int16_t) cast for RSSI negation to avoid UB on -128.
- * [FW.51] Packing NO LONGER frees slots — the cache lifecycle (free on a
- * confirmed send / retain on failure) lives in Flush_Cache_Sim below, mirroring
- * the firmware where slots survive a failed CoAP flush so no telemetry is lost.
- * Returns bytes packed (21 per record). */
-static uint16_t Pack_Cache_To_Batch(void)
+/* Наступний батч справжнім пакувальником (queen/cifo_cache.h). */
+static uint8_t packed_slots;
+static uint16_t Pack_Batch_Fmt(uint8_t fmt)
 {
-    uint16_t offset = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (forest_cache[i].is_active) {
-            if ((offset + 21) > sizeof(binary_batch_buffer)) break;
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 24);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 16);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 8);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid & 0xFF);
-            /* [FIX] Cast to int16 before negation to prevent UB on rssi == -128 */
-            binary_batch_buffer[offset++] = (uint8_t)(-(int16_t)forest_cache[i].rssi);
-            memcpy(&binary_batch_buffer[offset], forest_cache[i].payload, 16);
-            offset += 16;
+    return Cifo_Pack_Batch(forest_cache, &cache_count, fmt, binary_batch_buffer, &packed_slots);
+}
+static uint16_t Pack_Cache_To_Batch(void) { return Pack_Batch_Fmt(EDGE_FMT_ECB16); }
+
+/* Флаш, як у main.c: батч за батчем, доки кеш не порожній чи сервер не відмовив. `accepts` — скільки батчів сервер
+ * підтвердить, перш ніж замовкне. 1 — доставлено все; 0 — далі паузу тримає Flush_Due. Сам цикл у main.c тримає
+ * пін цілі queen. */
+static uint8_t Flush_Sim_Fmt(uint8_t fmt, uint8_t accepts)
+{
+    uint8_t ok = 1;
+    while (ok && cache_count > 0u) {
+        (void)Pack_Batch_Fmt(fmt);
+        ok = accepts > 0u;
+        if (ok) {
+            accepts--;
+            (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
         }
     }
-    return offset;
+    return ok;
 }
-
-/* [FW.51] Full Flush_Cache_To_Rails cache lifecycle (host mirror): pack, then
- * free ONLY the packed slots and ONLY when the CoAP send is confirmed (send_ok).
- * On failure the cache is kept intact so the next flush retries — no silent loss
- * of a forest-telemetry hour. Returns what the firmware returns: 1 — sent+cleared
- * or nothing to send, 0 — send failed (Flush_Due then holds the retry pause). */
-static uint8_t Flush_Cache_Sim(uint8_t send_ok)
-{
-    uint16_t offset = Pack_Cache_To_Batch();
-    uint8_t  packed_count = (uint8_t)(offset / 21);
-    if (packed_count == 0) return 1;   /* nothing to flush */
-    if (!send_ok)          return 0;   /* retry next cycle — cache kept */
-
-    uint8_t cleared = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES && cleared < packed_count; i++) {
-        if (forest_cache[i].is_active) {
-            forest_cache[i].is_active = 0;
-            cleared++;
-        }
-    }
-    cache_count -= cleared;
-    return 1;
-}
+static uint8_t Flush_Cache_Sim(uint8_t accepts) { return Flush_Sim_Fmt(EDGE_FMT_ECB16, accepts); }
 
 /* Збирає валідний CoAP-OTA кадр (дзеркало OtaPackagerService.generate_packages):
  * header + payload + CRC16. Повертає frame_len (без CBC-паддінгу — тести
@@ -879,6 +857,23 @@ TEST(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh) {
     ASSERT_TRUE(Cifo_Find(forest_cache, 0x6000u) >= 0);
 }
 
+/* Списання з флешу — рівно стільки, скільки записів кільця поїхало САМЕ цим батчем: решта перелитих чекає свого
+ * підтвердження, і відмова другого батча їх не губить. */
+TEST(test_arch35_release_counts_the_ring_records_of_its_own_batch) {
+    const uint8_t limit = (uint8_t)FLUSH_BATCH_RECORDS(31u);
+    Refill_Slots((uint8_t)(limit + 4u));
+    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) forest_cache[i].fmt = EDGE_FMT_CCM_AIR;
+    uint8_t live[EDGE_SLOT_PAYLOAD_MAX] = {0};
+    for (uint32_t i = 0; i < 5; i++) Process_And_Cache_Data_Fmt(0x7000u + i, live, -40, 0, EDGE_FMT_CCM_AIR);
+
+    (void)Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+    ASSERT_EQ(Cifo_Release_Batch(forest_cache, &cache_count, packed_slots), limit);
+    (void)Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+    ASSERT_EQ(packed_slots, 4 + 5);
+    ASSERT_EQ(Cifo_Release_Batch(forest_cache, &cache_count, packed_slots), 4);
+    ASSERT_EQ(cache_count, 0);
+}
+
 /* ── [FW.2] fmt-aware CIFO: CCM-слоти (опаковий air-хвіст, air−4) ────── */
 
 TEST(test_fw2_ccm_slot_stores_air_tail_and_fmt) {
@@ -903,6 +898,67 @@ TEST(test_fw2_ccm_dedup_can_flip_format) {
     ASSERT_EQ(cache_count, 1);
     ASSERT_EQ(forest_cache[0].fmt, EDGE_FMT_CCM_AIR);
     ASSERT_EQ(forest_cache[0].payload[0], 0xAA);
+}
+
+/* [FW.2] Повний CCM-кеш довший за один PDU: флаш везе його кількома повними батчами, і кожне дерево їде рівно раз. */
+static void fill_ccm_cache(uint8_t n)
+{
+    reset_cache();
+    for (uint8_t i = 1; i <= n; i++) {
+        uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
+        memset(tail, i, sizeof tail);
+        Process_And_Cache_Data_Fmt(i, tail, (int8_t)-i, 0, EDGE_FMT_CCM_AIR);
+    }
+}
+
+TEST(test_fw2_full_ccm_cache_splits_into_whole_batches) {
+    fill_ccm_cache(CACHE_MAX_ENTRIES);
+    uint8_t did = 0, batches = 0;
+    while (cache_count > 0u) {
+        const uint16_t len = Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+        ASSERT_EQ(len, packed_slots * 31);
+        ASSERT_TRUE(packed_slots > 0 && packed_slots <= FLUSH_BATCH_RECORDS(31u));
+        for (uint8_t r = 0; r < packed_slots; r++) {
+            const uint8_t *rec = &binary_batch_buffer[r * 31];
+            did++;
+            ASSERT_EQ(rec[0] | rec[1] | rec[2], 0);
+            ASSERT_EQ(rec[3], did);          /* DID · |RSSI| · хвіст — усі від того самого дерева */
+            ASSERT_EQ(rec[4], did);
+            for (int k = 5; k < 31; k++) ASSERT_EQ(rec[k], did);
+        }
+        ASSERT_EQ(Cifo_Release_Batch(forest_cache, &cache_count, packed_slots), 0);
+        ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
+        batches++;
+    }
+    ASSERT_EQ(did, CACHE_MAX_ENTRIES);
+    ASSERT_EQ(batches, 2);
+}
+
+/* Сервер узяв перший батч і замовк: звільнено лише його, решта жива й доїжджає наступним флашем — без повторів. */
+TEST(test_fw2_refused_batch_leaves_only_the_rest) {
+    fill_ccm_cache(CACHE_MAX_ENTRIES);
+    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 0);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES - FLUSH_BATCH_RECORDS(31u));
+    ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
+    for (uint8_t i = 1; i <= CACHE_MAX_ENTRIES; i++)
+        ASSERT_EQ(Cifo_Find(forest_cache, i) >= 0, i > FLUSH_BATCH_RECORDS(31u));
+
+    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
+    ASSERT_EQ(cache_count, 0);
+}
+
+/* Rails тримає один крок на весь буфер: запис іншого формату зсунув би решту. Слот за побудовою неможливий, тож його
+ * гасять, а не везуть — і звільнення після доставки не влучає в чужий. */
+TEST(test_fw2_foreign_format_never_enters_the_batch) {
+    fill_ccm_cache(3);
+    forest_cache[1].fmt = EDGE_FMT_ECB16;
+    ASSERT_EQ(Pack_Batch_Fmt(EDGE_FMT_CCM_AIR), 2 * 31);
+    ASSERT_EQ(binary_batch_buffer[3], 1);
+    ASSERT_EQ(binary_batch_buffer[31 + 3], 3);
+    ASSERT_EQ(cache_count, 2);
+    (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
+    ASSERT_EQ(cache_count, 0);
+    ASSERT_EQ(Cifo_Count_Active(forest_cache), 0);
 }
 
 TEST(test_fw2_ccm_offset10_not_read_as_status) {
@@ -1178,6 +1234,7 @@ TEST(test_batch_50_entries) {
     for (uint32_t i = 0; i < 50; i++)
         Process_And_Cache_Data(i + 1, p, -50, 0);
     ASSERT_EQ(Pack_Cache_To_Batch(), 50 * 21);
+    ASSERT_EQ(packed_slots, 50);   /* ECB-ера: повний кеш — один батч */
 }
 
 TEST(test_batch_clears_cache) {
@@ -2865,10 +2922,14 @@ int main(void)
     RUN(test_cifo_spill_hook_sees_victim_before_overwrite);
     RUN(test_cifo_live_frame_spares_refilled_slot_of_same_tree);
     RUN(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh);
+    RUN(test_arch35_release_counts_the_ring_records_of_its_own_batch);
 
     printf("\n  CIFO fmt-aware (FW.2 CCM air-хвіст):\n");
     RUN(test_fw2_ccm_slot_stores_air_tail_and_fmt);
     RUN(test_fw2_ccm_dedup_can_flip_format);
+    RUN(test_fw2_full_ccm_cache_splits_into_whole_batches);
+    RUN(test_fw2_refused_batch_leaves_only_the_rest);
+    RUN(test_fw2_foreign_format_never_enters_the_batch);
     RUN(test_fw2_ccm_offset10_not_read_as_status);
     RUN(test_fw2_ecb_critical_still_protected_beside_ccm);
     RUN(test_cache_rssi_minus128);

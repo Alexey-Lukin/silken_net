@@ -48,8 +48,10 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # [HW.31 · HW.41 · FW.56 · FW.68] Друга половина — місця виклику в queen/main.c, яких host не компілює. need() —
 # послідовності СУСІДНІХ рядків коду дослівно (коментарі в межах рядка й порожні рядки знято): init модема ·
 # межі його команд · джерело байтів за межами розмови · відмова AES і незібраний PDU = провал · свіжий CSQ ·
-# ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
-# лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
+# ворота з локальною тишею → мережа своєю розмовою, до DNS → батч за батчем лише за неї, доки кеш не порожній чи сервер не
+# відмовив → лічильник провалу · [FW.2] батч: пакування справжнім Cifo_Pack_Batch → власні seq, IV й підпис, пес перед ним →
+# спроби, спільні на весь флаш, з перевіркою мережі між ними → стрік чи звільнення рівно свого батча й списання його записів кільця ·
+# мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
 # вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
 # дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
@@ -89,23 +91,26 @@ queen: $(BINDIR)/test_queen
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
 	        need("Sim7070_Init_Run(Queen_Init_Transact, NULL);\nTx_Duty_Init(&g_tx_duty, HAL_GetTick());"); \
 	        need("UartAtIo io = { HAL_GetTick() + budget_ms, budget_ms };\nAt_Engine_Reset(&at_engine_state);\nUart_Rx_Drain_Stale();\nif (HAL_UART_Transmit(&huart1, (uint8_t*)command, strlen(command), 1000) != HAL_OK) return;"); \
-	        need("if (cbc_status != HAL_OK) {\ng_coap_fail_count++;\nreturn 0u;\n}"); \
+	        need("Restore_ECB_Mode();\nif (cbc_status != HAL_OK) return 0u;\nconst uint8_t *coap_payload = batch_attest_buffer + QATT_IV_OFFSET;"); \
 	        need("UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);\nSim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };\nUart_Rx_Drain_Stale();\n(void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);"); \
 	        need("hiwdg.Init.Prescaler = IWDG_PRESCALER_256;\nhiwdg.Init.Window = IWDG_WINDOW_DISABLE;\nhiwdg.Init.Reload = QUEEN_IWDG_RELOAD;"); \
-	        need("Uart_Rx_Drain_Stale();\nUartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 3u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nstatic uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];\ncoap_mid++;"); \
-	        need("if (pdu_len == 0u) return 0u;\nuint8_t send_success = 0;\nfor (uint8_t retry = 0; net_ok && retry < COAP_MAX_RETRIES && !send_success; retry++) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && retry + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}\nif (!send_success) {\ng_coap_fail_count++;\nif (net_ok && Coap_Reresolve_Due(++coap_consec_fail)) {"); \
+	        need("Uart_Rx_Drain_Stale();\nUartAtIo lte_io = AT_LIMITS_LOCAL(HAL_GetTick(), 3u);\nSim7070Io lte_m = { Uart_At_Source, Uart_At_Sink, &lte_io };\nuint8_t net_ok = (uint8_t)Sim7070_Ensure_Lte_Only(&lte_m, &at_engine_state);\nif (net_ok) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo net_io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io net_m = { Uart_At_Source, Uart_At_Sink, &net_io };\nnet_ok = (uint8_t)(Sim7070_Ensure_Pdp(&net_m, &at_engine_state) &&\n(coap_server_ip[0] != \047\\0\047 ||\nSim7070_Resolve_Host(&net_m, &at_engine_state, COAP_SERVER_HOST,\ncoap_server_ip, sizeof coap_server_ip)));\n}\nuint8_t attempts = 0;\nuint8_t send_success;\ndo {\nsend_success = (uint8_t)(net_ok && Queen_Send_Batch(&attempts));\n} while (send_success && cache_count > 0u);\nif (!send_success) g_coap_fail_count++;"); \
+	        need("static uint8_t Queen_Send_Batch(uint8_t *attempts)\n{\nuint8_t packed_count = 0;\nconst uint16_t offset = Cifo_Pack_Batch(forest_cache, &cache_count,\nFW2_CCM_ENABLED ? EDGE_FMT_CCM_AIR : EDGE_FMT_ECB16,\nbinary_batch_buffer, &packed_count);\nuint16_t padded_size = ((offset + 15) / 16) * 16;"); \
+	        need("if (prefix_len != 0u) {\nHAL_IWDG_Refresh(&hiwdg);"); \
+	        need("static uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];\ncoap_mid++;\nuint16_t pdu_len = Coap_Build_Put(coap_pdu_buf, sizeof coap_pdu_buf, coap_mid,\n\"telemetry\", \"batch\", queen_uid,\ncoap_payload, total_size);\nif (pdu_len == 0u) return 0u;\nuint8_t send_success = 0;\nfor (; *attempts < COAP_MAX_RETRIES && !send_success; (*attempts)++) {\nHAL_IWDG_Refresh(&hiwdg);\nUartAtIo io = AT_LIMITS_NET(HAL_GetTick());\nSim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };\nsend_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,\ncoap_server_ip, COAP_SERVER_PORT,\ncoap_pdu_buf, pdu_len, coap_mid);\nif (!send_success && *attempts + 1u < COAP_MAX_RETRIES) {\n(void)Sim7070_Ensure_Pdp(&m, &at_engine_state);\n}\n}\nif (!send_success) {\nif (Coap_Reresolve_Due(++coap_consec_fail)) {\ncoap_server_ip[0] = \047\\0\047;\ncoap_consec_fail = 0;\n}\nreturn 0u;\n}\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nconst uint8_t from_ring = Cifo_Release_Batch(forest_cache, &cache_count, packed_count);\n#if ARCH35_RING_ENABLED\nif (queen_ring_mounted && from_ring > 0u) {\n(void)FlashRing_Consume(&queen_ring, from_ring);\nring_inflight = (uint8_t)(ring_inflight - from_ring);\n}\n#else\n(void)from_ring;\n#endif\nreturn 1u;\n}"); \
 	        need("uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;\nuint8_t flush_fails = 0;"); \
 	        need("if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {\nif (cache_count > 0 || ed25519_ready) {\nif (Flush_Cache_To_Rails()) flush_fails = 0u;\nelse if (flush_fails < 255u) flush_fails++;\nlast_flush_time = HAL_GetTick();"); \
+	        need("if (send_success) {\n#if ARCH35_RING_ENABLED\nif (queen_ring_mounted) {\nuint8_t rec[FLASH_RING_RECORD_SIZE];"); \
+	        need("#endif\nQueen_Poll_Downlink();\n}"); \
 	        need("#endif\nreturn send_success;\n}"); \
 	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
 	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
 	        need("else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {\nif (Ota_Seal_Accept(inner_payload) &&\nOta_Late_Trailer_Resurrects(seal_segments_received,\nOTA_SEAL_ALL_RECEIVED,\nota_is_active, pending_ota_size,\nota_chunk_bitmap, ota_chunks_received)) {\nseal_broadcast_phase = 1;\ncurrent_seal_seg_idx = 0;\nota_is_active = 1;\n}\n}"); \
 	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
-	        need("if (send_success) {\ncoap_consec_fail = 0;\ng_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());"); \
-	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),"); \
+	        need("Get_Current_Unix_Ts(), coap_flush_seq,\nQueen_Uptime_Minutes(&g_uptime, HAL_GetTick()),\ncache_count,"); \
 	        need("static void Restore_ECB_Mode(void)\n{\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
-	        need("uint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
+	        need("coap_flush_seq++;\nhrng.Instance = RNG;\nHAL_RNG_Init(&hrng);\nuint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
 	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
 	        exit bad }' ../queen/main.c
 
@@ -608,7 +613,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 
 $(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
                      ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
-                     ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
+                     ../queen/cifo_cache.h ../common/queen_attest.h ../queen/coap_pdu.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
@@ -747,7 +752,7 @@ $(BINDIR)/test_downlink_ccm: test_downlink_ccm.c hal_mock.h ../common/cryp_hal.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_downlink_ccm.c $(OPENSSL_LIBS)
 
 # [FW.2] Queen RX route + 31B-запис — pure (golden-звірка проти KAT-констант).
-$(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../queen/lora_rx_ring.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h \
+$(BINDIR)/test_queen_rx_route: test_queen_rx_route.c ../queen/rx_route.h ../queen/cifo_cache.h ../common/queen_attest.h ../queen/coap_pdu.h ../queen/lora_rx_ring.h ../common/lora_ccm.h ../common/ccm_kat_vectors.h ../common/downlink_ccm.h \
                               ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h ../common/ttl_byte.h ../common/wall_time.h ../common/device_event.h
 	$(CC) $(CFLAGS) -o $@ test_queen_rx_route.c
 

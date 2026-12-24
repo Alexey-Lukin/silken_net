@@ -13,6 +13,8 @@
 
 #include "../queen/rx_route.h"
 #include "../queen/lora_rx_ring.h"
+#define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)   /* ширина CCM-слота */
+#include "../queen/cifo_cache.h"
 #include "../common/ccm_kat_vectors.h"
 #include "../common/device_event.h"
 #include <stdio.h>
@@ -62,13 +64,23 @@ static int test_cleartext_did_extraction(void) {
     return 0;
 }
 
+/* Запис шляхом прошивки: ефір → слот кеша (DID окремо, хвіст як є) → батч. Повертає довжину. */
+static uint16_t record_from_air(const uint8_t air[FW2_CCM_AIR_PACKET_LEN], int8_t rssi,
+                                uint8_t rec[QUEEN_CCM_RECORD_LEN]) {
+    EdgeCache cache[CACHE_MAX_ENTRIES];
+    uint8_t count = 0, packed;
+    memset(cache, 0, sizeof cache);
+    (void)Cifo_Upsert(cache, &count, Queen_Ccm_Frame_Did(air), &air[4], rssi, 0, EDGE_FMT_CCM_AIR, NULL);
+    return Cifo_Pack_Batch(cache, &count, EDGE_FMT_CCM_AIR, rec, &packed);
+}
+
 static int test_record_layout_synthetic(void) {
     /* air[i]=i → запис мусить бути [0,1,2,3][|rssi|][4..27] байт-у-байт. */
     uint8_t air[FW2_CCM_AIR_PACKET_LEN];
     uint8_t rec[QUEEN_CCM_RECORD_LEN];
     for (unsigned i = 0; i < sizeof air; i++) air[i] = (uint8_t)i;
 
-    Queen_Ccm_Build_Record(air, -85, rec);
+    ASSERT_EQ(record_from_air(air, -85, rec), QUEEN_CCM_RECORD_LEN);
     ASSERT_MEM_EQ(&rec[0], &air[0], 4);
     ASSERT_EQ(rec[4], 85);
     ASSERT_MEM_EQ(&rec[5], &air[4], FW2_CCM_AIR_PACKET_LEN - 4u);
@@ -81,28 +93,13 @@ static int test_rssi_convention(void) {
     uint8_t air[FW2_CCM_AIR_PACKET_LEN] = {0};
     uint8_t rec[QUEEN_CCM_RECORD_LEN];
 
-    Queen_Ccm_Build_Record(air, 0, rec);
+    (void)record_from_air(air, 0, rec);
     ASSERT_EQ(rec[4], 0);
-    Queen_Ccm_Build_Record(air, -1, rec);
+    (void)record_from_air(air, -1, rec);
     ASSERT_EQ(rec[4], 1);
-    Queen_Ccm_Build_Record(air, -128, rec);
+    (void)record_from_air(air, -128, rec);
     ASSERT_EQ(rec[4], 128);
     printf("  test_rssi_convention                                       ✅\n");
-    return 0;
-}
-
-static int test_record_builders_equivalent(void) {
-    /* Обидва шляхи (з ефіру та з CIFO-слота) мусять дати ІДЕНТИЧНІ 31B —
-     * flush пакує з кешу, а golden-контракт доведений для air-білдера. */
-    uint8_t air[FW2_CCM_AIR_PACKET_LEN];
-    uint8_t rec_air[QUEEN_CCM_RECORD_LEN];
-    uint8_t rec_cache[QUEEN_CCM_RECORD_LEN];
-    for (unsigned i = 0; i < sizeof air; i++) air[i] = (uint8_t)(0xA0u + i);
-
-    Queen_Ccm_Build_Record(air, -101, rec_air);
-    Queen_Ccm_Build_Record_From_Cache(Queen_Ccm_Frame_Did(air), &air[4], -101, rec_cache);
-    ASSERT_MEM_EQ(rec_air, rec_cache, QUEEN_CCM_RECORD_LEN);
-    printf("  test_record_builders_equivalent                            ✅\n");
     return 0;
 }
 
@@ -121,7 +118,7 @@ static int test_record_golden_vs_backend_contract(void) {
     memcpy(&air[FW2_CCM_AAD_LEN], G_CT, FW2_CCM_PLAINTEXT_LEN);
     memcpy(&air[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN], G_TAG, FW2_CCM_MIC_LEN);
 
-    Queen_Ccm_Build_Record(air, -77, rec);
+    (void)record_from_air(air, -77, rec);
 
     ASSERT_EQ(((uint32_t)rec[0] << 24) | ((uint32_t)rec[1] << 16) |
               ((uint32_t)rec[2] << 8)  | (uint32_t)rec[3], G_DID);
@@ -264,7 +261,6 @@ int main(void) {
     RUN(test_cleartext_did_extraction);
     RUN(test_record_layout_synthetic);
     RUN(test_rssi_convention);
-    RUN(test_record_builders_equivalent);
     RUN(test_record_golden_vs_backend_contract);
     RUN(test_reflex_only_for_the_authors_own_frame);
     RUN(test_reflex_too_late_after_a_flush);
