@@ -164,6 +164,35 @@ RSpec.describe ApplicationComponent, type: :view do
   #   · Enumerable МОВЧИТЬ       — зняття `when Enumerable` червонить (2)
   #   · решта типів ГУЧНА        — зняття `unrenderable!` червонить (3)
   # =========================================================================
+  # ⚖️ [SEC.37] Дата, час і зона їдуть разом; зона — ділянки, без ділянки — названий UTC.
+  describe "#moment_label" do
+    subject(:component) { Class.new(described_class).new }
+
+    let(:moment) { Time.utc(2026, 12, 23, 21, 40, 12) }
+
+    it "prints the day, the hour and the zone of the site" do
+      expect(component.moment_label(moment, zone: "Europe/Kyiv")).to eq("23.12.26 // 23:40 EET")
+    end
+
+    it "names UTC when there is no site" do
+      expect(component.moment_label(moment)).to eq("23.12.26 // 21:40 UTC")
+    end
+
+    it "moves the DATE too, not only the hour" do
+      expect(component.moment_label(moment, zone: "Asia/Tokyo", seconds: true)).to eq("24.12.26 // 06:40:12 JST")
+    end
+
+    it "spells the zone out on an evidence page" do
+      expect(component.moment_label(moment, zone: "America/Manaus", full_zone: true))
+        .to eq("23.12.2026 // 17:40 America/Manaus")
+      expect(component.moment_label(moment, full_zone: true)).to eq("23.12.2026 // 21:40 UTC")
+    end
+
+    it "leaves an absent moment to the caller's own word" do
+      expect(component.moment_label(nil, zone: "Europe/Kyiv")).to be_nil
+    end
+  end
+
   describe "#format_object" do
     let(:bare) do
       Class.new(described_class) do
@@ -220,7 +249,7 @@ RSpec.describe ApplicationComponent, type: :view do
 
     it "names the remedy in the message, not just the offence" do
       expect { render_bare(Date.current) }
-        .to raise_error(Phlex::ArgumentError, /to_fs|l\(value/)
+        .to raise_error(Phlex::ArgumentError, /moment_label\(value/)
     end
 
     # Прод не падає через формат — там тиша лишається тишею (fail-soft).

@@ -67,7 +67,7 @@ module Actuators
         end
         div(class: "flex justify-between border-b border-gaia-border pb-1") do
           span(class: "text-gaia-text-muted") { t(".last_activated") }
-          span(class: "text-gaia-primary-strong") { @actuator.last_activated_at&.strftime("%d.%m.%y %H:%M") || t(".never") }
+          span(class: "text-gaia-primary-strong") { moment_label(@actuator.last_activated_at, zone: @actuator.gateway&.cluster&.time_zone) || t(".never") }
         end
         div(class: "flex justify-between items-center") do
           span(class: "text-gaia-text-muted") { t(".last_sync_status") }

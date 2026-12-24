@@ -54,7 +54,7 @@ module Gateways
         div(class: "mt-4 md:mt-0 flex items-center gap-10") do
           div(class: "text-right") do
             p(class: "text-mini text-gaia-text-muted uppercase tracking-widest") { t(".header.heartbeat") }
-            p(class: "text-sm font-mono text-gaia-text-strong") { @gateway.last_seen_at&.strftime("%H:%M:%S // %d.%m.%y") || t(".labels.silent") }
+            p(class: "text-sm font-mono text-gaia-text-strong") { moment_label(@gateway.last_seen_at, zone: @gateway.cluster&.time_zone, seconds: true) || t(".labels.silent") }
           end
           div(class: tokens("h-4 w-4 rounded-sm rotate-45", connection_led_classes))
         end

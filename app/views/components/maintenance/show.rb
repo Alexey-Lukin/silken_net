@@ -41,14 +41,11 @@ module Maintenance
 
     private
 
-    # ⚖️ [SEC.37, founder 2026-10-25] Момент друкується в зоні ДІЛЯНКИ й називає її — лісник,
-    # засвідчувач і аудитор читають ті самі цифри; без ділянки — явний UTC, теж названий.
-    def performed_at_label
-      return unless @record.performed_at
-
-      zone = @site_time_zone || ActiveSupport::TimeZone["UTC"]
-      name = @site_time_zone ? zone.tzinfo.identifier : "UTC"
-      "#{@record.performed_at.in_time_zone(zone).strftime('%d.%m.%Y // %H:%M')} #{name}"
+    # ⚖️ [SEC.37, founder 2026-10-25] КОЖЕН момент сторінки — у зоні ДІЛЯНКИ, і зону названо:
+    # лісник, засвідчувач і аудитор читають ті самі цифри; без ділянки — явний UTC. Поки візит
+    # друкувався в зоні ділянки, а підпис поруч — у UTC, доказ читався засвідченим до виконання.
+    def site_moment(moment)
+      moment_label(moment, zone: @site_time_zone, full_zone: true)
     end
 
     # [UI.6] Диспетчер видимості, а не друге місце, де живе правило: єдине джерело —
@@ -82,7 +79,7 @@ module Maintenance
           div(class: "flex flex-wrap items-center gap-3 mt-2") do
             action_badge(@record.action_type)
             hardware_badge(@record.hardware_verified)
-            span(class: "text-mini text-gaia-text-muted font-mono") { performed_at_label }
+            span(class: "text-mini text-gaia-text-muted font-mono") { site_moment(@record.performed_at) }
           end
         end
 
@@ -148,7 +145,7 @@ module Maintenance
       # була б мертвим кодом із виглядом обачності (її й спіймала гілкова
       # підлога покриття). Якщо інваріант колись зламають, чесніше впасти
       # гучно, ніж намалювати правдоподібний напівряд.
-      label = "#{@record.attestor.full_name} — #{@record.attested_at.strftime('%d.%m.%Y %H:%M')}"
+      label = "#{@record.attestor.full_name} — #{site_moment(@record.attested_at)}"
       return label unless @record.attested_outside_owner_organization?
 
       # [E.20] Ратифікована незалежність — акаунт У організації власника плюс
@@ -305,8 +302,8 @@ module Maintenance
           if @record.ews_alert_id
             meta_row(t(".metadata.ews_alert"), "##{@record.ews_alert_id}")
           end
-          meta_row(t(".metadata.created"), @record.created_at&.strftime("%d.%m.%Y %H:%M"))
-          meta_row(t(".metadata.updated"), @record.updated_at&.strftime("%d.%m.%Y %H:%M"))
+          meta_row(t(".metadata.created"), site_moment(@record.created_at))
+          meta_row(t(".metadata.updated"), site_moment(@record.updated_at))
         end
 
         if editable?

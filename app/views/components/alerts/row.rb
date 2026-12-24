@@ -61,7 +61,7 @@ module Alerts
           div { @alert.message }
         end
         td(class: "p-4 text-tiny text-gaia-text-muted", data_label: t("alerts.table.timestamp")) do
-          @alert.created_at.strftime("%H:%M:%S")
+          moment_label(@alert.created_at, zone: @alert.cluster&.time_zone)
         end
         # Action cell intentionally has no data-label — the CSS rule turns
         # it into a centred footer block on mobile (no column heading dupe).

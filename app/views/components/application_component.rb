@@ -184,6 +184,24 @@ class ApplicationComponent < Phlex::HTML
     t("ui.measurement.coverage", measured: measured, total: total)
   end
 
+  # ⚖️ [SEC.37] Дім ПОЯВИ моменту на екрані: дата, час і ЗОНА їдуть разом. Зона — ділянки
+  # (`clusters.time_zone`), бо «коли» тут питання про місце, і кожен читач бачить ті самі
+  # цифри; де ділянки немає (журнал аудиту, прошивки) — явний UTC.
+  # 🔴 Голий `strftime` у компоненті друкує UTC застосунку мовчки: підпис засвідчувача
+  # виглядав раніше за візит, а триденна пожежа без дати — сьогоднішньою.
+  #
+  # `seconds:` — де порядок подій рахують секундами. `full_zone:` — доказова сторінка: зону
+  # названо повним іменем, бо абревіатура буває числом (`-04`) або спільною для кількох поясів.
+  def moment_label(moment, zone: nil, seconds: false, full_zone: false)
+    return if moment.nil?
+
+    local = moment.in_time_zone(zone || "UTC")
+    clock = seconds ? "%H:%M:%S" : "%H:%M"
+    return local.strftime("%d.%m.%y // #{clock} %Z") unless full_zone
+
+    "#{local.strftime("%d.%m.%Y // #{clock}")} #{zone ? local.time_zone.tzinfo.identifier : 'UTC'}"
+  end
+
   # Phlex формалізує в текст ЛИШЕ `Float` та `Integer`; на будь-що інше його
   # `format_object` віддає `nil`, і тоді в буфер не йде НІЧОГО — вузол виходить
   # порожнім без жодної помилки (`04_04 §2`). Виміряно рендером: BigDecimal ·
@@ -218,7 +236,7 @@ class ApplicationComponent < Phlex::HTML
 
     raise Phlex::ArgumentError, <<~MSG.squish
       Phlex не вміє надрукувати #{object.class} — вузол вийде ПОРОЖНІМ, мовчки.
-      Дай явну форму: дата/час → `l(value, format: :short)` або `.to_fs(:short)`;
+      Дай явну форму: момент → `moment_label(value, zone:)`, дата без часу → `strftime`;
       булеве → тернарник із текстом; колекція → зведи в рядок. (`04_04 §2`)
     MSG
   end

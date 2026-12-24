@@ -92,7 +92,7 @@ RSpec.describe Gateways::Show do
       frozen_time = Time.zone.parse("2025-03-15 14:30:00")
       gw = mock_gateway(last_seen_at: frozen_time)
       rendered = render_component(gateway: gw, latest_log: latest_log, active_soldiers: active_soldiers)
-      expect(rendered).to include("14:30:00 // 15.03.25")
+      expect(rendered).to include("15.03.25 // 14:30:00 UTC")
     end
 
     it "shows SILENT when last_seen_at is nil" do

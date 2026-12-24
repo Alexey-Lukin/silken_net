@@ -18,7 +18,7 @@ RSpec.describe Views::Shared::UI::RelativeTime do
     end
 
     it "includes the full timestamp in the title attribute" do
-      expect(html).to include("title=\"14.03.2026 04:00:00 UTC\"")
+      expect(html).to include("title=\"14.03.26 // 04:00:00 UTC\"")
     end
 
     it "displays relative time with 'ago' suffix" do

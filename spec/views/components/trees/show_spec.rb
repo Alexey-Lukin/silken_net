@@ -112,7 +112,7 @@ RSpec.describe Trees::Show do
       frozen_time = Time.zone.parse("2025-06-10 14:30:00")
       log = build_latest_log(created_at: frozen_time)
       rendered = render_component(tree: tree, latest_log: log, maintenance_history: maintenance_history)
-      expect(rendered).to include("14:30:00 // 10.06.25")
+      expect(rendered).to include("10.06.25 // 14:30:00 UTC")
     end
 
     it "shows SILENT when no latest_log" do

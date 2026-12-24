@@ -117,7 +117,7 @@ module Firmwares
         td(class: "p-4 text-gaia-text-strong font-bold font-mono") { t("firmwares.row.version", version: firmware.version) }
         td(class: "p-4 text-gaia-primary-strong uppercase font-mono text-tiny") { firmware.target_hardware_type }
         td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { firmware.binary_sha256&.first(16) || t("firmwares.row.not_available") }
-        td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { firmware.created_at.strftime("%d.%m.%y // %H:%M") }
+        td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { moment_label(firmware.created_at) }
 
         td(class: "p-4 text-right") do
           # [UI.7] `button_to`, не рукописна `<form>` — див. ноту у `firmwares/row.rb`.

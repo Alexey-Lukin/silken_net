@@ -645,6 +645,22 @@ RSpec.describe Maintenance::Show do
       expect(html).to include("24.05.2026 // 05:00 Asia/Tokyo")
     end
 
+    # Доти візит друкувався в зоні ділянки, а підпис поруч — у UTC без позначки: доказ
+    # читався засвідченим на кілька годин раніше, ніж роботу виконано.
+    it "prints the signature and the record's own stamps in the SAME zone as the visit" do
+      record.attestor = build_user(first_name: "Olena", last_name: "Sydor").tap { |user| user.id = 22 }
+      record.attested_at = Time.utc(2026, 5, 23, 21, 30)
+      record.created_at = Time.utc(2026, 5, 23, 20, 40)
+      record.updated_at = Time.utc(2026, 5, 23, 20, 50)
+
+      html = render_component(record: record, photos: [], pagy_photos: mock_pagy_photos,
+                              site_time_zone: ActiveSupport::TimeZone["Asia/Tokyo"])
+
+      expect(html).to include("Olena Sydor — 24.05.2026 // 06:30 Asia/Tokyo")
+      expect(html).to include("24.05.2026 // 05:40 Asia/Tokyo")
+      expect(html).to include("24.05.2026 // 05:50 Asia/Tokyo")
+    end
+
     it "falls back to an explicitly named UTC without a site" do
       expect(render_component(record: record, photos: [], pagy_photos: mock_pagy_photos)).to include("23.05.2026 // 20:00 UTC")
     end

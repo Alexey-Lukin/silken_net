@@ -340,9 +340,9 @@ RSpec.describe TreeChronicleService do
     end
   end
 
-  # ⚖️ [SEC.37, founder 2026-10-25] Дата візиту в хроніці — у зоні ділянки дерева: біля опівночі
+  # ⚖️ [SEC.37, founder 2026-10-25] Дата події в хроніці — у зоні ділянки дерева: біля опівночі
   # UTC-дата інша.
-  describe "maintenance entry date [SEC.37]" do
+  describe "entry date in the site zone [SEC.37]" do
     it "dates the visit in the site zone" do
       cluster.update!(time_zone: "Asia/Tokyo")
       create(:maintenance_record, maintainable: tree, performed_at: Time.utc(2026, 5, 23, 20, 0, 0))
@@ -350,6 +350,17 @@ RSpec.describe TreeChronicleService do
       entry = described_class.call(tree: tree)[:entries].find { |e| e.event_type == :maintenance }
 
       expect(entry.date.to_date).to eq(Date.new(2026, 5, 24))
+    end
+
+    # Реєстр тривог друкує ту саму мить у зоні ділянки — хроніка не сміє називати іншу добу.
+    it "dates an alert and its recovery in the same site zone" do
+      cluster.update!(time_zone: "Asia/Tokyo")
+      alert = create(:ews_alert, :fire, cluster: cluster, tree: tree)
+      alert.update_columns(created_at: Time.utc(2026, 5, 23, 20), status: "resolved", resolved_at: Time.utc(2026, 5, 24, 16))
+
+      dates = described_class.call(tree: tree)[:entries].to_h { |entry| [ entry.event_type, entry.date.to_date ] }
+
+      expect(dates).to include(alert: Date.new(2026, 5, 24), recovery: Date.new(2026, 5, 25))
     end
 
     it "dates the visit in an explicitly named UTC for a tree without a site" do

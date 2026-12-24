@@ -163,6 +163,14 @@ RSpec.describe Alerts::Show do
       expect(rendered).not_to include("/alerts/42/claim")
     end
 
+    it "says since when in the site zone [SEC.37]" do
+      cluster.time_zone = "Europe/Kyiv"
+
+      rendered = render_for(forester, build_alert(id: 42, assignee: forester, assigned_at: Time.utc(2026, 8, 24, 22, 15)))
+
+      expect(rendered).to include("25.08.26 // 01:15 EEST")
+    end
+
     # Право взяти ⊥ право відпустити: звичайний колега бачить, ХТО на гачку,
     # але кнопки не має — інакше вона обіцяла б 403.
     it "shows a colleague who holds it, without offering them any action" do

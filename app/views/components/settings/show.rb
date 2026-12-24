@@ -146,7 +146,7 @@ module Settings
         div(class: "space-y-3 font-mono text-tiny") do
           meta_row(t(".metadata.org_id"), @organization.id)
           meta_row(t(".metadata.created"), @organization.created_at.strftime("%d.%m.%Y"))
-          meta_row(t(".metadata.updated"), @organization.updated_at.strftime("%d.%m.%Y %H:%M"))
+          meta_row(t(".metadata.updated"), moment_label(@organization.updated_at))
         end
       end
     end

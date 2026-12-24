@@ -151,7 +151,7 @@ module Maintenance
         # [SEC.37] Кожен рядок — у зоні СВОЄЇ ділянки (`maintainable: :cluster` прелоадить
         # контролер), і зону названо абревіатурою: рядки різних ділянок стоять поруч.
         td(class: "p-4 text-gaia-text-muted text-tiny") do
-          record.performed_at&.in_time_zone(record.site_time_zone || "UTC")&.strftime("%d.%m.%y // %H:%M %Z")
+          moment_label(record.performed_at, zone: record.site_time_zone)
         end
         td(class: "p-4 text-right") do
           a(

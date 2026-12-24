@@ -18,7 +18,7 @@ module Views
 
           time(
             datetime: @datetime.iso8601,
-            title: @datetime.strftime("%d.%m.%Y %H:%M:%S UTC"),
+            title: moment_label(@datetime, seconds: true),
             class: @css_class
           ) do
             # Шаблон, а не суфікс: «ago»/«тому» стоять ПІСЛЯ проміжку, а латиське

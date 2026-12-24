@@ -182,7 +182,7 @@ RSpec.describe Actuators::Card do
       actuator = build_actuator
       actuator.last_activated_at = Time.zone.parse("2025-03-15 10:30:00")
       html = render_component(actuator: actuator)
-      expect(html).to include("15.03.25 10:30")
+      expect(html).to include("15.03.25 // 10:30 UTC")
       expect(html).not_to include("NEVER")
     end
   end

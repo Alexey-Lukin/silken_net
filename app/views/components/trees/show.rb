@@ -70,7 +70,7 @@ module Trees
         div(class: "mt-6 md:mt-0 flex items-center gap-12") do
           div(class: "text-right") do
             p(class: "text-mini text-gaia-text-muted uppercase tracking-widest") { t(".labels.uplink_state") }
-            p(class: "text-sm font-mono text-gaia-text-strong") { @latest_log&.created_at&.strftime("%H:%M:%S // %d.%m.%y") || t(".labels.silent") }
+            p(class: "text-sm font-mono text-gaia-text-strong") { moment_label(@latest_log&.created_at, zone: @tree.cluster&.time_zone, seconds: true) || t(".labels.silent") }
           end
           div(class: tokens("h-4 w-4 rounded-sm rotate-45", status_led_class))
         end

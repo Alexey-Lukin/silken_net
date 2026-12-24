@@ -121,7 +121,7 @@ class TreeChronicleService < ApplicationService
     entries = []
 
     entries << Entry.new(
-      date: alert.created_at,
+      date: at_site(alert.created_at),
       event_type: :alert,
       icon: TreeChronicle::TextFormatter.alert_icon(alert.alert_type),
       title: TreeChronicle::TextFormatter.alert_title(alert),
@@ -133,7 +133,7 @@ class TreeChronicleService < ApplicationService
 
     if alert.status_resolved? && alert.resolved_at.present?
       entries << Entry.new(
-        date: alert.resolved_at,
+        date: at_site(alert.resolved_at),
         event_type: :recovery,
         icon: "✓",
         title: TreeChronicle::TextFormatter.recovery_title,
@@ -156,11 +156,13 @@ class TreeChronicleService < ApplicationService
          .map { |record| format_maintenance(record) }
   end
 
-  # [SEC.37] Дата візиту — у зоні ділянки дерева (порядок хроніки не міняється: момент той
+  # [SEC.37] Дата події — у зоні ділянки дерева (порядок хроніки не міняється: момент той
   # самий); інсайти лишаються на UTC-добі агрегатора [ARCH.100] — у кожного запису своя семантика.
+  def at_site(moment) = moment&.in_time_zone(@tree.cluster&.time_zone || "UTC")
+
   def format_maintenance(record)
     Entry.new(
-      date: record.performed_at&.in_time_zone(@tree.cluster&.time_zone || "UTC"),
+      date: at_site(record.performed_at),
       event_type: :maintenance,
       icon: "⚙",
       title: TreeChronicle::TextFormatter.maintenance_title(record),

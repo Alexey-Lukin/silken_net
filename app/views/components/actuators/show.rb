@@ -65,6 +65,10 @@ module Actuators
       end
     end
 
+    def command_moment(moment)
+      moment_label(moment, zone: @actuator.gateway&.cluster&.time_zone, seconds: true) || t(".not_executed")
+    end
+
     def render_command_table_inner
       div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
         table(class: "w-full text-left font-mono text-tiny min-w-[640px]", role: "table") do
@@ -91,8 +95,8 @@ module Actuators
                 td(class: "p-4") do
                   render Actuators::CommandStatusFrame.new(command: cmd)
                 end
-                td(class: "p-4 text-right text-gaia-text-muted") { cmd.executed_at&.strftime("%d.%m.%y // %H:%M:%S") || t(".not_executed") }
-                td(class: "p-4 text-right text-gaia-text-muted") { cmd.completed_at&.strftime("%d.%m.%y // %H:%M:%S") || t(".not_executed") }
+                td(class: "p-4 text-right text-gaia-text-muted") { command_moment(cmd.executed_at) }
+                td(class: "p-4 text-right text-gaia-text-muted") { command_moment(cmd.completed_at) }
               end
             end
           end

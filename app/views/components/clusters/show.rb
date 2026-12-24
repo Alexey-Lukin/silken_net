@@ -151,7 +151,7 @@ module Clusters
         td(class: "p-4 text-gaia-text") { gw.uid }
         td(class: "p-4") { render Views::Shared::UI::StatusBadge.new(status: gw.state) }
         td(class: "p-4 text-gaia-text-muted") { "#{gw.latitude}, #{gw.longitude}" }
-        td(class: "p-4 text-right text-gaia-text-muted") { gw.last_seen_at&.strftime("%H:%M:%S // %d.%m.%y") || "—" }
+        td(class: "p-4 text-right text-gaia-text-muted") { moment_label(gw.last_seen_at, zone: @cluster.time_zone, seconds: true) || "—" }
       end
     end
 
@@ -172,7 +172,7 @@ module Clusters
                   # друга деривація тієї самої мітки (див. `04_04 §12.14`).
                   span(class: "text-gaia-text uppercase") { TreeChronicle::TextFormatter.alert_title(alert) }
                 end
-                span(class: "text-gaia-text-muted") { alert.created_at.strftime("%d.%m.%y %H:%M") }
+                span(class: "text-gaia-text-muted") { moment_label(alert.created_at, zone: @cluster.time_zone) }
               end
             end
           else

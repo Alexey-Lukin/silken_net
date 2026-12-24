@@ -73,7 +73,7 @@ module AuditLogs
 
     def render_log_row(log)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-        td(class: "p-4 text-tiny text-gaia-text-muted") { log.created_at.strftime("%H:%M:%S // %d.%m.%y") }
+        td(class: "p-4 text-tiny text-gaia-text-muted") { moment_label(log.created_at, seconds: true) }
         td(class: "p-4 text-gaia-text") { log.user&.full_name || t(".system_user") }
         td(class: "p-4") do
           render Views::Shared::UI::ActionBadge.new(action: log.action, metadata: log.metadata)

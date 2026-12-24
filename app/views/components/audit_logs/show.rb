@@ -32,7 +32,7 @@ module AuditLogs
           div do
             p(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-muted mb-2") { t(".event_record") }
             h2(class: "text-3xl font-extralight tracking-tighter text-gaia-text-strong") { Views::Shared::UI::ActionBadge.label(@log.action, metadata: @log.metadata) }
-            p(class: "text-tiny font-mono text-gaia-text-muted mt-2") { t(".tx_id_line", id: @log.id, at: @log.created_at.strftime("%d.%m.%Y %H:%M:%S UTC")) }
+            p(class: "text-tiny font-mono text-gaia-text-muted mt-2") { t(".tx_id_line", id: @log.id, at: moment_label(@log.created_at, seconds: true)) }
           end
           render Views::Shared::UI::ActionBadge.new(action: @log.action, metadata: @log.metadata)
         end
@@ -57,7 +57,7 @@ module AuditLogs
             detail_row(t(".details.performed_by"), @log.user&.full_name || t(".system_user"))
             detail_row(t(".details.target_type"), @log.auditable_type || "—")
             detail_row(t(".details.target_id"), @log.auditable_id || "—")
-            detail_row(t(".details.timestamp"), @log.created_at.strftime("%d.%m.%Y %H:%M:%S UTC"))
+            detail_row(t(".details.timestamp"), moment_label(@log.created_at, seconds: true))
           end
         end
       end

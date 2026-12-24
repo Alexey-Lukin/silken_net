@@ -26,6 +26,17 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(ids).to include(own_actuator.id)
     end
 
+    # [SEC.37] Зону картка бере в ділянки через шлюз — сторінка мусить її дати.
+    it "renders the last activation in the site zone" do
+      own_cluster.update!(time_zone: "Europe/Kyiv")
+      own_actuator.update_columns(last_activated_at: Time.utc(2026, 12, 23, 22, 5))
+
+      get "/clusters/#{own_cluster.id}/actuators", headers: headers.merge("Accept" => "text/html")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("24.12.26 // 00:05 EET")
+    end
+
     it "returns 404 for a cluster from another organization" do
       get "/clusters/#{other_cluster.id}/actuators", headers: headers, as: :json
       expect(response).to have_http_status(:not_found)

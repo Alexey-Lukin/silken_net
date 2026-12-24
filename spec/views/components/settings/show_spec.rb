@@ -165,7 +165,7 @@ RSpec.describe Settings::Show do
       expect(html).to include("System Metadata")
       expect(html).to include(">1<")
       expect(html).to include(org.created_at.strftime("%d.%m.%Y"))
-      expect(html).to include(org.updated_at.strftime("%d.%m.%Y %H:%M"))
+      expect(html).to include(org.updated_at.strftime("%d.%m.%y // %H:%M UTC"))
     end
   end
 

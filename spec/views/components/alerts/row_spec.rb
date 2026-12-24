@@ -31,6 +31,26 @@ RSpec.describe Alerts::Row do
     )
   end
 
+  # Активна тривога живе, доки її не закриють, тож доба несуча: без дати триденна пожежа
+  # виглядає сьогоднішньою, без зони — на 2–3 години ранішою [SEC.37].
+  describe "moment" do
+    def row_at(moment, cluster)
+      alert = build_alert
+      alert.assign_attributes(created_at: moment, cluster: cluster)
+      render_component(alert: alert)
+    end
+
+    it "prints the date and the site zone" do
+      site = Cluster.new(name: "Riga-1", time_zone: "Europe/Riga")
+
+      expect(row_at(Time.utc(2026, 8, 20, 11, 3, 22), site)).to include("20.08.26 // 14:03 EEST")
+    end
+
+    it "names UTC for an alert without a site" do
+      expect(row_at(Time.utc(2026, 12, 17, 13, 2, 11), nil)).to include("17.12.26 // 13:02 UTC")
+    end
+  end
+
   describe "DOM ID" do
     it "uses dom_id format for the row id" do
       html = render_component(alert: build_alert(id: 42))

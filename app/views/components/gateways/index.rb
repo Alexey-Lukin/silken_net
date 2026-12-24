@@ -91,7 +91,7 @@ module Gateways
         end
 
         div(class: "flex justify-between items-center mt-4 pt-4 border-t border-gaia-border-strong") do
-          p(class: "text-mini font-mono text-gaia-text-muted") { gateway.last_seen_at&.strftime("%H:%M // %d.%m") || t("gateways.item.silent") }
+          p(class: "text-mini font-mono text-gaia-text-muted") { moment_label(gateway.last_seen_at, zone: gateway.cluster&.time_zone) || t("gateways.item.silent") }
           a(
             href: gateway_path(gateway),
             class: "text-tiny uppercase tracking-widest text-gaia-primary-strong hover:text-gaia-text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong transition-colors"

@@ -60,7 +60,7 @@ module Alerts
       # операція (`claim!`), тож захисна гілка тут була б мертвим кодом із
       # виглядом обачності — її й спіймала гілкова підлога покриття.
       span(class: "text-mini text-gaia-text-muted ml-2") do
-        t(".assignment.since", at: @alert.assigned_at.strftime("%Y-%m-%d %H:%M"))
+        t(".assignment.since", at: moment_label(@alert.assigned_at, zone: @alert.cluster&.time_zone))
       end
     end
 
