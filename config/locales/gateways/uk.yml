@@ -16,7 +16,7 @@ uk:
     show:
       config:
         cluster: Кластер
-        firmware_version: Версія прошивки
+        delivered_contract: Контракт, доставлений Королеві
         heading: Конфігурація мережі
         sleep_interval: Інтервал сну
         unassigned: НЕ ПРИЗНАЧЕНО

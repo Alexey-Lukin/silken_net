@@ -25,8 +25,11 @@ class BioContractFirmware < ApplicationRecord
   validates :wire_era, presence: true
 
   # --- ЗВ'ЯЗКИ ---
-  # Трекінг версій — per-device SemVer-РЯДОК, і це вся правда:
-  #   * `Tree.firmware_version` + `Gateway.firmware_version` (рядок SemVer)
+  # Трекінг версій — SemVer-РЯДОК, і це вся правда:
+  #   * `Gateway.firmware_version` — останній контракт Солдатів, ДОСТАВЛЕНИЙ цій Королеві (пише лише
+  #     `Downlink::PendingQueueService#observe_delivered_firmware!`), не її власна прошивка
+  #   * `Tree.firmware_version` писача не має: NULL — «не виміряно»; що виконує вузол, каже звіт contract-id
+  #     у `telemetry_logs.firmware_version_id` (на CCM — лише залишок за модулем 128)
   #   * `BioContractFirmware.is_active` + `rollout_percentage` (global toggle)
   #   * інвентар — string-match `firmware_version`, і лише в межах організації
   #     (`FirmwaresController#firmware_inventory_for`); глобального лічильника на

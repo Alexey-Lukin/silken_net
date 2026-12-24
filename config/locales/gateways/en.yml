@@ -16,7 +16,7 @@ en:
     show:
       config:
         cluster: Cluster
-        firmware_version: Firmware Version
+        delivered_contract: Contract delivered to the Queen
         heading: Network Configuration
         sleep_interval: Sleep Interval
         unassigned: UNASSIGNED

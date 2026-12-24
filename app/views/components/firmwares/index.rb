@@ -61,13 +61,15 @@ module Firmwares
       end
     end
 
+    # Обидві колонки — не «прошивка на пристрої»: шлюзову пише доставка контракту Солдатів, деревну не пише ніхто.
+    # NULL друкується невиміром [ARCH.84] — доти стояло `|| "0.0.0"`, і весь ліс читався як «v0.0.0».
     def inventory_block(title, stats)
       div do
         p(class: "text-xs font-mono text-gaia-text-muted mb-3") { title }
         div(class: "space-y-2") do
           stats.each do |version, count|
             div(class: "flex justify-between items-center text-compact font-mono") do
-              span(class: "text-gaia-text-strong") { t(".version_label", version: version || "0.0.0") }
+              span(class: "text-gaia-text-strong") { version ? t(".version_label", version: version) : t("ui.measurement.not_measured") }
               div(class: "flex-1 mx-4 h-px bg-gaia-border border-dotted")
               span(class: "text-gaia-text-strong") { t(".units", count: count) }
             end

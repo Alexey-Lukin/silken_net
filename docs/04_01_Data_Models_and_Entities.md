@@ -265,7 +265,7 @@ normalize_identifier :device_uid  # HardwareKey
 | `latest_voltage_mv` | integer | Денормалізована **напруга шини живлення MCU** (мВ VDDA, VREFINT-калібрування — [`03_01`](03_01_Firmware_Lifecycle_and_DMA) FW.50). ⚠️ **[ARCH.99]** НЕ заряд іоністора: каналу Vcap на вузлі не існує, тож за LDO здоровий вузол стоїть біля номіналу 3300 мВ (на прямій шині — за напругою елемента, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)) ⊕ 0 мВ у кадрі — слід відмови АЦП, не вимір: розпакувальник пише його NULL [FW.50], і `mark_seen!` колонку тоді не чіпає |
 | `latest_stress_index` | **decimal, nullable** | Денормалізований stress_index від `InsightGeneratorService`. ⚡ **[ARCH.84]** `NULL` = «не виміряно **за цю добу**» — окремий СТАН, не нуль, див. нижче |
 | `altitude` | numeric | ⚠️ **Не задротовано** [ARCH.103]: нуль посилань у `app/`/`lib/`, `GeoLocatable` знає лише lat/lng. Намір колись стояв у [`00_02 §1`](00_02_Academic_Integration_and_IP) (висоти Queen-шлюзів за оглядовими точками), але його знято й обернено — висоту судить link budget, не історія місця; жоден інженерний розділ його й не розвивав — link-budget [`02_01 §5.3`](02_01_Hardware_Architecture_and_BOM) моделює відстань і матеріали, не висоту |
-| `firmware_version` | string | Версія прошивки STM32 (SemVer) |
+| `firmware_version` | string | ⚠️ **Писача немає** [ARCH.103]: `NULL` = «не виміряно», і екран `/firmwares` так і друкує. Що справді виконує вузол, каже його звіт contract-id — `telemetry_logs.firmware_version_id` (на CCM лише залишок за модулем 128) |
 
 **AASM State Machine (column: `status`):**
 
@@ -462,7 +462,7 @@ dormant ──reactivate──► active
 | `last_attested_at` | datetime | **[L1 QATT]** Останній батч з валідним Ed25519-підписом Королеви (wire-дім [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security)); `nil` = шлюз на L0. Батч зі старим підписаним часом його не рухає (рядок `mark_seen!` нижче) |
 | `last_poll_at` | datetime | **[ARCH.75 · ARCH.109, 2026-12-24]** Останній poll Королеви з чинним HMAC (пише `CoapGate`, MAC — `Downlink::PullMac`, SEC.38). Каже одне: чергу наказів є кому забрати (`polling?` нижче). ⛔ Живості НЕ доводить і в `last_seen_at` не йде: MAC poll-а свіжості не несе, тож його повтор гасив би сторож тиші над мертвою Королевою. `nil` — ще не поллила, або мітку зняв її ж SOS через Helium |
 | `latest_voltage_mv` | integer | Денормалізована напруга |
-| `firmware_version` | string | Версія прошивки STM32 (SemVer) |
+| `firmware_version` | string | Версія останнього контракту СОЛДАТІВ, доставленого цій Королеві (пише лише `Downlink::PendingQueueService` на звіті `fw=`); прошивки самої Королеви OTA не міняє. `NULL` = доставки не спостерігали, екрани друкують «не виміряно» |
 | `altitude` | numeric | ⚠️ **Не задротовано** [ARCH.103]: нуль посилань у `app/`/`lib/`, `GeoLocatable` знає лише lat/lng. Намір колись стояв у [`00_02 §1`](00_02_Academic_Integration_and_IP) (висоти Queen-шлюзів за оглядовими точками), але його знято й обернено — висоту судить link budget, не історія місця; жоден інженерний розділ його й не розвивав — link-budget [`02_01 §5.3`](02_01_Hardware_Architecture_and_BOM) моделює відстань і матеріали, не висоту |
 | `helium_dev_eui` | string | **[ARCH.54]** Helium SOS fallback dev EUI (`HeliumSosWorker` → `EwsAlert(queen_uplink_lost)`) |
 | `ota_started_at` | datetime | **[ARCH.59]** якір віку КАМПАНІЇ для stuck-OTA watchdog'а (`GatewayStalenessSweepWorker`). ⚠️ Ставить його **диспетчер** при таргетингу, а poll-тракт **не перезаписує**: інакше шлюз, що поллить рідко, обнуляв би власний годинник і не старів ніколи, а вікно між таргетингом і першим анонсом лишалось би без якоря взагалі — саме там живуть keyless-таргет, Королева, що не поллить, і dangling `pending_firmware_id`. |
@@ -472,7 +472,7 @@ dormant ──reactivate──► active
 > 2026-08-14 ([`00_07`](00_07_Action_Plan_Tracker) UI.10): рядок знято з UI, а не задротовано.
 > Підстава — не відсутність кандидата, а те, що єдиний кандидат (`pending_firmware_id` →
 > `bio_contract_firmwares.binary_sha256`) називає хеш **очікуваної** прошивки, тоді як сусідній
-> `firmware_version` називає **встановлену**: дві різні прошивки в сусідніх рядках під спільним
+> `firmware_version` називає останній **доставлений** контракт: дві різні прошивки в сусідніх рядках під спільним
 > підписом. Хеш як доказ цілісності належить attestation-осі (QATT), не конфіг-панелі. Хеші
 > OTA-артефактів живуть у `BioContractFirmware` / `TinyMlModel` (`binary_sha256`), окремої
 > моделі `Firmware` немає.

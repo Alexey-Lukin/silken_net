@@ -16,7 +16,7 @@ lv:
     show:
       config:
         cluster: Klasteris
-        firmware_version: Programmaparatūras versija
+        delivered_contract: Queen piegādātais līgums
         heading: Tīkla konfigurācija
         sleep_interval: Miega intervāls
         unassigned: NEPIESAISTĪTS

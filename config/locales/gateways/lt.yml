@@ -16,7 +16,7 @@ lt:
     show:
       config:
         cluster: Klasteris
-        firmware_version: Programinės įrangos versija
+        delivered_contract: Queen pristatytas kontraktas
         heading: Tinklo konfigūracija
         sleep_interval: Miego intervalas
         unassigned: NEPRISKIRTA

@@ -125,11 +125,12 @@ module Gateways
         div(class: "space-y-4 font-mono text-compact") do
           config_row(t(".config.cluster"), @gateway.cluster&.name || t(".config.unassigned"))
           config_row(t(".config.sleep_interval"), "#{@gateway.config_sleep_interval_s || 60}s")
-          config_row(t(".config.firmware_version"), @gateway.firmware_version || "—")
+          # Колонку пише лише доставка контракту СОЛДАТІВ (`observe_delivered_firmware!`): прошивки самої Королеви OTA не міняє.
+          config_row(t(".config.delivered_contract"), @gateway.firmware_version || t("ui.measurement.not_measured"))
           # [UI.10] Рядка «Firmware Hash» тут більше немає, і це присуд, а не
           # недогляд: джерела в системі не було ніколи. Єдиний кандидат —
           # `pending_firmware_id` — назвав би хеш ОЧІКУВАНОЇ прошивки просто під
-          # версією ВСТАНОВЛЕНОЇ, тобто дві різні прошивки в сусідніх рядках під
+          # версією ДОСТАВЛЕНОЇ, тобто дві різні прошивки в сусідніх рядках під
           # спільним підписом. Хеш як доказ цілісності належить attestation-осі
           # (QATT), не конфіг-панелі.
           # 🔴 [UI.17] А рядок «Mesh Mode: Enabled» стояв ТУТ ЖЕ, за пʼять

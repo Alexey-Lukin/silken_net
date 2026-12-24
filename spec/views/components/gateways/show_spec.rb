@@ -271,19 +271,28 @@ RSpec.describe Gateways::Show do
       expect(html).to include("120s")
     end
 
-    it "displays firmware version" do
+    it "names the version row the contract delivered to the Queen — OTA never changes her own firmware" do
+      expect(html).to include("Contract delivered to the Queen")
       expect(html).to include("2.1.0")
+      expect(html).not_to include("Firmware Version")
+    end
+
+    it "says a delivery was never observed instead of printing a dash" do
+      rendered = render_component(gateway: mock_gateway(firmware_version: nil), latest_log: latest_log, active_soldiers: active_soldiers)
+
+      row = Nokogiri::HTML5.fragment(rendered).css("div").find { |d| d.element_children.first&.text == "Contract delivered to the Queen:" }
+      expect(row.text).to include(I18n.t("ui.measurement.not_measured"))
     end
 
     # [UI.10] Присуд founder 2026-08-14: рядок «Firmware Hash» знято, бо джерела
     # для нього не існувало ніколи. Пін лишається як заборона його повернення —
     # він мусить уміти впасти, тому пінить ВІДСУТНІСТЬ підпису поруч із
     # ПРИСУТНІСТЮ сусіда, чиє джерело живе (інакше приклад був би зелений і на
-    # порожній сторінці). ⚠️ «Firmware Version» тут несуче: без нього пін не
+    # порожній сторінці). ⚠️ Рядок доставленого контракту тут несучий: без нього пін не
     # відрізняє «рядок знято» від «панель не відрендерилась».
     it "більше не малює безджерельний рядок хешу прошивки" do
       expect(Gateway.new).not_to respond_to(:firmware_hash)
-      expect(html).to include("Firmware Version")
+      expect(html).to include("Contract delivered to the Queen")
       expect(html).not_to include("Firmware Hash")
     end
   end

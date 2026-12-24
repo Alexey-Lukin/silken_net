@@ -91,6 +91,21 @@ RSpec.describe Firmwares::Index do
       expect(html).to include("Soldiers (Trees)")
     end
 
+    # Колонку шлюзу пише лише доставка контракту СОЛДАТІВ (`observe_delivered_firmware!`), тож «версія Королеви»
+    # казала б, що OTA перепрошила її саму.
+    it "names the Queens column the contract they received, not their own firmware" do
+      expect(html).to include("Contract delivered to Queens (Gateways)")
+    end
+
+    # Писача `trees.firmware_version` немає: NULL — невимір, а надруковане «v0.0.0» читалось версією цілого лісу.
+    it "prints units without a report as not measured, never as v0.0.0" do
+      rendered = render_component(firmwares: [], inventory_stats: { gateways: { nil => 2 }, trees: { nil => 500 } },
+                                  pagy: mock_pagy(count: 0, last: 1))
+
+      expect(rendered).not_to include("v0.0.0")
+      expect(rendered.scan(I18n.t("ui.measurement.not_measured")).size).to eq(2)
+    end
+
     it "displays version counts with units label" do
       expect(html).to include("units")
     end
