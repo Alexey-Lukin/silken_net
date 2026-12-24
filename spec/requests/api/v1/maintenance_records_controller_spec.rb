@@ -51,6 +51,17 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
       expect(record_ids).not_to include(other_record.id)
     end
 
+    # Момент візиту вписують до хвилини, тож збіг двох записів — буденність, і сама
+    # `performed_at` порядку не тримає.
+    it "breaks a tie of the same visit minute by id" do
+      moment = 3.hours.ago.beginning_of_minute
+      tied = create_list(:maintenance_record, 3, maintainable: own_tree, user: forester, performed_at: moment)
+
+      get "/maintenance_records", headers: headers, as: :json
+
+      expect(response.parsed_body["data"].map { |r| r["id"] }).to eq([ own_record.id, *tied.map(&:id).sort.reverse ])
+    end
+
     it "includes pagination metadata" do
       get "/maintenance_records", headers: headers, as: :json
       expect(response).to have_http_status(:ok)

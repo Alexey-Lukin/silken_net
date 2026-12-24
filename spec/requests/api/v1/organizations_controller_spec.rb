@@ -29,6 +29,20 @@ RSpec.describe Api::V1::OrganizationsController, type: :request do
       end
     end
 
+    context "when several clans fill the registry" do
+      let(:super_admin) { create(:user, :super_admin, organization: organization) }
+
+      it "lists them in a stable order, by name" do
+        organization.update_columns(name: "Zelenyi clan")
+        create(:organization, name: "Alfa clan")
+
+        get "/organizations", as: :json,
+                              headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}" }
+
+        expect(response.parsed_body["data"].map { |o| o["name"] }).to eq([ "Alfa clan", "Zelenyi clan" ])
+      end
+    end
+
     context "when as a regular admin" do
       let(:admin) { create(:user, :admin, organization: organization) }
       let(:headers) { { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" } }

@@ -31,6 +31,19 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(ids).not_to include(other_alert.id)
     end
 
+    # Кілька тривог одного батча ділять мить до мікросекунди, тож сама `created_at` порядку не
+    # тримає — рядок міг піти на дві сторінки або на жодну.
+    it "breaks a tie of the same moment by id" do
+      moment = Time.utc(2026, 12, 20, 9)
+      tied = create_list(:ews_alert, 3, :fire, cluster: own_cluster, tree: nil)
+      EwsAlert.where(id: tied).update_all(created_at: moment)
+      own_alert.update_columns(created_at: moment - 1.day)
+
+      get "/alerts", headers: headers, as: :json
+
+      expect(response.parsed_body["data"].map { |a| a["id"] }).to eq([ *tied.map(&:id).sort.reverse, own_alert.id ])
+    end
+
     # 🔴 [TEST.12 вісь D] Обидва приклади нижче доти міряли лише `:ok` — тобто були
     # зелені з видаленим `where`. І фікстура робила їх безнадійними навіть для піна
     # на вміст: єдина СВОЯ тривога — `:drought` (severity `medium`), а `:critical`

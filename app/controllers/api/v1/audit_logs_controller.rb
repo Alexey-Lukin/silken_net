@@ -11,7 +11,7 @@ module Api
       def index
         @logs = readable_audit_logs
                   .includes(:user)
-                  .recent
+                  .recent.order(id: :desc)
 
         # Фільтрація
         @logs = @logs.by_action(params[:action_type])

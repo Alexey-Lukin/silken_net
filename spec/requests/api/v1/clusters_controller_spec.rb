@@ -23,6 +23,16 @@ RSpec.describe Api::V1::ClustersController, type: :request do
       expect(ids).not_to include(other_cluster.id)
     end
 
+    it "lists clusters in a stable order, by name" do
+      own_cluster.update_columns(name: "Zelenyi sector")
+      create(:cluster, organization: organization, name: "Alfa sector")
+
+      # EXISTS на кожен кластер — рішення контролера (індекс), не предмет цього приклада.
+      Prosopite.pause { get "/clusters", headers: headers, as: :json }
+
+      expect(response.parsed_body["data"].map { |c| c["name"] }).to eq([ "Alfa sector", "Zelenyi sector" ])
+    end
+
     it "returns pagination metadata" do
       get "/clusters", headers: headers, as: :json
       expect(response).to have_http_status(:ok)

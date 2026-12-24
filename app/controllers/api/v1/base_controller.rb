@@ -613,6 +613,9 @@ module Api
       end
 
       # 5. PAGINATION METADATA (Pagy Helper)
+      # 🔴 Гортати можна лише впорядкований список, і порядок мусить бути ПОВНИМ (унікальна
+      # колонка в хвості): без нього PostgreSQL вільний переставити рядки між запитами — шлюз
+      # оновлюється з кожним батчем, — і рядок потрапляє на дві сторінки або на жодну.
       def pagy_metadata(pagy)
         { page: pagy.page, limit: pagy.limit, count: pagy.count, pages: pagy.last }
       end

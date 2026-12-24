@@ -25,6 +25,17 @@ RSpec.describe Api::V1::GatewaysController, type: :request do
       expect(ids).not_to include(other_gateway.id)
     end
 
+    # Без ORDER BY рядок міг не потрапити на жодну сторінку: батч оновлює шлюз, і
+    # PostgreSQL кладе нову версію рядка в інше місце. Більший uid створено ПЕРШИМ.
+    it "lists gateways in a stable order, by uid" do
+      own_gateway.update_columns(uid: "SNET-Q-FFFFFFFF")
+      create(:gateway, cluster: own_cluster, uid: "SNET-Q-00000001")
+
+      get "/gateways", headers: headers, as: :json
+
+      expect(response.parsed_body["data"].map { |g| g["uid"] }).to eq(%w[SNET-Q-00000001 SNET-Q-FFFFFFFF])
+    end
+
     it "returns pagination metadata" do
       get "/gateways", headers: headers, as: :json
       expect(response).to have_http_status(:ok)

@@ -19,7 +19,7 @@ module Api
       def index
         @records = organization_scoped_records
                      .includes(:user, { maintainable: :cluster }, photos_attachments: :blob)
-                     .order(performed_at: :desc)
+                     .order(performed_at: :desc, id: :desc)
 
         if params[:maintainable_type].present? && params[:maintainable_id].present?
           @records = @records.where(

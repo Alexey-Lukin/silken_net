@@ -15,7 +15,7 @@ module Api
         # ⚠️ Сама асоціація ЛИШАЄТЬСЯ — `#show` бере її на ОДНОМУ шлюзі й дістає
         # добрий план (`Limit` + `Merge Append`); дефект був у кардинальності
         # СПИСКУ, не в асоціації, тож «прибрати `has_one`» зламало б здоровий сайт.
-        @pagy, @gateways = pagy(acting_organization!.gateways.includes(:cluster))
+        @pagy, @gateways = pagy(acting_organization!.gateways.includes(:cluster).order(:uid))
 
         respond_to do |format|
           format.json do

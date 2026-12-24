@@ -26,6 +26,17 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(ids).to include(own_actuator.id)
     end
 
+    # Оновлення рядка (стан, остання дія) пересуває його на диску; порядок від цього не
+    # сміє залежати, інакше актуатор випадає між сторінками.
+    it "keeps a stable order after a row is rewritten" do
+      others = Array.new(2) { create(:actuator, gateway: own_gateway) }
+      own_actuator.update_columns(state: :active)
+
+      get "/clusters/#{own_cluster.id}/actuators", headers: headers, as: :json
+
+      expect(response.parsed_body["data"].map { |a| a["id"] }).to eq([ own_actuator.id, *others.map(&:id) ])
+    end
+
     # [SEC.37] Зону картка бере в ділянки через шлюз — сторінка мусить її дати.
     it "renders the last activation in the site zone" do
       own_cluster.update!(time_zone: "Europe/Kyiv")

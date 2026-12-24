@@ -14,7 +14,7 @@ module Api
         # Скоупимо до організації поточного користувача (Security Scope)
         # active_threats? використовує EXISTS з composite index — includes не потрібен.
         # health_index та active_trees_count — денормалізовані колонки на clusters.
-        @pagy, @clusters = pagy(acting_organization!.clusters)
+        @pagy, @clusters = pagy(acting_organization!.clusters.alphabetical)
 
         respond_to do |format|
           # 1. API Response (Mobile / Externals)
