@@ -1793,11 +1793,37 @@ CHECKS += [
 # pre-01_04-cut-2026-12-24 hold them.
 FLANGE_FROST = "thermal/flange_cambium_frost.json"
 _NN = rf"[{_DASHES}\-+]?[\d.]+"   # the other end of a quoted range, not pinned by that row
+
+
+def _bare_floor(d, side):
+    return min(r["cambium_min_C_model_lower_bound"]["no_flange"] for r in d["runs"] if r["bark_side"] == side)
+
+
 CHECKS += [
     ("HW.6 · frost: winter clear-sky emissivity, median → flange_cambium_frost.json",
      CODIT, rf"медіана ε \*\*{N}\*\*", FLANGE_FROST, lambda d: d["clear_sky_emissivity_winter"]["median"], 0.006),   # canon rounds to 0.01
     ("HW.6 · frost: the worst day across all ends, tied → flange_cambium_frost.json",
      CODIT, rf"найгірша доба серед усіх кінців — \*\*\+{N} K\*\*", FLANGE_FROST, lambda d: d["verdict"]["tied_max_K"], 0.05),
+    ("HW.6 · frost: the worst day under real cloud, tied → flange_cambium_frost.json",
+     CODIT, rf"на реальній хмарності ERA5 — \+{N} K", FLANGE_FROST,
+     lambda d: max(v["tied"]["max_K"] for v in d["real_cloud"]["regimes"].values()), 0.05),
+    # the bark the columns RUN on is not §3.2's ridge bracket: the thin one is its minimum less the removed flange's facing spread
+    ("HW.6 · frost: bare bark's coldest cambium, thin column → 79", CODIT, rf"під відкритою корою — \*\*−{N} °C\*\* на мертвій корі",
+     FLANGE_FROST, lambda d: -_bare_floor(d, "thin"), 0.05),
+    ("HW.6 · frost: bare bark's coldest cambium, thick column → 79", CODIT, rf"на мертвій корі [\d.]+ мм і −{N} °C на",
+     FLANGE_FROST, lambda d: -_bare_floor(d, "thick"), 0.05),
+    ("HW.6 · frost: dead bark of the thin column beside its floor → 79", CODIT, rf"°C\*\* на мертвій корі {N} мм і −",
+     FLANGE_FROST, lambda d: d["bark"]["thin_mm"], 0.05),
+    ("HW.6 · frost: dead bark of the thick column beside its floor → 79", CODIT, rf"і −[\d.]+ °C на {N} мм \(ясне небо",
+     FLANGE_FROST, lambda d: d["bark"]["thick_mm"], 0.0),
+    ("HW.6 · frost: dead bark in the transfer caveat, thin → 79", CODIT, rf"у моделі `79` — {N} і [\d.]+ мм\)", FLANGE_FROST,
+     lambda d: d["bark"]["thin_mm"], 0.05),
+    ("HW.6 · frost: dead bark in the transfer caveat, thick → 79", CODIT, rf"у моделі `79` — [\d.]+ і {N} мм\)", FLANGE_FROST,
+     lambda d: d["bark"]["thick_mm"], 0.0),
+    ("HW.6 · frost: dead bark of the hours' cells, thin → 79", CODIT, rf"мертва кора {N} ⊥ [\d.]+ мм\)", FLANGE_FROST,
+     lambda d: d["bark"]["thin_mm"], 0.05),
+    ("HW.6 · frost: dead bark of the hours' cells, thick → 79", CODIT, rf"мертва кора [\d.]+ ⊥ {N} мм\)", FLANGE_FROST,
+     lambda d: d["bark"]["thick_mm"], 0.0),
 ]
 
 # The canon numbers lib.constants mirrors for 77/78 (BARK_DEAD_RIDGE_DBH38_MM · INSTALL_ANGLE_DEG · DBH_MIN_CM), read back
@@ -5223,6 +5249,8 @@ _R78 = lambda d: HW6_RATIFIED_BARK_MM  # noqa: E731
 CHECKS += [
     ("HW.6 · h_c × 0.7 crossing, thinnest contact → 01_04 §3.1 → 78", CODIT,
      rf"поріг досягається вже понад α ≈ \*\*{N}\*\* на найтоншому контакті", FLANGE_HEAT, _X78, 0.005),
+    ("HW.6 · h_c × 0.7 hottest hour at the specified finish, thinnest contact → 01_04 §3.1 → 78", CODIT,
+     rf"мертвої кори\), за `h_c × 0\.7` — {N} °C", FLANGE_HEAT, _low78("specified_alpha_thin", "cambium_max_C"), 0.05),
     ("HW.6 · h_c × 0.7 dead-bark floor → 01_04 §3.1 → 78", CODIT,
      rf"мертвої кори лишається менше ≈ \*\*{N} мм\*\* \(`78`, блок `h_c_x0_7`\)", FLANGE_HEAT, _F78, 0.05),
     ("HW.6 → HW.37 · h_c × 0.7 crossing → 02_01 §5.2 → 78", HW_BOM, rf"перетин — ≈ \*\*{N}\*\* \(`78`, блок `h_c_x0_7`\)",
@@ -6766,6 +6794,28 @@ def test_frost_worst_regime_label_matches_cache():
              "clear_diffuse_sun": "ясне небо з розсіяним сонцем", "overcast_diffuse_sun": "хмарність із розсіяним сонцем"}
     text = (REPO / CODIT).read_text(encoding="utf-8")
     assert f"**+{d['verdict']['tied_max_K']:.1f} K** ({words[d['verdict']['tied_max_regime']]})" in text
+
+
+def test_frost_page_directions_follow_the_cache():
+    """01_04 §3.1 states sets and directions read from 79; the numbers beside them are pinned above, the claims here.
+    CAN catch: a re-run after which an upper end of the bare-bark hours (or the warmest hour) no longer stands on the
+    thin column · the tied medians changing side under a clear or an overcast sky · the decoupled overcast end leaving
+    zero · the sun no longer moving the median toward «colder» · bark's h_c no longer turning the tied median.
+    CANNOT catch: a sentence reworded into a different claim — only the one that names the columns is anchored."""
+    d = C(FLANGE_FROST)
+    assert "на ньому стоять верхні краї всіх чотирьох діапазонів і 40.4 °C" in doc(CODIT)
+    for runs in (d["beam_sun"]["runs"], _G79(d)["runs"]):
+        for az in (0, 180):
+            top = max((r for r in runs if r["azimuth_deg"] == az), key=lambda r: r["winter_hours_above_deharden"]["no_flange"])
+            assert top["bark_side"] == "thin", f"the top of the bare-bark hours at azimuth {az} left the thin column"
+    warmest = max(d["beam_sun"]["runs"], key=lambda r: r["winter_cambium_max_C"]["no_flange"])
+    assert (warmest["bark_side"], warmest["azimuth_deg"]) == ("thin", 180)
+    med = {(sky, cp): d["regimes"][sky][cp]["median_K_range"] for sky in d["regimes"] for cp in ("tied", "decoupled")}
+    assert med["clear_no_sun", "tied"][1] < 0 < min(med["overcast_no_sun", "tied"][0], med["overcast_diffuse_sun", "tied"][0])
+    assert med["overcast_no_sun", "decoupled"][0] < 0 < med["overcast_no_sun", "decoupled"][1], "«біля нуля, обох знаків»"
+    assert all(med[f"{sky}_diffuse_sun", cp][i] > med[f"{sky}_no_sun", cp][i]
+               for sky in ("clear", "overcast") for cp in ("tied", "decoupled") for i in (0, 1)), "«Сонце зсуває в бік холоднішого»"
+    assert d["sensitivity_thin_bark_still_air_clear_no_sun"]["capsule_h_c_as_bark"]["tied"]["median"] > 0, "«з h_c кори … холоднішою»"
 
 
 def test_field_strain_sheet_matches_98():
