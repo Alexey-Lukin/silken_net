@@ -60,6 +60,12 @@ WAKE_GAP_RANGE = (SilkenNet::Attractor::DELTA_T_FAST_S..SilkenNet::Attractor::DE
 # firewall `allow_internal`), а не публічне імʼя. Дефолт лишає локальний сценарій незмінним.
 COAP_HOST = ENV.fetch("SIMULATOR_COAP_URL", "coap://127.0.0.1:5683")
 COAP_TIMEOUT = 2
+# [DOC-T.131] Подія 5 → 6 сервера (`00_03 §4.1`): перелік кадрів для звірки `bench:ledger` і Королеви, що замовкли.
+# Рестарт дописує той самий перелік; за замовчуванням не ведеться.
+LEDGER = ENV["SIMULATOR_LEDGER"].presence && SilkenNet::LoadTest::FrameLedger.new(ENV["SIMULATOR_LEDGER"])
+MUTED_QUEENS = ENV["SIMULATOR_MUTED_QUEENS"].to_s.split(",")
+strangers = MUTED_QUEENS - Gateway.where(uid: MUTED_QUEENS).pluck(:uid)
+abort "⛔ SIMULATOR_MUTED_QUEENS: у базі немає #{strangers.join(', ')} — мовчати було б нікому." if strangers.any?
 
 puts ""
 puts "🌲🌲🌲  SILKEN FOREST SIMULATOR — Digital Twin  🌲🌲🌲"
@@ -67,6 +73,8 @@ puts "=" * 56
 puts "📡 Мета: #{COAP_HOST}"
 puts "⏱️  Інтервал: #{SLEEP_RANGE} секунд між батчами"
 puts "📦 Розмір: #{BATCH_SIZE_RANGE} дерев / батч"
+puts "📒 Перелік кадрів: #{ENV['SIMULATOR_LEDGER'].presence || 'не ведеться (SIMULATOR_LEDGER)'}"
+puts "🔇 Мовчать: #{MUTED_QUEENS.join(', ')}" if MUTED_QUEENS.any?
 puts "=" * 56
 puts ""
 
@@ -81,6 +89,7 @@ loop do
   # атестації. Самого ключа мало: форма його не питає, а прошивка реєструє його в базі машини, де шиють плату.
   gateway = Gateway.joins(:hardware_key).where(hardware_keys: { ed25519_public_key_hex: [ nil, "" ] })
                    .where.not(id: Gateway.joins(:maintenance_records).merge(MaintenanceRecord.action_type_installation))
+                   .where.not(uid: MUTED_QUEENS)
                    .order("RANDOM()").first
 
   unless gateway
@@ -108,6 +117,7 @@ loop do
   # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home розкладки
   #    ECB-кадру й uplink-шифру; тут лишається тільки реалістична генерація значень).
   batch_data = "".b
+  frames = []
 
   trees.each do |tree|
     did_int     = tree.did.delete_prefix("SNET-").to_i(16)
@@ -133,6 +143,10 @@ loop do
       acoustic: acoustic, metabolism_s: metabolism, growth_points: reading.growth_points,
       ttl: ttl, bio_status: reading.bio_status
     )
+    frames << SilkenNet::LoadTest::FrameLedger::Frame.new(
+      queen_uid: gateway.uid, did: tree.did, rssi: -rssi, voltage_mv: voltage, temperature_c: temperature,
+      metabolism_s: metabolism, mesh_ttl: ttl, bio_status: reading.bio_status
+    )
 
     puts "   🌳 #{tree.did} | #{voltage}mV #{temperature}°C | " \
          "Z=#{reading.z.round(2)}#{reading.cold_start ? ' ❄️cold' : ''} " \
@@ -151,10 +165,13 @@ loop do
 
   # 5. ПЕРЕДАЧА ЧЕРЕЗ CoAP
   url = "#{COAP_HOST}/telemetry/batch/#{gateway.uid}"
+  sent_at = Time.current
+  acknowledged = false
 
   begin
     response = CoapClient.put(url, final_payload, timeout: COAP_TIMEOUT)
-    puts "   ✅ Відправлено → #{url} [#{response&.class_string || 'OK'}]"
+    acknowledged = response.success?
+    puts "   #{acknowledged ? '✅ Прийнято' : '❌ Не прийнято'} → #{url} [#{response.class_string}]"
   rescue CoapClient::NetworkError => e
     puts "   📡 Мережа: #{e.message} (CoAP listener запущено?)"
   rescue CoapClient::Error => e
@@ -162,6 +179,7 @@ loop do
   rescue StandardError => e
     puts "   🛑 Збій: #{e.class} — #{e.message}"
   end
+  LEDGER&.append(frames, sent_at: sent_at, acknowledged: acknowledged)
 
   delay = rand(SLEEP_RANGE)
   puts "   ⏳ Наступний батч через #{delay}с..."

@@ -8,4 +8,11 @@ namespace :bench do
   rescue FrameBridge::Refusal => e
     abort "⛔ #{e.message}"
   end
+
+  desc "[DOC-T.131] Звірка «надіслано ⊥ лягло»: кожен підтверджений кадр симулятора лісу — у telemetry_logs. Args: ledger. 00_03 §4.1"
+  task :ledger, %i[ledger] => :environment do |_t, args|
+    report = SilkenNet::LoadTest::FrameLedger.new(args.fetch(:ledger)).reconcile
+    puts report
+    exit(1) unless report.proven?
+  end
 end

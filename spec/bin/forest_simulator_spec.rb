@@ -10,11 +10,12 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
   let(:script) { Rails.root.join("bin/forest_simulator") }
   let(:queen)  { create(:gateway).tap { |gateway| create(:hardware_key, device_uid: gateway.uid) } }
   let(:sent)   { [] }
+  let(:reply)  { CoapClient::Response.new(success?: true, code: 0x44, class_string: "2.04") }
 
   before do
     allow(CoapClient).to receive(:put) do |url, payload, **|
       sent << [ url, payload ]
-      nil
+      reply
     end
   end
 
@@ -112,6 +113,57 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
     ENV["TELEMETRY_CCM_ENABLED"] = "true"
 
     expect { one_turn }.to output(/CCM/).to_stderr
+    expect(sent).to be_empty
+  end
+
+  describe "перелік для звірки «надіслано ⊥ лягло»" do
+    let(:path) { Rails.root.join("tmp/forest_ledger_#{SecureRandom.hex(4)}.csv").to_s }
+
+    before { ENV["SIMULATOR_LEDGER"] = path }
+    after  { FileUtils.rm_f(path) }
+
+    def verdict = SilkenNet::LoadTest::FrameLedger.new(path).reconcile(now: 1.hour.from_now)
+
+    it "кожен кадр батча, що пройшов справжній воркер, звірка знаходить у базі" do
+      3.times { plant }
+
+      expect { one_turn }.to output(/✅ Прийнято/).to_stdout
+      expect(verdict).to have_attributes(judged: 3, missing: 3)
+
+      land_sent_batch
+      expect(verdict).to have_attributes(proven?: true, judged: 3, missing: 0, trees: 3)
+    end
+
+    it "батч, на який сервер не відповів успіхом, доставленим не вважає" do
+      reply[:success?] = false
+      plant
+
+      expect { one_turn }.to output(/❌ Не прийнято/).to_stdout
+      expect(verdict).to have_attributes(judged: 0, unacknowledged: 1)
+    end
+
+    it "батч без відповіді теж лишає слід — інакше тиші сервера ніхто не побачив би" do
+      allow(CoapClient).to receive(:put).and_raise(CoapClient::NetworkError, "ACK timeout")
+      plant
+
+      expect { one_turn }.to output(/Мережа/).to_stdout
+      expect(verdict).to have_attributes(judged: 0, unacknowledged: 1)
+    end
+  end
+
+  it "Королева, якій наказано мовчати, мовчить" do
+    plant
+    ENV["SIMULATOR_MUTED_QUEENS"] = queen.uid
+
+    expect { one_turn }.to output(/🔇 Мовчать/).to_stdout
+    expect(sent).to be_empty
+  end
+
+  it "за Королеву, якої в базі немає, мовчати відмовляється: друкарська помилка не сміє вдати тишу" do
+    plant
+    ENV["SIMULATOR_MUTED_QUEENS"] = "#{queen.uid},SNET-Q-FFFFFFFF"
+
+    expect { one_turn }.to output(/немає SNET-Q-FFFFFFFF/).to_stderr
     expect(sent).to be_empty
   end
 end

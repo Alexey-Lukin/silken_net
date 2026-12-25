@@ -33,6 +33,7 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 | `provisioning.rb` | realistic кластер (M дерев + партиції + warm cross-partition історія) |
 | `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; кінець — останній рядок прогону в базі, не лічильники Sidekiq |
 | `lorenz_microbench.rb` | ізольований pure-compute GVL-knee |
+| `frame_ledger.rb` | не навантаження, а повнота: перелік кадрів `bin/forest_simulator` і звірка `rake bench:ledger` — чи кожен підтверджений кадр є в `telemetry_logs` (подія 5 → 6 сервера, `00_03 §4.1`) |
 | `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + банер адаптерів |
 
 ## Модель навантаження (звірено з firmware + canon)
