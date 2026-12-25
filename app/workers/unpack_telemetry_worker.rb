@@ -244,9 +244,9 @@ class UnpackTelemetryWorker
   private
 
   # [ARCH.45] Кроки ПІСЛЯ розпакування: рядки вже лягли, тож повертати батч на повтор заради позначки чи IP можна
-  # лише там, де повтор їх не подвоїть (та сама підстава, що в `finalize_qatt_nonce_fallback!`). На ECB збій тут, хай
-  # який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і після строку nonce його
-  # чужий повтор ліг би ще раз.
+  # лише там, де повтор їх не подвоїть. На ECB ручається за це тільки збережений конверт (`#unpack`), а батч без нього ліг
+  # би ще раз, тож збій тут, хай який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і
+  # після строку nonce його чужий повтор ліг би ще раз.
   def after_unpack
     yield
   rescue StandardError => e
@@ -286,6 +286,7 @@ class UnpackTelemetryWorker
   end
 
   # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.
+  # ⚠️ Стеля: відкинутий кадр (шум) рядка не має, тож сусід того самого дерева, що ліг за ним, ляже ще раз.
   def records_not_landed(batch, landed)
     left = landed.map { |row| row.tree.did }.tally
     batch.b.scan(/.{#{TelemetryUnpackerService::ECB_CHUNK_SIZE}}/m).reject { |record|
@@ -469,8 +470,8 @@ class UnpackTelemetryWorker
   # [L1 QATT] Фаза 2 (finalize): після успішного unpack і чужі replay, і
   # власний post-success retry ріжуться однаково. Безумовний SET безпечний:
   # NX у claim гарантує, що ключ тримає саме наш token. Rescue обов'язковий —
-  # без нього Redis-аутедж ПІСЛЯ успішного unpack ішов би в retry → resume →
-  # подвійний unpack (over-credit growth_points).
+  # без нього Redis-аутедж ПІСЛЯ успішного unpack вертав би на повтор батч, з
+  # якого вже все лягло: марно, а ECB-батч без збереженого конверта — ще й удруге.
   def finalize_qatt_nonce!
     nonce_key = Kredis.namespaced_key("qatt_nonce:#{@qatt_nonce_digest}")
     Kredis.redis(config: :shared).set(nonce_key, QATT_NONCE_DONE, ex: QATT_NONCE_TTL.to_i)
@@ -480,8 +481,8 @@ class UnpackTelemetryWorker
   end
 
   # Фаза 2 фолбеку. ⛔ Raise тут заборонений тією ж підставою, що й rescue вище: батч уже
-  # розпаковано, а ретрай дав би resume → подвійний unpack. Тож збій Postgres лише логується —
-  # owner-токен доживає TTL, і чужий повтор його однаково не перехопить.
+  # розпаковано. Тож збій Postgres лише логується — owner-токен доживає TTL, і чужий повтор
+  # його однаково не перехопить.
   def finalize_qatt_nonce_fallback!
     ReplayNonce.finalize!(scope: QATT_FALLBACK_SCOPE, digest: @qatt_nonce_digest, owner: QATT_NONCE_DONE, ttl: QATT_NONCE_TTL)
   rescue ActiveRecord::ActiveRecordError => e
