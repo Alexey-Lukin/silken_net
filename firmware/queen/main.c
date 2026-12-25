@@ -329,7 +329,7 @@ static UartRxRing        uart_rx_ring;
 static volatile uint32_t uart_rx_wraps;   // TC-переривання = повний оберт кільця
 static DMA_HandleTypeDef hdma_usart1_rx;
 static char     coap_server_ip[16];     // [FW.56] CDNSGIP-кеш адреси для CAOPEN
-static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, де сервер не відповів → re-resolve
+static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, що скінчились без відповіді сервера → re-resolve
 static uint16_t coap_mid;               // [FW.56] CoAP Message-ID наших PUT'ів
 
 // =========================================================================
@@ -1686,8 +1686,8 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     if (!send_success) {
         // [FW.58] N провалів ПІДРЯД на резольвленому IP → мертвий → інвалідуємо
         // CDNSGIP-кеш → наступний flush ре-резолвить (A-запис flip = zero-infra
-        // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі сюди не
-        // доходить: про IP він нічого не каже.
+        // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі чи без спроб
+        // сюди не доходить: про IP він нічого не каже.
         if (Coap_Reresolve_Due(++coap_consec_fail)) {
             coap_server_ip[0] = '\0';
             coap_consec_fail  = 0;
@@ -1760,12 +1760,13 @@ uint8_t Flush_Cache_To_Rails(uint8_t fails)
     }
 
     // [FW.2 · FW.56] Батч за батчем, доки кеш не порожній; перша відмова спиняє флаш. Без мережі
-    // батча немає зовсім, а далі — той самий провал: лічильник, спіл у ринг (ARCH.35).
+    // чи коли спроби забрав попередній батч, наступного немає зовсім — ні підпису, ні seq, — а далі
+    // той самий провал: лічильник, спіл у ринг (ARCH.35).
     uint8_t delivered = 0;
     uint8_t send_success;
     uint8_t attempts = 0;
     do {
-        send_success = (uint8_t)(net_ok && Queen_Send_Batch(&attempts));
+        send_success = (uint8_t)(net_ok && attempts < COAP_MAX_RETRIES && Queen_Send_Batch(&attempts));
         if (send_success) delivered++;
     } while (send_success && cache_count > 0u);
 

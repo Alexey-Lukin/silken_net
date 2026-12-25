@@ -196,11 +196,12 @@ static inline int Sim7070_Ensure_Lte_Only(Sim7070Io *m, AtEngine *e)
     return 0;
 }
 
-/* [FW.58] Скільки flush-РОЗМОВ поспіль (де ВСІ retry впали) до інвалідації
+/* [FW.58] Скільки флашів поспіль мусять скінчитись без відповіді сервера до інвалідації
  * CDNSGIP-кешу. Мертвий CoAP-IP (A-запис flip на бекенді = єдиний zero-infra
- * глобальний failover) інакше довбеться до IWDG-ребута. 3 розмови × COAP_MAX_RETRIES
- * = ~9 доказів «IP мертвий» перед витратою DNS-раунду. Стрік окремий від
- * g_coap_fail_count (той — lifetime health-одометр), reset на першому success. */
+ * глобальний failover) інакше довбеться до IWDG-ребута. Три такі флаші — 7–9 спроб
+ * поспіль без відповіді перед витратою DNS-раунду: спроби спільні на флаш, і перший із
+ * трьох міг спершу доставити батч. Стрік окремий від g_coap_fail_count (той — lifetime
+ * health-одометр); скидає його кожен доставлений батч. */
 #ifndef COAP_RERESOLVE_THRESHOLD
 #define COAP_RERESOLVE_THRESHOLD 3u
 #endif

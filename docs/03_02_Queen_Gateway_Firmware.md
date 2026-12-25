@@ -482,8 +482,8 @@ CPU — байти між читаннями однієї розмови (мод
    b. DNS, лише коли кеш порожній: AT+CDNSPDPID=0 → AT+CDNSGIP="api.silkennet.com",2,3000
       ↳ URC +CDNSGIP: 1,"<host>","<ip>" (до АБО після OK — двигун ловить обидва
         порядки) → кеш coap_server_ip.
-   [FW.58] N=3 флаші ПІДРЯД, де мережа була, а сервер не відповів
-     (coap_consec_fail, reset на success) → Coap_Reresolve_Due → кеш
+   [FW.58] N=3 флаші ПІДРЯД, що за живої мережі скінчились без відповіді сервера
+     (coap_consec_fail, скидає кожен доставлений батч) → Coap_Reresolve_Due → кеш
      інвалідується → примусовий re-resolve
      наступного flush: A-запис-фліп (zero-infra failover) підхоплюється
      БЕЗ ребута (host-дім test_fw58_reresolve_predicate; bench 00_07 FW.58).
@@ -497,7 +497,8 @@ CPU — байти між читаннями однієї розмови (мод
                      [header][IV][ct][sig] — L1 QATT, wire-дім 03_05 §2.2)
       → coap_pdu_buf. MID = ++coap_mid (анти-дублі на CoAP-сервері).
 
-3. Retry loop: COAP_MAX_RETRIES спроб НА ВЕСЬ ФЛАШ, бюджет розмови COAP_CONV_BUDGET_MS (< IWDG);
+3. Retry loop: COAP_MAX_RETRIES спроб НА ВЕСЬ ФЛАШ (забрав їх попередній батч — наступний і не
+   складається), бюджет розмови COAP_CONV_BUDGET_MS (< IWDG);
    кожна спроба — власний сокет (Sim7070_Coap_Put → Sim7070_Udp_Fetch):
    a. AT+CAOPEN=0,0,"UDP","<ip>",5683 → +CAOPEN: 0,<result> → OK
       (result 0 = відкрито; інакше — одразу крок e)
