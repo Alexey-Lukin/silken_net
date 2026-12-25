@@ -949,9 +949,10 @@ TEST(test_arch35_refilled_yields_before_the_live_frame_of_same_tree) {
 }
 
 /* ── Ліс під нападником ──────────────────────────────────────────────────
- * Справжні Cifo_Upsert, Flush_Due і батчі; крок — хвилина. Дерево говорить раз на 88–97 хв, а за кожним його кадром, через
- * 1–11 хв, летить чужий: той самий DID, інші байти, гучніше. LTE лежить `outage` хвилин із шостої години, далі ще доба.
- * Справжній кадр позначає нульовий байт хвоста — мітка моделі, Королева її не читає. Межі й відкинуті форми — 03_02 §2. */
+ * Справжні Cifo_Upsert, Flush_Due і батчі; крок — хвилина. Дерево говорить раз на 104–113 хв (каденс CCM-ери, 02_03 §9.7),
+ * а за кожним його кадром, через 1–11 хв, летить чужий: той самий DID, інші байти, гучніше. LTE лежить `outage` хвилин із
+ * шостої години, далі ще доба. Справжній кадр позначає нульовий байт хвоста — мітка моделі, Королева її не читає. Межі й
+ * відкинуті форми — 03_02 §2. */
 typedef struct {
     uint32_t said, landed;   /* справжніх кадрів: сказано · доїхало */
     uint32_t waiting;        /* ще в кеші на кінець прогону */
@@ -988,7 +989,7 @@ static ForestRun Forest_Sim(uint8_t trees, uint32_t outage, uint8_t spoofed)
         reset_cache();
         forest_rng = seed * 2654435761u;
         for (uint8_t i = 0; i < trees; i++) {
-            speaks[i] = 1u + Forest_Rnd(92u);
+            speaks[i] = 1u + Forest_Rnd(109u);
             rssi[i]   = (int8_t)(-60 - (int)Forest_Rnd(50u));
         }
         for (uint32_t t = 1; t < up + 24u * 60u; t++) {
@@ -996,7 +997,7 @@ static ForestRun Forest_Sim(uint8_t trees, uint32_t outage, uint8_t spoofed)
                 if (t == speaks[i]) {
                     Forest_Say(i + 1u, 1u, rssi[i]);
                     run.said++;
-                    speaks[i] = t + 88u + Forest_Rnd(10u);
+                    speaks[i] = t + 104u + Forest_Rnd(10u);
                     if (spoofed) forged[i] = t + 1u + Forest_Rnd(11u);
                 } else if (t == forged[i]) {
                     Forest_Say(i + 1u, 0u, -40);
