@@ -117,6 +117,21 @@ RSpec.describe FrameBridge do
     expect(TelemetryLog.all.map(&:frame_counter)).to contain_exactly(counter, counter + 1)
   end
 
+  # Після `fc_degraded`, кроку (6), номер випадковий, тож сервер має право відкинути його вікном повтору.
+  it "свій кадр, який сервер відкинув, називає і йде далі: повтор після нього теж дістає вирок" do
+    allow(described_class).to receive(:sleep)
+
+    expect { bridge(heard(frame) + heard(sealed(2_000_001)) + heard(frame)) }
+      .to change(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL, :get).by(2)
+
+    expect(TelemetryLog.sole.frame_counter).to eq(counter)
+    expect(io.string.lines.last(2)).to eq([
+      "30 Б, -47 дБм, FC 2000001: 2.04, рядка за 20 с немає — причина в log/test.log\n",
+      "30 Б, -47 дБм, FC #{counter}: 2.04, уже прийнятий\n"
+    ])
+    expect { bridge(heard(sealed(2_000_001))) }.not_to raise_error # і новий журнал, що з такого кадру починається
+  end
+
   it "кадр чужим ключем їде як усі, а рядка не дає: MIC судить сервер" do
     expect { bridge(heard(sealed(counter + 1, key: "ff" * 16)) + heard(frame)) }
       .to change { SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL.get(labels: { attested: false }) }.by(1)
@@ -211,12 +226,13 @@ RSpec.describe FrameBridge do
       expect { bridge(heard(frame), keys: []) }.to raise_error(described_class::Refusal, /немає рядка «K=…; KB=…»/)
     end
 
-    it "2.04 без рядка — не успіх: сервер не в CCM-ері" do
+    it "2.04 без рядка — не успіх: сервер не в CCM-ері, і решті кадрів чекати нема на що" do
       ENV["TELEMETRY_CCM_ENABLED"] = "false"
       allow(described_class).to receive(:sleep)
 
-      expect { bridge(heard(frame)) }
+      expect { bridge(heard(frame) + heard(sealed(counter + 1))) }
         .to raise_error(described_class::Refusal, /FC #{counter}.* чи стоїть .*TELEMETRY_CCM_ENABLED=true/)
+      expect(CoapGate).to have_received(:puts).once
     end
 
     it "сервера немає — а іншої адреси, ніж 127.0.0.1, міст не набере й тоді" do

@@ -110,20 +110,27 @@ module FrameBridge
 
     verdict =
       if known                    then "уже прийнятий"
-      elsif frame.opened_by?(key) then "рядок #{landed(frame)}"
+      elsif frame.opened_by?(key) then landed(frame)
       else                             "ключ дня не відкриває — рядка не буде"
       end
     "#{label}, FC #{frame.counter}: #{reply.class_string}, #{verdict}"
   end
 
-  # 2.04 каже лише «в черзі»: рядок кладе Sidekiq, тож чекаємо на нього самого.
+  # 2.04 каже лише «в черзі»: рядок кладе Sidekiq, тож чекаємо на нього самого. Не дочекались — питання, чи брав сервер
+  # під цим ключем хоч щось: перший узятий кадр відчиняє вікно повтору. Брав — отже, відкинув саме цей, і решта журналу
+  # їде далі. Не брав — річ у сервері, і решті чекати нема на що.
   def landed(frame)
+    fields = %w[voltage_mv temperature_c leaf_version time_unsynced_fallback]
     (ROW_WAIT_S * 10).times do
       row = row_of(frame)
-      return %w[voltage_mv temperature_c leaf_version time_unsynced_fallback].map { |c| "#{c}=#{row[c]}" }.join(" ") if row
+      return "рядок #{fields.map { |field| "#{field}=#{row[field]}" }.join(' ')}" if row
 
       sleep 0.1
     end
+    if HardwareKey.where(CcmReplayWindow::WINDOW_EXISTS_SQL).exists?(device_uid: frame.did)
+      return "рядка за #{ROW_WAIT_S} с немає — причина в log/#{Rails.env}.log"
+    end
+
     raise Refusal, "Сервер узяв кадр FC #{frame.counter}, а рядка за #{ROW_WAIT_S} с немає: чи стоїть у його вікні " \
                    "TELEMETRY_CCM_ENABLED=true? Причина — у log/#{Rails.env}.log, за #{frame.did}."
   end
