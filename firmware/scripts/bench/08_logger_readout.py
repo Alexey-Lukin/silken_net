@@ -65,6 +65,9 @@
     неї — сюди не дають: короткий буває тотожний install.txt першої. Нова плата — та, чий журнал починається зі
     сторінки 0. Не з неї — кільце вже оберталось, і це читається тією самою платою, чиє спільне воно затерло: усе
     в ній — з дерева. Запасну, що обернула кільце ще вдома (≈ 180 діб під живленням), від неї не відрізнити;
+  · зняту плату на дерево не повертають: котра з двох коли стояла, файли не кажуть. Коли їхні файли в часі
+    перемішані, рядок «запис» не каже «пройшов», а провал у ньому міг припасти на час, коли стояла інша; повернули —
+    судити відрізками, кожен за файлами плати, що стояла, з --mounted і --until того відрізка;
   · якір — ±1 с (секунди `#S` цілі) і за умови, що годинник хоста синхронізовано (NTP);
   · brownout без скиду backup-домену теж дає межу (BOOT із POWER_ON) — ціна обережності:
     епоха, що насправді тривала, ділиться, і половина без якоря дістає `NA` (`judge` лічить її далі тим самим календарем);
@@ -186,6 +189,8 @@ PLAN = """\
       пластиковому футлярі, ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
    є. Плату міняти запасною — теж лише ПІСЛЯ г: тишу старої доводить тільки її цілий файл (мовчить — дати свіжий елемент і ще раз). З
       нової — capture не раніше ніж за 45 хв. День записати; домашніх файлів — нової до заміни, старої після — до списку п. 4 не давати.
+      Зняту на дерево не повертати: котра з двох коли стояла, файли не кажуть. Повернули — judge і map окремо на кожен відрізок, лише з
+      файлами плати, що стояла: --mounted — коли поставили, --until — її останній capture перед зняттям.
    Коли. Монтаж — два виїзди (⚖️ founder 2026-12-24): спершу отвори, стрижень і TOMST — без логера, потім рама, датчик і
    коробка; встигне коробка — усе одним днем. Перше зчитування — за 2–4 тижні відтоді, як став датчик: доти UTC
    тримається на одному якорі, і елемент, що сяде раніше, забере час усього ряду. Тому в день датчика — два захоплення:
@@ -500,8 +505,10 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
         g, at = max(same, key=lambda f: len(f[1]), default=(g, []))
         if g and at:
             if g is not groups[-1]:
+                g["mixed"] = True
                 report.append(f"файл {n + 1}: плата та сама, що у файлі {g['files'][-1] + 1}, а між ними — файли іншої; першою на "
-                              f"дереві вважаю ту, чий останній візит раніший")
+                              f"дереві вважаю ту, чий останній візит раніший; якщо плату знімали й повернули, це хибно — судити "
+                              f"відрізками (--plan, п. 3 є)")
             newer = (any(r["kind"] in ("meas", "anchor") for r in records[at[-1][1] + 1:])
                      or n_meas(g["records"][at[-1][0] + 1:]) == 0)
             g["records"] = merge(g["records"], records, at)
@@ -544,7 +551,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, джерело; seam — чи
     стоїть перед нею розрив ряду: UTC, до якого попередній ряд доведено цілим дампом, −inf — нічим; reborn — UTC, коли після
     останнього її запису календар почався знову, або None) · visits (UTC візитів, чий дамп цілий, а якорі згодні) · boots
-    (якорі BOOT: епоха, код скиду, UTC або None)."""
+    (якорі BOOT: епоха, код скиду, UTC або None) · mixed (файли двох плат у часі перемішані)."""
     parsed = [parse_capture(t) for t in texts]
     report: list[str] = []
     for n, t in enumerate(parsed):
@@ -590,7 +597,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     if garbage:
         report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
     return {"rows": rows, "report": report, "whole": whole and len(groups) == 1, "epochs": infos,
-            "visits": list(seen_at.values()), "boots": boots}
+            "visits": list(seen_at.values()), "boots": boots, "mixed": any("mixed" in g for g in groups)}
 
 
 def _off_tree(rows: list[dict], r0: int, infos: list[dict], e0: int, till: float, report: list[str]) -> int:
@@ -949,6 +956,8 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
     top = max(range(len(res)), key=lambda n: res[n]["gap"][0])       # звіт — за найдовшою перервою з прочитань
     r, x = res[top], tries[top]
     rec = r["rec"] if len({x["rec"] for x in res}) == 1 else "founder"
+    if b["mixed"] and rec == "pass":               # тишу однієї плати могли закрити домашні рядки іншої
+        rec = "founder"
     resets = max(x["resets"] for x in res)
     squeezed = any(x["map"] == "squeezed" for x in tries[0]["rows"])
     inside, final = r["inside"], r["final"]
@@ -1345,6 +1354,15 @@ def selftest() -> int:
     soon = cap(o + 3700, at(2402), "".join(run.splitlines(keepends=True)[:4]))
     lines = verdict("founder", [*cut[:2], soon, *spare(3696, 200, 1104, before=run)], M, E, "пройшов", "скидались: 1 · ряд порвано")
     assert not any("відкинуто" in x or "логера за це не судимо" in x for x in lines), lines
+    # плату, що мовчала, замінили, а тоді повернули: котра з двох коли стояла, файли не кажуть. Запасна писала вдома, і її рядки закрили б
+    # ту тишу, — «пройшов» тут сказати не можна. Відрізками, як велить план, кожен своє й каже: перша — «ПРОВАЛ», повернена — ціла
+    again = cap(o + 1800 * 300 + 100, E + 100, mute[2].split("\n", 4)[-1].rsplit("#E", 1)[0] + f"#R,0,1,{o + 1800},0,30\n" + "".join(
+        f"{o + 1800 * k},0,{40000 + k},-1.5\n" for k in range(1, 301)))
+    for ck in ("lsi", "lse"):
+        lines = verdict("founder", [*mute, *spare(-100, 4110, 4590), again], M, E, "не доведено", "відрізками (--plan, п. 3 є)", clock=ck)
+        assert not any("пройшов" in x for x in lines), lines
+    verdict("fail", mute, M, at(4000), "перерва 41.7 доби")
+    verdict("na", [*mute, again], at(4500), E, "запис: 100.0 %", "живлення не зникало", clock="lse")
     # плата стала ще до монтажу, а запасна пише від дня заміни
     verdict("fail", [*story([k for k in full if k <= 44], 0.0, (40, 4000)), *spare(4000, 10, 802)], M, E, "перерва 82.3 доби")
     # на кварці: справний — чекає TOMST; швидкість поза межами кварцу — запис судимо, годинник — founder
