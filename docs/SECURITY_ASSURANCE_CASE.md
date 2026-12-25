@@ -275,7 +275,7 @@ An assurance case is credible because it states what is **not** yet fully closed
   ([`06_04 §5.6`](06_04_Secrets_Checklist.md), 2026-07-10). Rotation-on-compromise runbooks for the two master
   keys are **written** — an ordered-degradation playbook, honest that neither key rotates cleanly →
   [`06_04 §5.8`](06_04_Secrets_Checklist.md). Program + phasing: `SEC.22`
-  ([`00_07`](00_07_Action_Plan_Tracker.md)); mechanism → [`06_04 §5.5`](06_04_Secrets_Checklist.md).
+  ([`00_07`](00_07_Action_Plan_Tracker.md)); mechanism → [`06_04 §5.6`](06_04_Secrets_Checklist.md).
 
 ---
 
