@@ -164,8 +164,8 @@ module Trees
       div(class: "space-y-4") do
         panel_heading(t(".headings.maintenance"), @maintenance_history.size, @maintenance_total)
 
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-          table(role: "table", class: "w-full text-left font-mono text-tiny") do
+        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-tiny") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro") do
               tr do
                 th(scope: "col", class: "p-4") { t(".table.technician") }
@@ -178,11 +178,11 @@ module Trees
               if @maintenance_history.any?
                 @maintenance_history.each do |record|
                   tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-                    td(class: "p-4 text-gaia-text-strong") { record.technician_name || t(".ledger.unknown_technician") }
-                    td(class: "p-4 uppercase text-gaia-primary-strong") { record.action_type_label }
-                    td(class: "p-4 text-gaia-text-muted italic") { record.notes&.truncate(50) || "—" }
+                    td(class: "p-4 text-gaia-text-strong", data_label: t(".table.technician")) { record.technician_name || t(".ledger.unknown_technician") }
+                    td(class: "p-4 uppercase text-gaia-primary-strong", data_label: t(".table.action")) { record.action_type_label }
+                    td(class: "p-4 text-gaia-text-muted italic", data_label: t(".table.observations")) { record.notes&.truncate(50) || "—" }
                     # [SEC.37] Дата візиту — у зоні ділянки дерева: біля опівночі UTC-дата інша.
-                    td(class: "p-4 text-right text-gaia-text-muted") do
+                    td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".table.timestamp")) do
                       record.performed_at&.in_time_zone(@tree.cluster&.time_zone || "UTC")&.strftime("%d.%m.%y") || "—"
                     end
                   end

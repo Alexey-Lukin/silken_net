@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# [UI.3] Лісник тримає телефон: на 390 px права частина таблиці — разом із дією рядка — лежала за краєм, і ніщо на екрані
+# про неї не казало. Нижче браузера цього не видно: розмітка на кожній ширині та сама.
+RSpec.describe "Таблиці на вузькому екрані", :js do
+  let(:organization) { create(:organization, name: "Черкаське лісництво") }
+  let(:cluster)      { create(:cluster, organization: organization, name: "Холодний Яр, квартал 14") }
+  let(:family)       { create(:tree_family, name: "Сосна звичайна", scientific_name: "Pinus sylvestris") }
+  let(:tree)         { create(:tree, cluster: cluster, tree_family: family) }
+  let(:actuator)     { create(:actuator, gateway: create(:gateway, cluster: cluster)) }
+  let(:password)     { "tables-on-narrow-1" }
+  let!(:user) do
+    create(:user, :super_admin, organization: organization, password: password, first_name: "Олена", last_name: "Коваленко")
+  end
+  let!(:record)      { create(:maintenance_record, maintainable: tree, user: user) }
+  let!(:log)         { create(:audit_log, user: user, auditable: cluster) }
+  let!(:firmware)    { create(:bio_contract_firmware) }
+  let!(:neighbour)   { create(:organization, name: "Канівський заповідник") }
+
+  before { create(:actuator_command, actuator: actuator, user: user) }
+
+  after { page.current_window.resize_to(1440, 900) }
+
+  def open_at(width)
+    page.current_window.resize_to(width, 844)
+    sign_in_as(user, password: password)
+  end
+
+  def tables
+    [ "/maintenance_records", "/users", "/firmwares", "/audit_logs", "/organizations", "/organizations/#{organization.id}",
+      "/tree_families", "/trees/#{tree.id}", "/clusters/#{cluster.id}", "/actuators/#{actuator.id}" ]
+  end
+
+  # Заголовки стовпців, чиїх комірок не видно цілком або не впізнати: у рядка-картки шапки над собою вже немає, тож назву
+  # несе сама комірка. Лише дія рядка обходиться без неї — вона і є слово.
+  def lost_columns
+    page.evaluate_script(<<~JS)
+      (() => {
+        const table = document.querySelector("main table")
+        const edge = table.parentElement.getBoundingClientRect().right
+        const lost = (cell, title) => {
+          if (cell.getBoundingClientRect().right > edge) return true
+          if (getComputedStyle(cell).display === "table-cell") return false
+
+          return cell.dataset.label ? cell.dataset.label !== title : !cell.querySelector("a, button")
+        }
+        return [...table.tHead.rows[0].cells].map((header) => header.textContent)
+          .filter((title, column) => [...table.tBodies[0].rows].some((row) => lost(row.cells[column], title)))
+      })()
+    JS
+  end
+
+  def lost_in(locales)
+    locales.product(tables).filter_map do |locale, path|
+      visit_ok "#{path}?locale=#{locale}"
+      "#{locale} #{path}: #{lost_columns.map(&:inspect).join(' · ')}" if lost_columns.any?
+    end
+  end
+
+  it "показує на телефоні кожну комірку — з її назвою, чотирма мовами" do
+    open_at 390
+    lost = lost_in(I18n.available_locales)
+
+    expect(lost).to be_empty, "За краєм або без назви:\n#{lost.join("\n")}"
+  end
+
+  it "не ховає останнього стовпця на ноутбуці" do
+    open_at 1280
+    lost = lost_in(%i[uk])
+
+    expect(lost).to be_empty, "За краєм:\n#{lost.join("\n")}"
+  end
+
+  # Палець там, де дію видно. `click` сам догорнув би таблицю вбік, а людина про цю прокрутку не знає.
+  def tap_on(selector)
+    x, y = find("main table #{selector}").evaluate_script(<<~JS)
+      (() => {
+        this.scrollIntoView({ block: "center" })
+        this.closest("table").parentElement.scrollLeft = 0
+        const { left, top, width, height } = this.getBoundingClientRect()
+        return [ left + width / 2, top + height / 2 ]
+      })()
+    JS
+    page.driver.browser.mouse.click(x: x, y: y)
+  end
+
+  {
+    "запис обслуговування" => -> { [ "/maintenance_records", "/maintenance_records/#{record.id}" ] },
+    "журнал дій людини"    => -> { [ "/users", "/audit_logs?user_id=#{user.id}" ] },
+    "запис аудиту"         => -> { [ "/audit_logs", "/audit_logs/#{log.id}" ] },
+    "сектор організації"   => -> { [ "/organizations/#{organization.id}", "/clusters/#{cluster.id}" ] }
+  }.each do |destination, route|
+    it "відкриває з телефона #{destination} дотиком до рядка" do
+      open_at 390
+      list, target = instance_exec(&route)
+      visit_ok "#{list}?locale=uk"
+
+      tap_on "a[href='#{target}']"
+
+      expect(page).to have_current_path(target)
+    end
+  end
+
+  it "замовляє з телефона еволюцію дотиком до рядка" do
+    open_at 390
+    visit_ok "/firmwares?locale=uk"
+
+    question = dismiss_confirm { tap_on "form[action='/firmwares/#{firmware.id}/deploy'] button" }
+
+    expect(question).to include(organization.name)
+  end
+
+  it "перемикає з телефона організацію дотиком до рядка" do
+    open_at 390
+    visit_ok "/organizations?locale=uk"
+
+    tap_on "form[action='/organizations/#{neighbour.id}/switch'] button"
+
+    expect(page).to have_css("#flash_polite", text: /#{neighbour.name}/i)
+  end
+end

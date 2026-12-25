@@ -141,9 +141,9 @@ module Clusters
     end
 
     def render_gateways_table
-      div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
+      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
         div(class: "p-4 border-b border-gaia-border") { panel_heading(t(".gateways.heading"), @gateways.size, @gateways_total) }
-        table(role: "table", class: "w-full text-left font-mono text-tiny") do
+        table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-tiny") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro tracking-widest") do
             tr do
               th(scope: "col", class: "p-4") { t(".gateways.uid") }
@@ -165,10 +165,10 @@ module Clusters
 
     def render_gateway_row(gw)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-        td(class: "p-4 text-gaia-text") { gw.uid }
-        td(class: "p-4") { render Views::Shared::UI::StatusBadge.new(status: gw.state) }
-        td(class: "p-4 text-gaia-text-muted") { gw.geolocated? ? "#{gw.latitude}, #{gw.longitude}" : t("ui.position.not_set") }
-        td(class: "p-4 text-right text-gaia-text-muted") { moment_label(gw.last_seen_at, zone: @cluster.time_zone, seconds: true) || "—" }
+        td(class: "p-4 text-gaia-text", data_label: t(".gateways.uid")) { gw.uid }
+        td(class: "p-4", data_label: t(".gateways.state")) { render Views::Shared::UI::StatusBadge.new(status: gw.state) }
+        td(class: "p-4 text-gaia-text-muted", data_label: t(".gateways.coordinates")) { gw.geolocated? ? "#{gw.latitude}, #{gw.longitude}" : t("ui.position.not_set") }
+        td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".gateways.last_seen")) { moment_label(gw.last_seen_at, zone: @cluster.time_zone, seconds: true) || "—" }
       end
     end
 

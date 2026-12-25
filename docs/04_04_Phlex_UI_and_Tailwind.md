@@ -400,7 +400,7 @@ end
 
 - **`prefers-contrast: more`** — три найтихіші текст-токени (`text-muted`/`text-subtle`) піднімаються до `var(--gaia-text)`, межа — до `border-strong`. Значення НЕ нові (var-посилання на ту ж шафу), тож light/dark-парність успадковується. High-contrast легітимно жертвує тональною ієрархією заради читабельності.
 - **`forced-colors: active`** (Windows High Contrast) — браузер сам підміняє палітру; наш блок повертає те, що він СТИРАЄ: фокус-кільця дерева малюються `ring-*` (box-shadow), який у forced-colors зникає — без `outline: 2px solid` на `:focus-visible` клавіатурний фокус був би невидимий узагалі; `.gaia-select` повертає нативну стрілку (data-URI background теж стирається).
-- **`@media print`** — темна на папір не потрапляє й так (`screen and` в обох половинах шафи, §3.6-нота), тож блок несе лише друковану верстку: `aside`/`header[role=banner]`/`dialog` і регіони плашок ховаються, тіні й анімації знімаються, фон — істинний білий. 🔴 І розгортає каркас екрана (висота рівно у вікно, скрол усередині): без цього на папір ішов лише перший аркуш, а решту — зокрема «хто й ким засвідчено» на записі з фото — зрізало без знаку. Друк із браузера — єдиний шлях на папір, тож свідок друкує по-справжньому (`spec/features/print_in_full_spec.rb`, `Page.printToPDF`).
+- **`@media print`** — темна на папір не потрапляє й так (`screen and` в обох половинах шафи, §3.6-нота), тож блок несе лише друковану верстку: `aside`/`header[role=banner]`/`dialog` і регіони плашок ховаються, тіні й анімації знімаються, фон — істинний білий. 🔴 І розгортає каркас екрана (висота рівно у вікно, скрол усередині): без цього на папір ішов лише перший аркуш, а решту — зокрема «хто й ким засвідчено» на записі з фото — зрізало без знаку. Таблиця на папері лишається таблицею, а не картками (§17.3). Друк із браузера — єдиний шлях на папір, тож свідок друкує по-справжньому (`spec/features/print_in_full_spec.rb`, `Page.printToPDF`).
 
 Носій усіх трьох — `spec/features/theme_shaft_spec.rb` (статичні піни НЕСУЧОЇ частини кожного блоку; mutation-verified). ⚠️ Парсери шаф у гейтах мусять зупиняти dark-половину ПЕРЕД цими блоками — інакше `.last`-вибір токена давиться `var()`-посиланням (виправлено в `text_token_contrast_spec`).
 
@@ -2393,7 +2393,9 @@ These encode brand expression, not theme intent — leave them alone.
 > labelled cards on mobile — without JS, without dual-render, without
 > losing semantics. Pattern crystallised in Phase 5 to ship `Alerts::Index`
 > and `Telemetry::LiveStream` to mobile users without breaking Turbo
-> Streams or screen readers.
+> Streams or screen readers. Every table wider than two columns uses it: without
+> it the right-hand part — the row action included — lies past the edge of a
+> phone, and nothing on the screen says so.
 
 ### 17.1 Why not JavaScript?
 
@@ -2425,6 +2427,8 @@ table(class: "gaia-responsive-table w-full text-left font-mono", role: "table") 
       tr do
         td(class: "p-4", data_label: t("table.severity")) { severity_badge }
         # …
+        # A cell is a flex row on mobile: several children go into one `div`.
+        td(class: "p-4", data_label: t("table.message")) { div { … } }
         # Action cells WITHOUT data_label collapse into a centred footer
         # block on mobile (no duplicate column heading).
         td(class: "p-4 text-right") { action_button }
@@ -2453,7 +2457,10 @@ CSS lives in `app/assets/tailwind/application.css` § "Responsive Table Pattern"
 - Each `<tr>` becomes a bordered card (`bg-gaia-surface`, `border-gaia-border`).
 - Each `<td>` becomes a flex row with `var(--gaia-col-N, attr(data-label))` rendered via `::before` as the left-side label and the cell value on the right — **сторінкова властивість виграє в атрибута**, і саме це дозволяє broadcast-рядку не нести мітки взагалі (§17.2, другий контракт).
 - Cells without `data-label` (action buttons) become centred footer blocks — **крім таблиць із `gaia-labels-published`**, де мітки НЕМАЄ в жодної комірки за задумом і центрування зняте вищою специфічністю.
-- The `md:min-w-[640px]` and `md:overflow-x-auto` classes on the wrapper drop the horizontal-scroll fallback on mobile so the card layout occupies full width.
+- `md:overflow-x-auto` on the wrapper drops the horizontal-scroll fallback on mobile so the card layout occupies full width. ⚠️ Leave the table's width to its content: a fixed `min-w-[…]` wider than the page column pushes the last column — the row action — past the edge on a laptop.
+- **On screen only** (`@media screen and …`): an A4 sheet is narrower than 768 px too, and on paper a row stays a row.
+
+Carrier — `spec/features/tables_on_narrow_screen_spec.rb` (every column visible and named at 390 px in all four languages, the action tapped by coordinates); paper — `spec/features/print_in_full_spec.rb`.
 
 ### 17.4 Sticky-bottom pagination on mobile
 

@@ -79,8 +79,8 @@ module Maintenance
     end
 
     def records_table
-      div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-        table(class: "w-full text-left font-mono text-compact min-w-[900px]", role: "table") do
+      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        table(class: "gaia-responsive-table w-full text-left font-mono text-compact", role: "table") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
             tr do
               th(scope: "col", class: "p-4") { t(".table.technician") }
@@ -110,17 +110,19 @@ module Maintenance
 
     def render_row(record)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4 text-gaia-text-strong") do
+        td(class: "p-4 text-gaia-text-strong", data_label: t(".table.technician")) do
           record.technician_name || t("trees.chronicle.templates.maintenance.unknown_technician")
         end
-        td(class: "p-4 text-gaia-primary-strong text-tiny") do
+        td(class: "p-4 text-gaia-primary-strong text-tiny", data_label: t(".table.unit")) do
           "#{record.maintainable_type} // #{record.maintainable&.display_identifier || '—'}"
         end
-        td(class: "p-4") do
-          action_badge(record.action_type)
-          claim_marker(record)
+        td(class: "p-4", data_label: t(".table.action")) do
+          div do
+            action_badge(record.action_type)
+            claim_marker(record)
+          end
         end
-        td(class: "p-4 text-right text-gaia-text-muted") do
+        td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".table.cost")) do
           # 🔴 [ARCH.103] Тут була ТРЕТЯ поведінка того самого числа: `cost > 0`
           # зливало «безкоштовний візит» (явний нуль — законний вимір) із «не
           # введено» в один прочерк, тоді як сторінка запису друкувала на тому
@@ -135,7 +137,7 @@ module Maintenance
             span(class: "text-gaia-text-strong") { "$#{formatted_amount(cost)}" }
           end
         end
-        td(class: "p-4 text-center") do
+        td(class: "p-4 text-center", data_label: t(".table.photos")) do
           count = record.photos_attachments.size
           if count > 0
             span(class: "text-mini text-gaia-primary-strong font-mono") { "📷 #{count}" }
@@ -143,7 +145,7 @@ module Maintenance
             span(class: "text-gaia-text-subtle") { "—" }
           end
         end
-        td(class: "p-4 text-center") do
+        td(class: "p-4 text-center", data_label: t(".table.hw")) do
           if record.hardware_verified
             span(class: "text-gaia-primary-strong text-compact", title: t(".hw_verified_title")) { "✓" }
           else
@@ -152,7 +154,7 @@ module Maintenance
         end
         # [SEC.37] Кожен рядок — у зоні СВОЄЇ ділянки (`maintainable: :cluster` прелоадить
         # контролер), і зону названо абревіатурою: рядки різних ділянок стоять поруч.
-        td(class: "p-4 text-gaia-text-muted text-tiny") do
+        td(class: "p-4 text-gaia-text-muted text-tiny", data_label: t(".table.timestamp")) do
           moment_label(record.performed_at, zone: record.site_time_zone)
         end
         td(class: "p-4 text-right") do

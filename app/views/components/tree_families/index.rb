@@ -20,8 +20,8 @@ module TreeFamilies
       div(class: "space-y-8") do
         render_header
 
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full shadow-2xl") do
-          table(role: "table", class: "w-full text-left font-mono text-compact") do
+        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full shadow-2xl") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
                 th(scope: "col", class: "p-4") { t(".columns.species_name") }
@@ -61,14 +61,16 @@ module TreeFamilies
 
     def render_row(family)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4") do
-          span(class: "text-gaia-text-strong font-bold") { family.name }
-          if family.scientific_name.present?
-            br
-            span(class: "text-mini italic text-gaia-text-muted") { family.scientific_name }
+        td(class: "p-4", data_label: t(".columns.species_name")) do
+          div do
+            span(class: "text-gaia-text-strong font-bold") { family.name }
+            if family.scientific_name.present?
+              br
+              span(class: "text-mini italic text-gaia-text-muted") { family.scientific_name }
+            end
           end
         end
-        td(class: "p-4 text-gaia-text-subtle") { t(".soldiers_count", count: @populations.fetch(family.id, 0)) }
+        td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.population")) { t(".soldiers_count", count: @populations.fetch(family.id, 0)) }
         td(class: "p-4 text-right space-x-4") do
           a(href: tree_family_path(family), class: "text-gaia-text-muted hover:text-gaia-text-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") do
             plain t(".audit")

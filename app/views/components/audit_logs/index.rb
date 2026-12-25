@@ -45,8 +45,8 @@ module AuditLogs
     end
 
     def audit_table
-      div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-        table(role: "table", class: "w-full text-left font-mono text-compact") do
+      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
             tr do
               th(scope: "col", class: "p-4") { t(".columns.timestamp") }
@@ -73,12 +73,12 @@ module AuditLogs
 
     def render_log_row(log)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-        td(class: "p-4 text-tiny text-gaia-text-muted") { moment_label(log.created_at, seconds: true) }
-        td(class: "p-4 text-gaia-text") { log.user&.full_name || t(".system_user") }
-        td(class: "p-4") do
+        td(class: "p-4 text-tiny text-gaia-text-muted", data_label: t(".columns.timestamp")) { moment_label(log.created_at, seconds: true) }
+        td(class: "p-4 text-gaia-text", data_label: t(".columns.user")) { log.user&.full_name || t(".system_user") }
+        td(class: "p-4", data_label: t(".columns.action")) do
           render Views::Shared::UI::ActionBadge.new(action: log.action, metadata: log.metadata)
         end
-        td(class: "p-4 text-gaia-text-subtle") do
+        td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.target")) do
           if log.auditable_type.present?
             plain "#{log.auditable_type} ##{log.auditable_id}"
           else

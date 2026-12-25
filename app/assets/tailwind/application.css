@@ -441,7 +441,9 @@ dialog[open]::backdrop {
  * On mobile (< md):  <thead> hidden, every <tr> becomes a bordered card,
  *                    every <td> a label/value flex row. The label comes
  *                    from `data-label` so the visible markup matches the
- *                    desktop column header, character for character. */
+ *                    desktop column header, character for character.
+ * On paper:          nothing changes either — an A4 sheet is narrower than
+ *                    768px, hence `screen` in the query below. */
 .gaia-responsive-table {
   width: 100%;
   border-collapse: collapse;
@@ -453,7 +455,7 @@ dialog[open]::backdrop {
   z-index: 1;
 }
 
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .gaia-responsive-table,
   .gaia-responsive-table tbody,
   .gaia-responsive-table tr,
