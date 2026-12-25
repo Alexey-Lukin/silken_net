@@ -22,14 +22,26 @@ class User < ApplicationRecord
   has_many :maintenance_records, dependent: :restrict_with_error
   has_many :audit_logs, dependent: :restrict_with_error
 
-  # [ARCH.57] Зміна ролі = привілейований RBAC-акт → audit-ланцюг. Хук на моделі
-  # ловить УСІ шляхи запису (role-контролера сьогодні не існує — console-only).
+  # Хуки стоять на моделі, бо ловлять УСІ шляхи запису: контролера ролей і організацій немає, це роблять із консолі, і
+  # пароль міняють теж звідти, замикаючи людину зовні. Роботу після коміту вони реєструють у самій транзакції
+  # (`current_transaction.after_commit`): `after_update_commit` знав би лише про останнє збереження. Порядок несучий:
+  # журнал іде через Redis, тож стоїть останнім — виняток, коли Redis мовчить, забрав би решту й лишив вкладку відкритою.
   include Auditable
-  after_update_commit :record_role_change_audit, if: :saved_change_to_role?
 
-  # Нову сіль чи організацію бачить наступний запит, а відкритий сокет наступного запиту не має — і після перенесення слухав
-  # би ефір старої організації. Хук — на моделі, бо міняють їх і з консолі: замикаючи людину зовні чи переводячи її.
-  after_update_commit :close_sockets, if: -> { saved_change_to_password_digest? || saved_change_to_organization_id? }
+  # Нову сіль бачить наступний запит, а відкритий сокет наступного запиту не має.
+  after_update :close_sockets, if: :saved_change_to_password_digest?
+
+  # Перенесли людину чи забрали super_admin, який дивиться будь-яку організацію, — гаснуть і самі входи. Розірвати сокети тут
+  # замало: вкладка, що спала, підключиться знову сама — cookie чинний, а імена стрімів на ній старої організації.
+  after_update :leave_organization, if: -> { saved_change_to_organization_id? || saved_change_to_role?(from: "super_admin") }
+
+  # Читач узяту тривогу бачить, але відпустити вже не має права.
+  after_update :release_alerts!, if: -> { saved_change_to_role?(to: "subscriber") }
+
+  # [ARCH.57] Перенесення й зміна ролі — привілейовані акти → audit-ланцюг. Стирання (лише воно лишає людину без пароля) має
+  # власний рядок, а нового входу після нього не буває.
+  after_update :finish_transfer, if: -> { saved_change_to_organization_id? && password_digest? }
+  after_update :record_role_change_audit, if: :saved_change_to_role?
 
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
@@ -241,6 +253,12 @@ class User < ApplicationRecord
     update_columns(last_seen_at: Time.current)
   end
 
+  # [E.20] Активні тривоги, взяті людиною, вертаються нічиїми, щойно вести їх вона більше не може: колезі тривога далі
+  # відповідала б «вже взяв інший». Закриті памʼятають, хто їх вів.
+  def release_alerts!(alerts = EwsAlert.all)
+    alerts.status_active.where(assigned_to_id: id).find_each { |alert| alert.release!(self) }
+  end
+
   # [SEC.18] Ключ народжується ЛИНИВО — при першому записі ip/ua субʼєкта, тож
   # користувач без такого сліду ключа не має і backfill не потрібен. 32 випадкові
   # байти (base64) і Є ключем AES-256 — це не пароль, тож KDF тут зайвий.
@@ -331,8 +349,16 @@ class User < ApplicationRecord
 
   private
 
+  # Входи тут і нижче — запитом, а не з асоціації: у консолі той самий обʼєкт міняють і вдруге, а відкритих відтоді його кеш
+  # не бачить.
   def close_sockets
-    sessions.each(&:close_sockets)
+    self.class.current_transaction.after_commit { Session.where(user_id: id).find_each(&:close_sockets) }
+  end
+
+  # Тривоги своєї організації людина веде й далі, а super_admin — будь-чиї.
+  def leave_organization
+    Session.where(user_id: id).destroy_all
+    release_alerts!(EwsAlert.where.not(cluster: organization&.clusters)) unless role_super_admin?
   end
 
   # [ARCH.57] Актор = система (oracle_executioner): ІНІЦІАТОРА на model-рівні не
@@ -344,10 +370,24 @@ class User < ApplicationRecord
   # джерело авторства (`04_01 §5`).
   def record_role_change_audit
     from, to = saved_change_to_role
-    record_audit_trail!(
-      action: "user_role_changed",
-      organization_id: organization_id,
-      metadata: { from: from.to_s, to: to.to_s }
-    )
+    self.class.current_transaction.after_commit do
+      record_audit_trail!(
+        action: "user_role_changed",
+        organization_id: organization_id,
+        metadata: { from: from.to_s, to: to.to_s }
+      )
+    end
+  end
+
+  # Увійшовши наново, людина оживила б і вкладку, що спала: cookie вже чинний, а імена стрімів на ній ті самі. Тож стара
+  # організація кидає саму адресу. Номера другої організації рядок журналу не несе: він не переписується, а чужого тенанта в
+  # журналі не буває [SEC.36].
+  def finish_transfer
+    from, to = saved_change_to_organization_id
+    self.class.current_transaction.after_commit do
+      Organization.find_by(id: from)&.rotate_stream_epoch!
+      record_audit_trail!(action: "user_left_organization", organization_id: from) if from
+      record_audit_trail!(action: "user_joined_organization", organization_id: to) if to
+    end
   end
 end

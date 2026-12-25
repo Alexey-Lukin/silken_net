@@ -5,8 +5,10 @@ module Gdpr
   # [SEC.18] Анонімізація субʼєкта (GDPR Art.17 erasure): рівно ті поверхні, чиє
   # стирання не потребує присуду АБО вже його дістало (журнал — 2026-11-04).
   #
-  #   · sessions.destroy_all   — слід входу (ip/user_agent), не append-only;
+  #   · рядки входів           — слід входу (ip/user_agent), не append-only;
   #     заразом гасить усі живі входи (той самий ефект, що change_password)
+  #   · взяті активні тривоги  — знову нічиї (`User#release_alerts!`): стертий
+  #     виконавець нікого не пустив би на своє місце
   #   · users-рядок            — PII-поля → tombstone/nil; після цього вхід
   #     неможливий за побудовою (email затерто, digest знято — `authenticate`
   #     має nil-гард, — сесії вбиті), тобто анонімізація
@@ -44,7 +46,8 @@ module Gdpr
     def perform
       ActiveRecord::Base.transaction do
         record_anonymization_trail!
-        @user.sessions.destroy_all
+        Session.where(user_id: @user.id).destroy_all # не з асоціації: обʼєкт із консолі міг завантажити її раніше
+        @user.release_alerts!
         scrub_user_row!
         shred_audit_pii_key!
       end

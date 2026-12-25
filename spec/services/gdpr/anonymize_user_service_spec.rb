@@ -31,6 +31,27 @@ RSpec.describe Gdpr::AnonymizeUserService do
         .to change { user.sessions.count }.from(1).to(0)
     end
 
+    # Консоль: на входи вже дивились, і людина увійшла знову. Субʼєкт без організації, тож хук її зміни тут мовчить.
+    it "destroys the sessions opened since this very object last looked" do
+      subject = create(:user, :super_admin, organization: nil).tap { |person| person.sessions.load }
+      create(:session, user: User.find(subject.id))
+
+      described_class.call(subject)
+
+      expect(Session.where(user_id: subject.id)).to be_empty
+    end
+
+    # Стертого виконавця екран пише «Невідомий», а колезі тривога відповідає «вже взяв інший». Другий субʼєкт організації не
+    # мав, тож зміна організації про нього мовчить.
+    it "returns the active alerts the subject has taken to nobody" do
+      subjects = [ user, create(:user, :super_admin, organization: nil) ]
+      alerts = subjects.map { |subject| create(:ews_alert, assignee: subject, assigned_at: 1.hour.ago) }
+
+      subjects.each { |subject| described_class.call(subject) }
+
+      expect(alerts.map(&:reload)).to all(have_attributes(assigned_to_id: nil, assigned_at: nil))
+    end
+
     # Анонімізація і Є ефективним offboarding-ом: вхід далі неможливий за
     # побудовою, окремого механізму деактивації не потрібно (SEC.16 🔗).
     it "makes login impossible afterwards" do

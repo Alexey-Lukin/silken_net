@@ -88,6 +88,8 @@ module Views
           "tree_family_changed"           => :mutative,
           "tree_family_created"           => :creative,
           "user_anonymized"               => :destructive,
+          "user_joined_organization"      => :mutative,
+          "user_left_organization"        => :mutative,
           "user_role_changed"             => :mutative
         }.freeze
 

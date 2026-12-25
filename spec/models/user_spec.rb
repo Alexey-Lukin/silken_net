@@ -568,18 +568,120 @@ RSpec.describe User, type: :model do
     end
   end
 
-  # Сокет звіряють лише в мить підключення, тож ні нового пароля, ні іншої організації він сам не помітить. Шлях тут —
-  # консольний: рядків входу він не нищить, на відміну від трьох у застосунку.
-  describe "open sockets on a change of password or organization" do
+  # Сокет звіряють лише в мить підключення, тож нового пароля він сам не помітить. Шлях тут — консольний: рядків входу він
+  # не нищить, на відміну від трьох у застосунку. Що гасне після решти подій — `credential_revocation_matrix_spec`.
+  describe "open sockets on a new password" do
     let(:user) { create(:user) }
     let!(:login) { create(:session, user: user) }
     let(:channel) { "action_cable/#{login.to_gid_param}" }
 
     it "closes them, and only then" do
       expect { user.update!(first_name: "Olena") }.not_to have_broadcasted_to(channel)
-      [ { password: "brand-new-password-123" }, { organization: create(:organization) } ].each do |change|
-        expect { user.update!(change) }.to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+      expect { user.update!(password: "brand-new-password-123") }
+        .to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+    end
+
+    # Після коміту `saved_change_to_*` памʼятає лише останнє збереження транзакції.
+    it "closes them when the same transaction saves the person again" do
+      expect {
+        described_class.transaction do
+          user.update!(password: "brand-new-password-123")
+          user.update!(first_name: "Olena")
+        end
+      }.to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+    end
+
+    it "closes the ones opened since this very object last looked" do
+      user.sessions.load
+      later = create(:session, user: described_class.find(user.id))
+
+      expect { user.update!(password: "brand-new-password-123") }.to have_broadcasted_to("action_cable/#{later.to_gid_param}")
+    end
+  end
+
+  # Що гасне після перенесення — `credential_revocation_matrix_spec`. Тут — чого матриця не бачить: вона робить кожну подію
+  # один раз, свіжим обʼєктом і при живому Redis.
+  describe "logins on a transfer" do
+    let(:old_home) { create(:organization) }
+    let(:person)   { create(:user, :forester, organization: old_home) }
+
+    def new_login = create(:session, user: described_class.find(person.id))
+
+    # Оператор помилився організацією, людина тим часом увійшла наново, і він виправляє тим самим обʼєктом.
+    it "end every time, even when one object is moved twice" do
+      logins = Array.new(2) { new_login.tap { person.update!(organization: create(:organization)) } }
+
+      expect(Session.where(id: logins)).to be_empty
+    end
+
+    # Вкладка, що спала, з новим входом підключилась би знову — на імена стрімів старої організації.
+    it "take the old organization's stream address with them, so a new login cannot revive an old tab" do
+      expect { person.update!(organization: create(:organization)) }.to change { TurboStreams::Name.org(:telemetry, old_home.reload) }
+    end
+
+    # Журнал іде через Redis, і рядок про роль теж: виняток до оператора дійде, але вже після всього, що замикає людину.
+    it "are cut off even while the audit queue is down" do
+      create(:user, :super_admin, email_address: described_class::ORACLE_EXECUTIONER_EMAIL)
+      login = new_login
+      allow(AuditLogWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      expect {
+        expect { person.update!(role: :admin, organization: create(:organization)) }.to raise_error(RedisClient::CannotConnectError)
+      }.to have_broadcasted_to("action_cable/#{login.to_gid_param}").with(type: "disconnect", reconnect: false)
+      expect(old_home.reload.stream_epoch).to eq(2)
+    end
+  end
+
+  # [E.20] Виконавця, який тривоги вже не бачить чи не має права відпустити, посунути нікому: колезі вона відповідає
+  # «вже взяв інший».
+  describe "active alerts the person has taken" do
+    let(:organization) { create(:organization) }
+    let(:cluster) { create(:cluster, organization: organization) }
+
+    def taken_by(person, **attributes)
+      create(:ews_alert, cluster: cluster, tree: create(:tree, cluster: cluster), assignee: person, assigned_at: 1.hour.ago, **attributes)
+    end
+
+    {
+      "is moved to another organization" => [ :forester, -> { organization }, -> { { organization: create(:organization) } } ],
+      "is no longer a super_admin of someone else's forest" => [ :super_admin, -> { create(:organization) }, -> { { role: :admin } } ],
+      "becomes a reader" => [ :forester, -> { organization }, -> { { role: :subscriber } } ]
+    }.each do |event, (role, home, change)|
+      it "go back to nobody when the person #{event}, and closed ones remember them" do
+        person = create(:user, role, organization: instance_exec(&home))
+        active = taken_by(person)
+        closed = taken_by(person, status: :resolved)
+
+        person.update!(instance_exec(&change))
+
+        expect(active.reload).to have_attributes(assigned_to_id: nil, assigned_at: nil)
+        expect(active.claim!(create(:user, :forester, organization: organization))).to be(true)
+        expect(closed.reload.assignee).to eq(person)
       end
+    end
+
+    {
+      "a forester who became an admin" => [ :forester, -> { { role: :admin } } ],
+      "a super_admin who stays in this very organization" => [ :super_admin, -> { { role: :forester } } ],
+      "a super_admin who changed homes" => [ :super_admin, -> { { organization: create(:organization) } } ]
+    }.each do |who, (role, change)|
+      it "stay with #{who}: they can still act on them" do
+        person = create(:user, role, organization: organization)
+        active = taken_by(person)
+
+        expect { person.update!(instance_exec(&change)) }.not_to change { active.reload.attributes }
+        expect(active.assignee).to eq(person)
+      end
+    end
+
+    it "tell the open pages, as `release!` does" do
+      forester = create(:user, :forester, organization: organization)
+      taken_by(forester)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_later_to)
+
+      forester.update!(organization: create(:organization))
+
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_later_to).with(TurboStreams::Name.org(:alerts, organization))
     end
   end
 
@@ -679,6 +781,55 @@ RSpec.describe User, type: :model do
       user = create(:user, role: :subscriber)
 
       expect { user.update!(first_name: "Нове") }.not_to change { AuditLogWorker.jobs.size }
+    end
+  end
+
+  # Рядок журналу не переписується, тож номера іншої організації в ньому немає [SEC.36]: адміністратор однієї не мусить
+  # дізнаватись про другу.
+  describe "transfer audit-trail [ARCH.57]" do
+    let(:old_home) { create(:organization) }
+    let(:new_home) { create(:organization) }
+    let(:person) { create(:user, :forester, organization: old_home) }
+
+    before { create(:user, :super_admin, email_address: described_class::ORACLE_EXECUTIONER_EMAIL) }
+
+    def trail
+      AuditLogWorker.jobs.map { |job| job["args"].first.values_at("action", "organization_id", "auditable_id", "metadata") }
+    end
+
+    # Стара організація ще й кидає адресу своїх стрімів.
+    def abandoned = [ "stream_epoch_rotated", old_home.id, old_home.id, { "from" => 1, "to" => 2 } ]
+
+    it "leaves a row in the journal of each organization, naming neither to the other" do
+      person.update!(organization: new_home)
+
+      expect(trail).to contain_exactly(abandoned, [ "user_left_organization", old_home.id, person.id, {} ],
+                                       [ "user_joined_organization", new_home.id, person.id, {} ])
+    end
+
+    # Після коміту `saved_change_to_*` памʼятає лише останнє збереження транзакції.
+    it "keeps the rows when the same transaction saves the person again" do
+      described_class.transaction do
+        person.update!(organization: new_home, role: :admin)
+        person.update!(first_name: "Olena")
+      end
+
+      expect(trail.map(&:first)).to include("user_left_organization", "user_joined_organization", "user_role_changed")
+    end
+
+    it "leaves one row when there is no other organization" do
+      person.update!(organization: nil)
+      person.update!(organization: new_home)
+
+      expect(trail).to eq([ abandoned, [ "user_left_organization", old_home.id, person.id, {} ],
+                            [ "user_joined_organization", new_home.id, person.id, {} ] ])
+    end
+
+    # Стирання має власний рядок — `user_anonymized`.
+    it "stays silent on erasure" do
+      Gdpr::AnonymizeUserService.call(person)
+
+      expect(trail).to be_empty
     end
   end
 end

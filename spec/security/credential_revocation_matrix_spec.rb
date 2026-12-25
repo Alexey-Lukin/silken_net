@@ -30,9 +30,12 @@ RSpec.describe "Матриця: що перестає працювати піс�
     # Ключ лишається, а права читають із рядка людини щоразу (приклад нижче). Вкладка теж: стріми з даними рівні для всіх
     # ролей організації, а рольовий несе лише привід перечитати (`06_04 §5.9`).
     "пониження ролі" => [ ->(here) { person.update!(role: :subscriber) && here }, [ *browsers, *tokens, *factors ] ],
-    # Королева лишається в старій організації, а її токен стоїть на людині, яка пішла; вкладка — слухає ефір старої.
+    # Обидві події забирають організацію, чию сторінку людина тримає відкритою. Розірвати сокет тут замало: вкладка, що
+    # спала, підключилась би знову сама — чинним cookie й на ті самі імена, — тож гасне сам вхід.
+    "втрата super_admin" => [ ->(here) { person.update!(role: :admin) && here }, [ *tokens, *factors ] ],
+    # Королева лишається в старій організації, а її токен стоїть на людині, яка пішла.
     "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here },
-                                          [ *browsers, *tokens, *factors ] - [ "токен Королеви", "його відкрита вкладка" ] ],
+                                          [ *tokens, *factors ] - [ "токен Королеви" ] ],
     "стирання акаунта" => [ ->(here) { browse(here) { delete "/account_security/erase", params: step_up } }, [] ]
   }
 
@@ -46,6 +49,7 @@ RSpec.describe "Матриця: що перестає працювати піс�
   events.each do |event, (act, alive)|
     it "#{event}: працює далі — #{alive.presence&.join(", ") || "нічого"}" do
       person.update!(otp_required_for_login: false) if event == "увімкнення 2FA"
+      person.update!(role: :super_admin) if event == "втрата super_admin"
       phone = ROTP::TOTP.new(person.otp_secret) # застосунок в украденому телефоні
       here, there = sign_in, sign_in
       tab = "action_cable/#{person.sessions.last.to_gid_param}"
@@ -96,17 +100,19 @@ RSpec.describe "Матриця: що перестає працювати піс�
     end
   end
 
-  # Живий ключ не несе прав: ні роль, ні організація в ньому не записані.
-  it "після пониження чи перенесення старі cookie й Bearer мають уже нові права" do
-    keys = [ sign_in, { headers: { "Authorization" => "Bearer #{person.generate_token_for(:api_access)}" } } ]
-    look = ->(path) { keys.map { |key| aside(as: key) { get path, headers: { **key.fetch(:headers, {}), "Accept" => "application/json" }; [ response.status, response.parsed_body["organization"] ] } } }
-    expect(look.("/reports")).to all(eq([ 200, "Old home" ]))
-    expect(look.("/audit_logs").map(&:first)).to all(eq(200))
+  # Живий ключ не несе прав: ні роль, ні організація в ньому не записані. Перенесення переживає лише Bearer.
+  it "після пониження старі cookie й Bearer мають уже нові права, а після перенесення — Bearer" do
+    bearer = { headers: { "Authorization" => "Bearer #{person.generate_token_for(:api_access)}" } }
+    look = ->(path, key) { aside(as: key) { get path, headers: { **key.fetch(:headers, {}), "Accept" => "application/json" }; [ response.status, response.parsed_body["organization"] ] } }
+    keys = [ sign_in, bearer ]
+    expect(keys.map { |key| look.("/audit_logs", key).first }).to all(eq(200))
+    expect(look.("/reports", bearer)).to eq([ 200, "Old home" ])
 
-    person.update!(organization: elsewhere, role: :subscriber)
+    person.update!(role: :subscriber)
+    expect(keys.map { |key| look.("/audit_logs", key).first }).to all(eq(403))
 
-    expect(look.("/reports")).to all(eq([ 200, "New home" ]))
-    expect(look.("/audit_logs").map(&:first)).to all(eq(403))
+    person.update!(organization: elsewhere)
+    expect(look.("/reports", bearer)).to eq([ 200, "New home" ])
   end
 
   # --- ДІЇ ---

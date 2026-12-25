@@ -19,6 +19,8 @@ en:
         tree_family_changed: Tree family changed
         tree_family_created: Tree family created
         user_anonymized: User anonymized
+        user_joined_organization: User joined organization
+        user_left_organization: User left organization
         user_role_changed: User role changed
       transitions:
         actuator_command: Command → %{state}

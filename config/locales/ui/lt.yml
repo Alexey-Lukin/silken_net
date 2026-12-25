@@ -19,6 +19,8 @@ lt:
         tree_family_changed: Medžių rūšies konstantos pakeistos
         tree_family_created: Pridėta nauja medžių rūšis
         user_anonymized: Naudotojo paskyra ištrinta
+        user_joined_organization: Naudotojas pridėtas prie organizacijos
+        user_left_organization: Naudotojas pašalintas iš organizacijos
         user_role_changed: Naudotojo vaidmuo pakeistas
       transitions:
         actuator_command: Komanda → %{state}
