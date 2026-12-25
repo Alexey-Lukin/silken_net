@@ -6,7 +6,7 @@ lt:
       password_invalid: Dabartinis slaptažodis neteisingas — paskyra NEBUVO ištrinta.
     mfa:
       disabled: MFA išjungta.
-      enabled: MFA įjungta.
+      enabled: MFA įjungta. Visos kitos jūsų sesijos baigtos.
     mfa_setup:
       activate: Aktyvuoti MFA
       already_enabled: MFA jau įjungta.

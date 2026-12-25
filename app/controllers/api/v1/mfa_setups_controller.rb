@@ -44,7 +44,10 @@ module Api
         end
         return refuse_activation(t("account_security.mfa_setup.invalid_code")) unless current_user.verify_totp!(params[:otp_code])
 
-        current_user.update!(otp_required_for_login: true)
+        # Усе, видане доти, другого фактора не бачило, а Bearer без нього жив би ще тридцять днів. Новий хеш того самого
+        # пароля дає нову сіль — той самий важіль, що й від зміни пароля.
+        current_user.update!(otp_required_for_login: true, password: params[:current_password].to_s)
+        end_other_logins
         # Rotation при активації: старий набір (від попередньої спроби чи
         # знятого MFA) не сміє переживати нову заявку.
         codes = current_user.generate_recovery_codes!

@@ -21,7 +21,8 @@ RSpec.describe "Матриця: що перестає працювати піс�
     "зміна пароля" => [ ->(here) { browse(here) { patch "/account_security/password", params: step_up(new_password: new_password, new_password_confirmation: new_password) } },
                         [ "цей браузер", "запасний код" ] ],
     "скидання пароля" => [ ->(here) { reset_password(person.generate_token_for(:password_reset), new_password) && here }, [ "запасний код" ] ],
-    "увімкнення 2FA" => [ ->(here) { enable_mfa(here) }, [ *browsers, *tokens ] ],
+    # Усе, видане доти, другого фактора не бачило.
+    "увімкнення 2FA" => [ ->(here) { enable_mfa(here) }, [ "цей браузер" ] ],
     "вимкнення 2FA" => [ ->(here) { browse(here) { patch "/account_security/mfa", params: step_up } }, [ *browsers, *tokens, "недороблений вхід" ] ],
     "нові запасні коди" => [ ->(here) { browse(here) { post "/account_security/mfa_recovery_codes", params: step_up } },
                              [ *browsers, *tokens, "недороблений вхід" ] ],

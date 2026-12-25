@@ -6,7 +6,7 @@ en:
       password_invalid: Current password is incorrect — the account was NOT erased.
     mfa:
       disabled: MFA disabled.
-      enabled: MFA enabled.
+      enabled: MFA enabled. All your other sessions have been signed out.
     mfa_setup:
       activate: Activate MFA
       already_enabled: MFA is already enabled.

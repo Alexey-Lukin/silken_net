@@ -6,7 +6,7 @@ lv:
       password_invalid: Pašreizējā parole nav pareiza — konts NETIKA dzēsts.
     mfa:
       disabled: MFA atspējota.
-      enabled: MFA ieslēgta.
+      enabled: MFA ieslēgta. Visas pārējās jūsu sesijas ir izbeigtas.
     mfa_setup:
       activate: Aktivizēt MFA
       already_enabled: MFA jau ir ieslēgta.

@@ -155,6 +155,13 @@ module Api
         reset_session
       end
 
+      # [SEC.16] Після нової солі: вхід, що попросив, лишається — свіжий штамп і цілий рядок, — решта гасне. Bearer-запит
+      # власного входу не має, тож із ним гаснуть усі.
+      def end_other_logins
+        session[:ps] = current_user.session_salt_stamp if current_login
+        current_user.sessions.where.not(id: current_login&.id).destroy_all
+      end
+
       # JSON-успіх входу (Bearer-токен) — спільний для пароль- і MFA-фіналу.
       def render_api_login_success(user)
         token = user.generate_token_for(:api_access)

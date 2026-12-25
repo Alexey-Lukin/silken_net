@@ -140,11 +140,7 @@ module Api
         end
 
         current_user.update!(password: new_password)
-
-        # [SEC.16] Вхід, що попросив, лишається: свіжий salt-stamp і цілий рядок. Решта гасне.
-        # Bearer-запит власного входу не має, тож із ним гаснуть усі.
-        session[:ps] = current_user.session_salt_stamp if current_login
-        current_user.sessions.where.not(id: current_login&.id).destroy_all
+        end_other_logins
 
         respond_to do |format|
           format.json { render json: { message: t("account_security.password.updated_json") }, status: :ok }

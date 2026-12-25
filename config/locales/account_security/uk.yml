@@ -6,7 +6,7 @@ uk:
       password_invalid: Поточний пароль неправильний — акаунт НЕ стерто.
     mfa:
       disabled: MFA вимкнено.
-      enabled: MFA увімкнено.
+      enabled: MFA увімкнено. Усі інші ваші сесії завершено.
     mfa_setup:
       activate: Активувати MFA
       already_enabled: MFA вже увімкнено.
