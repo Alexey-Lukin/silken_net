@@ -131,7 +131,12 @@ class Gateway < ApplicationRecord
 
   # Переведену в новому кластері ще не чув ніхто, а міткою живості судять, чи чують КЛАСТЕР: з чужою глухий здавався б
   # чутним, і повістку діставало б кожне його дерево. Доти, доки не озветься, вона тут — щойно поставлена.
-  before_update(if: :will_save_change_to_cluster_id?) { self.last_seen_at = nil }
+  # Кампанію [SEC.20] теж наказували не їй тутешній: лишена, вона пакувалась би під печаткою нового кластера, де її ніхто
+  # не видавав. Сервіс і несправність переїзд не лікує, тож знімаємо лише `updating`.
+  before_update(if: :will_save_change_to_cluster_id?) do
+    self.last_seen_at = self.pending_firmware_id = self.ota_started_at = nil
+    self.state = :idle if updating?
+  end
 
   # --- СКОУПИ (The Watchers) ---
   # [ВИПРАВЛЕНО]: Індексоване обчислення порогу (make_interval замість string-concat).

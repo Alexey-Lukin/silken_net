@@ -189,6 +189,18 @@ RSpec.describe Gateway, type: :model do
         expect { moved.heard! }.to change { cluster_heard_at }.from(nil)
       end
 
+      # Кампанію наказували попередньому кластеру: під печаткою нового її ніхто не просив.
+      it "leaves her campaign behind when she moves, but not a state a human or a fault has put her in" do
+        campaign = { pending_firmware_id: create(:bio_contract_firmware).id, ota_started_at: 1.hour.ago }
+        updating = create(:gateway, state: :updating, **campaign)
+        broken = create(:gateway, state: :faulty, **campaign)
+
+        [ updating, broken ].each { |queen| queen.update!(cluster: cluster) }
+
+        expect(updating.reload).to have_attributes(pending_firmware_id: nil, ota_started_at: nil, state: "idle")
+        expect(broken.reload).to have_attributes(pending_firmware_id: nil, ota_started_at: nil, state: "faulty")
+      end
+
       it "stays the closure when a neighbour could hear the cluster then" do
         create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
 
