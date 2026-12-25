@@ -49,9 +49,6 @@
 
 #include "uart_rx_ring.h"
 #include "ota_window.h"   // [FW.23 · FW.52б · FW.53 · FW.60] збирання тіла й печатки OTA, курсор фетчу, воскресіння вікна
-// [FW.52] Персистований SHA-256 останньої прийнятої OTA — cross-check на
-// Magic Re-Request, коли ota_is_active=0 і буфер МІГ бути перезаписаний.
-#include "ota_sha_guard.h"
 // [FW.61] Лімітер робочого циклу TX: ≤ 1 % ефіру в будь-яку годину (умови
 // НКЕК для SRD 868 — certification_roadmap §2). Кожен P2P-кадр питає його
 // ДО Send і списує СВІЙ ефір після; OTA чекає, маяк має резерв.
@@ -585,7 +582,8 @@ static RadioEvents_t radio_events;
 // МІЖ join'ами (ключовий простір Королеви 0x30+ — helium_mac.c). Flash-KV
 // на сторінках 122-123 — дзеркало Soldier'ового mount'а (ARCH.28); карта
 // Флешу Королеви не перетинається: 124 = ключі (0x0803E000), 127 = UID
-// (0x0803F800). Збірка при фліпі: + ../common/flash_kv.c (як test_flash_kv).
+// (0x0803F800), 125–126 порожні. ⛔ Рантайм-писача на 124–127 не заводити: їх
+// закриває одна зона WRP, після L2 — назавжди (03_06). Збірка при фліпі: + ../common/flash_kv.c (як test_flash_kv).
 #include "../common/flash_kv.h"
 
 #if ARCH34_HELIUM_ENABLED
@@ -629,43 +627,6 @@ static FlashKv queen_kv;
 void Helium_Mac_Bind_Nvm(FlashKv *kv);
 uint32_t Helium_Mac_Episode_Air_Max_Ms(void);
 #endif // ARCH34_HELIUM_ENABLED
-
-// [FW.52] Queen-side OTA SHA-256 mirror — page 125 (0x0803E800), Queen's
-// OWN free page (не Helium-KV 122-123, не keys-сторінка 124, не UID 127 —
-// main.c коментар вище). UNGATED (на відміну від queen_kv/ARCH34_HELIUM):
-// Magic Re-Request (§5.1.3) живий незалежно від Helium/LoRaWAN-фліпу, тож
-// цей cross-check мусить бути живим завжди теж. Дзеркало Ota_Hal_Erase/
-// Program/Read у firmware/soldier/main.c (той самий FlashKvOps seam, той
-// самий "erase → тіло-перше → magic-останнім" виклик через ota_sha_guard.h).
-#define QUEEN_OTA_SHA_BASE_ADDR 0x0803E800UL
-
-static int Queen_OtaSha_Hal_Erase(void *io, uint8_t page)
-{
-    (void)io;
-    FLASH_EraseInitTypeDef erase = { .TypeErase = FLASH_TYPEERASE_PAGES, .Page = page, .NbPages = 1 };
-    uint32_t page_error = 0;
-    HAL_FLASH_Unlock();
-    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);   // чужий слід не валить цю операцію (гоча firmware #30)
-    HAL_StatusTypeDef st = HAL_FLASHEx_Erase(&erase, &page_error);
-    HAL_FLASH_Lock();
-    return (st == HAL_OK && page_error == 0xFFFFFFFFu) ? 1 : 0;
-}
-
-static int Queen_OtaSha_Hal_Program(void *io, uint32_t byte_off, uint64_t v)
-{
-    (void)io;
-    return Silken_Flash_Program_Dw(QUEEN_OTA_SHA_BASE_ADDR + byte_off, v);
-}
-
-static uint64_t Queen_OtaSha_Hal_Read(void *io, uint32_t byte_off)
-{
-    (void)io;
-    return Silken_Flash_Read_Dw(QUEEN_OTA_SHA_BASE_ADDR + byte_off); // ECCD → 0: магія 0 → fail-closed (flash_eccd.h)
-}
-
-static const FlashKvOps queen_ota_sha_ops = {
-    Queen_OtaSha_Hal_Read, Queen_OtaSha_Hal_Program, Queen_OtaSha_Hal_Erase
-};
 
 /* USER CODE END PV */
 
@@ -1021,18 +982,17 @@ int main(void)
             // летіла б у сон, а вухо бере один пакет за пробудження (ADR FW.52). Борг
             // віддає Queen_Reflex_Shots по блоку на кожен наступний почутий кадр цього
             // DID. Дедупу немає: повторний запис — не дія, темп тримають каденс зойку
-            // й лімітер ефіру. Тіло — лише з того самого буфера: вікно живе, або
-            // SHA-256 збігся з персистованим при прийомі (FW.52); печатка — лише коли
-            // трейлер тримається цілком (до світанку наступної кампанії).
+            // й лімітер ефіру. Тіло — лише зібране ціле: далі буфера не міняє ніхто до
+            // світанку наступної кампанії (ota_window.h), тож вікно може бути вже закрите;
+            // печатка — лише коли трейлер тримається цілком (до того самого світанку).
             uint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);
-            uint8_t  same_buffer = Ota_Rr_Body_Buffer_Same(&queen_ota_sha_ops, NULL,
-                                                           pending_ota_bytecode,
-                                                           pending_ota_size, ota_is_active);
+            uint8_t  body_held  = Ota_Body_Complete(pending_ota_size, ota_chunk_bitmap,
+                                                    ota_chunks_received);
             // Трейлер, який Королева тримає, несе total своєї кампанії в кожному блоці.
             uint16_t seal_total_held = (seal_segments_received == OTA_SEAL_ALL_RECEIVED)
                 ? (uint16_t)(((uint16_t)pending_ota_seal_chunks[0][3] << 8) | pending_ota_seal_chunks[0][4])
                 : 0u;
-            if (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, same_buffer,
+            if (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, body_held,
                                   seal_total_held)) {
                 (void)Ota_Rr_Record(&g_ota_rr, (const uint8_t*)decrypted_payload);
             }
@@ -1939,16 +1899,6 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
         if (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {
             current_ota_chunk_idx = 0;
             ota_is_active = 1;  // 🚀 Запускаємо бродкаст на ліс!
-
-            // [FW.52] Успішний прийом — персистуємо SHA-256 зібраного
-            // байткоду НЕГАЙНО, поки він точно свіжий. Дає Magic Re-Request
-            // (нижче) спосіб звірити "це та сама прошивка" навіть після
-            // ota_is_active згасне і буфер стане кандидатом на перезапис
-            // наступним CoAP-push'ем (03_02 §5.1.3). Best-effort: відмова
-            // HAL не валить приймання — просто наступний re-request після
-            // закриття вікна не обслужиться (стара поведінка, не регрес).
-            (void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,
-                                   pending_ota_bytecode, pending_ota_size);
         }
     }
     // [FW.23] Ed25519-печатка OTA (0x9B) — Королева приймає її як гонець:

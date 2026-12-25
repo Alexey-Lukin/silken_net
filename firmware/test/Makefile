@@ -34,9 +34,9 @@ MONOCYPHER_SRC = ../extern/monocypher/src
 MONOCYPHER_C   = $(MONOCYPHER_SRC)/monocypher.c $(MONOCYPHER_SRC)/optional/monocypher-ed25519.c
 MONOCYPHER_INC = -I$(MONOCYPHER_SRC) -I$(MONOCYPHER_SRC)/optional
 
-.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
+.PHONY: all queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
 
-all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero bench_selfcheck pot_dendro ota_sha_guard pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
+all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_derivation ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
 # Склад списку судиться в обидва боки: кожне слово має правило, і кожне правило сюїти
 # (`імʼя: $(BINDIR)/test_…`) стоїть у списку. Без цього друкарська помилка тиха: те саме слово
 # стоїть у .PHONY, тож make бачить законну порожню ціль (мовчки, exit 0), і сюїта просто перестає
@@ -60,7 +60,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # маяк мовчить без часу, летить лише зашифрованим, а вуха після нього вертає він сам, а не кожен оберт із простроченим
 # тактом (сам кадр — wall_time.h, судить test_soldier) · час — лише через Queen_Time_Now, а мітка — з конверта сервера, і
 # порожній конверт спиняє дренаж черги (розбір — queen_time.h, судить тест) ·
-# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
+# дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно ·
 # блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
 # тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
 # відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
@@ -95,7 +95,7 @@ queen: $(BINDIR)/test_queen
 	        need("void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (Lora_Phy_Rx_Crc_Failed(&hsubghz.ErrorCode)) return;\nLoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());\n}"); \
 	        need("while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr, &rx_ms))\n{\nHAL_IWDG_Refresh(&hiwdg);"); \
 	        need("Queen_Reflex_Shots(ccm_did, 1u, rx_ms);\nProcess_And_Cache_Data(ccm_did, &rx_payload[4],"); \
-	        need("if (decrypted_payload[0] == OTA_REQ_MARKER) {\nuint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);\nuint8_t same_buffer = Ota_Rr_Body_Buffer_Same(&queen_ota_sha_ops, NULL,\npending_ota_bytecode,\npending_ota_size, ota_is_active);\nuint16_t seal_total_held = (seal_segments_received == OTA_SEAL_ALL_RECEIVED)\n? (uint16_t)(((uint16_t)pending_ota_seal_chunks[0][3] << 8) | pending_ota_seal_chunks[0][4])\n: 0u;\nif (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, same_buffer,\nseal_total_held)) {\n(void)Ota_Rr_Record(&g_ota_rr, (const uint8_t*)decrypted_payload);\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}"); \
+	        need("if (decrypted_payload[0] == OTA_REQ_MARKER) {\nuint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);\nuint8_t body_held = Ota_Body_Complete(pending_ota_size, ota_chunk_bitmap,\nota_chunks_received);\nuint16_t seal_total_held = (seal_segments_received == OTA_SEAL_ALL_RECEIVED)\n? (uint16_t)(((uint16_t)pending_ota_seal_chunks[0][3] << 8) | pending_ota_seal_chunks[0][4])\n: 0u;\nif (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, body_held,\nseal_total_held)) {\n(void)Ota_Rr_Record(&g_ota_rr, (const uint8_t*)decrypted_payload);\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}"); \
 	        need("if (decrypted_payload[0] == SYNC_REQ_MARKER &&\ndecrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {\nif (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {\nlast_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Device_Event_Is(decrypted_payload)) {"); \
 	        need("queen_evt_count++;\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Queen_Rx_Is_Downlink(decrypted_payload)) {\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nuint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |"); \
 	        need("#if FW2_CCM_ENABLED\n(void)sender_id;\nif (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {\nccm_legacy_telemetry_drops++;\n}\n#else\nQueen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);\nProcess_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,\nEDGE_FMT_ECB16);\n#endif"); \
@@ -125,7 +125,7 @@ queen: $(BINDIR)/test_queen
 	        need("#if ARCH35_RING_ENABLED\nif (queen_ring_mounted && send_success) {\nuint8_t rec[FLASH_RING_RECORD_SIZE];"); \
 	        need("#endif\nif (delivered > 0u) Queen_Poll_Downlink();\nreturn Flush_Fails_Next(fails, delivered, send_success);\n}"); \
 	        need("uint8_t was_duplicate = Cmd_Dedup_Check(djb2_hash(p, tok_len));\nCmd_Copy_Token(g_last_acked_cmd_token, p, tok_len);\nif (was_duplicate == 1) {\nreturn 1;\n}"); \
-	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n(void)Ota_Sha_Persist(&queen_ota_sha_ops, NULL,\npending_ota_bytecode, pending_ota_size);\n}\n}"); \
+	        need("} else if (inner_aligned > 0 && inner_payload[0] == OTA_MARKER) {\nif (Ota_Body_Accept(inner_payload, inner_aligned) == OTA_CHUNK_COMPLETED) {\ncurrent_ota_chunk_idx = 0;\nota_is_active = 1;\n}\n}"); \
 	        need("else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {\nif (Ota_Seal_Accept(inner_payload) &&\nOta_Late_Trailer_Resurrects(seal_segments_received,\nOTA_SEAL_ALL_RECEIVED,\nota_is_active, pending_ota_size,\nota_chunk_bitmap, ota_chunks_received)) {\nseal_broadcast_phase = 1;\ncurrent_seal_seg_idx = 0;\nota_is_active = 1;\n}\n}"); \
 	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
@@ -435,9 +435,6 @@ pot_dendro: $(BINDIR)/test_pot_dendro
 torn_bench: $(BINDIR)/test_torn_bench
 	@./$(BINDIR)/test_torn_bench
 
-ota_sha_guard: $(BINDIR)/test_ota_sha_guard
-	@./$(BINDIR)/test_ota_sha_guard
-
 pull_mac: $(BINDIR)/test_pull_mac
 	@./$(BINDIR)/test_pull_mac
 
@@ -722,13 +719,13 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  { u = (c == "HAL_FLASH_Unlock();"); n += u } \
 	  c ~ /HAL_FLASH_Program\(/ && FILENAME !~ /flash_eccd/ { print "FAIL [FW.70]: запис у Flash повз Silken_Flash_Program_Dw, " FILENAME ":" FNR; bad = 1 } \
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
-	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
+	  END { if (n != 5 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (чотири стирання й один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
 $(BINDIR)/test_queen: test_queen_logic.c ../common/silken_crc.h ../common/flash_keys.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
                      ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
                      ../queen/cifo_cache.h ../common/queen_attest.h ../queen/coap_pdu.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
-                     ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
+                     ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
 $(BINDIR)/test_soldier: test_soldier_logic.c ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h \
@@ -818,11 +815,6 @@ $(BINDIR)/test_torn_bench: test_torn_bench.c ../common/torn_bench.h ../common/lo
 
 $(BINDIR)/test_flash_ota: test_flash_ota.c ../common/flash_ota.c ../common/flash_ota.h ../common/flash_kv.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_ota.c ../common/flash_ota.c
-
-# [FW.52] Queen OTA SHA-256 mirror (re-request cross-check) — header-only,
-# same FlashKvOps seam as flash_ota.c, own RAM-мок + fault-injection.
-$(BINDIR)/test_ota_sha_guard: test_ota_sha_guard.c ../queen/ota_sha_guard.h ../common/flash_kv.h ../common/silken_sha256.h
-	$(CC) $(CFLAGS) -o $@ test_ota_sha_guard.c
 
 $(BINDIR)/test_pull_mac: test_pull_mac.c ../queen/pull_mac.h ../common/silken_sha256.h
 	$(CC) $(CFLAGS) -o $@ test_pull_mac.c
@@ -921,7 +913,7 @@ clean:
 	      $(BINDIR)/test_soft_timer $(BINDIR)/test_helium_mac_smoke \
 	      $(BINDIR)/test_at_engine $(BINDIR)/test_uart_rx_ring \
 	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_kv_model $(BINDIR)/test_flash_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_torn_bench $(BINDIR)/test_pot_dendro \
-	      $(BINDIR)/test_ota_sha_guard $(BINDIR)/test_pull_mac \
+	      $(BINDIR)/test_pull_mac \
 	      $(BINDIR)/test_key_ratchet $(BINDIR)/test_soldier_cmd_queue \
 	      $(BINDIR)/test_bme280 $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \
 	      $(BINDIR)/test_tdma_schedule $(BINDIR)/test_cad_sniff \
