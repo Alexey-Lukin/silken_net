@@ -1304,9 +1304,13 @@ def selftest() -> int:
     # приймання коробки: новий елемент вставлено о 14:32:40, а --mounted — 14:32. Змонтована — його епоха, не перевірного
     verdict("interim", clean[:2], at(1) - 40, at(9000), "вимірів 2400, пропущено 0", "живлення не зникало")
     # пес, що скинув плату вдома, на столі, — не привід шукати поломку на дереві; той самий пес на дереві — привід
+    def bite(files: list[str], spot: str) -> list[str]:
+        """Пес скинув плату перед самим рядком spot."""
+        return [re.sub(r"#E,(\d+)", lambda m: f"#E,{int(m[1]) + 1}", t.replace(spot, f"#R,0,4,{spot.split(',')[0]},0,30\n" + spot))
+                if spot in t else t for t in files]
+
     for spot, seen in ((f"{o + 1800},0,7,-1.5\n", False), (f"{o + 1800 * 2000},0,32000,-1.5\n", True)):
-        dog = [re.sub(r"#E,(\d+)", lambda m: f"#E,{int(m[1]) + 1}", t) if spot in t else t for t in clean]
-        lines = judge([t.replace(spot, f"#R,0,4,{spot.split(',')[0]},0,30\n" + spot) for t in dog], M, E, "lsi")[0]
+        lines = judge(bite(clean, spot), M, E, "lsi")[0]
         assert any("живлення не зникало" in x for x in lines) and any("логер зависав" in x for x in lines) is seen, (seen, lines)
     # плата стала на мітці 2000, з неї знято цілий дамп, і її замінено: тишу до того візиту доведено, хоч би що писала вдома
     # запасна — з часу до заміни (since), на перевірному елементі (home), ті самі перші мітки, що стара (stop: шток обох на упорі), чи
@@ -1326,6 +1330,11 @@ def selftest() -> int:
                       ([*mute[:2], box, mute[2], *spare(4000, 10, 802, before=stop)], "lse")):
         lines = verdict("fail", files, M, E, "пропущено 1998", "перерва 41.7 доби від 2026-01-05", clock=ck)
         assert not any("логера за це не судимо" in x or "скидались" in x for x in lines), lines      # заміна — розрив ряду, не скид
+    # пес кусав запасну ще вдома — в епосі без UTC чи в тій, що дожила до дерева, — тривоги немає; кусав на дереві, її чи стару, — є
+    for spot, seen in ((f"{o + 1800},0,7,-1.5\n", False), (f"{o + 1800 * 1899},0,21899,-1.5\n", False),
+                       (f"{o + 1800 * 1901},0,21901,-1.5\n", True), (f"{o + 1800 * 1000},0,30999,-1.5\n", True)):
+        lines = judge(bite([*mute, *spare(2100, 1910, 2702, before=home)], spot), M, E, "lsi")[0]
+        assert any("логер зависав" in x for x in lines) is seen, (spot, seen, lines)
     # справну плату замінено — розрив лише від її останнього візиту, і домашнього в ряді немає
     rows, rep, _ = map_captures([*cut[:2], *spare(2000, 410, 2802, before=home)])
     assert len(rows) == 4800 + 2 and any("домашні, відкинуто 408" in m for m in rep), (len(rows), rep)
