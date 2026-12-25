@@ -582,6 +582,54 @@ RSpec.describe User, type: :model do
     end
   end
 
+  # [E.20] Виконавця, який тривоги вже не бачить чи не має права відпустити, посунути нікому: колезі вона відповідає
+  # «вже взяв інший».
+  describe "active alerts the person has taken" do
+    let(:organization) { create(:organization) }
+    let(:cluster) { create(:cluster, organization: organization) }
+
+    def taken_by(person, **attributes)
+      create(:ews_alert, cluster: cluster, tree: create(:tree, cluster: cluster), assignee: person, assigned_at: 1.hour.ago, **attributes)
+    end
+
+    {
+      "is moved to another organization" => [ :forester, -> { { organization: create(:organization) } } ],
+      "is no longer a super_admin" => [ :super_admin, -> { { role: :admin } } ],
+      "becomes a reader" => [ :forester, -> { { role: :subscriber } } ]
+    }.each do |event, (role, change)|
+      it "go back to nobody when the person #{event}, and closed ones remember them" do
+        person = create(:user, role, organization: organization)
+        active = taken_by(person)
+        closed = taken_by(person, status: :resolved)
+
+        person.update!(instance_exec(&change))
+
+        expect(active.reload).to have_attributes(assigned_to_id: nil, assigned_at: nil)
+        expect(active.claim!(create(:user, :forester, organization: organization))).to be(true)
+        expect(closed.reload.assignee).to eq(person)
+      end
+    end
+
+    it "stay with someone who can still act on them" do
+      forester = create(:user, :forester, organization: organization)
+      active = taken_by(forester)
+
+      forester.update!(role: :admin)
+
+      expect(active.reload.assignee).to eq(forester)
+    end
+
+    it "tell the open pages, as `release!` does" do
+      forester = create(:user, :forester, organization: organization)
+      taken_by(forester)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_later_to)
+
+      forester.update!(organization: create(:organization))
+
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_later_to).with(TurboStreams::Name.org(:alerts, organization))
+    end
+  end
+
   # [SEC.16] Дім салт-стемпа сесії; звіряє його `Session.from_cookie`.
   describe "#session_salt_matches? (cookie ⟷ чинний пароль)" do
     let(:user) { create(:user) }

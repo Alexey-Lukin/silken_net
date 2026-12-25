@@ -35,6 +35,9 @@ class User < ApplicationRecord
   # замало: вкладка, що спала, підключиться знову сама — cookie чинний, а імена стрімів на ній старої організації.
   after_update :leave_organization, if: -> { saved_change_to_organization_id? || saved_change_to_role?(from: "super_admin") }
 
+  # Читач узяту тривогу бачить, але відпустити вже не має права.
+  after_update :release_alerts!, if: -> { saved_change_to_role?(to: "subscriber") }
+
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
   validates :email_address, presence: true, uniqueness: true, format: { with: URI::MailTo::EMAIL_REGEXP }
@@ -245,6 +248,12 @@ class User < ApplicationRecord
     update_columns(last_seen_at: Time.current)
   end
 
+  # [E.20] Активні тривоги, взяті людиною, вертаються нічиїми, щойно вести їх вона більше не може: колезі тривога далі
+  # відповідала б «вже взяв інший». Закриті памʼятають, хто їх вів.
+  def release_alerts!
+    EwsAlert.status_active.where(assigned_to_id: id).find_each { |alert| alert.release!(self) }
+  end
+
   # [SEC.18] Ключ народжується ЛИНИВО — при першому записі ip/ua субʼєкта, тож
   # користувач без такого сліду ключа не має і backfill не потрібен. 32 випадкові
   # байти (base64) і Є ключем AES-256 — це не пароль, тож KDF тут зайвий.
@@ -341,6 +350,7 @@ class User < ApplicationRecord
 
   def leave_organization
     sessions.destroy_all
+    release_alerts!
   end
 
   # [ARCH.57] Актор = система (oracle_executioner): ІНІЦІАТОРА на model-рівні не

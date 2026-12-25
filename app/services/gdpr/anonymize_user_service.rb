@@ -7,6 +7,8 @@ module Gdpr
   #
   #   · sessions.destroy_all   — слід входу (ip/user_agent), не append-only;
   #     заразом гасить усі живі входи (той самий ефект, що change_password)
+  #   · взяті активні тривоги  — знову нічиї (`User#release_alerts!`): стертий
+  #     виконавець нікого не пустив би на своє місце
   #   · users-рядок            — PII-поля → tombstone/nil; після цього вхід
   #     неможливий за побудовою (email затерто, digest знято — `authenticate`
   #     має nil-гард, — сесії вбиті), тобто анонімізація
@@ -45,6 +47,7 @@ module Gdpr
       ActiveRecord::Base.transaction do
         record_anonymization_trail!
         @user.sessions.destroy_all
+        @user.release_alerts!
         scrub_user_row!
         shred_audit_pii_key!
       end
