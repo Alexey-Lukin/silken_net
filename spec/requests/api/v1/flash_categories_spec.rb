@@ -50,7 +50,7 @@ RSpec.describe "flash-категорії", type: :request do
       patch resolve_alert_path(alert), headers: { "Accept" => "text/html" }
       follow_redirect!
 
-      text = I18n.t("flash.alerts.resolved")
+      text = I18n.t("flash.alerts.acknowledged", id: alert.id)
       expect(response.body).to include(text)
       expect(response.body.index(text)).to be > boundary
     end

@@ -219,8 +219,8 @@ RSpec.describe Api::V1::AlertsController, type: :request do
     # Приклад був ВАКУУМНИЙ: `EwsAlert#resolve!` завершується літеральним `true`, а
     # `mark_resolved!` і `whiny_persistence: true` не повертають `false` — вони КИДАЮТЬ.
     # Тобто спека пінила стан, якого не існує, і давала хибну впевненість, що гілка
-    # відмови покрита. Реальний шлях — повторний клік (тротл броадкасту 5 с) — летів
-    # у `rescue_from StandardError` і віддавав 500. Тепер пінимо саме його.
+    # відмови покрита. Реальний шлях — тривогу вже закрито, колегою чи подвійним кліком, —
+    # летів у `rescue_from StandardError` і віддавав 500. Тепер пінимо саме його.
     it "повертає 409 на повторному закритті, а не 500" do
       patch resolve_alert_path(own_alert), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
@@ -362,6 +362,46 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.body).to include("maintainable_id=#{gateway.id}&maintainable_type=Gateway")
     end
 
+    # Закриття міняє всю сторінку тривоги — хто закрив, виконавець, бейдж, — а не самий рядок. Сигнал від власного
+    # натискання вкладка пропускає (Turbo впізнає свій номер запиту), тож відповіддю мусить бути сама сторінка.
+    describe "«Закрити» на сторінці самої тривоги" do
+      def close_form_on(path)
+        get path, headers: html_headers
+        Nokogiri::HTML5(response.body).at_css("#ews_alert_#{own_alert.id} form")["action"]
+      end
+
+      # Turbo просить обидва формати, потік — першим.
+      def press(action)
+        patch action, headers: html_headers.merge("Accept" => "text/vnd.turbo-stream.html, text/html, application/xhtml+xml")
+      end
+
+      it "відповідає нею ж, а не самим рядком" do
+        press close_form_on("/alerts/#{own_alert.id}")
+
+        expect(response).to redirect_to(alert_path(own_alert))
+        expect(flash[:success]).to eq("Alert ##{own_alert.id} closed.")
+        expect(own_alert.reload.status).to eq("resolved")
+      end
+
+      # Там і видно, хто встиг; у списку закритої вже немає.
+      it "лишає на ній і того, кого випередив колега" do
+        action = close_form_on("/alerts/#{own_alert.id}")
+        own_alert.resolve!(user: create(:user, :forester, organization: organization))
+
+        press action
+
+        expect(response).to redirect_to(alert_path(own_alert))
+        expect(flash[:pending]).to be_present
+      end
+
+      it "а в списку міняє сам рядок, на місці" do
+        press close_form_on("/alerts")
+
+        expect(response.media_type).to eq("text/vnd.turbo-stream.html")
+        expect(response.body).to include(%(target="ews_alert_#{own_alert.id}"))
+      end
+    end
+
     # Підказка протоколу обіцяє, що закриття записує оператора й час, — а прочитати цей запис не було де.
     describe "закрита тривога" do
       before { own_alert.resolve!(user: user, notes: "помилково, пожежі не бачив") }
@@ -491,8 +531,8 @@ RSpec.describe Api::V1::AlertsController, type: :request do
     # першою, тож підміна на `Organization.first` дорівнює їй і однокористувацький
     # приклад лишився б зеленим. Ловить лише РІЗНИЦЯ. `eq` (не `include`) тримає
     # заразом і другу половину — жодного ЗАЙВОГО стріму на сторінці.
-    def subscribed_streams_for(who)
-      get "/alerts",
+    def subscribed_streams_for(who, path = "/alerts")
+      get path,
           headers: { "Authorization" => "Bearer #{who.generate_token_for(:api_access)}", "Accept" => "text/html" }
       response.body.scan(/signed-stream-name="([^"]+)"/).flatten
               .map { |name| Turbo::StreamsChannel.verified_stream_name(name) }
@@ -504,6 +544,18 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(subscribed_streams_for(user))
         .to eq([ "ews_alerts_org_#{organization.id}_e#{organization.stream_epoch}" ])
       expect(subscribed_streams_for(stranger))
+        .to eq([ "ews_alerts_org_#{other_organization.id}_e#{other_organization.stream_epoch}" ])
+    end
+
+    # Тривогу закрив колега, а відкрита в телефоні сторінка далі пропонувала «Закрити» і «Взяти на себе». `catch_up` —
+    # бо телефон тим часом спить (механіка — `live_page_catch_up_spec`).
+    it "subscribes each viewer of an alert's own page to their OWN organization alert stream, and lets it catch up" do
+      stranger = create(:user, :forester, organization: other_organization)
+
+      expect(subscribed_streams_for(user, "/alerts/#{own_alert.id}"))
+        .to eq([ "ews_alerts_org_#{organization.id}_e#{organization.stream_epoch}" ])
+      expect(Nokogiri::HTML5(response.body).at_css("turbo-cable-stream-source[catch_up]")).to be_present
+      expect(subscribed_streams_for(stranger, "/alerts/#{other_alert.id}"))
         .to eq([ "ews_alerts_org_#{other_organization.id}_e#{other_organization.stream_epoch}" ])
     end
   end

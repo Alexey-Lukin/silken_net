@@ -21,15 +21,20 @@ module Alerts
     # Дім кроків тут, поки їх читає одна сторінка; третій читач => константа моделі.
     SOP_STEPS = %i[acknowledge verify field_audit].freeze
 
-    def initialize(alert:, current_user: nil, named_gateway: nil)
+    def initialize(alert:, organization: nil, current_user: nil, named_gateway: nil)
       @alert = alert
+      @organization = organization
       @current_user = current_user
       @named_gateway = named_gateway
     end
 
     def view_template
+      # Закрив чи взяв колега — сторінка перечитує себе, як і список: інакше вона далі пропонувала б обидві дії.
+      turbo_stream_from TurboStreams::Name.org(:alerts, @organization), catch_up: true if @organization
+
       div(class: "space-y-8") do
         alert_table
+        reopening_note if @alert.withdrawn_closing
         location_panel
         closing_panel if @alert.status_resolved?
         assignment_panel if @alert.status_active? || @alert.assignee
@@ -81,6 +86,12 @@ module Alerts
     def inline_link(href, label)
       a(href: href, class: "text-gaia-primary-strong underline underline-offset-4 hover:text-gaia-text-strong transition-colors " \
                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") { label }
+    end
+
+    # Черговий бачив «Закрито», а та сама тривога знову в списку, зі старим часом. Слова — останній рядок журналу; чи це ще
+    # новина, судить те саме правило, що й у листі.
+    def reopening_note
+      p(class: "border border-gaia-border bg-gaia-surface p-6 text-compact text-gaia-text") { @alert.resolution_texts.last }
     end
 
     # Хто, коли й чому закрив. Протокол нижче обіцяє, що закриття це записує, — а прочитати запис мусить бути де:

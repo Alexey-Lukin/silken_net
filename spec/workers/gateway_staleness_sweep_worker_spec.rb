@@ -211,7 +211,7 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(EwsAlert.alert_type_queen_offline.count).to eq(1)
     end
 
-    # 🔴 На звʼязку, а доказу немає: «мовчить, кластер без uplink» гнало б людину до лісу, коли лагодити треба ключ.
+    # 🔴 На звʼязку, а доказу немає: «мовчить» гнало б людину до лісу, коли лагодити треба ключ.
     describe "приходить по накази, а жоден її батч не проходить перевірки" do
       let(:open_keys) { -> { EwsAlert.unresolved.alert_type_queen_offline.pluck(:message_key) } }
 

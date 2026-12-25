@@ -78,7 +78,8 @@ module Api
             EwsAlert.preload_named_gateways([ @alert ]) # сторінка читає його тричі
             render_dashboard(
               title: I18n.t("alerts.show_title", id: @alert.id),
-              component: Alerts::Show.new(alert: @alert, current_user: current_user, named_gateway: @alert.named_gateway)
+              component: Alerts::Show.new(alert: @alert, organization: acting_organization!, current_user: current_user,
+                                          named_gateway: @alert.named_gateway)
             )
           end
         end
@@ -97,12 +98,9 @@ module Api
         respond_to do |format|
             format.json { render json: { message: I18n.t("flash.alerts.acknowledged", id: @alert.id), alert: AlertBlueprint.render_as_hash(@alert) } }
             format.turbo_stream do
-              # `dom_id`, а НЕ рукописний `alert_#{id}`: рядок рендериться як
-              # `ews_alert_{id}`, тож стара ціль не існувала в жодній сторінці
-              # застосунку і replace був тихим no-op. UX тримався виключно на
-              # асинхронному броадкасті, у якого 5-секундний тротл — тобто при
-              # збігу оператор не бачив нічого й тиснув «Вирішити» вдруге,
-              # дістаючи вже відмову AASM.
+              # `dom_id`, бо так підписано сам рядок: повз ціль Turbo промахується мовчки,
+              # а сигналу від власного натискання вкладка не чує (`04_04 §8.1б`), —
+              # закрита тривога стояла б у списку активною.
               render turbo_stream: turbo_stream.replace(
                 ActionView::RecordIdentifier.dom_id(@alert),
                 # [ARCH.31] Адресу будує ПРОДЮСЕР, і тут це не стиль: у `.call`
@@ -114,18 +112,17 @@ module Api
                                 tree_href: (tree_path(@alert.tree) if @alert.tree)).call
               )
             end
-          format.html { redirect_to alerts_path, success: I18n.t("flash.alerts.resolved") }
+          format.html { redirect_to closed_from, success: I18n.t("flash.alerts.acknowledged", id: @alert.id) }
         end
       rescue AASM::InvalidTransition
-        # Тривогу вже закрито — типово другим кліком по кнопці, поки перший ще летів
-        # (див. тротл броадкасту вище). Це НЕ помилка сервера: 409 замість 500, і
-        # формати ті самі, що в успіху.
+        # Тривогу вже закрито: колега встиг першим або клік подвійний. Це НЕ помилка
+        # сервера: 409 замість 500, і формати ті самі, що в успіху.
         respond_to do |format|
           format.json do
             render json: { error: I18n.t("flash.alerts.already_resolved", id: @alert.id) }, status: :conflict
           end
           format.html do
-            redirect_to alerts_path, pending: I18n.t("flash.alerts.already_resolved", id: @alert.id)
+            redirect_to closed_from, pending: I18n.t("flash.alerts.already_resolved", id: @alert.id)
           end
         end
       end
@@ -157,6 +154,9 @@ module Api
       end
 
       private
+
+      # Де натиснули «Закрити», там людина й лишається: сторінка самої тривоги просить HTML адресою (`Alerts::Row`), список — ні.
+      def closed_from = params[:format] ? alert_path(@alert) : alerts_path
 
       def render_assignment_result(kind)
         respond_to do |format|

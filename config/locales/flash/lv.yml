@@ -16,7 +16,6 @@ lv:
       invalid_status: 'Nederīgs statusa filtrs: %{value}.'
       not_assignee: Atbrīvot brīdinājumu var tikai norīkotais mežsargs vai administrators.
       released: 'Brīdinājums #%{id} atbrīvots.'
-      resolved: Draudi lokalizēti.
     firmwares:
       deployment_dispatched: Izvietošanas rīkojums v%{version} ierindots — Queen vārtejas to paņems nākamajā poll pieprasījumā.
       deployment_era_mismatch: 'OTA noraidīta: līguma sakaru ēra (ECB/CCM) nesakrīt ar klastera Queen ēru, vai Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru.'
