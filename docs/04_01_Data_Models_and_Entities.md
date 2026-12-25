@@ -165,7 +165,7 @@ WGS-84 валідація координат.
 ### `HasArgon2Password`
 **Використовується:** `User`
 
-Замінює `has_secure_password` на Argon2id (переможець Password Hashing Competition, рекомендація OWASP). Memory-hard, стійкий до GPU/ASIC атак. Інтерфейс сумісний з Rails: `password=`, `authenticate(password)`, `password_salt`.
+Замінює `has_secure_password` на Argon2id (переможець Password Hashing Competition, рекомендація OWASP). Memory-hard, стійкий до GPU/ASIC атак. Інтерфейс сумісний з Rails: `password=`, `authenticate(password)`, `password_salt`. Без пароля в записі `authenticate` рахує хеш так само, тож вхід (`SessionsController#create` питає `User.new`, коли пошти немає) не видає часом, чи така пошта зареєстрована [SEC.32].
 
 ---
 

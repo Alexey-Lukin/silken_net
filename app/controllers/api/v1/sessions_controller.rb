@@ -32,7 +32,8 @@ module Api
       def create
         user = User.find_by(email_address: login_email)
 
-        if user&.authenticate(params[:password])
+        # Не `user&.`: незнайома пошта відповідала б утричі швидше за знайому (`HasArgon2Password#authenticate`).
+        if (user || User.new).authenticate(params[:password])
           if user.mfa_enabled?
             return redirect_to_mfa_challenge(user)
           end

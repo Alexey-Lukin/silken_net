@@ -59,6 +59,17 @@ RSpec.describe Api::V1::SessionsController, type: :request do
     # «Access Denied: Invalid Credentials.», тобто повідомлення розходились і
     # лише одне з них перекладалось. Спека дивилась тільки на статус JSON-гілки,
     # тому й не бачила цього.
+    # Час відповіді — теж відповідь: хеш, порахований лише для наявної пошти, видає її.
+    it "hashes the password for an unknown address too" do
+      decoy = User.decoy_digest # до шпигуна: перший виклик сам створює хеш
+      allow(Argon2id::Password).to receive(:new).and_call_original
+
+      post login_path, params: { email: "nobody@example.com", password: "password12345" }, as: :json
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(Argon2id::Password).to have_received(:new).with(decoy).once
+    end
+
     it "renders the same localized failure message on both the JSON and HTML branches" do
       expected = I18n.t("flash.sessions.invalid_credentials")
 

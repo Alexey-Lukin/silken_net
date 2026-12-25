@@ -19,6 +19,10 @@ module HasArgon2Password
     attr_accessor :password_confirmation
   end
 
+  class_methods do
+    def decoy_digest = @decoy_digest ||= Argon2id::Password.create(SecureRandom.hex).to_s
+  end
+
   def password=(unencrypted_password)
     if unencrypted_password.nil?
       @password = nil
@@ -29,10 +33,10 @@ module HasArgon2Password
     end
   end
 
+  # Без пароля в записі хеш рахуємо так само: інакше швидка відмова входу каже, що такої пошти немає.
   def authenticate(unencrypted_password)
-    return false unless password_digest.present?
-
-    Argon2id::Password.new(password_digest).is_password?(unencrypted_password) && self
+    matches = Argon2id::Password.new(password_digest.presence || self.class.decoy_digest).is_password?(unencrypted_password)
+    matches && password_digest.present? && self
   end
 
   alias_method :authenticate_password, :authenticate
