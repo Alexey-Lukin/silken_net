@@ -155,9 +155,9 @@ RSpec.describe Trees::Show do
   end
 
   describe "a board that is heard but not registered at a tree" do
-    def page(**state)
+    def page(viewer: User.new(role: :forester), **state)
       board = build_tree(status: "dormant", **state).tap { |tree| tree.silicon_uid_hex = "0039002F3138511538323634" }
-      render_component(tree: board, latest_log: latest_log, maintenance_history: [])
+      render_component(tree: board, latest_log: latest_log, maintenance_history: [], current_user: viewer)
     end
 
     # Форма питає UID чипа, а не DID, — без нього порада нездійсненна.
@@ -168,6 +168,14 @@ RSpec.describe Trees::Show do
 
     it "keeps quiet about a tree a person has put to sleep" do
       expect(page).not_to include("has not been registered at a tree")
+    end
+
+    # Порада — про пункт меню, якого в решти немає, а UID чипа досі бачили лише ті, хто реєструє.
+    it "advises only those who can register" do
+      [ User.new(role: :subscriber), nil ].each do |viewer|
+        expect(page(viewer: viewer, latitude: nil, longitude: nil))
+          .not_to match(/has not been registered at a tree|0039002F3138511538323634/)
+      end
     end
 
     it "speaks the viewer's language" do
