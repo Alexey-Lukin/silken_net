@@ -68,7 +68,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
 
   # Чуже називають не лише адресою. Кожен параметр, який дія справді читає, × кожне імʼя чужого запису: важити воно мусить
   # рівно стільки, скільки неіснуюче. Роль одна, бо організація запиту в усіх береться з `acting_organization!`, і формат
-  # один, бо параметр читають до його вибору. 🔒 Стеля: гілки, куди тіло з `valid_params` не заходить, і масиви.
+  # один, бо параметр читають до його вибору. 🔒 Стеля: гілки, куди тіло з `valid_params` не заходить.
   it "чуже імʼя в параметрі — те саме, що неіснуюче" do
     build_world(own, heard_by: own.uid)
     build_world(foreign, heard_by: foreign.uid)
@@ -79,7 +79,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       read = keys_read { ask(route, own_numbers(route), format: "html", as: me, params: body) }
       # Форма — тека, а не значення; номери адреси перебрано вище; мову читає кожна сторінка, а запису вона не називає.
       keys = read - body.select { |_, value| value.is_a?(Hash) }.keys - route.segments.map { |segment| segment[1..].to_sym } - [ :locale ]
-      keys.product(foreign.names.zip(nobody.names)) { |key, names| put_name(route, body, key, names, me) }
+      keys.product(names_of(foreign).zip(names_of(nobody))) { |key, names| put_name(route, body, key, names, me) }
     end
 
     expect_only(
@@ -87,7 +87,9 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       "maintenance_records#create maintainable_id" => %i[oracle], "maintenance_records#update maintainable_id" => %i[oracle],
       # Кадр пристрою їде в чергу як є: чий він, судить воркер.
       "helium_sos#create dev_eui" => %i[touched], "helium_sos#create payload" => %i[touched],
-      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched]
+      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched],
+      # Масив там, де одне число, — складений руками запит: 500, і нічого не зроблено.
+      "firmwares#deploy canary_percentage" => %i[crash], "trees#chronicle page" => %i[crash]
     )
   end
 
@@ -194,6 +196,9 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     end
   end
 
+  # Масив «свій і чужий» — окреме імʼя: для `exists?(id: …)` він уже свій, а `where(id: …)` бере обидва.
+  def names_of(world) = [ *world.names, [ own.number, world.number ] ]
+
   # Імʼя — і в корені запиту, і в його формі: де саме дія його читає, байдуже. Цифр відповіді не порівнюємо: номер щойно
   # створеного рядка щоразу інший.
   def put_name(route, body, key, names, me)
@@ -201,8 +206,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       params = body.transform_values { |value| value.is_a?(Hash) ? value.merge(key => name) : value }.merge(key => name)
       ask(route, own_numbers(route), format: "html", as: me, params:)
     }
-    sent = /#{names.first}/i
-    judge(route, "html", answer, answer.shown.gsub(sent, ""), key:, sent:)
+    judge(route, "html", answer, answer.shown.gsub(/#{Array(names.first).last}/i, ""), key:, sent: names.first)
     one, other = [ missing, answer ].map { |reply| reply.comparable.gsub(/\d+/, "0") }
     note(route, "html", :oracle, difference(one, other), key:) if one != other
   end
@@ -213,12 +217,11 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     { foreign: foreign.traces, outsider: /#{outsider.email_address}/ }.each do |verdict, traces|
       note(route, format, verdict, readable(seen[/.{0,60}(?:#{traces.source}).{0,60}/i]), key:) if seen.match?(traces)
     end
-    left = answer.rows || untouched
-    changed = left - untouched
-    changed = changed.map { |row| row.gsub(/"#{sent}"|(?<!_id)": #{sent}/, "") } if sent
+    left, name = answer.rows || untouched, Array(sent).last
+    changed = (left - untouched).map { |row| name ? row.gsub(/"#{name}\\?"|(?<!_id)": #{name}/i, "") : row }
     touched = (untouched - left) + (changed + answer.aired).grep(foreign.traces)
     note(route, format, :touched, touched.first[0, 200], key:) if touched.any?
-    note(route, format, :crash, key:) if answer.status == 500
+    note(route, format, :crash, sent && "на #{sent}", key:) if answer.status == 500
   end
 
   def note(route, format, verdict, details = "", key: nil)

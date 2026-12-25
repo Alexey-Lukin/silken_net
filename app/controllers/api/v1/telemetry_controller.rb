@@ -168,7 +168,7 @@ module Api
       # window). Clamp into [1, MAX_HISTORY_DAYS] so that bogus or unbounded
       # input gracefully degrades to the default rather than nothing.
       def clamp_history_days(raw)
-        n = raw.to_i
+        n = raw.to_s.to_i
         n = DEFAULT_HISTORY_DAYS if n <= 0
         [ n, MAX_HISTORY_DAYS ].min
       end
