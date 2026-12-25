@@ -3493,56 +3493,6 @@ TEST(test_arch27_role_slot_follows_the_seed) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Authoritativeness flag у beacon байті 9
- * ════════════════════════════════════════════════════════════════════
- * Soldier RX зчитує бит 7 байту 9 → time_source_authoritative.
- */
-#define FW20S2_BEACON_AUTH_FLAG  0x80
-#define FW20S2_BEACON_TTL_MASK   0x7F
-
-static volatile uint8_t test_time_source_authoritative = 0;
-
-/* Mirror of Recv_Time_Beacon (FW.20-S2 extension). */
-static int Recv_Time_Beacon_With_Auth(const uint8_t* p, uint16_t size) {
-    if (size != 16) return 0;
-    if (p[0] != 0x9C) return 0;
-    if (p[10] != 'B') return 0;
-    uint32_t ts = ((uint32_t)p[1] << 24) | ((uint32_t)p[2] << 16) |
-                  ((uint32_t)p[3] << 8) | (uint32_t)p[4];
-    if (ts == 0) return 1;
-    /* [FW.20-S2] зчитуємо authoritativeness прапорець */
-    test_time_source_authoritative = (p[9] & FW20S2_BEACON_AUTH_FLAG) ? 1 : 0;
-    return 1;
-}
-
-TEST(test_fw20s2_authoritative_beacon_sets_flag) {
-    test_time_source_authoritative = 0;
-    /* Byte 9 = 0x81 (auth=1 | ttl=1) — як Queen транслює пост-FW.20-S2. */
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x81, 'B', 0,0,0,0,0 };
-    int consumed = Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(consumed, 1);
-    ASSERT_EQ(test_time_source_authoritative, 1);
-}
-
-TEST(test_fw20s2_relay_beacon_clears_flag) {
-    test_time_source_authoritative = 1;
-    /* Byte 9 = 0x02 (auth=0 | ttl=2) — relay від Провідника (deferred). */
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x02, 'B', 0,0,0,0,0 };
-    int consumed = Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(consumed, 1);
-    ASSERT_EQ(test_time_source_authoritative, 0);
-}
-
-TEST(test_fw20s2_legacy_beacon_byte9_zero_clears_flag) {
-    /* Легасі-формат не існує у польових прошивках (beacon з'явився після FW.20),
-     * але якщо хтось підкинув маяк з byte9=0 — він має бути НЕ-authoritative. */
-    test_time_source_authoritative = 1;
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x00, 'B', 0,0,0,0,0 };
-    Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(test_time_source_authoritative, 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * [FW.20-S2 · ARCH.41-C] Зойк 0x56: hello холодного старту й сторож тиші (wall_time.h)
  * ════════════════════════════════════════════════════════════════════
  * Що main.c рахує пробудження, шле hello ЗАМІСТЬ телеметрії, а зойк — ПОВЕРХ неї, — піни цілі
@@ -3638,115 +3588,59 @@ TEST(test_arch41_normal_acoustic_passthrough_incl_saturation) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Mesh-Relay: per-hop drift compensation (freeze-contract)
+ * [FW.20-S2] Mesh-Relay: рішення Провідника — справжній beacon_dedup.h
  * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   Soldier_Try_Relay_Time_Beacon(in_plain, role, in_rx_tick, now_tick,
- *                                 dedup, out_plain)
- *     → BeaconRelayResult enum (OK / 7 reasons of drop)
- * Кенозис тесту: відтворюємо «Провідник почув Королеву, потримав маяк 5 секунд,
- * передав далі з компенсованим часом» — і всі причини дропу. Журнал поколінь
- * (anti-storm, FW.20-S2 4/5) — РЕАЛЬНИЙ beacon_dedup.h: тут ганяються лише
- * його чисті функції (Gen/Seen/Mark), persistence-банк — test_flash_kv.c.
+ * «Провідник почув Королеву, потримав маяк 5 секунд, передав далі з компенсованим часом» — і всі
+ * причини дропу. Persistence журналу поколінь — test_flash_kv.c; місце виклику (передати, тоді
+ * мітити) — пін цілі soldier.
  */
 #include "../common/beacon_dedup.h"
-
-#define FW20S2_MESH_BEACON_MARKER       0x9C
-#define FW20S2_MESH_BEACON_MAGIC        'B'
-#define FW20S2_MESH_AUTH_FLAG           0x80
-#define FW20S2_MESH_TTL_MASK            0x7F
-#define FW20S2_MESH_MIN_TTL             2u
-#define FW20S2_MESH_MAX_HOP_DELAY_SEC   3600UL
-#define FW20S2_MESH_FRAME_SIZE          16u
-#define FW20S2_MESH_ROLE_SOLDIER        0
-#define FW20S2_MESH_ROLE_PROVISIONER    1
-
-typedef enum {
-    FW20S2_RELAY_OK = 0,
-    FW20S2_RELAY_NOT_PROVISIONER,
-    FW20S2_RELAY_BAD_FRAME,
-    FW20S2_RELAY_NULL_TS,
-    FW20S2_RELAY_NOT_AUTHORITATIVE,
-    FW20S2_RELAY_TTL_EXHAUSTED,
-    FW20S2_RELAY_HOP_TOO_LONG,
-    FW20S2_RELAY_DUPLICATE
-} TestBeaconRelayResult;
-
-static TestBeaconRelayResult Test_Try_Relay_Time_Beacon(
-    const uint8_t* in_plain, uint8_t role,
-    uint32_t in_rx_tick, uint32_t now_tick,
-    const BeaconDedup* dedup, uint8_t* out_plain)
-{
-    if (role != FW20S2_MESH_ROLE_PROVISIONER) return FW20S2_RELAY_NOT_PROVISIONER;
-    if (in_plain[0]  != FW20S2_MESH_BEACON_MARKER) return FW20S2_RELAY_BAD_FRAME;
-    if (in_plain[10] != FW20S2_MESH_BEACON_MAGIC)  return FW20S2_RELAY_BAD_FRAME;
-    uint32_t orig_ts = ((uint32_t)in_plain[1] << 24) | ((uint32_t)in_plain[2] << 16) |
-                       ((uint32_t)in_plain[3] << 8)  | (uint32_t)in_plain[4];
-    if (orig_ts == 0) return FW20S2_RELAY_NULL_TS;
-    uint8_t in_byte9 = in_plain[9];
-    if (dedup == NULL && !(in_byte9 & FW20S2_MESH_AUTH_FLAG))
-        return FW20S2_RELAY_NOT_AUTHORITATIVE;
-    uint8_t in_ttl = in_byte9 & FW20S2_MESH_TTL_MASK;
-    if (in_ttl < FW20S2_MESH_MIN_TTL) return FW20S2_RELAY_TTL_EXHAUSTED;
-    uint32_t hold_sec = (now_tick - in_rx_tick) / 1000u;
-    if (hold_sec > FW20S2_MESH_MAX_HOP_DELAY_SEC) return FW20S2_RELAY_HOP_TOO_LONG;
-    if (dedup != NULL && Beacon_Dedup_Seen(dedup, Beacon_Dedup_Gen(orig_ts)))
-        return FW20S2_RELAY_DUPLICATE;
-    for (uint8_t i = 0; i < FW20S2_MESH_FRAME_SIZE; i++) out_plain[i] = in_plain[i];
-    uint32_t relayed_ts = orig_ts + hold_sec;
-    out_plain[1] = (uint8_t)(relayed_ts >> 24);
-    out_plain[2] = (uint8_t)(relayed_ts >> 16);
-    out_plain[3] = (uint8_t)(relayed_ts >> 8);
-    out_plain[4] = (uint8_t)(relayed_ts & 0xFFu);
-    out_plain[9] = (uint8_t)((in_ttl - 1u) & FW20S2_MESH_TTL_MASK);
-    return FW20S2_RELAY_OK;
-}
 
 /* Helper: збираємо authoritative beacon з заданими ts і TTL для тестів. */
 static void Test_Build_Mesh_Beacon(uint8_t* out, uint32_t ts, uint8_t ttl,
                                      uint8_t auth) {
     for (uint8_t i = 0; i < 16; i++) out[i] = 0;
-    out[0]  = FW20S2_MESH_BEACON_MARKER;
+    out[0]  = SILKEN_BEACON_MARKER;
     out[1]  = (uint8_t)(ts >> 24);
     out[2]  = (uint8_t)(ts >> 16);
     out[3]  = (uint8_t)(ts >> 8);
     out[4]  = (uint8_t)(ts & 0xFFu);
-    out[9]  = (auth ? FW20S2_MESH_AUTH_FLAG : 0) | (ttl & FW20S2_MESH_TTL_MASK);
-    out[10] = FW20S2_MESH_BEACON_MAGIC;
+    out[9]  = (auth ? SILKEN_BEACON_AUTH_FLAG : 0) | (ttl & SILKEN_BEACON_TTL_MASK);
+    out[10] = SILKEN_BEACON_MAGIC_BYTE;
 }
 
 TEST(test_fw20s2_relay_happy_path_with_drift_compensation) {
     /* Провідник, authoritative beacon, TTL=2, hold=5 секунд → relay з ts+5. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER,
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER,
         /*rx_tick*/ 100u, /*now_tick*/ 100u + 5000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     /* Wire decode перевіряє per-hop drift compensation */
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000005u);
     /* Auth-біт явно скинуто (expected — relay-маяки не authoritative,
      * це anti-storm інваріант freeze-contract'у), TTL декрементовано до 1 */
-    ASSERT_FALSE(out[9] & FW20S2_MESH_AUTH_FLAG);
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 1u);
+    ASSERT_FALSE(out[9] & SILKEN_BEACON_AUTH_FLAG);
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 1u);
     /* Marker + magic збережені — дзеркало Queen wire-формату */
-    ASSERT_EQ(out[0], FW20S2_MESH_BEACON_MARKER);
-    ASSERT_EQ(out[10], FW20S2_MESH_BEACON_MAGIC);
+    ASSERT_EQ(out[0], SILKEN_BEACON_MARKER);
+    ASSERT_EQ(out[10], SILKEN_BEACON_MAGIC_BYTE);
 }
 
 TEST(test_fw20s2_relay_zero_hold_keeps_ts_unchanged) {
     /* Hold = 0 (мікросекунди між RX і TX) → relayed_ts == orig_ts. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 3, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 500u, 500u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 500u, 500u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000000u);
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 2u);  /* 3-1=2 */
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 2u);  /* 3-1=2 */
 }
 
 TEST(test_fw20s2_relay_preserves_tdma_reserve_and_padding) {
@@ -3756,9 +3650,9 @@ TEST(test_fw20s2_relay_preserves_tdma_reserve_and_padding) {
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[5] = 0xAA; in[6] = 0xBB; in[7] = 0xCC; in[8] = 0xDD;
     in[11] = 0x11; in[12] = 0x22; in[13] = 0x33; in[14] = 0x44; in[15] = 0x55;
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     ASSERT_EQ(out[5], 0xAA); ASSERT_EQ(out[6], 0xBB);
     ASSERT_EQ(out[7], 0xCC); ASSERT_EQ(out[8], 0xDD);
     ASSERT_EQ(out[11], 0x11); ASSERT_EQ(out[12], 0x22);
@@ -3770,9 +3664,9 @@ TEST(test_fw20s2_relay_drop_when_role_is_soldier) {
     /* Звичайний Солдат не транслює — енергобюджет. */
     uint8_t in[16], out[16] = {0xFF};  /* sentinel — out не повинен мутуватися */
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_SOLDIER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NOT_PROVISIONER);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_SOLDIER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NOT_PROVISIONER);
     ASSERT_EQ(out[0], 0xFF);  /* out недоторкнутий */
 }
 
@@ -3781,9 +3675,9 @@ TEST(test_fw20s2_relay_drop_when_marker_wrong) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[0] = 0x99;
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_BAD_FRAME);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_BAD_FRAME);
 }
 
 TEST(test_fw20s2_relay_drop_when_magic_wrong) {
@@ -3791,36 +3685,36 @@ TEST(test_fw20s2_relay_drop_when_magic_wrong) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[10] = 'X';
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_BAD_FRAME);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_BAD_FRAME);
 }
 
 TEST(test_fw20s2_relay_drop_when_ts_zero) {
     /* Беззмістовна епоха (Королева ще не отримала першого CoAP-роздтрипа). */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 0u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NULL_TS);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NULL_TS);
 }
 
 TEST(test_fw20s2_relay_drop_when_not_authoritative) {
     /* Anti-storm: маяк з auth=0 уже relay'ний — не ретранслюємо повторно. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, /*auth=*/0);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NOT_AUTHORITATIVE);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NOT_AUTHORITATIVE);
 }
 
 TEST(test_fw20s2_relay_drop_when_ttl_exhausted) {
     /* TTL=1 (як зараз транслює Королева) → decrement дав би 0 → дроп. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/1, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_TTL_EXHAUSTED);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_TTL_EXHAUSTED);
 }
 
 TEST(test_fw20s2_relay_drop_when_hold_exceeds_max) {
@@ -3828,18 +3722,18 @@ TEST(test_fw20s2_relay_drop_when_hold_exceeds_max) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     /* 3601 секунд = 3601000 мс — на 1 секунду понад MAX_HOP_DELAY_SEC */
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0u, 3601u * 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_HOP_TOO_LONG);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0u, 3601u * 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_HOP_TOO_LONG);
 }
 
 TEST(test_fw20s2_relay_hold_exactly_at_max_passes) {
     /* Boundary: hold == MAX_HOP_DELAY_SEC рівно (3600 сек) — пропускаємо. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0u, 3600u * 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0u, 3600u * 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000000u + 3600u);
@@ -3850,10 +3744,10 @@ TEST(test_fw20s2_relay_tick_wrap_safe) {
      * rx=0xFFFFFF00, now=0x00000064 → hold = 0x164 мс ≈ 0 сек. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER,
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER,
         /*rx_tick=*/ 0xFFFFFF00u, /*now_tick=*/ 0x00000064u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     /* hold = 0x164 = 356 мс → 0 секунд → ts unchanged */
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
@@ -3866,18 +3760,18 @@ TEST(test_fw20s2_relay_two_hop_chain_kills_authoritativeness) {
      * БЕЗ журналу поколінь (dedup=NULL — KV не змонтовано / гейт off). */
     uint8_t in1[16], out1[16], out2[16];
     Test_Build_Mesh_Beacon(in1, 1714000000u, 3, 1);  /* TTL=3 (достатньо для relay), але auth=0 після першого hop'а запобігає повторному relay'у */
-    TestBeaconRelayResult r1 = Test_Try_Relay_Time_Beacon(
-        in1, FW20S2_MESH_ROLE_PROVISIONER, 0, 2000u, NULL, out1);
-    ASSERT_EQ(r1, FW20S2_RELAY_OK);
+    BeaconRelayResult r1 = Soldier_Try_Relay_Time_Beacon(
+        in1, ROLE_PROVISIONER, 0, 2000u, NULL, out1);
+    ASSERT_EQ(r1, BEACON_RELAY_OK);
     /* Другий Провідник пробує ретранслювати out1 — має відмовити */
-    TestBeaconRelayResult r2 = Test_Try_Relay_Time_Beacon(
-        out1, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out2);
-    ASSERT_EQ(r2, FW20S2_RELAY_NOT_AUTHORITATIVE);
+    BeaconRelayResult r2 = Soldier_Try_Relay_Time_Beacon(
+        out1, ROLE_PROVISIONER, 0, 1000u, NULL, out2);
+    ASSERT_EQ(r2, BEACON_RELAY_NOT_AUTHORITATIVE);
 }
 
 /* ──────────────────────────────────────────────────────────────────────
  * [FW.20-S2 4/5] Повний mesh-relay: журнал поколінь (anti-storm dedup)
- * Журнал — РЕАЛЬНИЙ ../common/beacon_dedup.h (чисті Gen/Seen/Mark);
+ * Журнал — той самий ../common/beacon_dedup.h (чисті Gen/Seen/Mark);
  * persistence (Flash-KV 0x20, power-cut) — банк у test_flash_kv.c.
  * ────────────────────────────────────────────────────────────────────── */
 
@@ -3887,11 +3781,11 @@ TEST(test_fw20s2_mesh_dedup_unlocks_auth0_relay) {
     uint8_t in[16], out[16];
     BeaconDedup dd = {0, 0, 0};
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/2, /*auth=*/0);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
-    ASSERT_FALSE(out[9] & FW20S2_MESH_AUTH_FLAG);       /* auth лишився 0 */
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 1u);       /* TTL 2→1 */
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
+    ASSERT_FALSE(out[9] & SILKEN_BEACON_AUTH_FLAG);       /* auth лишився 0 */
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 1u);       /* TTL 2→1 */
 }
 
 TEST(test_fw20s2_mesh_dedup_queen_double_broadcast_suppressed) {
@@ -3902,15 +3796,15 @@ TEST(test_fw20s2_mesh_dedup_queen_double_broadcast_suppressed) {
     uint8_t in1[16], in2[16], out[16];
     BeaconDedup dd = {0, 0, 0};
     Test_Build_Mesh_Beacon(in1, 1714000000u, 2, 1);
-    TestBeaconRelayResult r1 = Test_Try_Relay_Time_Beacon(
-        in1, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r1, FW20S2_RELAY_OK);
+    BeaconRelayResult r1 = Soldier_Try_Relay_Time_Beacon(
+        in1, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r1, BEACON_RELAY_OK);
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u)); /* після TX */
     /* +30 секунд — той самий 900-с bucket */
     Test_Build_Mesh_Beacon(in2, 1714000030u, 2, 1);
-    TestBeaconRelayResult r2 = Test_Try_Relay_Time_Beacon(
-        in2, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r2, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult r2 = Soldier_Try_Relay_Time_Beacon(
+        in2, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r2, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_pingpong_storm_killed) {
@@ -3921,21 +3815,21 @@ TEST(test_fw20s2_mesh_dedup_pingpong_storm_killed) {
     BeaconDedup ddA = {0, 0, 0}, ddB = {0, 0, 0};
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/4, /*auth=*/1);
 
-    TestBeaconRelayResult rA = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddA, outA);
-    ASSERT_EQ(rA, FW20S2_RELAY_OK);                     /* A: TTL 4→3 */
+    BeaconRelayResult rA = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &ddA, outA);
+    ASSERT_EQ(rA, BEACON_RELAY_OK);                     /* A: TTL 4→3 */
     Beacon_Dedup_Mark(&ddA, Beacon_Dedup_Gen(1714000000u));
 
-    TestBeaconRelayResult rB = Test_Try_Relay_Time_Beacon(
-        outA, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddB, outB);
-    ASSERT_EQ(rB, FW20S2_RELAY_OK);                     /* B: TTL 3→2 */
+    BeaconRelayResult rB = Soldier_Try_Relay_Time_Beacon(
+        outA, ROLE_PROVISIONER, 0, 0, &ddB, outB);
+    ASSERT_EQ(rB, BEACON_RELAY_OK);                     /* B: TTL 3→2 */
     Beacon_Dedup_Mark(&ddB, Beacon_Dedup_Gen(1714000000u));
 
     /* Луна B повертається до A: TTL=2 ще relay-able, auth=0 relay-able
      * з журналом — лише DUPLICATE зупиняє шторм. */
-    TestBeaconRelayResult rA2 = Test_Try_Relay_Time_Beacon(
-        outB, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddA, outA2);
-    ASSERT_EQ(rA2, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult rA2 = Soldier_Try_Relay_Time_Beacon(
+        outB, ROLE_PROVISIONER, 0, 0, &ddA, outA2);
+    ASSERT_EQ(rA2, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_fresh_generation_relays_again) {
@@ -3944,9 +3838,9 @@ TEST(test_fw20s2_mesh_dedup_fresh_generation_relays_again) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u + 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
 }
 
 TEST(test_fw20s2_mesh_dedup_stale_generation_refused) {
@@ -3956,9 +3850,9 @@ TEST(test_fw20s2_mesh_dedup_stale_generation_refused) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u - 8u * 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_out_of_order_within_window_relays) {
@@ -3969,9 +3863,9 @@ TEST(test_fw20s2_mesh_dedup_out_of_order_within_window_relays) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u - 2u * 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
 }
 
 TEST(test_fw20s2_mesh_dedup_duplicate_checked_last) {
@@ -3981,9 +3875,9 @@ TEST(test_fw20s2_mesh_dedup_duplicate_checked_last) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/1, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_TTL_EXHAUSTED);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_TTL_EXHAUSTED);
 }
 
 TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
@@ -3996,112 +3890,36 @@ TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2 #5] Gossip-Piggyback (freeze-contract, host-mirror)
+ * [FW.20-S2 #5] Gossip-Piggyback (wall_time.h)
  * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   Soldier_Pack_Gossip_Ts_Byte(unix_ts) → uint8 (= unix_ts & 0xFF)
- *   Soldier_Try_Apply_Gossip_Ts(local_ts, gossip_lsb) → refined_ts
- *
- * Кенозис байта: один октет у normal-telemetry payload byte 14 несе LSB
- * серверного UTC, що дозволяє сусідам уточнити свій local_ts на ±128 сек
- * без участі Королеви. Активація потребує hot-path вшивання у Phase 2 +
- * RX-гілки для нормальних telemetry-кадрів — це freeze-contract тестів.
- */
-#define FW20S2_GOSSIP_MAX_DRIFT_SEC  127u
-
-static inline uint8_t Test_Pack_Gossip_Ts_Byte(uint32_t unix_ts) {
-    return (uint8_t)(unix_ts & 0xFFu);
-}
-
-static uint32_t Test_Apply_Gossip_Ts(uint32_t local_ts, uint8_t gossip_lsb) {
-    if (local_ts == 0) return 0;
-    uint32_t base       = local_ts & ~((uint32_t)0xFFu);
-    uint32_t candidate  = base | (uint32_t)gossip_lsb;
-    uint32_t cand_prev  = candidate - 256u;
-    uint32_t cand_next  = candidate + 256u;
-    int32_t  diff_curr  = (int32_t)(candidate - local_ts);
-    int32_t  diff_prev  = (int32_t)(cand_prev - local_ts);
-    int32_t  diff_next  = (int32_t)(cand_next - local_ts);
-    int32_t  abs_curr   = (diff_curr < 0) ? -diff_curr : diff_curr;
-    int32_t  abs_prev   = (diff_prev < 0) ? -diff_prev : diff_prev;
-    int32_t  abs_next   = (diff_next < 0) ? -diff_next : diff_next;
-    uint32_t refined    = candidate;
-    int32_t  best_abs   = abs_curr;
-    if (abs_prev < best_abs) { refined = cand_prev; best_abs = abs_prev; }
-    if (abs_next < best_abs) { refined = cand_next; best_abs = abs_next; }
-    if ((uint32_t)best_abs > FW20S2_GOSSIP_MAX_DRIFT_SEC) return local_ts;
-    return refined;
-}
-
+ * Pack кладе байт у CCM-кадр; Apply — freeze-contract, викликача ще не має. */
 TEST(test_fw20s2_gossip_pack_zero_ts_returns_zero) {
     /* Cold-boot Solider не знає часу → пакує 0 → бекенд інтерпретує як
      * «no fresh gossip». */
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(0u), 0);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0u), 0);
 }
 
 TEST(test_fw20s2_gossip_pack_extracts_low_byte) {
     /* unix_ts = 1714000000 → 0x66225180 → low byte = 0x80 */
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
 }
 
 TEST(test_fw20s2_gossip_apply_cold_boot_returns_zero) {
     /* local_ts == 0 → freeze-contract: gossip недостатньо для cold-start */
-    ASSERT_EQ(Test_Apply_Gossip_Ts(0, 0x42), 0);
+    ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(0, 0x42), 0);
 }
 
-TEST(test_fw20s2_gossip_apply_within_window_refines_ts) {
-    /* local = 1714000200 (low byte 0x48 = 72), gossip says 0x80 = 128
-     * Розрив всередині того ж 256-вікна: local 200, gossip 128 → 1714000128
-     * (different by 72 sec backward). Within ±127 — застосовуємо. */
-    uint32_t local  = 1714000200u;
-    uint8_t  gossip = (uint8_t)(1714000128u & 0xFFu);  /* = 0x80 */
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip);
-    ASSERT_EQ(refined, 1714000128u);
-}
-
-TEST(test_fw20s2_gossip_apply_picks_next_window) {
-    /* Mathematica на гойдалці LSB-windows: коли local близький до межі
-     * 256-сек блоку і gossip має маленький LSB, кандидат `base | lsb`
-     * може бути занадто далеко (>127) у попередньому блоці — тоді solver
-     * має обрати `cand_next = candidate + 256` як справжню «свіжу» позицію.
-     *
-     * local = 1714000250 (LSB = 250 - 128 = 122 → wait: 1714000250 & 0xFF
-     *         = 1714000250 - 1714000128 = 122 → 0x7A)
-     * gossip_lsb = 5  (як, наприклад, від neighbour'а у наступному вікні)
-     * base_aligned = 1714000128
-     * candidate    = 1714000128 | 5 = 1714000133  → diff = -117, abs=117 ✓
-     * cand_next    = 1714000389                   → diff = +139, abs=139
-     * cand_prev    = 1713999877                   → diff = -373, abs=373
-     * best = candidate (closest at 117 ≤127) → refined = 1714000133. */
-    uint32_t local = 1714000250u;
-    uint8_t  gossip_lsb = 5u;
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    ASSERT_EQ(refined, 1714000133u);
-}
-
-TEST(test_fw20s2_gossip_apply_picks_prev_window_when_clock_jumped) {
-    /* Симулюємо: local дрейфонув ВПЕРЕД відносно мережі (наприклад RTC бігло
-     * швидше за Queen). local = base + 50 + 256 (= 306 sec ahead of base).
-     * Gossip несе LSB що відповідає base+50 (правильному часу).
-     * Distance: |306 - 50| = 256 → сапер обере cand_prev = candidate-256 →
-     * delta = |50 - 306| = 256 теж outside cap. → refined = local. */
-    uint32_t base = 0x10000u;
-    uint32_t local = base + 50u + 256u;  /* clock ran 256 sec fast */
-    uint8_t  gossip_lsb = (uint8_t)((base + 50u) & 0xFFu);
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    /* Outside ±127 — fall back to local */
-    ASSERT_EQ(refined, local);
-}
-
-TEST(test_fw20s2_gossip_apply_drift_within_cap_corrects) {
-    /* Solider drifted backward by 60 sec; gossip from neighbour gives true LSB.
-     * local = 1714000000 - 60 = 1713999940; gossip = (1714000000 & 0xFF) = 0x80
-     * Real expected refined = 1714000000. Distance 60 < 127 → застосувати. */
-    uint32_t local = 1713999940u;
-    uint8_t  gossip_lsb = 0x80u;  /* = (1714000000 & 0xFF) */
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    ASSERT_EQ(refined, 1714000000u);
+TEST(test_fw20s2_gossip_recovers_any_drift_inside_the_window) {
+    /* Байт сусіда повертає його час за будь-якого дрейфу до ±127 с, зокрема через межу 256-секундного
+     * вікна в обидва боки; рівно 128 с двозначні (назад чи вперед), тож лишається свій час. */
+    for (uint32_t local = 1714000000u; local < 1714000000u + 256u; local++) {
+        for (int32_t drift = -127; drift <= 127; drift++) {
+            const uint32_t theirs = local + (uint32_t)drift;
+            ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(theirs)), theirs);
+        }
+        ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(local + 128u)), local);
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4956,11 +4774,6 @@ int main(void)
     RUN(test_arch27_role_corrupted_magic_falls_back_to_soldier);
     RUN(test_arch27_role_slot_follows_the_seed);
 
-    printf("\n  Beacon Authoritativeness Flag (FW.20-S2):\n");
-    RUN(test_fw20s2_authoritative_beacon_sets_flag);
-    RUN(test_fw20s2_relay_beacon_clears_flag);
-    RUN(test_fw20s2_legacy_beacon_byte9_zero_clears_flag);
-
     printf("\n  Drift-Monitor + Panic Sync Request (FW.20-S2):\n");
     RUN(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown);
     RUN(test_fw20s2_silence_past_threshold_wakes_the_watchdog);
@@ -5001,10 +4814,7 @@ int main(void)
     RUN(test_fw20s2_gossip_pack_zero_ts_returns_zero);
     RUN(test_fw20s2_gossip_pack_extracts_low_byte);
     RUN(test_fw20s2_gossip_apply_cold_boot_returns_zero);
-    RUN(test_fw20s2_gossip_apply_within_window_refines_ts);
-    RUN(test_fw20s2_gossip_apply_picks_next_window);
-    RUN(test_fw20s2_gossip_apply_picks_prev_window_when_clock_jumped);
-    RUN(test_fw20s2_gossip_apply_drift_within_cap_corrects);
+    RUN(test_fw20s2_gossip_recovers_any_drift_inside_the_window);
 
     printf("\n  FW.29 Follow-ups (StatusByte + panic boundary):\n");
     RUN(test_fw29_status_byte_panic_with_max_growth_points);

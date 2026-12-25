@@ -135,7 +135,8 @@ soldier: $(BINDIR)/test_soldier
 # float32, як RTC · [FW.20-S2 · ARCH.41-C] hello замість телеметрії, зойк 0x56 поверх неї і лічильники пробуджень, з яких
 # вони живуть (рішення й кадр — wall_time.h, судить тест) · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
 # а APPLY — запис, приплив, скид саме в цьому порядку; зойк — між кінцем прийому й сном · [FW.2] прийом: колбек радіо
-# кладе лише кадр, що вміщається в буфер, прапорець — останнім, а кадр не на 16 Б до розшифрування не доходить · [FW.2 I-HW]
+# кладе лише кадр, що вміщається в буфер, прапорець — останнім, а кадр не на 16 Б до розшифрування не доходить ·
+# [FW.20-S2] ретрансляція маяка за гейтом: журнал мітять після передачі (рішення — beacon_dedup.h, судить тест) · [FW.2 I-HW]
 # сторожа межі FC одразу перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю).
 # Тож «#if 0», «if (0)» чи перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий
 # рядок свідомо — онови послідовність тим самим комітом.
@@ -179,6 +180,7 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "if (Soldier_Should_Request_Time_Sync(soldier_unix_ts, wakeups_since_boot, wakeups_since_sync,\nsync_request_ever, wakeups_since_sync_request)) {\nuint8_t sync_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(sync_plain, tree_did,\nSoldier_Seconds_Since_Last_Sync(soldier_unix_ts, wakeups_since_sync),\nPANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)sync_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nwakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
 	        need(1, "void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (size > 0 && size <= sizeof(incoming_lora_payload)) {\nmemcpy((void*)incoming_lora_payload, payload, size);\nincoming_lora_size = size;\nlora_rx_flag = 1;\n}\n}"); \
 	        need(1, "lora_rx_flag = 0;\nLora_Phy_Listen(LORA_RX_TIMEOUT_MS);\nuint32_t rx_start_time = HAL_GetTick();\nwhile((HAL_GetTick() - rx_start_time) < LORA_RX_LOOP_MS) {\nif(lora_rx_flag == 1) {\nif (incoming_lora_size != 16) {\n#if DL_CCM_RX_ENABLED\nSoldier_Dl_Cmd_Receive((const uint8_t*)incoming_lora_payload,\nincoming_lora_size);\n#endif\nbreak;\n}\nuint16_t blocks = incoming_lora_size / 4;\nHAL_CRYP_Decrypt(&hcryp, (uint32_t*)incoming_lora_payload, blocks, (uint32_t*)decrypted_rx_payload, 1000);"); \
+	        need(1, "#if FW20_MESH_RELAY_ENABLED\nif (beacon.beacon_ts != 0) {\nuint8_t relay_plain[SILKEN_BEACON_PLAINTEXT_SIZE];\nuint32_t relay_now = HAL_GetTick();\nBeaconRelayResult rr = Soldier_Try_Relay_Time_Beacon(\ndecrypted_rx_payload, g_node_role,\nrelay_now, relay_now,\nsoldier_kv_mounted ? &beacon_dedup : NULL,\nrelay_plain);\nif (rr == BEACON_RELAY_OK) {\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)relay_plain, 4,\n(uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, SILKEN_BEACON_PLAINTEXT_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\nBeacon_Dedup_Mark(&beacon_dedup,\nBeacon_Dedup_Gen(beacon.beacon_ts));\n}\n}\n#endif\nbreak;\n}"); \
 	        need(1, "if (decrypted_rx_payload[0] == OTA_MARKER || decrypted_rx_payload[0] == OTA_SEAL_MARKER) {\nuint16_t data_len = 0;\nif (Soldier_Ota_Accept(decrypted_rx_payload, incoming_lora_size, HAL_GetTick(),\n&soldier_kv, soldier_kv_mounted, &data_len) == OTA_FINALIZE_APPLY) {\nWrite_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);\nOta_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);\nNVIC_SystemReset();\n}\n}"); \
 	        need(1, "Radio.Standby();\nuint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};\nif (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {\nuint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,\n(uint32_t*)encrypted_req, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\n}\n}\nphase5_kenosis:"); \
 	        need(1, "Load_AES_Key();\nLoad_Broadcast_Key();\n#if !FW2_CCM_ENABLED\nLoad_Lorenz_Seed();\n#endif\nLoad_Ota_Seal_Pubkey();\nLoad_Node_Role();\nMX_CRYP_Init();"); \
@@ -697,7 +699,7 @@ $(BINDIR)/test_uart_rx_ring: test_uart_rx_ring.c ../queen/uart_rx_ring.h ../quee
 
 # [ARCH.28/FW.54] Flash-KV журнал — RAM-мок + power-cut fault-injection.
 # (+ FW.2 FC high-water — споживацька секція поверх KV.)
-$(BINDIR)/test_flash_kv: test_flash_kv.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h ../common/fc_hiwater.h ../common/lora_ccm.h ../common/beacon_dedup.h ../common/ota_antirollback.h
+$(BINDIR)/test_flash_kv: test_flash_kv.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h ../common/fc_hiwater.h ../common/lora_ccm.h ../common/beacon_dedup.h ../common/wall_time.h ../common/flash_keys.h ../common/ota_antirollback.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_kv.c ../common/flash_kv.c
 
 # [ARCH.28] та сама ціль: модель сторінки — кожна біда на кожній операції.

@@ -1128,15 +1128,11 @@ Soldier — gossip-uplift (3-hop reach)
 ### 5а.4 Константи Soldier-сторони
 
 ```c
-// firmware/soldier/main.c
-#define BEACON_MARKER                    0x9C       // Time Beacon LoRa marker
-#define BEACON_MAGIC_BYTE                'B'        // = 0x42
-#define BEACON_AUTH_FLAG                 0x80       // byte 9 bit 7
-#define BEACON_TTL_MASK                  0x7F       // byte 9 bits [6:0]
-#define BEACON_RELAY_MIN_TTL             2u         // TTL=1 не релеїться
-#define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL     // sanity cap
-
 // firmware/common/wall_time.h — спільно з Королевою
+#define SILKEN_BEACON_MARKER             0x9Cu      // Time Beacon LoRa marker
+#define SILKEN_BEACON_MAGIC_BYTE         0x42u      // 'B'
+#define SILKEN_BEACON_AUTH_FLAG          0x80u      // byte 9 bit 7
+#define SILKEN_BEACON_TTL_MASK           0x7Fu      // byte 9 bits [6:0]
 #define SYNC_REQ_MARKER                  0x56u      // Soldier→Queen sync request
 #define SYNC_REQ_MAGIC_BYTE              0x53u      // 'S' magic у byte 10
 
@@ -1144,6 +1140,8 @@ Soldier — gossip-uplift (3-hop reach)
 #define FW20_DEDUP_KV_KEY                0x20u      // Flash-KV: [gen_hi:24|window:8]
 #define FW20_DEDUP_GEN_SECONDS           900u       // такт покоління = період маяка
 #define FW20_DEDUP_WINDOW_BITS           8u         // 2 год — глибше за max hop-delay
+#define BEACON_RELAY_MIN_TTL             2u         // TTL=1 не релеїться
+#define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL     // sanity cap
 #define FW20_MESH_RELAY_ENABLED          0          // фліп = bench Flash-KV HAL
 // firmware/common/wall_time.h
 // Wall-кванти Солдата = ПРОБУДЖЕННЯ (2026-06-11): HAL_GetTick мертвий у
@@ -1173,10 +1171,10 @@ Soldier — gossip-uplift (3-hop reach)
 | Queen: вік мітки сервера | `Queen_Time_Now` — 60 діб без сервера через переповнення тіка: рівно до доби, далі «часу не знаю», стара мітка не воскресає | `firmware/test/test_queen_logic.c` |
 | Soldier beacon RX | authoritative/relay/legacy byte9 → flag | `firmware/test/test_soldier_logic.c` |
 | Soldier drift-monitor | вузол пробудження за пробудженням: hello в grace, перший зойк, cooldown, поріг тиші (`Soldier_Grace_Hello` · `Soldier_Should_Request_Time_Sync`) і кадр `0x56` байт у байт; місця виклику в `main.c` — піни цілі `soldier` | `firmware/test/test_soldier_logic.c` |
-| Soldier mesh-relay (per-hop drift) | `Soldier_Try_Relay_Time_Beacon` всі drop-reasons + happy + boundary (NULL-dedup = legacy auth-гейт) | `firmware/test/test_soldier_logic.c` |
+| Soldier mesh-relay (per-hop drift) | справжній `Soldier_Try_Relay_Time_Beacon` (`common/beacon_dedup.h`): всі drop-reasons + happy + boundary (NULL-dedup = legacy auth-гейт); передача до позначки в журналі — пін цілі `soldier` | `firmware/test/test_soldier_logic.c` |
 | Soldier mesh-relay anti-storm (4/5) | журнал поколінь: auth=0 unlock, подвійний маяк у такті, пінг-понг при TTL=4, out-of-order у вікні, stale-відмова, DUPLICATE-останнім | `firmware/test/test_soldier_logic.c` |
 | Журнал 0x20 persistence | roundtrip/window-slide/big-jump/wear-дисципліна/program-fail/garbage/compact — поверх реального Flash-KV з power-cut | `firmware/test/test_flash_kv.c` |
-| Soldier gossip-piggyback (freeze) | pack/apply, cold-boot, drift cap, window selection | `firmware/test/test_soldier_logic.c` |
+| Soldier gossip-piggyback (freeze) | справжні функції `common/wall_time.h`: pack/apply, cold-boot, drift cap, window selection | `firmware/test/test_soldier_logic.c` |
 | TDMA слот-розкладка (ARCH.26 L2, §5а.2а) | pack↔parse roundtrip, all-zero=off, fail-closed сміття, next-window сітка/строго-майбутнє, in-window межі, DID-слот детермінізм, wire-екстремуми | `firmware/test/test_tdma_schedule.c` (`make -C firmware/test tdma`) |
 | CAD-нюх + PANIC-преамбула (ARCH.26 L3 — Soldier-side, [`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)) | роль-гейт (лише Провідник), каденція wall-guards, чверть-символьна математика (мінімальність/floor-8/сатурація-65535), дворівневий V_cap-гейт, інваріант T_pre > T_sniff | `firmware/test/test_cad_sniff.c` (`make -C firmware/test cad`) |
 
