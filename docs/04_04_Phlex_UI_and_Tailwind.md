@@ -164,7 +164,7 @@ HTTP Request (Auth pages — login, forgot/reset password, no-organization quara
 
 #### Flash-поверхня [SEC.25]
 
-**Обидва** layout'и рендерять `Views::Shared::UI::FlashMessages`, а `flash` приходить **явним kwarg'ом** із `render_dashboard`/`render_auth_page` — єдина точка його читання в дереві, крім фрейма галереї (↓ «Чотири слова»). Компонент навмисно не звертається до `helpers.flash` (попри те, що `Phlex::Rails::Helpers::Flash` існує): поза request-контекстом `helpers` = `nil`, тож амбієнтне читання зробило б layout нерендерабельним у компонентних спеках, які йдуть через `ApplicationController.renderer`. Та сама причина, що й у `current_user`/`ews_alert_count` — layout **приймає** дані, а не ходить по них сам.
+**Обидва** layout'и рендерять `Views::Shared::UI::FlashMessages`, а `flash` приходить **явним kwarg'ом** із `render_dashboard`/`render_auth_page` — єдина точка його читання в дереві, крім фрейма галереї (↓ «Пʼять слів»). Компонент навмисно не звертається до `helpers.flash` (попри те, що `Phlex::Rails::Helpers::Flash` існує): поза request-контекстом `helpers` = `nil`, тож амбієнтне читання зробило б layout нерендерабельним у компонентних спеках, які йдуть через `ApplicationController.renderer`. Та сама причина, що й у `current_user`/`ews_alert_count` — layout **приймає** дані, а не ходить по них сам.
 
 🔴 **Обидва live-regions присутні в DOM ЗАВЖДИ, навіть порожні.** Це не стиль, а умова роботи скрінрідера: регіон, вставлений у DOM разом зі своїм вмістом, AT не оголошує — вона слухає зміни всередині вже відомого їй регіону.
 
