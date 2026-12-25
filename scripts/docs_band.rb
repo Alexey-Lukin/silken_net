@@ -44,12 +44,17 @@
 #   4. Смуга виконує довільні `run:`-рядки з `docs.yml`. На своїй гілці це те
 #      саме, що набрати їх руками; на ЧУЖІЙ — ні. Не ганяй її на неперевіреному
 #      діфі workflow.
+#   5. Кроки біжать РАЗОМ (`JOBS` потоків), тож тримається це на властивості, якої смуга не міряє: жоден крок не пише в
+#      робоче дерево, самотести — у `mktemp` (перевірено читанням усіх 44, 2026-12-25). Крок, що писатиме в дерево, дасть
+#      сусідові випадкове червоне; підозрюєш — `DOCS_BAND_JOBS=1`. CI ганяє ті самі кроки по одному.
 #
 # Usage:
-#   ruby scripts/docs_band.rb           # повна смуга (~1.5 хв)
+#   ruby scripts/docs_band.rb           # повна смуга (~2 хв; стільки йде найдовший крок)
 #   ruby scripts/docs_band.rb --list    # лише перелік кроків + придатність
+#   DOCS_BAND_JOBS=1 ruby scripts/docs_band.rb   # по одному, як у CI
 #
 
+require "etc"
 require "yaml"
 require "shellwords"
 require_relative "spdx_headers"
@@ -161,34 +166,53 @@ coverage_fingerprint = -> { File.exist?(RESULTSET) ? [ File.size(RESULTSET), Fil
 coverage_before = coverage_fingerprint.call
 rspec_windows = []
 
-results = []
-steps.each_with_index do |s, i|
-  cmd = s["run"].strip
-  name = (s["name"] || cmd.lines.first.strip)[0, 62]
-  reason = unfit_reason(cmd)
-
-  if list_only
-    printf("%2d. %-64s %s\n", i + 1, name, reason ? "NOT-RUN — #{reason}" : "готовий")
-    next
+if list_only
+  steps.each_with_index do |s, i|
+    cmd = s["run"].strip
+    reason = unfit_reason(cmd)
+    printf("%2d. %-64s %s\n", i + 1, (s["name"] || cmd.lines.first.strip)[0, 62], reason ? "NOT-RUN — #{reason}" : "готовий")
   end
-
-  if reason
-    printf("%2d. %-64s NOT-RUN\n", i + 1, name)
-    warn "    ↳ #{reason}"
-    results << [ :not_run, name, reason ]
-    next
-  end
-
-  t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  wall0 = Time.now
-  ok = system(cmd, chdir: ROOT, out: File::NULL, err: File::NULL)
-  rspec_windows << (wall0..Time.now) if cmd.include?("rspec")
-  ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0) * 1000).round
-  printf("%2d. %-64s %-7s %6dms\n", i + 1, name, ok ? "PASS" : "FAIL", ms)
-  results << [ ok ? :pass : :fail, name, cmd ]
+  exit 0
 end
 
-exit 0 if list_only
+JOBS = Integer(ENV.fetch("DOCS_BAND_JOBS", (Etc.nprocessors / 2).clamp(1, 6)))
+
+# Черга — з кінця переліку: там найдовший самотест, і почавши з нього, смуга не чекає його наодинці. Рядок друкується,
+# щойно крок закінчив, тож порядок рядків — порядок фінішу, а номер — місце в `docs.yml`.
+queue = Queue.new
+steps.each_with_index.to_a.reverse_each { |step| queue << step }
+queue.close
+results = Array.new(steps.size)
+printing = Mutex.new
+test_db = Mutex.new # rspec-кроки ділять одну тестову базу: застарілу схему обидва перевантажували б наввипередки
+bundle_ok? # один раз до потоків
+
+Array.new(JOBS) do
+  Thread.new do
+    while (step, i = queue.pop)
+      cmd = step["run"].strip
+      name = (step["name"] || cmd.lines.first.strip)[0, 62]
+      if (reason = unfit_reason(cmd))
+        results[i] = [ :not_run, name, reason ]
+        printing.synchronize { printf("%2d. %-64s NOT-RUN\n    ↳ %s\n", i + 1, name, reason) }
+        next
+      end
+
+      seconds = nil
+      run = lambda do
+        t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        wall0 = Time.now
+        ok = system(cmd, chdir: ROOT, out: File::NULL, err: File::NULL)
+        seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0
+        rspec_windows << (wall0..Time.now) if cmd.include?("rspec")
+        ok
+      end
+      ok = cmd.include?("rspec") ? test_db.synchronize(&run) : run.call
+      results[i] = [ ok ? :pass : :fail, name, cmd ]
+      printing.synchronize { printf("%2d. %-64s %-7s %6dms\n", i + 1, name, ok ? "PASS" : "FAIL", (seconds * 1000).round) }
+    end
+  end.tap { |worker| worker.report_on_exception = false }
+end.each(&:join)
 
 # [TEST.15] Звіт покриття мусить бути НЕЗАЙМАНИЙ після смуги.
 # ⚠️ Стеля дискримінатора: last-write-wins — власна регресія у вікні rspec-кроку, перекрита

@@ -3,6 +3,7 @@
 
 require "spec_helper"
 require "fileutils"
+require "json"
 require "open3"
 require "rbconfig"
 require "tmpdir"
@@ -77,5 +78,40 @@ RSpec.describe "scripts/docs_band.rb — ліхтар незастейджени
     write("notes/x.txt", "x\n")
 
     expect(reported).to eq([ 0, [] ])
+  end
+
+  describe "кілька кроків разом" do
+    def band(*commands)
+      steps = commands.map { |command| "      - run: #{command.to_json}\n" }.join
+      write(".github/workflows/docs.yml", "jobs:\n  docs_check:\n    steps:\n#{steps}")
+      Open3.capture2e(env, "git", "-C", dir, "add", "-A")
+      out, status = Open3.capture2e(env, RbConfig.ruby, File.join(dir, "scripts/docs_band.rb"))
+      [ out, status.exitstatus ]
+    end
+
+    # Кожен чекає сліду другого, тож один за одним вони не пройдуть.
+    it "жене незалежні кроки одночасно" do
+      meet = ->(mine, other) { "sh -c 'touch #{mine}; for i in $(seq 50); do test -e #{other} && exit 0; sleep 0.1; done; exit 1'" }
+
+      out, code = band(meet.call("tmp_a", "tmp_b"), meet.call("tmp_b", "tmp_a"))
+
+      expect(code).to eq(0), out
+    end
+
+    # Тестова база в них одна: застарілу схему обидва перевантажували б наввипередки.
+    it "а rspec-кроки — по одному" do
+      alone = "sh -c 'mkdir tmp_db && sleep 0.4 && rmdir tmp_db' rspec"
+
+      out, code = band(alone, alone)
+
+      expect(code).to eq(0), out
+    end
+
+    it "червоніє від одного провалу серед зелених і називає його" do
+      out, code = band("true", "false", "true")
+
+      expect(code).to eq(1)
+      expect(out).to include("::error::FAIL    false", "1 впало · 0 не бігло · 2 пройшло")
+    end
   end
 end
