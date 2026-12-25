@@ -15,8 +15,7 @@ module Telemetry
     # Організація глядача — НЕ декорація: вона і є скоуп стріму. Голий
     # `"telemetry_stream"` віддавав кожному автентифікованому користувачу
     # телеметрію шлюзів УСІХ організацій, і жоден REST/Pundit-аудит цього не
-    # бачив: HTTP-відповідь тенант-даних не несе взагалі, витік приїжджав
-    # вебсокетом уже після підписки.
+    # бачив: витік приїжджав вебсокетом уже після підписки, а не в HTTP-відповіді.
     # [I18N.2] Дім ПОРЯДКУ колонок: ті самі ключі живлять і `<thead>`, і
     # `--gaia-col-N`, тож заголовок і мобільна мітка не можуть розійтись.
     # Порядок несучий — CSS адресує колонки через `nth-child`.
@@ -37,9 +36,10 @@ module Telemetry
     # `last_record` — НЕОБОВʼЯЗКОВИЙ, і дефолт `nil` тут не недбалість: компонент
     # рендериться і з контролера (де запит легальний), і зі спек. ⛔ Запиту в
     # `initialize` немає й бути не може — `04_04` забороняє БД у Phlex-конструкторі.
-    def initialize(organization:, last_record: nil)
+    def initialize(organization:, last_record: nil, relay_uid: nil)
       @organization = organization
       @last_record = last_record
+      @relay_uid = relay_uid
     end
 
     def view_template
@@ -140,7 +140,7 @@ module Telemetry
       return p(class: "italic tracking-widest text-mini") { t(".nobody_heard") } if @last_record.nil?
 
       p(class: "italic tracking-widest text-mini") do
-        plain t(".idle_since", gateway: @last_record.queen_uid.presence || Telemetry::BatchSummary::UNKNOWN_RELAY)
+        plain t(".idle_since", gateway: @relay_uid || Telemetry::BatchSummary::UNKNOWN_RELAY)
       end
       render Views::Shared::UI::RelativeTime.new(datetime: @last_record.created_at)
     end

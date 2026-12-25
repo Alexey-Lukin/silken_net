@@ -29,11 +29,13 @@ module Api
       def live
         respond_to do |format|
           format.html do
+            last_record = last_telemetry_record
             render_dashboard(
               title: I18n.t("telemetry.live_title"),
               component: Telemetry::LiveStream.new(
                 organization: acting_organization!,
-                last_record: last_telemetry_record
+                last_record: last_record,
+                relay_uid: (own_queen_uid(last_record) if last_record)
               )
             )
           end
@@ -155,6 +157,11 @@ module Api
       # за часом на НАБІР дерев індексу не має, тож заради одного рядка читався б тиждень усього флоту.
       def last_telemetry_record
         acting_organization!.trees.fresh_signal(IDLE_NOTICE_WINDOW).order(last_seen_at: :desc).first&.latest_telemetry_log
+      end
+
+      # Радіо меж організацій не знає: на краю лісу наше дерево чує й сусідська Королева, а її номер нам не належить.
+      def own_queen_uid(record)
+        acting_organization!.gateways.where(uid: record.queen_uid).pick(:uid)
       end
 
       # `to_i` swallows non-numeric input as 0 (silently returning an empty

@@ -199,8 +199,8 @@ RSpec.describe Telemetry::LiveStream do
     end
 
     it "називає останній прийнятий запис і його шлюз, коли історія є" do
-      record = mock_model(TelemetryLog, queen_uid: "SNET-Q-AABB0011", created_at: 90.minutes.ago)
-      html = render_component(organization: organization, last_record: record)
+      record = mock_model(TelemetryLog, created_at: 90.minutes.ago)
+      html = render_component(organization: organization, last_record: record, relay_uid: "SNET-Q-AABB0011")
 
       expect(html).to include("Last record from", "SNET-Q-AABB0011")
       # ⊥ Ліхтар: «не почуто нікого» мусить ЗНИКНУТИ, інакше екран каже дві протилежні речі.
