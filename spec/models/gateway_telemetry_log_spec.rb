@@ -466,6 +466,15 @@ RSpec.describe GatewayTelemetryLog, type: :model do
 
       expect(pulse(ago: 0.seconds, uptime: 25.seconds, flags: 0x80).reset_fault_since?(switched_on)).to be true
     end
+
+    # Ціна допуску. Перший флаш чекає щонайбільше хвилину джиттера, тож у швидкому крешлупі два життя з тією самою
+    # причиною лежать ближче за хвилину й читаються одним. Дальший пульс тієї самої петлі ребут уже видає.
+    it "reads two bites closer than a minute as one life, and the next one further away as a reboot" do
+      first = pulse(ago: 100.seconds, uptime: 35.seconds, flags: 0xC0)
+
+      expect(pulse(ago: 55.seconds, uptime: 40.seconds, flags: 0xC0).reset_fault_since?(first)).to be false
+      expect(pulse(ago: 30.seconds, uptime: 40.seconds, flags: 0xC0).reset_fault_since?(first)).to be true
+    end
   end
 
   describe ".latest_per_gateway" do
