@@ -18,17 +18,20 @@
 
 Як рахує. «Показ увечері мінус показ уранці» не годиться: рама ще й повзе, і сповзання за ніч стало б мікрометрами на градус.
 Тому беруться дві доби довкола ночі, і найменші квадрати ділять показ на сповзання (парабола), тепло (яким повітря було кілька
-годин тому: рама запізнюється) і сходинку там, де могли торкнутись руки, — після сонячних годин і після зниклого живлення.
+годин тому: рама запізнюється) і сходинку там, де могли торкнутись руки, — після сонячних годин і після зниклого живлення. Що в
+поділ не вклалось, іде в похибку ночі: раму зрушили, а --from чи --sun цього не каже, — ніч поруч випадає, а не бреше.
 
 `[вибір]` машини, не присуд: ніч — від полудня до полудня за UTC+3, «день» — найтепліше перед найхолоднішим; ніч у рахунку, коли
-придатні 64 з 96 півгодин, а шум показу лишає в її числі до 0.1; запізнення одне на всі ночі, від −1 до 6 годин; не тінь — ще й
-година до сонця та дві після; розкид — найдальша від середнього ніч; «до 0.3» судить середнє, а ніч понад межу звіт називає.
+придатні 64 з 96 півгодин, а похибка її числа — до 0.1; запізнення одне на всі ночі, від −1 до 6 годин, і вибирають його лише
+такі ночі; не тінь — ще й година до сонця та дві після; розкид — найдальша від середнього ніч; «до 0.3» судить середнє, а ніч
+понад межу звіт називає.
 
 Стелі:
   · мертвий датчик дав би ідеальний нуль. Його видно: коли раму збирали, живий шток пройшов міліметри, і файл це памʼятає. А шток, що
     застряг уже потім, виглядає як нерухома рама — знявши файл, натиснути на щуп: показ мусить піти;
   · тертя штока ховає початок кожного повороту: рама гнеться на 7 мкм від 1 Н (аркуш §3), тож 60 г подвоєного тертя, з ваг, — це
     ≈ 4 мкм, а вся межа 0.3 за ніч, на 12 °C холоднішу, — 3.6;
+  · зсув рами, про який не сказано: від ≈ 12 мкм ночі поруч випадають самі, а дрібнішого не видно — за 5–9 мкм така ніч хибить і на 0.5;
   · волога деревини, що ходить у такт із теплом, лягає в те саме число;
   · на сонці: повертали раму руками — у числі й вони;
   · годинник на LSI між зчитуваннями хибить на ≈ 1 % часу до найближчого, тож сонячні години певні, коли файл знято того ж дня.
@@ -121,7 +124,7 @@ def around(r: dict[int, float], air: dict[int, float], mid: int, sun: set[int]) 
 
 class Split(NamedTuple):
     slope: float                                     # мкм на градус
-    noise: float                                     # похибка slope від шуму показу
+    noise: float                                     # похибка slope: від шуму показу й від того, чого цей поділ не знає
     miss: float                                      # сума квадратів лишку
     line: Callable[[int], float]                     # комірка → показ без лишку
     steps: dict[int, float]                          # перша комірка після шва → сходинка, мкм
@@ -147,8 +150,11 @@ def split(r: dict[int, float], air: dict[int, float], own: list[int], seams: lis
 
     def line(k: int) -> float:
         return dot(c, cold(k)) + slope * air[k - lag]
-    miss = sum((r[k] - line(k)) ** 2 for k in own)
-    noise = math.sqrt(miss / (len(own) - len(c) - 1) / weight) if weight > 1 else math.inf
+    left = [r[k] - line(k) for k in own]
+    miss = dot(left, left)
+    # шум скаче довкола нуля, а після дотику лишок стоїть з одного боку: тоді сусідні півгодини кажуть одне й те саме, і похибка більша
+    same = max(0.0, dot(left[1:], left[:-1]) / miss) if miss else 0.0
+    noise = math.sqrt(miss / (len(own) - len(c) - 1) / weight * (1 + same) / (1 - same)) if weight > 1 else math.inf
     return Split(slope, noise, miss, line, dict(zip(cuts, c[3:], strict=True)))
 
 
@@ -230,20 +236,23 @@ def report(text: str, scale: float, since: str, suns: list[str]) -> tuple[list[s
     every = nights(air)
     cold = [(mid, day, low, around(r, air, mid, sun)) for mid, day, low in every if day - low >= COLDER]
     fine = {mid: own for mid, _, _, own in cold if len(own) >= ENOUGH}
-    lag = min(LAGS, key=lambda g: sum(split(r, air, own, seams, g).miss for own in fine.values()))
-    parts = {mid: split(r, air, own, seams, lag) for mid, own in fine.items()}
+    tries = {g: {mid: split(r, air, own, seams, g) for mid, own in fine.items()} for g in LAGS}
+    heard = {mid for way in tries.values() for mid, p in way.items() if p.noise <= HISS}      # зіпсована ніч має найбільший лишок і вибрала б сама
+    lag = min(LAGS, key=lambda g: sum(tries[g][mid].miss for mid in heard))
+    parts = tries[lag]
     slopes = {mid: p.slope for mid, p in parts.items() if p.noise <= HISS}
     if cold:
         out.append(f"ночі, на {COLDER:g} °C і більше холодніші за день («+» — коли тепліє, показ іде так, ніби стовбур росте):")
     for mid, day, low, own in cold:
         out.append(f"  ніч на {tomst.iso(mid // DAY)}: день {day:.1f} °C, ніч {low:.1f} °C — " + (
-            f"{signed(slopes[mid], 2)} мкм на градус, шум ±{parts[mid].noise:.2f}" if mid in slopes else "не пораховано: "
-            + (f"шум дав би ±{parts[mid].noise:.2f}" if mid in parts else f"придатних півгодин {len(own)} із {2 * DAY}, треба {ENOUGH}")))
+            f"{signed(slopes[mid], 2)} мкм на градус, похибка ±{parts[mid].noise:.2f}" if mid in slopes else "не пораховано: "
+            + (f"похибка була б ±{parts[mid].noise:.2f} — показ шумить, рами торкались або рухає її не лише тепло" if mid in parts else f"придатних півгодин {len(own)} із {2 * DAY}, треба {ENOUGH}")))
     if len(slopes) > 1:
         avg = mean(slopes.values())
         wide = max(abs(k - avg) for k in slopes.values())
+        edge = " — край пошуку: справжнє може бути й далі, а число тоді замале" if lag in (min(LAGS), max(LAGS)) else ""
         out.append(f"середнє {signed(avg, 2)} мкм на градус, найдальша ніч — за {wide:.2f} від нього, ночей {len(slopes)}"
-                   + (f"; запізнення за повітрям {lag / 2:g} год" if wide < abs(avg) else ""))
+                   + (f"; запізнення за повітрям {lag / 2:g} год{edge}" if wide < abs(avg) else ""))
 
     quiet, days = calm(r), {}
     for k, v in quiet.items():
@@ -337,6 +346,10 @@ def selftest() -> int:
     def told(lines: list[str]) -> list[float]:
         return [float(x) for x in re.findall(r" °C — ([+-]\d+\.\d\d) мкм на градус", "\n".join(lines))]
 
+    def cell(lines: list[str]) -> float:
+        """Число клітинки № 44; його немає — 9."""
+        return float((re.findall(r"^№ 44: (−?\d+,\d\d)", lines[-1]) or ["9"])[0].replace(",", ".").replace("−", "-"))
+
     def pick(lines: list[str], start: str) -> str:
         return next((x for x in lines if x.startswith(start)), "")
     four = [0.3] * 4
@@ -344,7 +357,9 @@ def selftest() -> int:
     lines, kind = ask(paper())
     check("рівно 0.30 — чотири ночі, добре, останній рядок готовий для клітинки", told(lines) == four and kind == "good"
           and lines[-1] == "№ 44: 0,30 ± 0,00", lines)
-    check("  день, ніч і дата — ті, що в погоді", lines[1] == "  ніч на 2026-04-07: день 14.0 °C, ніч 2.0 °C — +0.30 мкм на градус, шум ±0.00", lines)
+    check("  день, ніч і дата — ті, що в погоді", lines[1] == "  ніч на 2026-04-07: день 14.0 °C, ніч 2.0 °C — +0.30 мкм на градус, похибка ±0.00", lines)
+    lines, kind = ask(paper(per=0))
+    check("  рама стоїть зовсім, лишку нуль — 0,00, а не збій", kind == "good" and lines[-1] == "№ 44: 0,00 ± 0,00", lines)
     lines, kind = ask(paper(), 0.155)
     check("0.31 — уже більше", kind == "over" and lines[-1] == "№ 44: 0,31 ± 0,00", lines)
     lines, kind = ask(paper(), -0.15)
@@ -397,7 +412,9 @@ def selftest() -> int:
     check("рама запізнюється на 3 години — те саме число, а без запізнення вийшло б менше", told(lines) == four and at_once < 0.24
           and pick(lines, "середнє").endswith("за повітрям 3 год"), (lines, at_once))
     lines, _ = ask(paper(late=-2))
-    check("  запізнюється термометр — теж", told(lines) == four and pick(lines, "середнє").endswith("за повітрям -1 год"), lines)
+    check("  запізнюється термометр — теж", told(lines) == four and "за повітрям -1 год" in pick(lines, "середнє"), lines)
+    lines, _ = ask(paper(late=14))
+    check("  на 7 годин — далі, ніж скрипт шукає: число замале, і про це сказано", max(told(lines)) < 0.3 and "за повітрям 6 год — край пошуку" in pick(lines, "середнє"), lines)
 
     # живлення зникло посеред ночі на 9 квітня, о 01:00 на годину; хто міняв елемент, зрушив раму
     def torn(jump: int) -> str:
@@ -435,7 +452,17 @@ def selftest() -> int:
         lines, kind = ask(paper(lambda i, v, way=way: v + way * (5000 * (i < 2) + 3000 * (i < 5)), air=lambda i, c: 21.0 if i < 5 else c))
         check("  годинник на LSI збрехав, і за --from ще стоять домашні покази — рахую від стрибка", told(lines) == four and kind == "good"
               and lines[0] == "раму ще рухали о 02:30 2026-04-06, показ стрибнув: рахую відтоді", lines)
-    check("  а стрибок на третю добу — рама, і він за founder-ом", ask(paper(lambda i, v: v + 5000 * (i < 130)))[1] == "founder")
+    lines, kind = ask(paper(lambda i, v: v + 5000 * (i < 130)))
+    check("  а стрибок на третю добу — рама, і він за founder-ом; ночі, яких він не торкнувся, тримають своє число", kind == "founder"
+          and told(lines) == [0.3] * 2 and lines[-1] == "№ 44: 0,30 ± 0,00", lines)
+
+    # дотик, якого не названо, — від збитої півгодини до сходинки, яку аркуш рами ще дозволяє руці (130 відліків)
+    for name, bend in (("збито одну півгодину", lambda i, at: 1000 * (i == at)), ("раму зрушено на 45 мкм", lambda i, at: 300 * (i >= at)),
+                       ("раму зрушено на 15 мкм", lambda i, at: 100 * (i >= at))):
+        off = {at: round(cell(ask(paper(lambda i, v, at=at, bend=bend: v + bend(i, at), days=6))[0]) - 0.3, 2) for at in range(74, 218, 3)}
+        check(f"{name}, коли завгодно, — число хибить до 0.02", max(map(abs, off.values())) <= 0.02, off)
+    lines, kind = ask(paper(lambda i, v: 65520 if i > 226 else 41000 if i == 226 else v, days=6))
+    check("  раму знято раніше за файл: показ у руках, далі упор — ночі до того ті самі", told(lines) == [0.3] * 3 and kind == "founder", lines)
 
     # сонце 8 квітня, 11:00–15:30: рама йде вбік, доки світить; повернули її руками — лишилась не там
     def glow(hot: int, left: int, **kw) -> str:
@@ -509,7 +536,7 @@ def selftest() -> int:
         lines, kind = ask(text, 0.153, "2026-04-06T12:00+03:00", suns)
         return lines, kind, {d: float(k) for d, k in re.findall(r"ніч на (\S+): .* — ([+-][\d.]+) мкм", "\n".join(lines))}, true, sunk
     lines, kind = measured(1, "добра", 5.0)[:2]
-    check("показ шумить на 5 мкм — ночей не пораховано, і сказано чому", kind == "na" and "шум дав би ±0." in lines[1] and lines[-1] == "№ 44: НЕ МІРЯВ", lines)
+    check("показ шумить на 5 мкм — ночей не пораховано, і сказано чому", kind == "na" and "похибка була б ±0." in lines[1] and lines[-1] == "№ 44: НЕ МІРЯВ", lines)
     for make, sigma, creep, want, night, whole in (("добра", 1.0, 8.0, "good", 0.08, 0.04), ("погана", 1.0, 8.0, "over", 0.08, 0.04),
                                                    ("лінива", 1.0, 0.0, "over", 0.10, 0.06), ("добра", 2.5, 0.0, "good", 0.20, 0.08)):
         runs = [measured(seed, make, sigma, creep) for seed in range(12)]
@@ -517,6 +544,19 @@ def selftest() -> int:
         check(f"рама з деталей, {make}, шум {sigma} мкм: вирок «{want}», ніч хибить до {night}, середнє — до {whole}", {x[1] for x in runs} == {want}
               and max(abs(x) for v in off for x in v) <= night and max(abs(mean(v)) for v in off) <= whole and min(map(len, off)) > 1,
               ([x[1] for x in runs], [f"{x:+.3f}" for v in off for x in v]))
+
+    def knock(text: str, row: int, um: float) -> str:
+        """Від рядка row показ стоїть на um далі: раму зрушено, а нікому не сказано."""
+        rows = [x.split(",") for x in text.splitlines()]
+        return "\n".join(",".join([*x[:5], str(int(x[5]) + round(um / 0.153)) if i >= row else x[5], *x[6:]]) for i, x in enumerate(rows))
+    off, hid, row = [], [], random.Random(11)
+    for seed, um in itertools.product(range(6), (15.0, 46.0)):
+        text = season(seed, "погана", 1.0)[0]
+        for _ in range(3):
+            want, got = (cell(ask(x, 0.153, "2026-04-06T12:00+03:00")[0]) for x in (text, knock(text, row.randrange(60, 420), um)))
+            off.append(abs(got - want))
+            hid.append(got <= GOOD)
+    check("  дотик на 15 чи 46 мкм — число поганої рами зсувається до 0.05, доброю вона не стає", max(off) <= 0.05 and not any(hid), (off, hid))
     off = []
     for seed in range(6):
         lines, _, got, true, sunk = measured(seed, "добра", 1.0, 8.0, 4, suns=["2026-04-10,11:00,15:30"])
