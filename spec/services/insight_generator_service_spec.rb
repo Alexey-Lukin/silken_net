@@ -225,6 +225,18 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(redrawn[dark.did]).to be_nil
     end
 
+    # Маркер каже й про тривогу дерева, тож без прелоаду нічний прохід питав би базу окремо за кожне перемальоване.
+    it "читає тривоги всіх перемальованих дерев одним запитом" do
+      restore_broadcasts!(:tree_map)
+      3.times { loud_neighbour(cluster) }
+      alert_reads = []
+      reader = ->(*, payload) { alert_reads << payload[:sql] if payload[:sql].include?('FROM "ews_alerts"') }
+
+      ActiveSupport::Notifications.subscribed(reader, "sql.active_record") { described_class.call(date) }
+
+      expect(alert_reads.size).to eq(1)
+    end
+
     # ⊥ Дзеркало, без якого приклади вище проходили б на «броадкасти все підряд»:
     # незмінене значення руху не дає. Знаменник ~10¹² дерев (`00_01 §1.1`), тож
     # безумовний броадкаст на кожному нічному проході — не марнотратство, а DoS.

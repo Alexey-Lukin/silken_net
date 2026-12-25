@@ -310,12 +310,9 @@ RSpec.describe Organization, type: :model do
         .with("telemetry_stream_org_#{org.id}_e#{org.stream_epoch}")
     end
 
-    # `:map` виключено СВІДОМО: `broadcast_refresh_to` туди вбив би Leaflet у
-    # кожного чесного глядача дашборда (morph зносить дітей вузла, а
-    # `disconnect()` не спрацьовує, бо сам вузол лишається — тобто мапа більше
-    # не переініціалізується). Пін тримає саме виняток: якщо хтось «полагодить»
-    # перелік, додавши `:map`, це почервоніє.
-    it "never tombstones the map stream — morph would kill Leaflet for honest viewers" do
+    # `:map` виключено СВІДОМО (підстава — `TOMBSTONE_KINDS`): якщо хтось «полагодить» перелік, додавши її, це
+    # почервоніє.
+    it "never tombstones the map stream — the dashboard re-reads itself through :alerts" do
       previous = org.stream_epoch
       org.rotate_stream_epoch!
 
@@ -336,8 +333,8 @@ RSpec.describe Organization, type: :model do
 
     # Tombstone доїжджає лише до ПІДКЛЮЧЕНИХ у ту мить сокетів — Solid Cable
     # ставить точку приєднання нової підписки на поточний максимум, тож backlog
-    # не реплеїться. Вкладка, що спала під час bump'а, лишиться на мертвій адресі
-    # й виглядатиме `connected`. Тому повторний поштовх — штатна дія оператора, і
+    # не реплеїться. Вкладка живої телеметрії, що спала під час bump'а, лишиться на
+    # мертвій адресі й виглядатиме `connected`. Тому повторний поштовх — штатна дія оператора, і
     # вона мусить бути викликом, а не інструкцією в коментарі.
     it "can re-push a past epoch's tombstone without advancing the epoch again" do
       org.rotate_stream_epoch!

@@ -110,12 +110,11 @@ module Views
           div(class: "fixed inset-x-0 top-16 md:top-24 z-40 flex flex-col items-center gap-2 px-4 pointer-events-none") do
             REGIONS.each { |name, config| render_region(name, config) }
           end
-          # Єдине слово, якого сервер сказати не може: запит форми до нього не дійшов. Текст і тон готує
-          # він, а в assertive-регіон плашку кладе `application.js`. У знімок сторінки вона не йде: «Назад»
-          # оголошував би обрив, якого вже немає.
-          template(id: "submission_lost") do
-            div(data: { turbo_temporary: true }) { render_message("error", t("ui.flash_messages.submission_lost")) }
-          end
+          # Слова, яких застосунок сказати не може: запит до нього не дійшов або відповідь обірвалась дорогою.
+          # Текст і тон готує він, а в assertive-регіон плашку кладе `application.js`.
+          template(id: "submission_lost") { render_message("error", t("ui.flash_messages.submission_lost")) }
+          template(id: "submission_refused") { render_message("error", t("ui.flash_messages.submission_refused")) }
+          template(id: "refresh_lost") { render_message("error", t("ui.flash_messages.refresh_lost")) }
         end
 
         private
@@ -138,10 +137,12 @@ module Views
           end
         end
 
+        # `turbo_temporary`: у знімок сторінки плашка не йде — «Назад» оголошував би давню дію за щойно зроблену.
+        # Атрибут на САМІЙ плашці, не на регіоні: той мусить бути в DOM завжди.
         def render_message(kind, text = @messages[kind])
           return if text.blank?
 
-          div(class: tokens(
+          div(data: { turbo_temporary: true }, class: tokens(
             "p-3 border text-tiny uppercase tracking-widest text-center pointer-events-auto",
             TONES.fetch(kind)
           )) { text }

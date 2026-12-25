@@ -52,7 +52,7 @@ class InsightGeneratorService < ApplicationService
               base.where.not(cluster_id: cluster_ids).or(base.where(cluster_id: nil))
     end
 
-    remapped = scope.geolocated.to_a
+    remapped = scope.geolocated.includes(:unresolved_ews_alerts).to_a
     affected = scope.update_all(latest_stress_index: nil)
     remapped.each do |tree|
       tree.latest_stress_index = nil
@@ -212,7 +212,7 @@ class InsightGeneratorService < ApplicationService
   def process_cluster_trees(cluster, cluster_baseline)
     tree_stats_map = prefetch_tree_stats(cluster)
 
-    cluster.trees.find_each do |tree|
+    cluster.trees.includes(:unresolved_ews_alerts).find_each do |tree|
       stats = tree_stats_map[tree.id]
 
       # 🔴 [ARCH.84] Дерево без телеметрії за добу дістає ЯВНИЙ `nil`, а не пропуск.

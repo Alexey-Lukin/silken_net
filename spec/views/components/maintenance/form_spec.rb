@@ -128,7 +128,7 @@ RSpec.describe Maintenance::Form do
     end
 
     # 🔴 Валідація пропускає 10 фото по 20 МБ, а Cloudflare ріже запит на 100 МБ: без цього рядка людина
-    # дістає чужу сторінку 413 замість форми, яку щойно заповнила.
+    # дізнається про межу лише від відмови браузера, коли фото вже обрано.
     it "names the one-request photo ceiling in every locale" do
       hints = I18n.available_locales.index_with do |locale|
         page = I18n.with_locale(locale) { render_component(record: record) }

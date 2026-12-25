@@ -98,6 +98,15 @@ RSpec.describe Dashboard::Map do
       expect(html).to include('data-map-deceased-label-value="DECEASED"')
     end
 
+    # Вузол несе лише рід тривоги; слово мусить дати сторінка — мовою глядача.
+    it "hands the page's own sign and word for every kind of alert to the canvas" do
+      page = I18n.with_locale(:uk) { Nokogiri::HTML5.fragment(render_component(trees: trees)) }
+      threats = JSON.parse(page.at_css("[data-map-threats-value]")["data-map-threats-value"])
+
+      expect(threats["fire_detected"]).to eq([ "🔥", "Виявлено пожежу" ])
+      expect(threats.keys).to match_array(EwsAlert.alert_types.keys)
+    end
+
     it "renders the count of trees" do
       expect(html).to include("Nodes on the map: 2")
     end

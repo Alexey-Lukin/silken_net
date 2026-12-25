@@ -50,6 +50,12 @@ RSpec.describe "Evidence gallery in a real browser", :js do
     delete_photo
 
     expect(page).to have_css("turbo-frame#maintenance_photos_#{record.id}", text: /this record is attested/i)
+
+    page.execute_script("Turbo.visit('/clusters')")
+    settle_on("/clusters")
+    page.go_back
+    expect(page).to have_css("turbo-frame#maintenance_photos_#{record.id}")
+    expect(page).to have_no_text(/this record is attested/i)
   end
 
   it "shows the login page, not «Content missing», once the session is gone" do
@@ -75,6 +81,16 @@ RSpec.describe "Evidence gallery in a real browser", :js do
 
     expect(page).to have_text(/photo removed/i)
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
+  end
+
+  # Пальцем наводити нічим: хрестик лишався невидимим, але дотик приймав — людина торкалась кута фото, щоб його
+  # відкрити, а діставала «видалити?».
+  it "shows the delete button and the file name on a touch screen, where nothing hovers" do
+    page.driver.browser.page.command("Emulation.setTouchEmulationEnabled", enabled: true)
+    open_record_with(1)
+
+    expect(page).to have_css("button[aria-label*='frame-0.png']")
+    expect(page).to have_css("p", text: "frame-0.png")
   end
 
   it "adds the remaining photos below the first six" do

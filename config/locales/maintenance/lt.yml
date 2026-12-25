@@ -25,6 +25,7 @@ lt:
         chosen_lost: 'Pasirinktos nuotraukos neišsaugotos: %{number}. Pasirinkite jas dar kartą.'
         heading: Įrodymų protokolas // Nuotraukos
         hint: Reikalinga remontui ir montavimui. JPEG/PNG/WebP/HEIC · maks. 20 MB · maks. 10 nuotraukų · iš viso iki 100 MB vienu kartu, likusias pridėkite vėliau, redaguodami įrašą
+        too_large: Nuotraukos iš viso viršija 100 MB — tiek vienu kartu išsiųsti negalima. Pasirinkite dalį, likusias pridėkite vėliau, redaguodami įrašą.
       ews_association: EWS įspėjimo sąsaja (neprivaloma)
       ews_placeholder: Sprendžiamos grėsmės ID
       foreign_record_warning: Taisote kito žmogaus įrašą. Išsaugojus šalia atsiras jūsų vardas, o patvirtinti jį galės tik trečias asmuo — nei jūs, nei autorius.

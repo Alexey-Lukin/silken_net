@@ -127,9 +127,13 @@ module TreeChronicle
       ALERT_ICONS.fetch(alert_type.to_s, ALERT_ICON_FALLBACK)
     end
 
-    # `default:` тримає той самий fail-open контракт, що й ALERT_ICON_FALLBACK.
     def alert_title(alert)
-      type = alert.alert_type.to_s
+      alert_type_title(alert.alert_type)
+    end
+
+    # `default:` тримає той самий fail-open контракт, що й ALERT_ICON_FALLBACK.
+    def alert_type_title(alert_type)
+      type = alert_type.to_s
       I18n.t("#{ALERT_TYPE_SCOPE}.#{type}", default: type.humanize)
     end
 

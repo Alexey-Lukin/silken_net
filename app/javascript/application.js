@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Configure your import map in config/importmap.rb. Read more: https://github.com/rails/importmap-rails
-import "@hotwired/turbo-rails"
+import { Turbo } from "@hotwired/turbo-rails"
 import "controllers"
 
 // Контрол із `data-autosubmit` надсилає свою форму, щойно вибір змінився (перемикач мови).
@@ -10,23 +10,58 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("[data-autosubmit]")) event.target.form.requestSubmit()
 })
 
-// Запит форми не дійшов: Turbo лише пише в консоль і знову вмикає кнопку, тож людина йшла, вважаючи дію
-// виконаною, або тиснула наосліп. Слова й тон готує сервер (`FlashMessages`), тут — лише показ.
-// ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-let lostNotice
-document.addEventListener("turbo:submit-end", ({ detail: { error } }) => {
-  lostNotice?.remove()
-  if (!error) return
+// Файли, більші за одне збереження, спиняє сам браузер, до відправлення: край перед застосунком їх не пропустить, і
+// форма пропала б разом з уведеним. Межа й слова — у розмітці поля.
+document.addEventListener("change", ({ target }) => {
+  if (!target.matches("[data-max-bytes]")) return
 
-  lostNotice = document.getElementById("submission_lost").content.firstElementChild.cloneNode(true)
-  document.getElementById("flash_assertive").append(lostNotice)
+  const bytes = Array.from(target.files).reduce((sum, file) => sum + file.size, 0)
+  target.setCustomValidity(bytes > target.dataset.maxBytes ? target.dataset.tooLarge : "")
+})
+
+// Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
+// Не тимчасовий: таке Turbo прибирає ще й на початку перечитування, тож слово про те, що одразу впало, зникло б за кадр.
+let notice
+function say(template) {
+  notice = document.getElementById(template).content.firstElementChild.cloneNode(true)
+  notice.removeAttribute("data-turbo-temporary")
+  document.getElementById("flash_assertive").append(notice)
+}
+
+// Відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів чи бан адреси просить
+// повторити згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
+function edgeAnswer(response) {
+  if (response?.statusCode > 500) return "submission_lost"
+  if (response?.header("Retry-After")) return "submission_refused"
+}
+
+document.addEventListener("turbo:before-fetch-response", (event) => {
+  if (event.target.matches("form") && edgeAnswer(event.detail.fetchResponse)) event.preventDefault()
+})
+
+// Turbo судить відповідь за заголовками, а звʼязок рветься й посеред тіла — на слабкому каналі якраз тоді. Такого обриву
+// він не помічає зовсім, тож тіла чекаємо самі. Скасований запит (`AbortError`) — не обрив.
+const brokenOff = (response) => response?.responseHTML.then(() => false, ({ name }) => name !== "AbortError")
+
+// Запит форми не дійшов або відповідь обірвалась: Turbo щонайбільше пише в консоль і знову вмикає кнопку, тож людина
+// йшла, вважаючи дію виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на
+// натискання в ній немає; знімає її наступна форма або відхід зі сторінки.
+// ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
+document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchResponse } }) => {
+  submitting = false
+  notice?.remove()
+  const unanswered = error || await brokenOff(fetchResponse) ? "submission_lost" : edgeAnswer(fetchResponse)
+  if (unanswered) {
+    say(unanswered)
+    notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
+  } else if (behind) catchUp()
 })
 
 // На дію у фреймі сервер буває відповідає сторінкою без нього — протухла сесія, застаріла форма, 500.
-// Turbo стирав вміст фрейма й писав «Content missing»; показуємо саму сторінку. Фрейм, що вантажиться
-// сам (`loading`), не чіпаємо: про нього ніхто не просив, і відкритої сторінки він забирати не сміє.
+// Turbo стирав вміст фрейма й писав «Content missing»; показуємо саму сторінку. А про фрейм, що вантажиться
+// сам (`loading`), ніхто не просив: відкритої сторінки він забирати не сміє, тож про нього лише кажемо.
 document.addEventListener("turbo:frame-missing", (event) => {
-  if (event.target.hasAttribute("loading")) return
+  if (event.target.hasAttribute("loading")) return refreshLost(event)
 
   event.preventDefault()
   event.detail.visit(event.detail.response)
@@ -35,3 +70,110 @@ document.addEventListener("turbo:frame-missing", (event) => {
 // А завантажився — і далі в ньому тисне людина (гортання хроніки), тож мітку знімаємо. Другого запиту це
 // не робить: фрейм уже `complete`.
 document.addEventListener("turbo:frame-load", ({ target }) => target.removeAttribute("loading"))
+
+// ── Жива сторінка доганяє пропущене ─────────────────────────────────────────────────────────────────────────────
+// Сигнал «перечитай себе» чує лише той, хто слухає саме зараз, і вдруге його не каже ніхто: Solid Cable приєднує
+// підписку до останнього повідомлення, «Назад» вертає сторінку з кешу, а сигнал посеред завантаження Turbo відкидає.
+// Тож сторінка памʼятає, що могла відстати, і перечитує себе, щойно вільна. Стеля: сторінці, про яку питали щойно, перше
+// підключення довіряє — тривога цих кількох секунд, між її збиранням і підпискою, чекає наступного сигналу.
+let behind = false
+let visiting = false
+let submitting = false
+let asked = performance.timeOrigin // коли про сторінку питали сервера
+
+// Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
+// він не памʼятає, а введене у форму морф стер би.
+function catchUp() {
+  if (document.querySelector("turbo-cable-stream-source[catch_up]")) {
+    Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
+  }
+}
+
+document.addEventListener("turbo:before-stream-render", ({ detail: { newStream } }) => {
+  if (visiting && newStream.action === "refresh") behind = true
+})
+
+// Запит самої сторінки: принесе все, що сталося до нього. Відповідь, узята з передзавантаження під курсором
+// (`fetchRequest`), старша: про неї питали тоді, а не тепер, тож вона нічого не наздоганяє.
+document.addEventListener("turbo:before-fetch-request", ({ target, detail: { fetchRequest } }) => {
+  if (fetchRequest) return
+
+  asked = Date.now()
+  if (target === document.documentElement) behind = false
+})
+
+document.addEventListener("turbo:visit", () => {
+  visiting = true
+  if (!Turbo.navigator.currentVisit.isPageRefresh) notice?.remove()
+})
+
+document.addEventListener("turbo:load", ({ detail: { timing } }) => {
+  visiting = false
+  // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
+  behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
+  if (behind) catchUp()
+})
+
+// Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
+// відбулась. Форма важливіша, перечитування чекає її кінця; обірване — нею чи її відповіддю — доганяємо.
+document.addEventListener("turbo:submit-start", () => {
+  submitting = true
+  behind ||= visiting
+})
+
+document.addEventListener("turbo:before-visit", (event) => {
+  behind ||= visiting
+  if (!submitting || event.detail.url !== document.baseURI) return
+
+  event.preventDefault()
+  behind = true
+})
+
+// Перечитування, про яке людина не просила, робочої сторінки не забирає: на обрив Turbo відповідає повним
+// перезавантаженням, тобто сторінкою «немає інтернету», а на 5xx — сторінкою помилки, з якої вороття немає.
+// Лишаємо, що є, і кажемо, що воно могло застаріти; те саме — для фрейма, що не довантажився.
+function refreshLost(event) {
+  if (event.target === document.documentElement) {
+    const visit = Turbo.navigator.currentVisit
+    if (!visit?.isPageRefresh) return
+
+    visit.fail() // без цього візит лишився б початим, і кожен наступний сигнал Turbo відкидав би
+  }
+  event.preventDefault()
+  behind = true
+  if (!notice?.isConnected) say("refresh_lost")
+}
+
+document.addEventListener("turbo:fetch-request-error", (event) => {
+  if (event.target.matches("html, turbo-frame")) refreshLost(event)
+})
+
+document.addEventListener("turbo:before-fetch-response", (event) => {
+  const { target, detail: { fetchResponse } } = event
+  if (target.matches("html, turbo-frame[loading]") && (fetchResponse.serverError || edgeAnswer(fetchResponse))) refreshLost(event)
+})
+
+// Обрив посеред тіла — те саме. А перехід, про який просили, кінчаємо так, як Turbo кінчає його на обриві до
+// заголовків: сторінку довозить сам браузер.
+document.addEventListener("turbo:before-fetch-response", async (event) => {
+  const { target, detail: { fetchResponse } } = event
+  if (!target.matches("html, turbo-frame") || !await brokenOff(fetchResponse)) return
+
+  refreshLost(event)
+  if (target.matches("html")) Turbo.navigator.currentVisit?.requestErrored()
+})
+
+addEventListener("online", () => { if (behind) catchUp() })
+
+// Та сама підписка підключилась удруге — отже, був час, коли сторінка не слухала: сон телефона, обрив, перезапуск
+// сервера. Те саме, коли перша запізнилась: телефон ліг у кишеню раніше, ніж підключився сокет.
+// Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф.
+const heard = new WeakSet()
+new MutationObserver((records) => {
+  for (const { target } of records) {
+    if (!target.hasAttribute("connected")) continue
+
+    if (heard.has(target) || behind || Date.now() - asked > 5000) catchUp()
+    heard.add(target)
+  }
+}).observe(document, { subtree: true, attributeFilter: ["connected"] })

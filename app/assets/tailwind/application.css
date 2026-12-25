@@ -663,8 +663,22 @@ dialog[open]::backdrop {
 @media print {
   aside,
   header[role="banner"],
-  dialog {
+  dialog,
+  #flash_assertive,
+  #flash_polite {
     display: none !important;
+  }
+
+  /* Каркас екрана — рівно вікно, вміст скролиться всередині; на папері вікно —
+   * один аркуш, і без цього все нижче зрізається без знаку. */
+  html,
+  body,
+  body > div,
+  main,
+  main > div {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   body {

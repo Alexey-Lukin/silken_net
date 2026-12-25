@@ -102,6 +102,28 @@ RSpec.describe Dashboard::MapNode do
     end
   end
 
+  # Мапа мусить розрізняти дерево, що горить. Ознака — за критичною незакритою тривогою, а не за будь-якою: інакше збій
+  # прошивки малював би пожежу. Вигляд маркера тримає браузерний приклад.
+  describe "threat" do
+    def threat_of(*alerts)
+      tree = build_tree
+      alerts.each { |alert| tree.unresolved_ews_alerts.build(alert) }
+      render_component(tree: tree)[/data-threat="([^"]*)"/, 1]
+    end
+
+    it "names the kind of the critical alert, the fire first" do
+      silence = { severity: :critical, alert_type: :field_audit }
+
+      expect(threat_of(silence)).to eq("field_audit")
+      expect(threat_of(silence, { severity: :critical, alert_type: :fire_detected })).to eq("fire_detected")
+    end
+
+    it "says nothing about a calm tree or a lesser alert" do
+      expect(threat_of).to be_nil
+      expect(threat_of({ severity: :medium, alert_type: :firmware_fault })).to be_nil
+    end
+  end
+
   describe "different tree statuses" do
     # 🔴 `map_controller.js` гілкується рівно на двох статусах: `removed` — danger-маркер,
     # `deceased` — сірий диск без пульсу. Доти спека ходила вигаданими `"stress"`/`"anomaly"`

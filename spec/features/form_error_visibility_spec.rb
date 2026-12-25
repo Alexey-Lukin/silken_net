@@ -60,7 +60,8 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_css('[role="alert"]', text: "Billing email is invalid")
   end
 
-  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає.
+  # Відмови тут немає взагалі: запит не дійшов, і сервер про нього не знає. А щойно людина пішла зі сторінки, «Назад»
+  # вертає їй уведене — без давнього обриву.
   it "каже, що форма не дійшла, і лишає введене" do
     tree = create(:tree, cluster: create(:cluster, organization: organization))
     sign_in_as(admin, password: password)
@@ -71,8 +72,90 @@ RSpec.describe "Причина відмови видима у справжньо
       within("main") { click_button(type: "submit") }
       expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
     end
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+
+    find("#sidebar-navigation a[href='/clusters']").click
+    settle_on("/clusters")
+    page.go_back
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
+  end
+
+  # Дія вже відбулась, а відповідь обірвалась посеред тіла. Turbo судить за заголовками й рахував таку форму успішною:
+  # сторінка не ворухнулась, і слова не було жодного.
+  it "каже й про відповідь, що обірвалась посередині" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(admin, password: password)
+    visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+    select MaintenanceRecord.action_type_label("inspection"), from: "maintenance_record[action_type]"
+    fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+    next_answer_in_pieces(%r{\A/maintenance_records/\d+\z}) { raise IOError }
+
+    within("main") { click_button(type: "submit") }
+
+    expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    expect(tree.maintenance_records.count).to eq(1)
+  end
+
+  # Тіло запиту, більше за 100 МБ, Cloudflare не пропускає, а на чужу сторінку Turbo перезавантажує форму: введене зникало
+  # без жодного слова. Тож зайве спиняє сам браузер — до відправлення.
+  it "не відправляє фото, яких край не пропустить, і лишає введене" do
+    stub_const("Maintenance::Form::PHOTO_BYTES_PER_SAVE", 1_000)
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(admin, password: password)
+    visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+    fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+    edge_answers("POST", 413)
+
+    attach_file "maintenance_record[photos][]", Rails.public_path.join("icon.png")
+    within("main") { click_button(type: "submit") }
+    sleep 0.5 # за цей час край уже відповів би
 
     expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    expect(refusal_on("maintenance_record[photos][]")).to include("100 MB")
+
+    attach_file "maintenance_record[photos][]", Rails.public_path.join("robots.txt") # менше за межу
+    expect(refusal_on("maintenance_record[photos][]")).to be_empty
+  end
+
+  def refusal_on(field) = find_field(field).evaluate_script("this.validationMessage")
+
+  # На чужу сторінку Turbo перезавантажував форму разом з уведеним, а на JSON — мовчав: людина або писала все наново, або
+  # тиснула ще й ще. Ліміт просить повторити згодом, отже форма мусить дочекатись; проксі не знає, чи дійшов запит до сервера.
+  # Бан триває куди довше за ліміт, тож строку слово не називає.
+  [ [ 429, { "Retry-After" => "60" }, /too many requests came from here.*send it again later/i ],
+    [ 403, { "Retry-After" => "1800" }, /too many requests came from here.*send it again later/i ],
+    [ 504, {}, /not known whether the request got through/i ] ].each do |status, headers, word|
+    it "лишає введене й каже, що сталося, коли замість застосунку відповів край (#{status})" do
+      tree = create(:tree, cluster: create(:cluster, organization: organization))
+      sign_in_as(admin, password: password)
+      visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+      fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+      edge_answers("POST", status, headers)
+
+      within("main") { click_button(type: "submit") }
+
+      expect(page).to have_css("#flash_assertive", text: word)
+      expect(page).to have_field("maintenance_record[notes]", with: "Bark intact, sensor head reseated.")
+    end
+  end
+
+  # «Назад» малює сторінку зі знімка Turbo, сервера не питаючи: плашка про давню дію зʼявлялась знову — і знову
+  # перебивала скрінрідер. Регіон при цьому мусить лишитись: порожній він теж частина контракту.
+  it "не оголошує давню дію вдруге після «Назад»" do
+    alert = create(:ews_alert, cluster: create(:cluster, organization: organization), tree: nil)
+    sign_in_as(admin, password: password)
+    visit_ok "/alerts/#{alert.id}"
+    click_button("Take it")
+    expect(page).to have_css("#flash_polite", text: /is now yours/i)
+
+    page.execute_script("Turbo.visit('/clusters')")
+    settle_on("/clusters")
+    page.go_back
+
+    settle_on("/alerts/#{alert.id}")
+    expect(page).to have_css("#flash_polite", visible: :all, exact_text: "")
   end
 
   # Дзеркало: про хроніку, що вантажиться сама, ніхто не просив — її збій не сміє забрати відкритої сторінки.
@@ -84,25 +167,31 @@ RSpec.describe "Причина відмови видима у справжньо
 
     page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
 
-    expect(page).to have_css("turbo-frame#tree_chronicle", text: /content missing/i)
+    expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+    expect(page).to have_no_text(/content missing/i)
     expect(page).to have_current_path("/trees/#{tree.id}")
   end
 
   # А от гортання всередині тієї самої хроніки — уже натискання людини, і відповідь мусить дійти до неї.
-  it "показує вхід, коли хроніку гортають із протухлою сесією" do
-    tree = create(:tree, cluster: create(:cluster, organization: organization))
-    # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
-    create(:ews_alert, cluster: tree.cluster, tree: tree)
-    create_list(:maintenance_record, 20, maintainable: tree, user: admin)
-    sign_in_as(admin, password: password)
-    visit_ok "/trees/#{tree.id}"
-    page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
-    following = find("turbo-frame#tree_chronicle a[rel=next]")
-    admin.update!(password: "form-error-visible-2")
+  {
+    "вхід, коли хроніку гортають із протухлою сесією" => [ -> { admin.update!(password: "form-error-visible-2") }, "input[type=password]" ],
+    "помилку, коли хроніку гортають, а сервер мовчить" => [ -> { edge_answers("GET", 502) }, "#edge" ]
+  }.each do |answer, (happens, shown)|
+    it "показує #{answer}" do
+      tree = create(:tree, cluster: create(:cluster, organization: organization))
+      # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
+      create(:ews_alert, cluster: tree.cluster, tree: tree)
+      create_list(:maintenance_record, 20, maintainable: tree, user: admin)
+      sign_in_as(admin, password: password)
+      visit_ok "/trees/#{tree.id}"
+      page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
+      following = find("turbo-frame#tree_chronicle a[rel=next]")
+      instance_exec(&happens)
 
-    following.click
+      following.click
 
-    expect(page).to have_css("input[type=password]")
-    expect(page).to have_no_text(/content missing/i)
+      expect(page).to have_css(shown)
+      expect(page).to have_no_text(/content missing/i)
+    end
   end
 end

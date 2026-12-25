@@ -139,13 +139,84 @@ RSpec.describe "Dashboard in a real browser", :js do
     expect(page).to have_no_css(".leaflet-popup-content", text: "Stress")
   end
 
+  # Дерево горить, а мапа малювала його тим самим кільцем, що й сусіднє: про тривогу вузол мовчав. Знак — свій у кожного
+  # роду, бо критичною буває й тиша вузла; тривога приходить на відкриту мапу з тим самим сигналом, що й у стрічку.
+  it "tells a burning tree from a silent and a calm one, and lets it calm down again" do
+    cluster = create(:cluster, organization: organization)
+    burning = create(:tree, cluster: cluster, latitude: 49.4600, longitude: 32.0600) # найпівнічніше — Leaflet клав би його під сусідів
+    silent, calm = [ 49.4500, 49.4400 ].map { |latitude| create(:tree, cluster: cluster, latitude: latitude, longitude: 32.0600) }
+    create(:ews_alert, tree: silent, cluster: cluster, severity: :critical, alert_type: :field_audit)
+    create(:ews_alert, tree: calm, cluster: cluster) # середня — у списку, не на мапі
+
+    sign_in_as(user, password: password)
+    expect(marker_named(burning.did)).to have_css(".border-dashed", visible: :all)
+    expect(marker_named("#{silent.did} — Field Audit")).to have_text("🔍")
+    expect(marker_named(calm.did)).to have_css(".border-dashed", visible: :all)
+
+    fire = create(:ews_alert, :fire, tree: burning, cluster: cluster)
+    reread_page
+    marker = marker_named("#{burning.did} — Fire Detected")
+    expect(marker).to have_text("🔥")
+    expect(marker.style("z-index")["z-index"].to_i).to be > marker_named(calm.did).style("z-index")["z-index"].to_i
+    marker.trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: "Fire Detected")
+
+    fire.resolve!(user: user)
+    reread_page
+    expect(marker_named(burning.did)).to have_css(".border-dashed", visible: :all)
+  end
+
+  # Leaflet на будь-яку правку маркера вертає мапу до його відкритого попапа, а кожна тривога організації перечитує всі
+  # вузли разом: у пожежу роздивитись сусідню ділянку не давали. Веде мапу лише натискання; свіжі дані доїжджають у попап.
+  it "leaves the map where the person moved it, though a popup is still open" do
+    cluster = create(:cluster, organization: organization)
+    read, = [ 49.4600, 49.4400 ].map { |latitude| create(:tree, cluster: cluster, latitude: latitude, longitude: 32.0600) }
+    map = "Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=map]'), 'map').map"
+    looking_at = lambda do
+      sleep 0.5 # Leaflet веде мапу чверть секунди
+      page.evaluate_script("#{map}.getCenter()")
+    end
+
+    sign_in_as(user, password: password)
+    marker_named(read.did).trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: read.did)
+    looking_at.call
+    page.execute_script("#{map}.panBy([3000, 0], { animate: false })")
+
+    expect do
+      create(:ews_alert, :fire, tree: read, cluster: cluster)
+      reread_page
+      expect(page).to have_css(".leaflet-popup-content", text: "Fire Detected", visible: :all)
+    end.not_to change(&looking_at)
+
+    expect { 2.times { marker_named("#{read.did} — Fire Detected").trigger(:click) } }.to change(&looking_at) # закрити й відкрити
+  end
+
+  # Сигнал несе всі вузли, а змінилось кілька: перемальовувати сотні іконок телефонові коштує десятої частки секунди.
+  it "repaints only the markers that changed" do
+    cluster = create(:cluster, organization: organization)
+    calm, burning = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+    page.execute_script("document.querySelectorAll('.custom-tree-marker > *').forEach((icon) => { icon.dataset.untouched = '' })")
+
+    create(:ews_alert, :fire, tree: burning, cluster: cluster)
+    reread_page
+
+    expect(marker_named("#{burning.did} — Fire Detected")).to have_no_css("[data-untouched]", visible: :all)
+    expect(marker_named(calm.did)).to have_css("[data-untouched]", visible: :all)
+  end
+
   # Дерево помирає, поки мапа відкрита: броадкаст міняє вузол, а Leaflet лишає той самий
   # елемент маркера — і без окремого рядка імʼя для скрінрідера й далі казало б «живе».
+  # Попап, який людина відкрила, жива заміна вузла теж не закриває.
   it "renames the marker when a tree dies under an open map" do
     tree = create(:tree, cluster: create(:cluster, organization: organization))
 
     sign_in_as(user, password: password)
-    expect(marker_named(tree.did)).to be_present
+    marker_named(tree.did).trigger(:click)
+    expect(page).to have_css(".leaflet-popup-content", text: "Stress")
 
     tree.update_columns(status: "deceased")
     page.execute_script(<<~JS, Dashboard::MapNode.new(tree: tree.reload).call)
@@ -154,9 +225,92 @@ RSpec.describe "Dashboard in a real browser", :js do
     JS
 
     expect(marker_named("#{tree.did} — DECEASED")).to have_no_css(".border-dashed", visible: :all)
+    expect(page).to have_css(".leaflet-popup-content", text: "DECEASED")
   end
 
   def marker_named(name) = find(".custom-tree-marker[title='#{name}']", visible: :all)
+
+  # Рівно та розмітка, яку шле `broadcast_refresh_to`.
+  def reread_page
+    page.execute_script(%q(Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')))
+  end
+
+  # Turbo кладе сторінку в кеш уже ПІСЛЯ прибирання контролера: усе, що він стер разом зі своїм, «Назад» показує
+  # стертим — напис «вузлів на мапі: 2» стояв над порожньою мапою.
+  it "still shows the forest after the Back button" do
+    cluster = create(:cluster, organization: organization)
+    trees = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+
+    page.execute_script("Turbo.visit('/clusters')")
+    settle_on("/clusters")
+    page.go_back
+
+    expect(page).to have_css(".leaflet-pane", visible: :all)
+    trees.each { |tree| expect(marker_named(tree.did)).to be_present }
+  end
+
+  # Дві ділянки за десятки кілометрів: мапа показувала першу впритул, а друга лежала за краєм екрана — при написі
+  # «вузлів на мапі: 3». Третя точка вирішальна: на близькій до першої Leaflet ще анімує, на далекій уже ні.
+  it "opens on every plot of the organization, however far apart they are" do
+    cluster = create(:cluster, organization: organization)
+    [ [ 49.750, 31.470 ], [ 49.758, 31.470 ], [ 49.750, 32.300 ] ].each do |latitude, longitude|
+      create(:tree, cluster: cluster, latitude: latitude, longitude: longitude)
+    end
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 3, visible: :all)
+    sleep 0.5 # анімація зуму стартує наступним кадром і триває чверть секунди
+
+    expect(markers_off_canvas).to be_empty
+  end
+
+  # Координати зсуває консоль чи нова привʼязка вузла: стрім везе свіжі, і маркер мусить стати на нове місце.
+  it "moves the marker when the node arrives with new coordinates" do
+    tree = create(:tree, cluster: create(:cluster, organization: organization))
+    sign_in_as(user, password: password)
+    before = marker_named(tree.did)["style"]
+
+    tree.update_columns(latitude: tree.latitude + 0.0005)
+    page.execute_script(<<~JS, Dashboard::MapNode.new(tree: tree.reload).call)
+      Turbo.renderStreamMessage(`<turbo-stream action="replace" target="map_node_#{tree.id}"><template>${arguments[0]}</template></turbo-stream>`)
+    JS
+
+    expect(page).to have_no_css(".custom-tree-marker[style='#{before}']", visible: :all)
+    expect(marker_named(tree.did)).to be_present
+  end
+
+  def markers_off_canvas
+    page.evaluate_script(<<~JS)
+      (() => {
+        const canvas = document.querySelector("#geospatial_map_canvas").getBoundingClientRect()
+        return [...document.querySelectorAll(".custom-tree-marker")].map((marker) => marker.getBoundingClientRect())
+          .filter(({ x, y }) => x < canvas.left || x > canvas.right || y < canvas.top || y > canvas.bottom)
+          .map(({ x, y }) => [Math.round(x), Math.round(y)])
+      })()
+    JS
+  end
+
+  # Перечитана сторінка морфиться, а полотно для морфу непрозоре — тож свіжі вузли мають доїхати до маркерів повз нього:
+  # змінений перемальовується, новий зʼявляється, а той, якого сервер уже не віддає, зникає.
+  it "carries a re-read page onto the markers" do
+    cluster = create(:cluster, organization: organization)
+    dying, leaving = Array.new(2) { create(:tree, cluster: cluster) }
+
+    sign_in_as(user, password: password)
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+
+    dying.update_columns(status: "deceased")
+    leaving.update_columns(latitude: nil)
+    planted = create(:tree, cluster: cluster)
+    reread_page
+
+    expect(marker_named("#{dying.did} — DECEASED")).to be_present
+    expect(marker_named(planted.did)).to be_present
+    expect(page).to have_css(".custom-tree-marker", count: 2, visible: :all)
+  end
 
   # 🔴 [UI.11 крок 3] Половина, недоказовна нижче В ПРИНЦИПІ: Turbo в компонентній
   # спеці не існує, а весь дефект жив саме в тому, що робить Turbo з вузлом при
@@ -355,6 +509,32 @@ RSpec.describe "Dashboard in a real browser", :js do
       page.execute_script("Turbo.visit('/clusters')")
 
       expect(page).to have_no_css("#mobile-nav-drawer[open]", visible: :all)
+    end
+
+    # «Назад» міняє адресу раніше, ніж Turbo оголошує візит, тож за самою адресою це «та сама сторінка»: відкрита шухляда
+    # їхала в кеш і з «Вперед» верталась відкритою, але вже не модальною — без підкладки й Escape, а бургер її не брав.
+    it "closes on the Back button, so that after Forward the burger opens it again" do
+      page.current_window.resize_to(390, 844)
+      sign_in_as(user, password: password)
+      page.execute_script("Turbo.visit('/clusters')")
+      expect(page).to have_css("h1", text: /#{clusters_title}/i)
+      open_drawer
+
+      page.go_back
+      expect(page).to have_no_css("h1", text: /#{clusters_title}/i)
+      page.go_forward
+      expect(page).to have_css("h1", text: /#{clusters_title}/i)
+
+      open_drawer
+    ensure
+      page.current_window.resize_to(1440, 900)
+    end
+
+    def clusters_title = Regexp.escape(I18n.t("clusters.index_title"))
+
+    def open_drawer
+      find("button[aria-controls='mobile-nav-drawer']").trigger(:click)
+      expect(page).to have_css("#mobile-nav-drawer:modal")
     end
   end
 end

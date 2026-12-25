@@ -41,7 +41,7 @@ module Clusters
 
     def view_template
       # ⚡ [СИНХРОНІЗАЦІЯ]: Підписка на потік оновлень алертів кластера
-      turbo_stream_from @cluster, :alerts
+      turbo_stream_from @cluster, :alerts, catch_up: true
 
       div(class: "space-y-8") do
         render_header

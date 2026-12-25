@@ -14,7 +14,7 @@ module Actuators
       # тож `[actuator, :commands]`, а не голий `Organization` — ширший стрім був
       # би зайвою адресною книгою, і саме на цій осі UI.4 знайшов крос-тенант-витік
       # («global_events» ніс страхові виплати всіх організацій).
-      turbo_stream_from @actuator, :commands
+      turbo_stream_from @actuator, :commands, catch_up: true
 
       div(class: "space-y-10") do
         div(class: "grid grid-cols-1 lg:grid-cols-3 gap-8") do

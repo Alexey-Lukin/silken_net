@@ -2,42 +2,37 @@
 import { Controller } from "@hotwired/stimulus"
 import L from "leaflet"
 
+// Полотном володіє Leaflet, вузлами даних — сервер, тож вони стоять ПОРУЧ, а не одне в одному: прибираючи своє,
+// контролер зносив би й серверне, і сторінка з кешу Turbo («Назад») вертала б порожню мапу.
 export default class extends Controller {
-  static targets = ["node"]
+  static targets = ["canvas", "node"]
   // [ARCH.84] Підпис стану «не виміряно» приходить із i18n через контейнер, а не
   // зашитим рядком: попап уже несе два англійські літерали (DID/Stress) — це борг
   // I18N.1, і збільшувати його новим станом не можна.
-  static values = { unmeasuredLabel: String, deceasedLabel: String, apiKey: String }
+  static values = { unmeasuredLabel: String, deceasedLabel: String, threats: Object, apiKey: String }
 
-  // 🔴 [UI.11] Полотно оголошує себе НЕПРОЗОРИМ для морфу — і це лік КОРЕНЯ, а не
-  // обхід. Виміряно браузером: під `turbo-refresh-method: morph` (глобальний
-  // метатег `DashboardLayout`) морф лишає САМ вузол на місці, тож Stimulus не
-  // кличе ні `disconnect()`, ні `connect()`, — а idiomorph зносить його дітей,
-  // яких немає в серверній відповіді. Панелі Leaflet: **7 → 0**, `this.map`
-  // лишається вказувати на мертвий DOM. Контроль тим самим приладом:
-  // `method: "replace"` дає 7 → 7.
-  //
-  // Механіка скіпу (`turbo.js` 2.0.23): `beforeNodeMorphed` шле cancelable
-  // `turbo:before-morph-element` (:2344), а `morphNode` на `false` виходить
-  // ДО `morphAttributes`/`morphChildren` (:1893-1899) — тобто одного слухача на
-  // корені досить, усе піддерево лишається недоторканим.
-  //
-  // ⛔ НЕ `data-turbo-permanent`, хоч він дав би той самий скіп (:2343): той
-  // заборонений у цьому дереві з нульовим винятком (`no_turbo_permanent_spec`),
-  // і заслужено — permanent діє ще й на Drive-візитах, тобто заморозив би
-  // серверні дані. Подієвий скіп вужчий: він стосується ВИКЛЮЧНО морфу.
-  //
-  // ⚠️ Стеля названа: морф більше не приносить сюди свіжий серверний список
-  // вузлів. Це не втрата — доставку тримає власний тракт (`Tree#broadcast_map_update`
-  // → `map_node_{id}`), а морф-refresh на цій сторінці й сьогодні не стається
-  // (єдина форма `/dashboard` — перемикач мови — несе `turbo_action: "advance"`).
-  // ⊕ Дім класу: `04_04 §8`. Сусідній won't-do про цей самий хук
-  // (`FlashMessages`) сюди НЕ переноситься: утриманий flash бреше, бо є
-  // ТВЕРДЖЕННЯМ про минулу дію; утримане полотно — лише оболонка рендеру.
+  // Вигляд підганяємо РАЗ, коли всі вузли розмітки вже стали маркерами (вони приходять до `connect()`), і без анімації:
+  // Leaflet відкладає її на наступний кадр, тож підгонка на кожне дерево лишала останньою найпершу — і далекий ліс
+  // стояв за краєм екрана без жодного знаку.
   connect() {
-    this.skipMorph = (event) => event.preventDefault()
-    this.element.addEventListener("turbo:before-morph-element", this.skipMorph)
     this.ensureMap()
+
+    const forest = this.markerLayer.getBounds()
+    if (forest.isValid()) this.map.fitBounds(forest, { padding: [40, 40], maxZoom: 16, animate: false })
+  }
+
+  // 🔴 [UI.11] Полотно НЕПРОЗОРЕ для морфу: сервер віддає його порожнім, тож idiomorph зніс би панелі Leaflet, а сам
+  // вузол лишив — `disconnect()`/`connect()` не покликались би, і `this.map` вказував би на мертвий DOM (виміряно:
+  // панелей 7 → 0). Скасованої події на полотні досить: у піддерево морф тоді не заходить.
+  // ⛔ НЕ `data-turbo-permanent`: він діє й на звичайних візитах, тобто заморозив би серверне, і заборонений деревом
+  // (`no_turbo_permanent_spec`). Дім класу — `04_04 §8`.
+  keepCanvas(event) {
+    event.preventDefault()
+  }
+
+  // Перечитана сторінка міняє вузли даних на місці, а Stimulus чує лише появу та зникнення.
+  redraw() {
+    this.nodeTargets.forEach((node) => this.updateMarker(node.dataset))
   }
 
   // ⚠️ Stimulus піднімає targetObserver РАНІШЕ за controller.connect(), тож для
@@ -50,7 +45,7 @@ export default class extends Controller {
     if (this.map) return
 
     // Ініціалізація карти. Координати за замовчуванням (Черкаси)
-    this.map = L.map(this.element).setView([49.4444, 32.0598], 12)
+    this.map = L.map(this.canvasTarget).setView([49.4444, 32.0598], 12)
 
     // [UI.1] Тайл їде за ТЕМОЮ ОС, не хардкодом: раніше dark_all стояв літералом,
     // і у світлій темі карта лишалась чорною плитою посеред світлої сторінки.
@@ -73,7 +68,7 @@ export default class extends Controller {
     this.onThemeChange = (event) => this.tileLayer.setUrl(this.tileUrl(event.matches))
     this.themeQuery.addEventListener("change", this.onThemeChange)
 
-    this.markerLayer = L.layerGroup().addTo(this.map)
+    this.markerLayer = L.featureGroup().addTo(this.map)
     this.markers = {} // Банк пам'яті: DID -> Marker
 
     // Захист від багів рендерингу в прихованих вкладках
@@ -92,12 +87,6 @@ export default class extends Controller {
   }
 
   disconnect() {
-    // [UI.11] Слухач знімається явно: `disconnect()` тут викликається на Drive-візиті
-    // (де вузол таки пересаджують), і лишений слухач пережив би власний контролер.
-    if (this.skipMorph) {
-      this.element.removeEventListener("turbo:before-morph-element", this.skipMorph)
-      this.skipMorph = null
-    }
     if (this.themeQuery && this.onThemeChange) {
       this.themeQuery.removeEventListener("change", this.onThemeChange)
       this.themeQuery = null
@@ -111,10 +100,6 @@ export default class extends Controller {
     }
     this.markerLayer = null
     this.markers = {}
-    // Turbo Drive Cache: видаляємо залишковий Leaflet DOM та CSS-класи,
-    // щоб connect() міг ініціалізувати карту з чистого стану.
-    this.element.replaceChildren()
-    this.element.className = this.element.className.replace(/leaflet-\S+/g, '').trim()
   }
 
   // ⚡ [КЕНОЗИС]: Цей метод викликається АВТОМАТИЧНО, коли Turbo Stream
@@ -122,6 +107,14 @@ export default class extends Controller {
   nodeTargetConnected(element) {
     this.ensureMap()
     this.updateMarker(element.dataset)
+  }
+
+  // Стрім заміняє вузол свіжим із тим самим id — це не зникнення, і маркер із відкритим попапом лишається.
+  nodeTargetDisconnected({ id, dataset }) {
+    if (document.getElementById(id)) return
+
+    this.markers[dataset.did]?.remove()
+    delete this.markers[dataset.did]
   }
 
   updateMarker(data) {
@@ -140,6 +133,13 @@ export default class extends Controller {
     const stress = measured ? parseFloat(data.stress) : null
 
     if (isNaN(lat) || isNaN(lng)) return
+
+    // Сигнал перечитує всі вузли разом, а змінилось кілька.
+    const drawn = JSON.stringify(data)
+    if (this.markers[did]?.drawn === drawn) return
+
+    // Рід критичної тривоги → [знак, слово] зі сторінки.
+    const threat = data.threat && (this.threatsValue[data.threat] ?? ["⚠", data.threat])
 
     // Емоційна палітра дерева. [UI.1] Здорова гілка читає БРЕНД із CSS-дому
     // (`--gaia-primary` у @theme) — палітра поїде, мапа поїде за нею; тіні
@@ -162,10 +162,17 @@ export default class extends Controller {
       shadow = color + "99" // 60 % alpha
     }
 
+    // Тривога — ПЕРЕД усім: стрес сьогодні не міряє ніхто, і палаюче дерево стояло б тим самим порожнім кільцем, що й
+    // спокійне. Знак — самого роду тривоги (вогонь ⊥ мовчання), а не колір: червоним уже позначено зняте дерево.
     // Смерть — факт СТАТУСУ, не здоровʼя, тож судиться ДО виміру: останній стрес мертвого
     // дерева фарбував би його живим. Суцільний сірий диск — не порожнє кільце
     // «не виміряно» — і без пульсу: пульс є заявою про живий сигнал.
-    const iconHtml = data.status === "deceased"
+    const iconHtml = threat
+      ? `
+      <div class="relative w-6 h-6 rounded-full border-2 flex items-center justify-center text-xs z-10" aria-hidden="true"
+           style="background-color: #ffffff; border-color: #ef4444; box-shadow: 0 0 15px #ef4444cc;">${threat[0]}</div>
+    `
+      : data.status === "deceased"
       ? `
       <div class="relative w-4 h-4">
         <div class="relative w-4 h-4 rounded-full border-2 border-black z-10" style="background-color: #6b7280;"></div>
@@ -184,19 +191,26 @@ export default class extends Controller {
              style="background-color: ${color}; box-shadow: 0 0 15px ${shadow};"></div>
       </div>
     `
-    const icon = L.divIcon({ html: iconHtml, className: 'custom-tree-marker', iconSize: [16, 16], iconAnchor: [8, 8] })
+    const size = threat ? 24 : 16
+    const icon = L.divIcon({ html: iconHtml, className: 'custom-tree-marker', iconSize: [size, size], iconAnchor: [size / 2, size / 2] })
 
-    // Смерть мусить мати СЛОВО, не лише колір: у попапі й в імені маркера, яке читає
+    // Тривога й смерть мусять мати СЛОВО, не лише знак: у попапі й в імені маркера, яке читає
     // скрінрідер. Слово приходить зі сторінки (локаль глядача), а не з броадкасту вузла.
     const deceased = data.status === "deceased" ? this.deceasedLabelValue : null
-    const popup = this.popupTemplate(did, stress, deceased)
-    const name = deceased ? `${did} — ${deceased}` : did
+    const words = [threat?.[1], deceased].filter(Boolean)
+    const popup = this.popupTemplate(did, stress, words, deceased)
+    const name = [did, ...words].join(" — ")
 
     if (this.markers[did]) {
-      // Якщо дерево вже на карті — просто оновлюємо його колір/іконку. Імʼя — окремо:
+      // Якщо дерево вже на карті — просто оновлюємо його місце й колір/іконку. Імʼя — окремо:
       // Leaflet переживає `setIcon` на тому самому елементі й `title` удруге не ставить.
+      // Мапу до попапа веде натискання, а не свіжі дані (`autoPan`): людина вже могла відвести її деінде.
+      const { options } = this.markers[did].getPopup()
+      options.autoPan = false
+      this.markers[did].setLatLng([lat, lng])
       this.markers[did].setIcon(icon)
       this.markers[did].setPopupContent(popup)
+      options.autoPan = true
       this.markers[did].getElement().title = name
     } else {
       // Нове дерево — розміщуємо його. `title:` несучий, не декор: Leaflet дає
@@ -205,21 +219,18 @@ export default class extends Controller {
       const marker = L.marker([lat, lng], { icon: icon, title: name }).bindPopup(popup)
       marker.addTo(this.markerLayer)
       this.markers[did] = marker
-
-      // Авто-масштабування, щоб охопити весь сектор
-      const group = new L.featureGroup(Object.values(this.markers))
-      this.map.fitBounds(group.getBounds(), { padding: [40, 40], maxZoom: 16 })
     }
+
+    // Поверх сусідів: на дрібному зумі маркери лягають один на одного, і тривога не сміє опинитись під спокійним.
+    this.markers[did].setZIndexOffset(threat ? 1000 : 0)
+    this.markers[did].drawn = drawn
   }
 
-  popupTemplate(did, stress, deceased) {
+  popupTemplate(did, stress, words, deceased) {
+    const lines = [`<b>DID: ${did}</b>`, ...words]
     // Останній стрес мертвого дерева не друкуємо: поруч зі словом про смерть він читався б
     // як його теперішній стан.
-    if (deceased) return `<div class="font-mono text-[10px] text-black"><b>DID: ${did}</b><br>${deceased}</div>`
-
-    const value = stress === null
-      ? (this.unmeasuredLabelValue || "—")
-      : `${(stress * 100).toFixed(1)}%`
-    return `<div class="font-mono text-[10px] text-black"><b>DID: ${did}</b><br>Stress: ${value}</div>`
+    if (!deceased) lines.push(`Stress: ${stress === null ? (this.unmeasuredLabelValue || "—") : `${(stress * 100).toFixed(1)}%`}`)
+    return `<div class="font-mono text-[10px] text-black">${lines.join("<br>")}</div>`
   }
 }

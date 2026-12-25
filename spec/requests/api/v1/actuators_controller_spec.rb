@@ -243,11 +243,8 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(response.media_type).not_to eq("application/json")
     end
 
-    # 🔴 [SEC.25] Дзеркало приклада вище з боку УСПІХУ — саме його й бракувало.
-    # Гілка відмови відповідала браузеру, а успішна оголошувала лише json і
-    # turbo_stream, тож клік без JS не матчив жодного формату й давав 500 ПІСЛЯ
-    # того, як наказ уже створено. Пін на форму + на КАТЕГОРІЮ: `pending`, бо
-    # команда тут лише поставлена в чергу, а не виконана.
+    # 🔴 [SEC.25] Дзеркало приклада вище з боку УСПІХУ. Пін на форму + на КАТЕГОРІЮ:
+    # `pending`, бо команда тут лише поставлена в чергу, а не виконана.
     it "відповідає редиректом, коли браузер шле звичайний text/html" do
       sign_in_via_form(user, password: "password12345")
       get "/actuators/#{own_actuator.id}" # сторінка, з якої тиснуть; вона ж показує плашку входу
@@ -569,47 +566,37 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
     end
   end
 
-  context "with turbo_stream format" do
+  # Кнопку натискає Turbo, і приймає він охочіше стрім: доки відповіддю була одна картка, рядка нового наказу на сторінці
+  # не було, живі стани летіли в неіснуючий фрейм, і екран назавжди лишався з «Видано». Долю наказу наживо тримає
+  # `emergency_stop_spec`.
+  context "when Turbo submits the button" do
     before do
       sign_in_via_form(user, password: "password12345")
       silence_side_effects!(:actuator_dispatch)
     end
 
-    # 🔴 Тут статус приймався множиною {200, 202, 406, 500} під скопійованою
-    # підставою «Phlex-компонент може не дорендеритись у тестовому середовищі,
-    # зате шлях виконано». Твердження, що приймає 500, не може впасти в принципі
-    # — і сама підстава виявилась ХИБНОЮ: виміряно, шлях стабільно віддає 200 з
-    # `text/vnd.turbo-stream.html`. Тобто це був coverage-заради-coverage.
-    # ⚠️ Підстава переказана, а НЕ процитована дослівно: англійський літерал у
-    # прозі і копіюється в наступний файл, і тримає його грепо-позитивним, тобто
-    # засліплює рівно ту перевірку, якою цей клас себе й міряє ([TEST.10]).
-    #
-    # 🧱 І заразом тут пінується інваріант ОСІ target-id, яку в асинхронному
-    # тракті не тримає жоден гейт (`00_07` UI.4): у синхронній відповіді обидві
-    # половини пари приїжджають РАЗОМ, тож їхню згоду можна порівняти самою
-    # відповіддю, без машинерії. Саме розходження цих двох рядків дало три
-    # історичні баги цієї осі, і `actuator_{id}` — вижила половина третього.
-    it "renders a turbo_stream whose target matches the id it actually renders" do
+    def press_stop
       post "/actuators/#{own_actuator.id}/execute",
-           params: { action_payload: "OPEN_VALVE", duration_seconds: 30 },
-           headers: { "Accept" => "text/vnd.turbo-stream.html" }
+           params: { action_payload: "STOP", duration_seconds: 1 },
+           headers: { "Accept" => "text/vnd.turbo-stream.html, text/html, application/xhtml+xml" }
+      expect(response).to redirect_to(actuator_path(own_actuator))
+      follow_redirect!
+      Nokogiri::HTML5(response.body)
+    end
 
-      expect(response).to have_http_status(:ok)
-      expect(response.media_type).to eq("text/vnd.turbo-stream.html")
+    it "lands on the device page, where the new command has a row and a frame for its live states" do
+      page = press_stop
 
-      target = response.body[/<turbo-stream[^>]*\btarget="([^"]+)"/, 1]
-      expect(target).to eq("actuator_#{own_actuator.id}")
-      expect(response.body).to include(%(id="#{target}"))
+      frame = "turbo-frame##{Actuators::CommandStatusFrame.dom_id(own_actuator.commands.last.id)}"
+      expect(page.css("tbody #{frame}").size).to eq(1)
+      expect(page.css("#actuator_#{own_actuator.id} #{frame}").size).to eq(1)
     end
 
     # Протокол реагування може поставити новий наказ за хвилину після зупинки — кнопка мусить
     # пережити власне натискання, інакше другий STOP можливий лише після перезавантаження.
     it "лишає «Аварійну зупинку» на картці після першого STOP" do
-      post "/actuators/#{own_actuator.id}/execute",
-           params: { action_payload: "STOP", duration_seconds: 1 },
-           headers: { "Accept" => "text/vnd.turbo-stream.html" }
+      form = press_stop.at_css("#actuator_#{own_actuator.id} form")
 
-      form = Nokogiri::HTML.fragment(response.body[%r{<template>(.*)</template>}m, 1]).at_css("form")
       expect(form["action"]).to eq("/actuators/#{own_actuator.id}/execute?action_payload=STOP&duration_seconds=1")
     end
   end

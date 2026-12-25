@@ -1,0 +1,498 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# [UI.4] Сигнал «перечитай себе» чує лише той, хто слухає саме зараз, і вдруге його не каже ніхто. Нижче браузера цього
+# не видно: сервер свій сигнал послав, підписка на екрані «підключена», а пожежі в списку немає.
+RSpec.describe "Жива сторінка доганяє пропущене", :js do
+  let(:organization) { create(:organization) }
+  let(:cluster)      { create(:cluster, organization: organization) }
+  let(:tree)         { create(:tree, cluster: cluster) }
+  let(:password)     { "live-page-catch-up-1" }
+  let!(:forester)    { create(:user, :forester, organization: organization, password: password) }
+
+  before { sign_in_as(forester, password: password) }
+
+  def fire = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+
+  def row_of(alert) = "#ews_alert_#{alert.id}"
+
+  def signal = Turbo::StreamsChannel.broadcast_refresh_to(TurboStreams::Name.org(:alerts, organization))
+
+  def open_live(path)
+    visit_ok path
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+  end
+
+  # Сокет упав, поки екран був темний; прокинувшись, ActionCable підключається наново.
+  def asleep
+    ActionCable.server.connections.each { |connection| connection.close(reason: "asleep", reconnect: true) }
+    expect(page).to have_no_css("turbo-cable-stream-source[connected]", visible: :all)
+    yield
+    page.execute_script("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
+  end
+
+  # Сервер уже відповів, а до екрана відповідь іще їде: `arrive` її пускає, скасований запит — уже ні.
+  def response_in_transit(method: "GET")
+    page.execute_script(<<~JS, method)
+      const fetch = window.fetch
+      const method = arguments[0]
+      window.fetch = (url, options) => fetch(url, options).then((response) => {
+        if (options.method.toUpperCase() !== method) return response
+        window.fetch = fetch
+        return new Promise((resolve, reject) => {
+          window.arrive = () => resolve(response)
+          options.signal.addEventListener("abort", () => reject(options.signal.reason))
+        })
+      })
+    JS
+    yield
+    wait_until("!!window.arrive")
+  end
+
+  def wait_until(js) = Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script(js) }
+
+  def arrive = page.execute_script("window.arrive()")
+
+  def acknowledge(alert)
+    accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
+  end
+
+  def prefetched = wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
+
+  # Підписку сервер підтвердить, лише коли приклад закриє чергу.
+  def hold_subscriptions
+    Queue.new.tap do |gate|
+      allow_any_instance_of(Turbo::StreamsChannel).to receive(:subscribed).and_wrap_original do |subscribe|
+        gate.pop
+        subscribe.call
+      end
+    end
+  end
+
+  # Годинник сторінки йде вперед, а приклад не чекає.
+  def pass(time) = page.execute_script("const now = Date.now; Date.now = () => now() + #{time.in_milliseconds}")
+
+  def rereads
+    -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
+  end
+
+  # Прокинувшись, екран мовчки лишався вчорашнім — і виглядав підключеним. Сигнал перед сном несучий: морф знімає
+  # `connected` із живої підписки, тож «утратила атрибут» ознакою розриву не є.
+  it "перечитує список тривог, коли телефон прокинувся" do
+    open_live "/alerts"
+    heard = fire
+    signal
+    expect(page).to have_css(row_of(heard))
+
+    missed = nil
+    asleep { missed = fire }
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Адресу стріму відкликали, поки телефон спав: підписка підключилась би до мертвої й мовчала б далі.
+  it "дізнається нову адресу стріму, відкликану уві сні" do
+    open_live "/alerts"
+
+    asleep { organization.rotate_stream_epoch! }
+    wait_until("atob(document.querySelector('turbo-cable-stream-source').getAttribute('signed-stream-name').split('--')[0]).includes('_e2')")
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+
+    heard = fire
+    signal
+    expect(page).to have_css(row_of(heard))
+  end
+
+  # Решта сторінок, які сервер уміє віддати наново: кожна сама каже це на своєму стрімі.
+  it "перечитує дашборд — і стрічку, і мапу" do
+    tree
+    open_live "/dashboard"
+
+    asleep { create(:ews_alert, :fire, cluster: cluster, tree: tree) }
+
+    expect(page).to have_text(/threat: fire detected/i)
+    expect(page).to have_css(".custom-tree-marker[title='#{tree.did} — Fire Detected']", visible: :all)
+  end
+
+  it "перечитує кластер" do
+    open_live "/clusters/#{cluster.id}"
+
+    asleep { fire }
+
+    expect(page).to have_css("#alerts_list", text: /fire detected/i)
+  end
+
+  it "перечитує актуатор — наказ, що провалився, поки ніхто не слухав, не лишається «виданим»" do
+    command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
+    open_live "/actuators/#{command.actuator_id}"
+
+    asleep { command.update_columns(status: ActuatorCommand.statuses[:failed]) }
+
+    expect(page).to have_css("#command_status_frame_#{command.id} [data-command-state=failed]")
+  end
+
+  # Стрічка живе лише на екрані: сервер її не памʼятає й віддав би порожню.
+  it "не стирає стрічки телеметрії, якої сервер відтворити не вміє" do
+    open_live "/telemetry/live"
+    Turbo::StreamsChannel.broadcast_prepend_to(TurboStreams::Name.org(:telemetry, organization),
+                                               target: Telemetry::LiveStream::FEED_TARGET,
+                                               html: "<tr><td>envelope heard</td></tr>")
+    expect(page).to have_text("envelope heard")
+
+    asleep { nil }
+
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    sleep 0.5 # перечитування, якби воно було, стартує за 0,15 с
+    expect(page).to have_text("envelope heard")
+  end
+
+  it "показує після «Назад» і те, що сталося, поки людина читала тривогу" do
+    read = fire
+    open_live "/alerts"
+    find("a[href='/alerts/#{read.id}']").click
+    settle_on("/alerts/#{read.id}")
+
+    missed = fire
+    page.go_back
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Список відкрито, а сокет підключитись не встиг: телефон уже в кишені. Підписка на ньому перша, тож ознаки розриву немає.
+  it "перечитує сторінку, чия підписка запізнилась" do
+    subscriptions = hold_subscriptions
+    visit_ok "/alerts"
+
+    missed = fire
+    pass(10.minutes)
+    subscriptions.close
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Посилання під курсором Turbo вантажить наперед і тримає до десяти секунд: сторінка нова, а дані — ні.
+  it "перечитує сторінку, що чекала під курсором" do
+    visit_ok "/clusters"
+    link = find("#sidebar-navigation a[href='/alerts']")
+    link.hover
+    prefetched
+
+    missed = fire
+    pass(8.seconds)
+    link.click
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # І перечитування Turbo годує тією самою відповіддю: сторінка «наздоганяла» копією, старшою за тривогу, а сервера не питала.
+  it "питає сервера й тоді, коли список уже чекав під курсором" do
+    read = fire
+    open_live "/alerts"
+    find("a[href='/alerts/#{read.id}']").click
+    settle_on("/alerts/#{read.id}")
+    find("#sidebar-navigation a[href='/alerts']").hover
+    prefetched
+
+    missed = fire
+    page.go_back
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Вкладку, яку телефон вивантажив із памʼяті, браузер відновлює зі свого диска — і сервера не питає.
+  it "перечитує сторінку, яку браузер узяв із власного кешу" do
+    open_live "/alerts"
+    page.execute_script("window.open('about:blank')") # сторінку, що відкрила іншу, браузер живою в памʼяті не тримає
+    visit "about:blank"
+
+    missed = fire
+    page.go_back
+
+    expect(page).to have_css(row_of(missed))
+    expect(page.evaluate_script("performance.getEntriesByType('navigation')[0].transferSize")).to eq(0)
+  end
+
+  # Дзеркало попередніх: сторінка, яку сервер щойно віддав, удруге себе не питає — чи її відкрили, чи на неї перейшли.
+  it "не перечитує щойно відданої сторінки" do
+    page.driver.browser.evaluate_on_new_document("Date.now = () => performance.timeOrigin + 4000")
+    open_live "/alerts"
+    sleep 0.5
+    expect(rereads.call).to eq(0)
+
+    pass(10.minutes)
+    find("#sidebar-navigation a[href='/clusters']").click
+    settle_on("/clusters")
+    find("#sidebar-navigation a[href='/alerts']").click
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    sleep 0.5
+    expect(rereads.call).to eq(1) # сам перехід
+  end
+
+  # Пожежі йдуть пачкою, а звʼязок повільний: друга приходить, поки сторінка дотягує першу, — і саме її сигнал Turbo
+  # відкидав мовчки.
+  it "не губить тривоги, що прийшла посеред перечитування" do
+    open_live "/alerts"
+    response_in_transit { signal }
+
+    missed = fire
+    signal
+    sleep 0.5 # сигнал дійшов і відкинутий: Turbo судить через 0,15 с
+    arrive
+
+    expect(page).to have_css(row_of(missed))
+    # Наздогнала — і замовкла: інакше кожен екран перечитував би себе по колу.
+    expect { sleep 1 }.not_to change(&rereads)
+  end
+
+  # Перечитування скасовувало форму, що саме летіла: людина не знала, чи її дія відбулась.
+  it "не обриває натискання, яке ще летить, і доганяє після нього" do
+    alert = fire
+    open_live "/alerts"
+    page.execute_script("document.addEventListener('turbo:submit-end', ({ detail }) => { window.pressed = detail.success })")
+    response_in_transit(method: "POST") { acknowledge(alert) }
+
+    missed = fire
+    signal
+    sleep 0.5 # сигнал дійшов: Turbo судить через 0,15 с
+    arrive
+
+    expect(page).to have_css(row_of(missed))
+    expect(page.evaluate_script("window.pressed")).to be(true)
+  end
+
+  # І навпаки: натискання скасовує перечитування, що вже летить, — разом із тривогою, яку те несло.
+  it "доганяє перечитування, яке обірвало саме натискання" do
+    alert = fire
+    open_live "/alerts"
+    missed = fire
+    response_in_transit { signal }
+
+    acknowledge(alert)
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # Відповідь форми — теж перехід, і її тіло їде довше за заголовки: за цей час перечитування вже летить, а перехід його
+  # обриває — разом із тривогою, яку те несло.
+  it "доганяє перечитування, яке обірвала відповідь форми" do
+    open_live "/alerts"
+    page.execute_script("document.addEventListener('turbo:submit-end', () => { window.begun = true })")
+    rest = Queue.new
+    next_answer_in_pieces(%r{\A/alerts\z}) { rest.pop }
+    select "UA · Українська", from: "locale"
+    wait_until("window.begun")
+
+    missed = fire
+    response_in_transit { signal }
+    rest.close
+
+    expect(page).to have_css(row_of(missed))
+    expect(page.evaluate_script("document.documentElement.lang")).to eq("uk")
+  ensure
+    rest&.close
+  end
+
+  describe "коли перечитати не вдалося" do
+    # На обрив Turbo відповідав повним перезавантаженням: список, потрібний саме без звʼязку, ставав сторінкою
+    # браузера «немає інтернету».
+    it "лишає сторінку, каже, що вона застаріла, і доганяє, щойно звʼязок повернувся" do
+      known = fire
+      open_live "/alerts"
+      missed = nil
+
+      offline do
+        page.execute_script(%q(Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')))
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+        expect(page).to have_css(row_of(known))
+        missed = fire
+      end
+
+      expect(page).to have_css(row_of(missed))
+      expect(page).to have_no_css("#flash_assertive", text: /could not be refreshed/i)
+    end
+
+    it "не міняє списку на сторінку помилки, і наступний сигнал працює" do
+      known = fire
+      open_live "/alerts"
+      allow(Alerts::Index).to receive(:new).and_raise("база не відповідає")
+      signal
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      expect(page).to have_css(row_of(known))
+
+      allow(Alerts::Index).to receive(:new).and_call_original
+      missed = fire
+      signal
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # На слабкому каналі найдовше їде тіло, тож там звʼязок і рветься. Такого обриву Turbo не бачить: візит лишався початим,
+    # кожен наступний сигнал відкидався — і сторінка глухла, хоч підписка виглядала живою.
+    it "каже й про обрив посеред відповіді, і наступний сигнал працює" do
+      known = fire
+      open_live "/alerts"
+      next_answer_in_pieces(%r{\A/alerts\z}) { raise IOError }
+      signal
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      expect(page).to have_css(row_of(known))
+
+      missed = fire
+      signal
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # Сторінку, яку людина вже відкривала, Turbo на початку перечитування знімає в кеш, кадром пізніше, і прибирає з неї
+    # тимчасове. Без звʼязку воно падає швидше за кадр — тож слово, щойно сказане, зникало, і ніхто його не бачив.
+    it "лишає слово на екрані й тоді, коли перечитування впало одразу" do
+      read = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{read.id}']").click
+      settle_on("/alerts/#{read.id}")
+
+      offline do
+        page.execute_script("const frame = window.requestAnimationFrame; window.requestAnimationFrame = (paint) => frame(() => setTimeout(paint, 200))")
+        page.go_back
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+        sleep 0.5
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      end
+    end
+
+    # Перечитування впало, а підписка підключилась уже після нього: звʼязок є, тож чекати наступного сигналу нема чого.
+    it "доганяє, щойно підключилась підписка" do
+      read = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{read.id}']").click
+      settle_on("/alerts/#{read.id}")
+
+      missed = fire
+      subscriptions = hold_subscriptions
+      next_answer_in_pieces(%r{\A/alerts\z}) { raise IOError }
+      page.go_back
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      subscriptions.close
+
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # У пожежу кожна тривога змушує перечитатись кожен екран контори, і разом вони впираються в ліміт запитів; бан адреси —
+    # та сама відмова з іншим статусом. На неї Turbo міняв список на чужу сторінку або на рядок JSON.
+    { 429 => "application/json", 403 => "text/html" }.each do |status, type|
+      it "не міняє списку на відмову ліміту запитів (#{status})" do
+        known = fire
+        open_live "/alerts"
+        edge_answers("GET", status, "Content-Type" => type, "Retry-After" => "1800")
+        signal
+
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+        expect(page).to have_css(row_of(known))
+      end
+    end
+
+    # Дзеркало: про перехід людина просила сама, тож помилку бачить як помилку, а не старий список під плашкою.
+    it "показує помилку, коли впав звичайний перехід" do
+      known = fire
+      open_live "/alerts"
+      allow(Clusters::Grid).to receive(:new).and_raise("база не відповідає")
+      find("#sidebar-navigation a[href='/clusters']").click
+
+      expect(page).to have_no_css(row_of(known))
+      expect(page).to have_no_text(/could not be refreshed/i)
+    end
+
+    # Перехід, про який людина просила, на обриві Turbo віддає браузерові; посеред тіла він завмирав, а сторінка під ним
+    # глухла.
+    it "довозить перехід, що обірвався посеред відповіді" do
+      known = fire
+      open_live "/alerts"
+      next_answer_in_pieces(%r{\A/clusters\z}) { raise IOError }
+      find("#sidebar-navigation a[href='/clusters']").click
+
+      expect(page).to have_no_css(row_of(known))
+      settle_on("/clusters")
+      expect(page.status_code).to eq(200)
+    end
+
+    # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова або
+    # англійське «Content missing». Наступного броадкасту в наказу, що скінчився, вже не буде.
+    {
+      "обірвався звʼязок"                   => ->(*) { edge_answers("GET", nil) },
+      "звʼязок обірвався посеред відповіді" => ->(path) { next_answer_in_pieces(path) { raise IOError } },
+      "відмовив ліміт запитів"              => ->(*) { edge_answers("GET", 429, "Content-Type" => "application/json", "Retry-After" => "60") },
+      "проксі не дочекався сервера"         => ->(*) { edge_answers("GET", 502) },
+      "сесія дожила свого строку"           => ->(*) { page.driver.browser.cookies.clear }
+    }.each do |reason, happens|
+      it "каже й про комірку, що не довантажилась: #{reason}" do
+        command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
+        open_live "/actuators/#{command.actuator_id}"
+        instance_exec(%r{\A/actuator_commands/}, &happens)
+
+        ActuatorCommandWorker.broadcast_command_state_static(command)
+
+        # Комірок дві — у картці й у журналі, — а слово одне.
+        expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
+        expect(page).to have_no_text(/content missing/i)
+      end
+    end
+
+    # Два дзеркала: слово каже лише про те, чого людині бракуватиме. Заглушку змінила наступна — і свій запит скасувала сама.
+    it "мовчить про запит, скасований навмисно" do
+      command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
+      open_live "/actuators/#{command.actuator_id}"
+      page.execute_script("document.addEventListener('turbo:before-fetch-response', () => { window.begun = true })")
+      rest = Queue.new
+      next_answer_in_pieces(%r{\A/actuator_commands/}) { rest.pop }
+
+      ActuatorCommandWorker.broadcast_command_state_static(command)
+      wait_until("window.begun")
+      ActuatorCommandWorker.broadcast_command_state_static(command)
+
+      expect(page).to have_css("[data-command-state=issued]", count: 2)
+      expect(page).to have_no_css("#flash_assertive > div")
+    ensure
+      rest&.close
+    end
+
+    # Посилання під курсором Turbo вантажить наперед: про це людина не просила й не знає. А натисне — сторінка відкриється.
+    it "мовчить про посилання, що не довантажилось під курсором" do
+      known = fire
+      open_live "/alerts"
+      cut = Queue.new
+      next_answer_in_pieces(%r{\A/clusters\z}) { cut << true; raise IOError }
+      link = find("#sidebar-navigation a[href='/clusters']")
+      link.hover
+      cut.pop
+      sleep 0.3 # обрив доходить до сторінки
+
+      expect(page).to have_no_css("#flash_assertive > div")
+      link.click
+      expect(page).to have_no_css(row_of(known))
+      settle_on("/clusters")
+    end
+
+    # Плашка про натискання, що не дійшло, каже те, чого на перечитаній сторінці не знайти. Сторінку людина вже
+    # відкривала, а відповідь іде довше за кадр — тоді Turbo знімає її в кеш і прибирає плашки ще до морфу.
+    it "не змиває слів про форму, що не дійшла" do
+      alert = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{alert.id}']").click
+      expect(page).to have_current_path("/alerts/#{alert.id}")
+      find("#sidebar-navigation a[href='/alerts']").click
+      wait_until("!Turbo.navigator.currentVisit && !!document.querySelector('turbo-cable-stream-source[connected]')")
+
+      offline do
+        acknowledge(alert)
+        expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+      end
+      missed = fire
+      response_in_transit { signal }
+      arrive
+
+      expect(page).to have_css(row_of(missed))
+      expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    end
+  end
+end

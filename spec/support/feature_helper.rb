@@ -49,6 +49,9 @@
 #      ≈0% глобального покриття, тож без прапорця гейт хибно впав би (`04_06 §B.3`).
 #   5. 🔴 Не «лагодь» приклад моком: замоканий Stimulus доводив би, що працює мок,
 #      а не застосунок — тобто рівно те, заради чого шар і існує, зникає.
+#   6. 🔴 Адреса — не доказ, що сторінку намальовано: Turbo міняє її на ПОЧАТКУ візиту.
+#      «Немає тексту X» одразу за `have_current_path` судить іще попередню сторінку й
+#      зелене на зламаному коді через раз (виміряно). Чекай кінця — `settle_on`.
 #
 module FeatureHelper
   # Логін через СПРАВЖНЮ форму, а не через підміну сесії.
@@ -81,6 +84,13 @@ module FeatureHelper
                                 "дашборд віддав #{page.status_code} — приклад далі міряв би сторінку помилки"
   end
 
+  # Чекає кінця візиту, а не адреси (стеля 6). Для «Назад» це потрібно двічі: до кінця візиту немає ще й знімка, і
+  # замість кешу приклад міряв би свіжу сторінку з сервера.
+  def settle_on(path)
+    expect(page).to have_current_path(path)
+    Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script("!Turbo.navigator.currentVisit") }
+  end
+
   # Звʼязок обривається для всього, що браузер шле всередині блоку.
   def offline
     network = lambda do |cut|
@@ -91,6 +101,34 @@ module FeatureHelper
     yield
   ensure
     network.call(false)
+  end
+
+  # На кожен наступний запит цим методом відповідає не застосунок, а край перед ним — Cloudflare, проксі, ліміт запитів;
+  # без статусу не відповідає ніхто.
+  def edge_answers(method, status, headers = {})
+    page.driver.browser.network.intercept
+    page.driver.browser.on(:request) do |request|
+      next request.continue unless request.method == method
+      next request.abort unless status
+
+      request.respond(responseCode: status, responseHeaders: { "Content-Type" => "text/html" }.merge(headers),
+                      body: "<!doctype html><title>edge</title><h1 id=\"edge\">edge</h1>")
+    end
+  end
+
+  # Наступна відповідь на цю адресу їде шматками: заголовки й перші байти — одразу, решта — після блока, а кине він помилку —
+  # ніколи. Ділить її сам сервер, тож браузер бачить справжнє повільне чи обірване тіло, а не підставний `fetch`.
+  def next_answer_in_pieces(path)
+    divided = false
+    allow(Rails.application).to receive(:call).and_wrap_original do |call, env|
+      status, headers, body = call.call(env)
+      next [ status, headers, body ] if divided || status != 200 || !env["PATH_INFO"].match?(path)
+
+      divided = true
+      html = body.each.to_a.join
+      body.close
+      [ status, headers.except("content-length"), Enumerator.new { |out| out << html[0, 100]; yield; out << html[100..] } ]
+    end
   end
 
   # [UI.3] Візит із перевіркою, що сторінка справді відкрилась. Прямий `visit` цього

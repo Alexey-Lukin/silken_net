@@ -43,10 +43,11 @@ export default class extends Controller {
   // ⚠️ Дискримінатор саме АДРЕСА, не `action`: same-location редирект після
   // сабміту (перемикач мови живе в цьому ж сайдбарі) теж лишає адресу — і там
   // тримати drawer відкритим правильно, бо людина бачить наслідок дії в
-  // контексті, з якого її почала.
+  // контексті, з якого її почала. Виняток — «Назад» і «Вперед» (`restore`):
+  // адресу браузер міняє ще до візиту, тож вона збігається завжди.
   connect() {
-    this.handleTurboVisit = (event) => {
-      if (event.detail?.url === window.location.href) return
+    this.handleTurboVisit = ({ detail: { url, action } }) => {
+      if (url === window.location.href && action !== "restore") return
 
       this.close()
     }

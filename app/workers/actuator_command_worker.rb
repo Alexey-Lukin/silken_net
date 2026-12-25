@@ -16,10 +16,11 @@ class ActuatorCommandWorker
   #
   # [I18N.2 · клас 2] Payload — locale-ВІЛЬНА заглушка зі `src`; бейдж несе `t()`,
   # тож рендер тут віддав би локаль процесу-продюсера всім підписникам одразу.
+  # `targets`, не `target`: найновіший наказ стоїть на сторінці двічі — у картці й у журналі.
   def self.broadcast_command_state_static(command)
     Turbo::StreamsChannel.broadcast_replace_to(
       [ command.actuator, :commands ],
-      target: Actuators::CommandStatusFrame.dom_id(command.id),
+      targets: "##{Actuators::CommandStatusFrame.dom_id(command.id)}",
       html: Actuators::CommandStatusFrameStub.new(
         command_id: command.id,
         src: Rails.application.routes.url_helpers.actuator_command_status_path(command)

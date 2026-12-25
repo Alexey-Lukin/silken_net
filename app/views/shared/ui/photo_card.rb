@@ -69,7 +69,7 @@ module Views
         end
 
         def render_meta_overlay
-          div(class: "absolute bottom-0 inset-x-0 bg-gaia-surface-overlay p-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200") do
+          div(class: "absolute bottom-0 inset-x-0 bg-gaia-surface-overlay p-1.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200") do
             p(class: "text-micro font-mono text-gaia-primary-strong truncate") { @photo.filename.to_s }
             p(class: "text-micro text-gaia-text-muted") { number_to_human_size(@photo.byte_size) }
           end
@@ -93,7 +93,7 @@ module Views
           # лишається `opacity-0` — фокус на невидимому елементі, WCAG 2.4.7.
           # ⚠️ Сусідній `render_meta_overlay` тієї ж потреби НЕ має: у ньому лише
           # `<p>`, нічого фокусованого — периметр класу виміряний, не припущений.
-          div(class: "absolute top-1 right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200") do
+          div(class: "absolute top-1 right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200") do
             button_to(
               "×",
               maintenance_record_photo_path(@record, @photo),
