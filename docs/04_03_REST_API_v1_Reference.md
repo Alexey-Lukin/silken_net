@@ -177,6 +177,7 @@ POST /api/v1/auth/m2m_token
 
 > Конвенції/методологія написання цих спек — [`04_06`](04_06_Testing_Guide_and_Coverage) (Testing Guide). Нижче — security-специфічний інвентар (One-Home: біля API-безпеки; example-counts навмисно не фіксуються — volatile).
 
+- `spec/security/tenant_isolation_matrix_spec.rb` — **кожен маршрут роутера × кожна роль × кожен формат у присутності другої організації** (§3.1): у відповіді немає ані сліду чужого, чужі рядки, джоби й ефір незмінні, сторінка та сама, що й до появи сусіда, а чужий номер відповідає так само, як неіснуючий. Видиме за правом (реєстр організацій — `super_admin`) і спільні таблиці звірено рівністю, тож зайвий дозвіл червоніє так само, як витік. Новий маршрут входить сам; новий рід записів чи дія з обовʼязковим тілом — рядок у `spec/support/route_matrix.rb`
 - `spec/initializers/rack_attack_spec.rb` — throttle правило `m2m_auth/ip`
 - `spec/requests/api/v1/m2m_auth_controller_spec.rb` — некоректний Ed25519 підпис → 401; nonce replay → 401; Redis unavailable → DB fallback (Postgres `ReplayNonce`, SEC.39); падає й він → 503
 - `spec/requests/api/v1/actuators_controller_spec.rb` — відсутній `Idempotency-Key` → 400; ідемпотентний повтор → 202; `command_status` 404 для cross-org команди; forester-guard
