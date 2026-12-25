@@ -4,18 +4,19 @@
 require "rails_helper"
 
 # Людина міняє пароль, бо телефон украли, — і жоден ключ, виданий доти, не сміє лишитись. Рядок таблиці — подія й УСЕ, що
-# після неї ще працює; решта мусить бути мертва (`04_03 §1.2`). Кожен ключ пробують запитом, а не читають у коді, тож новий
-# спосіб увійти, про який подія забула, червоніє тут — варто додати його в `working`.
+# після неї ще працює; решта мусить бути мертва (`04_03 §1.2`). Кожен ключ пробують запитом, а не читають у коді, — крім
+# вкладки: її сокет живе, доки не прийшла команда його розірвати. Новий спосіб увійти, про який подія забула, червоніє тут —
+# варто додати його в `working`.
 RSpec.describe "Матриця: що перестає працювати після чого", type: :request do
   include RouteMatrix
 
-  browsers = [ "цей браузер", "копія його cookie", "інший пристрій" ]
+  browsers = [ "цей браузер", "копія його cookie", "інший пристрій", "його відкрита вкладка" ]
   tokens = [ "Bearer", "токен Королеви", "посилання скидання" ]
   factors = [ "запасний код", "недороблений вхід" ]
 
   # Подія дістає cookie цього браузера й повертає ту, що в нього після неї. Без запиту — консоль.
   events = {
-    "вихід" => [ ->(here) { browse(here) { delete "/logout" } }, [ "інший пристрій", *tokens, *factors ] ],
+    "вихід" => [ ->(here) { browse(here) { delete "/logout" } }, [ *browsers.last(2), *tokens, *factors ] ],
     # Bearer рядком входу не гасять (`04_03 §1.2`), а пароль лишається чинним.
     "кінець усіх входів" => [ ->(here) { person.sessions.destroy_all && here }, [ *tokens, *factors ] ],
     "зміна пароля" => [ ->(here) { browse(here) { patch "/account_security/password", params: step_up(new_password: new_password, new_password_confirmation: new_password) } },
@@ -26,10 +27,12 @@ RSpec.describe "Матриця: що перестає працювати піс�
     "вимкнення 2FA" => [ ->(here) { browse(here) { patch "/account_security/mfa", params: step_up } }, [ *browsers, *tokens, "недороблений вхід" ] ],
     "нові запасні коди" => [ ->(here) { browse(here) { post "/account_security/mfa_recovery_codes", params: step_up } },
                              [ *browsers, *tokens, "недороблений вхід" ] ],
-    # Ключ лишається, а права читають із рядка людини щоразу (приклад нижче).
+    # Ключ лишається, а права читають із рядка людини щоразу (приклад нижче). Вкладка теж: стріми з даними рівні для всіх
+    # ролей організації, а рольовий несе лише привід перечитати (`06_04 §5.9`).
     "пониження ролі" => [ ->(here) { person.update!(role: :subscriber) && here }, [ *browsers, *tokens, *factors ] ],
-    # Королева лишається в старій організації, а її токен стоїть на людині, яка пішла.
-    "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here }, [ *browsers, *tokens, *factors ] - [ "токен Королеви" ] ],
+    # Королева лишається в старій організації, а її токен стоїть на людині, яка пішла; вкладка — слухає ефір старої.
+    "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here },
+                                          [ *browsers, *tokens, *factors ] - [ "токен Королеви", "його відкрита вкладка" ] ],
     "стирання акаунта" => [ ->(here) { browse(here) { delete "/account_security/erase", params: step_up } }, [] ]
   }
 
@@ -45,12 +48,15 @@ RSpec.describe "Матриця: що перестає працювати піс�
       person.update!(otp_required_for_login: false) if event == "увімкнення 2FA"
       phone = ROTP::TOTP.new(person.otp_secret) # застосунок в украденому телефоні
       here, there = sign_in, sign_in
+      tab = "action_cable/#{person.sessions.last.to_gid_param}"
       bearer, queen, link = %i[api_access m2m_access password_reset].map { |purpose| person.generate_token_for(purpose) }
       halfway = browse({}) { post "/login", params: { email: person.email_address, password: RouteMatrix::PASSWORD } }
 
+      ActionCable.server.pubsub.clear
       browser = instance_exec(here, &act)
 
       working = {
+        "його відкрита вкладка" => ActionCable.server.pubsub.broadcasts(tab).empty?,
         "цей браузер" => signed_in?(browser),
         "копія його cookie" => signed_in?(here),
         "інший пристрій" => signed_in?(there),

@@ -978,7 +978,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `User` — Суб'єкт Системи
 
-**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
+**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля чи організації: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
 
 **Ролі (RBAC):**
 
