@@ -2457,7 +2457,7 @@ static void MX_CRYP_Init(void)
 //
 // Монотонність FC тут НЕ перевіряється: повтор відкидає Rails — ковзне вікно на
 // (DID, епоха ключа) без строку давності (`CcmReplayWindow`, docs/00_07 SEC.40).
-// Queen-side dedup через `recent_mesh_dids` — майбутня ітерація при LoRa-штормах.
+// Дубль на Королеві — той самий кадр цілком (cifo_cache.h); за самим DID не можна: він відкритий.
 int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
                                 uint32_t *out_did, uint32_t *out_fc,
                                 uint8_t out_sensor[FW2_CCM_PLAINTEXT_LEN])
