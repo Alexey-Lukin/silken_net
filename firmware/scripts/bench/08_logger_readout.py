@@ -270,7 +270,7 @@ def parse_capture(text: str) -> dict:
         elif p[0] == "#P":
             v = _ints(p[1:]) if len(p) == 5 else None
             if v:
-                cur["records"].append({"kind": "page", "s": v[1], "cad": v[3]})
+                cur["records"].append({"kind": "page", "s": v[1], "cad": v[3], "pg": v[0]})
                 cur["pg"] = v[0]                    # seq сторінки — фізична тотожність записів під нею
             else:
                 cur["bad"] += 1
@@ -295,6 +295,13 @@ def parse_capture(text: str) -> dict:
 
 def dump_whole(d: dict) -> bool:
     return d["end"] is not None and d["end"] == len(d["records"]) + d["bad"] and not d["bad"]
+
+
+def missed_pages(records: list[dict]) -> int:
+    """Скільки сторінок кільця бракує в цілому дампі: номер `#P` лічить відкриття (8 біт), і стрибок понад одиницю — сторінка, яку
+    журнал обійшов: не стирається чи не бере заголовка (шапка firmware/common/logger_journal.h)."""
+    seq = [r["pg"] for r in records if r["kind"] == "page"]
+    return sum(max(0, (seq[n] - seq[n - 1]) % 256 - 1) for n in range(1, len(seq)))
 
 
 def split_epochs(records: list[dict]) -> list[list[dict]]:
@@ -571,6 +578,9 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     elif not whole:
         report.append(f"дамп: `#E`={dump['end']}, розібрано {len(dump['records'])}, битих {dump['bad']} — "
                       f"рядки загублені чи биті")
+    elif missed := missed_pages(dump["records"]):
+        report.append(f"сторінок кільця журнал обійшов: {missed} (номер `#P` стрибає — мертва комірка чи стирання): кільце коротше на "
+                      f"≈ {10.6 * missed:.1f} доби з ≈ 180, а вимірів це не коштує; якщо там само перерва в часі — сторінка не читається")
     rows: list[dict] = []
     corrupt = garbage = 0
     infos: list[dict] = []
@@ -597,7 +607,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
         corrupt += seen
         garbage += sum(1 for e in epochs for r in e if r["kind"] == "corrupt") - seen
     if corrupt:
-        report.append(f"рядків #X (нечитабельний dw): {corrupt}")
+        report.append(f"рядків #X (dw порвано чи ліг не тим): {corrupt}")
     if garbage:
         report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
     return {"rows": rows, "report": report, "whole": whole and len(groups) == 1, "epochs": infos,
@@ -1152,6 +1162,12 @@ def selftest() -> int:
     # останній dw стоїть упритул за попереднім. Злиті епохи дали б ХИБНИЙ UTC, а він гірший за NA
     eps = split_epochs(parse_capture(cap(o, u0, pair + f"#R,0,2,{o + 2400},0,30\n{o + 2400},0,31010,-1.5\n"))["dump"]["records"])
     assert len(eps) == 2 and all(r["kind"] != "corrupt" for e in eps for r in e), eps
+    # журнал обійшов мертву сторінку: номер `#P` стрибнув, а час тече — той самий ряд, жодного сміття, і звіт каже, що кільце коротше
+    for body, gone in ((p0 + p1, 0), (p0 + p1.replace("#P,1,", "#P,3,"), 2),
+                       (p0.replace("#P,0,", "#P,255,") + p1.replace("#P,1,", "#P,0,"), 0)):      # 255 → 0 — обгортка, не стрибок
+        rows, rep, whole = map_captures([cap(o + 1800 * 40 + 100, ru(o + 1800 * 40 + 100), body)], clock="lse")
+        assert whole and [int(r["reading"]) for r in rows] == list(range(31001, 31041)) and {r["epoch"] for r in rows} == {0}, rep
+        assert [m for m in rep if "обійшов" in m] == [m for m in rep if f"обійшов: {gone} " in m] and any("обійшов" in m for m in rep) is bool(gone), rep
     # різні пари нечитабельні в двох дампах — ряд бере кожну там, де вона ціла
     def spoil(body: str, k: int) -> str:
         return body.replace(f"{o + 1800 * k},0,{31000 + k},-1.5\n{o + 1800 * (k + 1)},0,{31001 + k},-1.5\n",

@@ -235,17 +235,41 @@ def scene_bus(d: Path, build: Path) -> list[str]:
 
 
 def scene_torn(d: Path, build: Path) -> list[str]:
-    """Порваний dw після давньої виправленої помилки (RM0461 §3.3.3): `#X`, а не вимір."""
-    path = build / f"{CYCLE}.elf"
-    b = Board(d / "vboard", path)
-    b.run(86400)
-    b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
-    b.cmd("ecc2 08034050")                       # десятий dw першої сторінки журналу
-    rc, lines, said = capture(b)
-    bad = judge_rows(rc, lines, said, 46)
-    if sum(x.startswith("#X,") for x in lines) != 1:
-        bad.append("порваний dw не названо `#X`")
-    return bad + done(b)
+    """Порваний dw — `#X`, а не вимір: і після давньої виправленої помилки (RM0461 §3.3.3), і коли NMI запізнився."""
+    path, bad = build / f"{CYCLE}.elf", []
+    for late in (0, 100):                        # тактів; без витримки вікна такий NMI зациклив би старт
+        b = Board(d / "vboard", path)
+        b.run(86400)
+        b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
+        b.cmd("ecc2 08034050")                   # десятий dw першої сторінки журналу
+        b.cmd(f"nmilate {late}")
+        rc, lines, said = capture(b)
+        claims = judge_rows(rc, lines, said, 46)
+        if sum(x.startswith("#X,") for x in lines) != 1:
+            claims.append("порваний dw не названо `#X`")
+        bad += [f"NMI + {late} тактів: {x}" for x in claims + done(b)]
+    return bad
+
+
+def scene_dead_cell(d: Path, build: Path) -> list[str]:
+    """Мертва комірка журналу: на місці заголовка образ обходить сторінку, у тілі — пара йде далі; ряд цілий, епоха одна."""
+    bad, r = [], bench("08_logger_readout")
+    header, body = 0x08034800, 0x08034050        # dw 0 другої сторінки журналу · dw 10 першої
+    for cell, how, here, junk in ((header, "", "заголовок не береться", 0), (header, "1", "заголовок «ок», а нечитабельний", 0),
+                                  (header, "2", "заголовок «ок», а лягло інше слово", 0), (body, "", "пара не береться", 0),
+                                  (body, "1", "пара «ок», а нечитабельна", 1), (body, "2", "пара «ок», а лягло інше слово", 1)):
+        b = Board(d / "vboard", build / f"{CYCLE}.elf")
+        b.cmd(f"dead {cell:x} {how}")
+        b.run(12 * 86400)                        # перша сторінка повна на одинадцяту добу
+        rc, lines, said = capture(b)
+        text = "\n".join(lines) + "\n"
+        got = (r.missed_pages(records := r.parse_capture(text)["dump"]["records"]), sum(x.startswith("#X,") for x in lines),
+               len(r.split_epochs(records)))
+        claims = judge_rows(rc, lines, said, 12 * 48) + done(b)
+        if got != (want := (int(cell == header), junk, 1)):
+            claims.append(f"(обійдених сторінок, рядків `#X`, епох живлення) = {got}, а не {want}")
+        bad += [f"{here}: {x}" for x in claims]
+    return bad
 
 
 def scene_cuts(d: Path, build: Path) -> list[str]:
@@ -289,7 +313,7 @@ def scene_cuts(d: Path, build: Path) -> list[str]:
 
 
 def torn_rows(b: Board) -> list[list[str]]:
-    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код (Torn_Format)."""
+    """Рядки стенда обривів полями: 1 — номер, 5 — втрат, 6 — чужих скидів, 7 — код, 14–15 — два питання поза вироком (Torn_Format)."""
     return [x.split(",") for x in b.rx.decode("ascii", "replace").split("\n")[:-1] if x.startswith("#T,")]
 
 
@@ -304,6 +328,8 @@ def scene_storm(d: Path, build: Path) -> list[str]:
             bad.append(f"обриви йдуть не поспіль: рядків {len(said)}, останній — {said[-1:]}")
         elif said[-1][-1] != "PASS":
             bad.append("вирок стенда: " + ",".join(said[-1]))
+        elif said[-1][14:16] != ["0", "0"]:                # модель читає порваний dw щоразу однаково, а NMI не запізнюється
+            bad.append("стенд побачив те, чого модель не вміє: " + ",".join(said[-1]))
         b.cmd("nrst")
         b.run(1)
         if torn_rows(b)[-1] != said[-1]:
@@ -337,9 +363,9 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
                 b.run(0.002)
             b.run(0.01)
         if at == "series":                                 # наступна серія щойно підтвердила перший запис
-            while phase(b) > 1 and b.t < 10:
-                b.run(0.002)
-            while phase(b) < 2 and b.t < 10:
+            while phase(b) != 1 and b.t < 10:              # саме 1: одразу після скиду DR9 ще без такту, а тоді — з минулої серії
+                b.run(0.0003)
+            while (phase(b) < 2 or b.word(elf, "silken_flash_reading") & 0xFF) and b.t < 10:   # у вікні читання NMI — ECCD, не зависання
                 b.run(0.0003)
         clean = torn_rows(b)[-1]
         for line in cmds:
@@ -374,6 +400,19 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
     b.run(1)
     if (first := torn_rows(b)[0])[1] != "0" or first[lost:8] != ["0", "1", "6"]:
         bad.append(f"HardFault до вимкнення: перший рядок після — {','.join(first)}, а має нести код 6")
+    b.close()
+
+    b = Board(d / "vboard", path)                          # NMI приходить поза вікном читання: старт крутиться до пса
+    b.run(5)
+    for late in range(1000, 3000, 37):                     # довше за витримку вікна; крок — щоб фаза проти читань була інша
+        if b.resets - len(torn_rows(b)) > 1:               # два старти не дійшли до рядка
+            break
+        b.cmd(f"nmilate {late}")
+        b.run(5)
+    b.cmd("nmilate 0")
+    b.run(40)
+    if (row := torn_rows(b)[-1])[odd] == "0" or row[7] != "4":
+        bad.append(f"запізнілий NMI: рядок мусить нести код 4 (RUNBOOK §6, крок (6)) — {','.join(row)}")
     b.close()
 
     b = Board(d / "vboard", path)                          # прошито інший образ без зняття живлення: лічба — його

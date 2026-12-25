@@ -362,6 +362,7 @@ void soc_reset(int cause) {
   S.fsr = S.env.optverr ? FLASH_SR_OPTVERR : 0;
   S.fcr = FLASH_CR_LOCK | FLASH_CR_OPTLOCK;
   S.feccr = 0;
+  S.nmi_t = NEVER;
   S.fkey = S.fokey = 0;
   S.fpg_have = 0;
   memset(S.exti, 0, sizeof S.exti);
@@ -1142,6 +1143,12 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
     violation("PROGERR: dw %08x не стертий (%08x%08x)", off, ohi, olo);
     return;
   }
+  if (S.dead_dw[off / 8] == 1 && (lo | hi)) { // стертий на вигляд, та не для блока запису: прапорець той самий, і
+    S.fsr |= FLASH_SR_PROGERR;                // нуль — той самий виняток (RM0461 §3.3.8)
+    return;
+  }
+  if (S.dead_dw[off / 8] == 3) // три біти лишаються одиницями: SEC-DED буває бачить у цьому одну помилку й «виправляє» її
+    lo |= 0x7000;
   S.n_dw++;
   double f = op_done(US(82)); // <0.2 — стертий, <0.5 — ECC-помилка, інакше цілий
   if (f < 1) {
@@ -1165,7 +1172,8 @@ static void flash_program(uint32_t off, uint32_t lo, uint32_t hi) {
   }
   memcpy(S.flash + off, &lo, 4);
   memcpy(S.flash + off + 4, &hi, 4);
-  S.ecc_bad[off / 8] = S.ecc_one[off / 8] = 0;
+  S.ecc_bad[off / 8] = S.dead_dw[off / 8] == 2; // прапорця «лягло не те» §3.3.8 не має — скаже лише читання
+  S.ecc_one[off / 8] = S.dead_dw[off / 8] == 3;
   S.fsr |= (S.fcr & FLASH_CR_EOPIE) ? FLASH_SR_EOP : 0;
 }
 static void flash_erase(uint32_t pg) {
@@ -2384,6 +2392,14 @@ static uint32_t sysmem(uint32_t a) {
   }
   return v >> 8 * (a & 3);
 }
+static void ecc_nmi(void) {
+  S.nmi_t = NEVER;
+  mut++;
+  if (S.feccr & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC))
+    return; // регістр зайнятий (RM0461 §3.3.3)
+  S.feccr = S.nmi_eccr;
+  cpu_set_pend(&S.cpu, 2);
+}
 uint32_t soc_read(Cpu *c, uint32_t a, int sz, int fetch) {
   uint32_t v = 0;
   if (a < 0x40000u)
@@ -2403,12 +2419,20 @@ uint32_t soc_read(Cpu *c, uint32_t a, int sz, int fetch) {
         return 0;
       }
       if (!(S.feccr & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC))) {
-        S.feccr = (S.feccr & 0x01000000u) |
-                  (two ? (S.env.eccr_blind ? 0u : FLASH_ECCR_ECCD)
-                       : FLASH_ECCR_ECCC) |
-                  (o & ~7u & 0x1FFFFu);
-        if (two)
-          cpu_set_pend(c, 2);
+        uint32_t w = (S.feccr & 0x01000000u) |
+                     (two ? (S.env.eccr_blind ? 0u : FLASH_ECCR_ECCD)
+                          : FLASH_ECCR_ECCC) |
+                     (o & ~7u & 0x1FFFFu);
+        if (!two)
+          S.feccr = w;
+        else if (S.nmi_t == NEVER) {
+          S.nmi_eccr = w;
+          S.nmi_t = S.t + (uint64_t)S.env.nmi_late * S.upc;
+          if (S.env.nmi_late)
+            sched();
+          else
+            ecc_nmi();
+        }
       } else if (two) {
         if (!S.n_ecc_hidden++)
           soc_log(
@@ -2552,9 +2576,12 @@ static void sched(void) {
   MIN_EV(S.a_ev);
   MIN_EV(S.r_ev);
   MIN_EV(S.aes_ev);
+  MIN_EV(S.nmi_t);
   S.next_ev = n;
 }
 static void events(int in_stop) {
+  if (S.t >= S.nmi_t)
+    ecc_nmi();
   if (S.t >= S.lse_t) {
     int was = rtc_ck();
     int64_t s = cal_now_s(S.t, NULL);
