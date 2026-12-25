@@ -534,7 +534,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
         corrupt += seen
         garbage += sum(1 for e in epochs for r in e if r["kind"] == "corrupt") - seen
     if corrupt:
-        report.append(f"рядків #X (нечитабельний dw): {corrupt}")
+        report.append(f"рядків #X (dw порвано чи ліг не тим): {corrupt}")
     if garbage:
         report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
     return {"rows": rows, "report": report, "whole": whole and len(groups) == 1, "epochs": infos,

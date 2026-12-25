@@ -5,7 +5,8 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw, цілих чи зіпсованих), другий обрив на відновленні, хибне
- * читання, операція, що лягла попри «ні», мертва комірка, відмова, FINI, що читається через раз.
+ * читання, операція, що лягла попри «ні», мертва комірка, відмова, FINI, що читається через раз, комірка, чий запис
+ * прочитається аж із наступного старту.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -51,7 +52,8 @@ typedef enum {
     UNREADABLE,     /* ECCD → 0 (flash_eccd.h) */
     FADES,          /* ліг, та з другого старту вже не читається */
     WAKES,          /* навпаки: на першому старті не читається, далі — так */
-    DEAD            /* GHOST, якого не лікує й стирання */
+    DEAD,           /* GHOST, якого не лікує й стирання */
+    ASLEEP          /* запис бере, та показує його аж із наступного старту; стирання не лікує */
 } Trace;
 typedef struct { uint64_t v; uint8_t trace, born; } Dw;
 
@@ -78,7 +80,8 @@ static uint64_t flash_read(void *io, uint32_t off)
 {
     (void)io;
     const Dw *d = &flash[off / 8u];
-    const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1) || (d->trace == WAKES && boots == d->born + 1);
+    const int unreadable = d->trace == UNREADABLE || (d->trace == FADES && boots > d->born + 1) || (d->trace == WAKES && boots == d->born + 1)
+                         || (d->trace == ASLEEP && d->v != ERASED && boots == d->born);
     uint64_t v = (d->trace == GHOST || d->trace == DEAD) ? ERASED : unreadable && late_nmi < 2 ? 0u : d->v;
     if (nmi) v = 0u;
     nmi = late_nmi && unreadable;
@@ -93,7 +96,8 @@ static int flash_program(void *io, uint32_t off, uint64_t v)
     const int n = op++;
     erases[n % OPS] = 0;
     dead = n == fault.cut;
-    if (n == fault.refuse || d->trace != WHOLE || d->v != ERASED) return 0;   /* PROGERR: удруге не пишуть */
+    if (n == fault.refuse || (d->trace != WHOLE && d->trace != ASLEEP) || (d->v != ERASED && v)) return 0;   /* PROGERR: поверх записаного — лише нуль (RM0461 §3.3.8) */
+    if (d->trace == ASLEEP) d->born = (uint8_t)boots;
     if (dead && fault.how == NOTHING) return 0;
     d->v = (dead && fault.how == SPOILT) ? v | UNDONE : v;
     if (dead && fault.how == GHOSTLY) d->trace = GHOST;
@@ -121,7 +125,7 @@ static int flash_erase(void *io, uint8_t page)
             continue;
         }
         d->v = ERASED;
-        if (d->trace != DEAD) d->trace = WHOLE;
+        if (d->trace != DEAD && d->trace != ASLEEP) d->trace = WHOLE;
     }
     return !dead && n != fault.landed;
 }
@@ -291,6 +295,42 @@ static void test_a_dead_cell_stops_nothing_but_a_header(void)
     }
 }
 
+/* Комірка, чий запис на перевірці мовчить, а зі старту читається. Небезпечна вона на місці FINI: ущільнення не вдалось, запис
+ * пішов далі на стару сторінку, а недобудова з вищою seq після старту виграла б і поховала його. */
+static void test_a_cell_that_reads_only_after_a_boot_costs_nothing(void)
+{
+    for (int c = 0; c < 2 * DWS; c++)
+        for (int puts = 1; puts <= 4 * PUTS; puts++)
+            for (int more = 0; more < 2; more++) {               /* підтверджене вже після невдалого ущільнення */
+                factory();
+                flash[c].trace = ASLEEP;
+                life(NONE, puts);
+                if (more) put(OFTEN);
+                life(NONE, 0);
+                if (broken) printf(" комірка %d, записів %d+%d: %s", c, puts, more, broken);
+                ASSERT_TRUE(!broken);
+            }
+}
+
+/* Гасять лише своє: монтування прочитало останній запис стертим, курсор став на нього, мікросхема відмовляє, бо там уже
+ * записано, — і підтверджене мусить лишитись. */
+static void test_a_slot_that_refused_is_not_zeroed(void)
+{
+    for (int puts = 1; puts <= PUTS; puts++) {
+        factory();
+        life(NONE, puts);
+        Dw *last = &flash[kv.active * DWS + kv.write_idx - 1];
+        ASSERT_TRUE(!broken && kv.write_idx > 2u && kv.write_idx < DWS);
+        last->trace = GHOST;
+        ASSERT_TRUE(FlashKv_Mount(&kv, &flash_ops, NULL, DWS) && &flash[kv.active * DWS + kv.write_idx] == last);
+        last->trace = WHOLE;
+        for (int k = 0; k < KEYS; k++) if (sure[k] && (uint8_t)(last->v >> 24) != KEY[k]) { put(k); break; }   /* інший ключ */
+        judge();
+        if (broken) printf(" записів %d: %s", puts, broken);
+        ASSERT_TRUE(!broken);
+    }
+}
+
 /* Після обриву стирання dw може читатись стертим, а запису не брати: ущільнення стирає сторінку вдруге й не
  * відкладається. */
 static void test_compaction_after_a_cut_succeeds_at_once(void)
@@ -371,6 +411,8 @@ int main(void)
     RUN(test_one_misread_anywhere);
     RUN(test_a_landed_write_is_not_a_refusal);
     RUN(test_a_dead_cell_stops_nothing_but_a_header);
+    RUN(test_a_cell_that_reads_only_after_a_boot_costs_nothing);
+    RUN(test_a_slot_that_refused_is_not_zeroed);
     RUN(test_compaction_after_a_cut_succeeds_at_once);
     RUN(test_one_refusal_on_ruined_pages_still_mounts);
     RUN(test_a_fini_that_fades_costs_nothing);

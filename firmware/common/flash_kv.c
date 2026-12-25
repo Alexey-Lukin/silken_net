@@ -122,15 +122,18 @@ static uint64_t kv_read(const FlashKv *kv, uint8_t page, uint16_t dw_idx)
 /* Запрограмувати. Відповідь HAL — не доказ ні в той бік, ні в той: dw, який лише читався стертим, міг лягти
  * хибно, а FINI, що ліг попри «ні», стерли б — і обрив того стирання лишив би заголовок із вищою seq над
  * напівстертим тілом. Кеш даних після запису скидає глю: інакше перечитування віддало б бажане, а не записане
- * (RM0461 §3.3.8). */
+ * (RM0461 §3.3.8). Хибне гасять нулем — єдиним, що WL бере поверх записаного (там само): FINI невдалого ущільнення,
+ * прочитавшись згодом, вищою seq поховав би все, що підтверджено після нього. Гасять лише своє, як logj_put журналу. */
 static int kv_program(const FlashKv *kv, uint8_t page, uint16_t dw_idx, uint64_t dw)
 {
-    (void)kv->ops->program_dw(kv->io, kv_off(kv, page, dw_idx), dw);
-    return kv_read(kv, page, dw_idx) == dw;
+    const int took = kv->ops->program_dw(kv->io, kv_off(kv, page, dw_idx), dw);
+    if (kv_read(kv, page, dw_idx) == dw) return 1;
+    if (took) (void)kv->ops->program_dw(kv->io, kv_off(kv, page, dw_idx), 0u);
+    return 0;
 }
 
 /* Дописати елемент. Курсор рухається й на відмові (як logj_put журналу логера): dw міг лишитись недописаним, а
- * вдруге на WL його не програмують — PROGERR, і кожен наступний запис падав би в те саме місце. Одна повторна
+ * поверх записаного WL бере лише нуль, тож кожен наступний запис падав би в те саме місце. Одна повторна
  * спроба — у наступному слоті. */
 static int kv_append(const FlashKv *kv, uint8_t page, uint16_t *idx, uint8_t key, uint32_t value)
 {

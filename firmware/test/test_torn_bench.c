@@ -94,8 +94,9 @@ static int chip_program(void *io, uint32_t off, uint64_t v)
     if (dead || faulty(c, PROGRAM_DEAD)) return 0;
     if (faulty(c, PROGRAM_LIES)) return !dies(PROGRAM_US);
     if (faulty(c, REFUSES) && rnd() % 500u == 0u) return 0;
-    if (*d != UINT64_MAX || c->ghost[off / 8u]) return 0;  /* PROGERR (RM0461 §3.3.8); ghost: чи візьме запис обірваний dw, що
-                                                            * читається стертим, довідник не каже — тут не бере */
+    if (v && (*d != UINT64_MAX || c->ghost[off / 8u])) return 0;   /* PROGERR: поверх записаного — лише нуль (RM0461 §3.3.8); ghost: чи
+                                                                    * візьме запис обірваний dw, що читається стертим, довідник
+                                                                    * не каже — тут не бере */
     if (!dies(PROGRAM_US)) { *d = v; return 1; }
     switch (rnd() % 4u) {
     case 0:  c->ghost[off / 8u] = rnd() & 1u; break;

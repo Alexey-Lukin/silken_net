@@ -249,17 +249,22 @@ def scene_torn(d: Path, build: Path) -> list[str]:
 
 
 def scene_dead_cell(d: Path, build: Path) -> list[str]:
-    """Мертва комірка на місці заголовка сторінки журналу: образ обходить сторінку, ряд цілий, і зчитувач це каже."""
-    bad = []
-    for cell, here in (("8034800", "запису не бере"), ("8034800 1", "каже «ок», а лягло не те")):   # dw 0 другої сторінки журналу
+    """Мертва комірка журналу: на місці заголовка образ обходить сторінку, у тілі — пара йде далі; ряд цілий, епоха одна."""
+    bad, r = [], bench("08_logger_readout")
+    header, body = 0x08034800, 0x08034050        # dw 0 другої сторінки журналу · dw 10 першої
+    for cell, how, here, junk in ((header, "", "заголовок не береться", 0), (header, "1", "заголовок «ок», а нечитабельний", 0),
+                                  (header, "2", "заголовок «ок», а лягло інше слово", 0), (body, "", "пара не береться", 0),
+                                  (body, "1", "пара «ок», а нечитабельна", 1), (body, "2", "пара «ок», а лягло інше слово", 1)):
         b = Board(d / "vboard", build / f"{CYCLE}.elf")
-        b.cmd(f"dead {cell}")
+        b.cmd(f"dead {cell:x} {how}")
         b.run(12 * 86400)                        # перша сторінка повна на одинадцяту добу
         rc, lines, said = capture(b)
-        report = bench("08_logger_readout").map_captures(["\n".join(lines) + "\n"])[1]
+        text = "\n".join(lines) + "\n"
+        got = (r.missed_pages(records := r.parse_capture(text)["dump"]["records"]), sum(x.startswith("#X,") for x in lines),
+               len(r.split_epochs(records)))
         claims = judge_rows(rc, lines, said, 12 * 48) + done(b)
-        if not any("журнал обійшов: 1 " in x for x in report):
-            claims.append(f"зчитувач обійденої сторінки не назвав: {report}")
+        if got != (want := (int(cell == header), junk, 1)):
+            claims.append(f"(обійдених сторінок, рядків `#X`, епох живлення) = {got}, а не {want}")
         bad += [f"{here}: {x}" for x in claims]
     return bad
 
