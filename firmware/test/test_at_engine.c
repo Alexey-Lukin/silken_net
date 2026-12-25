@@ -770,18 +770,20 @@ static uint16_t batch_pdu_len(uint16_t records, uint16_t rec_len)
                           (uint16_t)(QATT_HEADER_LEN + QATT_IV_LEN + ct + QATT_SIG_LEN));
 }
 
-/* Межа батча — зі справжнього білдера PDU, а не з припущення: на запис більше — і вона вже перевищена. ECB везе
- * повний кеш одним батчем; CCM — ні, а одним PDU він довший і за стелю команди (числа — 03_02 §3). */
+/* Межа батча — зі справжнього білдера PDU, а не з припущення: на запис більше — і вона вже перевищена. Батч їде одним
+ * IP-пакетом і там, де MTU 1280 (RFC 7252 §4.6), хоч би заголовок був довшим, IPv6. ECB везе повний кеш одним батчем;
+ * CCM — ні, а одним PDU він довший і за стелю команди (числа — 03_02 §3). */
 TEST(test_batch_against_casend_ceiling) {
     ASSERT_EQ(SIM7070_CASEND_MAX, 1459);
     ASSERT_TRUE(FLUSH_PDU_MAX <= SIM7070_CASEND_MAX);
+    ASSERT_TRUE(FLUSH_PDU_MAX + 40u + 8u <= 1280u);
     ASSERT_EQ(batch_pdu_len(0, 21), FLUSH_PDU_OVERHEAD);
 
     ASSERT_TRUE(FLUSH_BATCH_RECORDS(21u) >= CACHE_MAX_ENTRIES);
     ASSERT_EQ(batch_pdu_len(CACHE_MAX_ENTRIES, 21), 1207);
 
     const uint16_t ccm = (uint16_t)FLUSH_BATCH_RECORDS(QUEEN_CCM_RECORD_LEN);
-    ASSERT_EQ(batch_pdu_len(ccm, QUEEN_CCM_RECORD_LEN), 1271);
+    ASSERT_EQ(batch_pdu_len(ccm, QUEEN_CCM_RECORD_LEN), 1207);
     ASSERT_TRUE(batch_pdu_len(ccm, QUEEN_CCM_RECORD_LEN) <= FLUSH_PDU_MAX);
     ASSERT_TRUE(batch_pdu_len((uint16_t)(ccm + 1u), QUEEN_CCM_RECORD_LEN) > FLUSH_PDU_MAX);
     ASSERT_TRUE(batch_pdu_len(CACHE_MAX_ENTRIES, QUEEN_CCM_RECORD_LEN) > SIM7070_CASEND_MAX);
