@@ -103,11 +103,13 @@ RSpec.describe "Rack::Attack", type: :request do
       expect(response.status).not_to eq(429)
     end
 
+    # JSON просить лише останній: сторінка входу в JSON не вміє, а кожну 406 тестове середовище малює сторінкою
+    # налагодження — триста таких коштували 20 секунд.
     it "throttles the 301st request from the same IP" do
-      301.times do
-        get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5", "Accept" => "application/json" }
-      end
+      300.times { get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5" } }
+      expect(response).to have_http_status(:ok)
 
+      get "/login", headers: { "REMOTE_ADDR" => "1.2.3.5", "Accept" => "application/json" }
       expect(response).to have_http_status(:too_many_requests)
       body = JSON.parse(response.body)
       expect(body["error"]).to eq("Rate limit exceeded")
