@@ -532,8 +532,8 @@ class TelemetryUnpackerService < ApplicationService
   # Queen prepends RSSI(1) to the 30B LoRa air packet — RSSI is NOT
   # covered by the CCM MIC (it's receiver-side metadata); DID, gossip byte
   # and FrameCounter form the 8-byte AAD which IS authenticated. The
-  # gossip byte is addressed to neighbouring Soldiers (FW.20-S2 #5) —
-  # backend only authenticates it, no server-side consumption.
+  # gossip byte was meant for neighbouring Soldiers, but none reads it
+  # (SEC.42) — backend only authenticates it, no server-side consumption.
   def process_ccm_chunk(chunk)
     raw_did       = chunk[0..3].unpack1("N")
     hex_did       = did_of(chunk)
