@@ -16,7 +16,8 @@ module Web3
   # ⚠️ НАПРЯМОК РИЗИКУ ІНВЕРСНИЙ ДО ІНТУЇЦІЇ: стеля — не стеля ВИТРАТ, а
   # підлога ГОТОВНОСТІ МАЙНИТИСЬ. За EIP-1559 платиться `baseFee + priorityFee`,
   # а `maxFee` лише обмежує; тож занизький `maxFee` не економить — він робить
-  # tx невключабельним.
+  # tx невключабельним. Завищений теж не безплатний: резерв `ліміт × maxFee` мусить
+  # лежати на гаманці (`Web3::KeySigner#assert_gas_reserve!`).
   #
   # 🏠 ДІМ — МІСЦЕ НАРОДЖЕННЯ КЛІЄНТА, і це вибір, а не зручність.
   # Перша редакція ставила політику в `LocalEnvSigner#transact` і питала мережу
@@ -56,7 +57,7 @@ module Web3
 
         # ⛔ Імена ENV — ЛІТЕРАЛАМИ, дзеркально до `Web3::OracleSigner`: табличний lookup
         # вивів би їх зі статично сканованої множини.
-        client.max_fee_per_gas = ENV.fetch("ETHEREUM_MAX_FEE_GWEI", 100).to_i * GWEI
+        client.max_fee_per_gas = ENV.fetch("ETHEREUM_MAX_FEE_GWEI", 10).to_i * GWEI
         client.max_priority_fee_per_gas = ENV.fetch("ETHEREUM_PRIORITY_FEE_GWEI", 2).to_i * GWEI
       end
 

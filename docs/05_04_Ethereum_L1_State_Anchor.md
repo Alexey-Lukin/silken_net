@@ -10,7 +10,7 @@
 
 - **Поточний TRL:** TRL 4 — присуд модуля 05 ([`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond); ⚖️ founder 2026-12-04, «П4 — W1» Р3). Механізм імплементовано й покрито тестами (broadcast + confirmation-lifecycle → `:confirmed`/`:failed`/`:manual_review` + stuck-reconcile, [ARCH.66] §5.1), але свідчать про нього лише CI, Foundry і дублі RPC — за [`00_03 §4`](00_03_TRL_Matrix_HIL_and_Beyond) (c) це до TRL 4; підтверджених якорів нуль на всіх мережах, а після W4 (адмін без ключа) якір ще не розгортався. Подія 4 → 5 і хто її оголошує — [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond).
 - **Цільовий TRL:** TRL 9 — ⚠️ **НЕ «deploy»**: mainnet-присутність із лімітом емісії та multi-sig настає вже на TRL 7-8; TRL 9 = доведена стабільна робота + зняття лімітів/DAO [⊕ 2026-12-03: DAO-половину знято зрізом W4 — нову подію 8→9 визначить founder разом із W1, [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond) ⊕] [⊕ 2026-12-04: присуджено — 8 → 9 визначимо на TRL 8, відступ від «разом із W1» (⚖️ «П4 — W1» Р3)] (⛔ не переписуй це на «TRL 9 = mainnet deploy»: та редакція суперечила корекції [`00_03 §4`](00_03_TRL_Matrix_HIL_and_Beyond), узгоджено 2026-08-22). Технічний маркер модуля лишається той самий: контракт на Ethereum Mainnet + перший щотижневий anchor підтверджено, per [`00_03`](00_03_TRL_Matrix_HIL_and_Beyond). Найближчий маркер — подія 4 → 5 (рядок вище).
-- **Відкрите:** перший тестнет-якір після W4 (репетиція `script/DeployAnchor.s.sol` на Sepolia, новий якір слоту canopy), mainnet-деплой контракту і gas-management tuning → [`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1; застосування W1 — DOC-T.131.
+- **Відкрите:** перший тестнет-якір після W4 (репетиція `script/DeployAnchor.s.sol` на Sepolia, новий якір слоту canopy), mainnet-деплой контракту → [`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1; застосування W1 — DOC-T.131.
 
 ---
 
@@ -20,7 +20,7 @@
 |--------|------|
 | [`05_02` — Proof of Growth Pipeline](05_02_Proof_of_Growth_Pipeline) | Pipeline (джерело state даних) |
 | [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | Дім чесності свідчення (жива сторінка, ⚖️ 2026-12-16): слешинг знято зрізом W2, clawback (§3.3) — зрізом W1; L2-ідея «дерево підписує корінь над власними записами» — §3.3 |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DEPLOY-1 (перший тестнет-якір після W4, mainnet-деплой, gas) · DOC-T.131 (застосування W1) |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DEPLOY-1 (перший тестнет-якір після W4, mainnet-деплой) · DOC-T.131 (застосування W1) |
 
 ## 📑 Зміст
 
@@ -247,7 +247,7 @@ root_bytes = "0x#{state_root}"   # 64-char hex → 0x-prefixed bytes32
        ▼
 # fee вже НА клієнті: Web3::FeePolicy наклала його при НАРОДЖЕННІ
 # (RpcConnectionPool#build_client) і перенакладає перед підписом
-# (KeySigner#transact) — обидва рази ТЕ САМЕ 100/2 Gwei з ENV, бо
+# (KeySigner#transact) — обидва рази ТІ САМІ числа з ENV (↓), бо
 # запінена мережа виміру не питає взагалі  [ARCH.62]
        │
 signer.transact(client, contract, "storeStateRoot", root_bytes,
@@ -276,13 +276,13 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 | `ALCHEMY_ETHEREUM_RPC_URL` | Alchemy Ethereum Mainnet HTTPS endpoint | — (required) |
 | `ETHEREUM_ANCHOR_PRIVATE_KEY` | Secp256k1 приватний ключ oracle-гаманця | — (required) |
 | `ETHEREUM_ANCHOR_CONTRACT` | Адреса `StateRootAnchor` контракту на Mainnet | — (required) |
-| `ETHEREUM_MAX_FEE_GWEI` | Gas fee cap (Gwei) — читає `Web3::FeePolicy`, не цей сервіс [ARCH.62] | `100` |
+| `ETHEREUM_MAX_FEE_GWEI` | Gas fee cap (Gwei) — читає `Web3::FeePolicy`, не цей сервіс [ARCH.62]; обидва слоти пінять її в маніфесті (⚖️ ↓ «Газ») | `10` |
 | `ETHEREUM_PRIORITY_FEE_GWEI` | Validator tip (Gwei) — там само | `2` |
 | `ETHEREUM_GAS_LIMIT` | Gas limit для `storeStateRoot` — за виміром першого запису (↓ «Газ») | `900_000` |
 
 > ⚠️ **Безпека:** `ETHEREUM_ANCHOR_PRIVATE_KEY` ніколи не повинен потрапляти в Git. Шлях один — deploy-ENV: `Web3::OracleSigner` читає його `ENV.fetch` без credentials-гілки, а образ і не несе `credentials.yml.enc` (SEC.22, [`06_04 §5.7`](06_04_Secrets_Checklist)).
 
-🔴 **Дві fee-змінні діють через АТРИБУТИ клієнта, а не через kwargʼи `transact` — і доти вони не діяли взагалі [SEC.17, 2026-08-27].** `Eth::Client#transact` (eth 0.5.17) читає рівно `tx_value/gas_limit/address/legacy/sender_key/nonce`; обидва fee-kwargʼи він **ігнорує мовчки**, беручи значення з атрибутів клієнта. Ми ж їх сумлінно рахували з ENV і передавали в порожнечу, тож на дроті стояли gem-дефолти `Tx::DEFAULT_GAS_PRICE` = **42.69 Gwei** / `DEFAULT_PRIORITY_FEE` = **1.01 Gwei** — тобто НИЖЧІ за наші 100/2. **Наслідок операційний:** на завантаженому L1 (base fee > 42.69) якір не майнився б узагалі й осідав у `:sent`-лімбі [ARCH.66], а `ETHEREUM_MAX_FEE_GWEI` — важіль, яким його розчищають, — не робив НІЧОГО. 🔴 **[ARCH.62, 2026-08-28] Дім fee один на все дерево** — `Web3::FeePolicy`, яка накладається на МІСЦІ НАРОДЖЕННЯ клієнта (`Web3::RpcConnectionPool#build_client`), тобто ДО того, як його візьме будь-який споживач; мережа деривується статично з `rpc_url_env_key`, тож ні `chain_id`, ні зайвого RPC для цього не треба. `Ethereum::StateAnchorService` fee більше не присвоює й констант `DEFAULT_MAX_FEE_GWEI`/`DEFAULT_PRIORITY_FEE_GWEI` не має — у ньому лишився самий `DEFAULT_GAS_LIMIT`, бо gas-limit є властивістю ЦЬОГО виклику, а не мережі. ⚠️ **Підстава винести fee у `FeePolicy` ширша за L1:** до [ARCH.62] присвоєння в усьому `app/` існувало РІВНО ОДНЕ — у `StateAnchorService`, — а кожен Polygon/Celo-transact money-path їхав на тих самих gem-дефолтах 42.69/1.01 Gwei. Числа для Polygon/Celo дефолту в коді НЕ мають свідомо, і ⚖️ про них **ратифіковано 2026-09-05 присудом «ЖОДНОГО»**: вимір на живих нодах показав, що форми мереж інверсні (Amoy — чайова домінує, Celo — база), тож спільної константи не існує в принципі, а будь-яка, обрана сьогодні, хибна за тиждень. Тому Polygon і Celo питають ціну в мережі, а ENV лишається важелем ОПЕРАТОРА — явним піном, що бʼє вимір, а не способом задати норму. ⚠️ **Для L1 це нічого не змінює й не змінить:** `ETHEREUM_*_FEE_GWEI` мають дефолти в самому `ENV.fetch`, тобто якір завжди на запіненій гілці — виміру він не дістає ані при народженні клієнта, ані при освіженні перед підписом. ⊕ Дзеркало для мультипровайдерного шляху — `Web3::ResilientClient` тримає fee-політику ВЛАСНИМИ методами й накладає її на кожного клієнта каскаду, включно з перествореними після збою; через `method_missing` присвоєння дійшло б лише до першого провайдера й зникало б на першому ж `record_failure`. [⊕ 2026-12-16: зрізом W1 знято і каскад `Web3::ResilientClient`, і гілку виміру Polygon (Celo — W5): `Web3::FeePolicy` знає лише `:ethereum` — речення про Polygon/Celo-вимір і про каскад — запис (прочитання машини; текст присуду не переписано).]
+🔴 **Дві fee-змінні діють через АТРИБУТИ клієнта, а не через kwargʼи `transact` — і доти вони не діяли взагалі [SEC.17, 2026-08-27].** `Eth::Client#transact` (eth 0.5.17) читає рівно `tx_value/gas_limit/address/legacy/sender_key/nonce`; обидва fee-kwargʼи він **ігнорує мовчки**, беручи значення з атрибутів клієнта. Ми ж їх сумлінно рахували з ENV і передавали в порожнечу, тож на дроті стояли gem-дефолти `Tx::DEFAULT_GAS_PRICE` = **42.69 Gwei** / `DEFAULT_PRIORITY_FEE` = **1.01 Gwei** — тобто НИЖЧІ за тодішні наші 100/2. **Наслідок операційний:** на завантаженому L1 (base fee > 42.69) якір не майнився б узагалі й осідав у `:sent`-лімбі [ARCH.66], а `ETHEREUM_MAX_FEE_GWEI` — важіль, яким його розчищають, — не робив НІЧОГО. 🔴 **[ARCH.62, 2026-08-28] Дім fee один на все дерево** — `Web3::FeePolicy`, яка накладається на МІСЦІ НАРОДЖЕННЯ клієнта (`Web3::RpcConnectionPool#build_client`), тобто ДО того, як його візьме будь-який споживач; мережа деривується статично з `rpc_url_env_key`, тож ні `chain_id`, ні зайвого RPC для цього не треба. `Ethereum::StateAnchorService` fee більше не присвоює й констант `DEFAULT_MAX_FEE_GWEI`/`DEFAULT_PRIORITY_FEE_GWEI` не має — у ньому лишився самий `DEFAULT_GAS_LIMIT`, бо gas-limit є властивістю ЦЬОГО виклику, а не мережі. ⚠️ **Підстава винести fee у `FeePolicy` ширша за L1:** до [ARCH.62] присвоєння в усьому `app/` існувало РІВНО ОДНЕ — у `StateAnchorService`, — а кожен Polygon/Celo-transact money-path їхав на тих самих gem-дефолтах 42.69/1.01 Gwei. Числа для Polygon/Celo дефолту в коді НЕ мають свідомо, і ⚖️ про них **ратифіковано 2026-09-05 присудом «ЖОДНОГО»**: вимір на живих нодах показав, що форми мереж інверсні (Amoy — чайова домінує, Celo — база), тож спільної константи не існує в принципі, а будь-яка, обрана сьогодні, хибна за тиждень. Тому Polygon і Celo питають ціну в мережі, а ENV лишається важелем ОПЕРАТОРА — явним піном, що бʼє вимір, а не способом задати норму. ⚠️ **Для L1 це нічого не змінює й не змінить:** `ETHEREUM_*_FEE_GWEI` мають дефолти в самому `ENV.fetch`, тобто якір завжди на запіненій гілці — виміру він не дістає ані при народженні клієнта, ані при освіженні перед підписом. ⊕ Дзеркало для мультипровайдерного шляху — `Web3::ResilientClient` тримає fee-політику ВЛАСНИМИ методами й накладає її на кожного клієнта каскаду, включно з перествореними після збою; через `method_missing` присвоєння дійшло б лише до першого провайдера й зникало б на першому ж `record_failure`. [⊕ 2026-12-16: зрізом W1 знято і каскад `Web3::ResilientClient`, і гілку виміру Polygon (Celo — W5): `Web3::FeePolicy` знає лише `:ethereum` — речення про Polygon/Celo-вимір і про каскад — запис (прочитання машини; текст присуду не переписано).]
 
 ### Smart Contract ABI (в константі `ANCHOR_ABI`)
 
@@ -321,9 +321,11 @@ return anchor   # EthereumAnchor (:sent → поллер доведе до :conf
 | Правила | Перший запис | Наступні |
 |---------|--------------|----------|
 | Sepolia — Glamsterdam з 2026-10-06 (EIP-8037: новий слот ≈ 110 тис. газу, від ліміту блока не залежить) | 687 620 | 292 832 |
-| Ethereum mainnet — чинні (новий слот ≈ 22 тис.; дати Glamsterdam ще не призначено) | 160 443 | 91 771 |
+| Ethereum mainnet — чинні (новий слот ≈ 22 тис.); 2027-01-26 їх замінить Glamsterdam (реліз go-ethereum v1.17.12) | 160 443 | 91 771 |
 
-🔴 **[ARCH.66] Доти ліміт стояв 100 000 на здогаді «~50k, 2 SSTORE», і обидва перші якорі canopy відкотились `out of gas`** (Sepolia, `gasUsed = gasLimit`, `status 0x0`): 2026-09-07 `0x81fe8794a14abe8f62806e8f61591152e4436ad4ef41b9e7956da8888779c799` і 2026-09-14 `0xc9b29dbe3281e7ae0c96b767417dfedbdc43f31c9a6210c465607f705eaede81`. Зайвий ліміт газу не коштує, але на гаманці мусить лежати резерв `ліміт × ETHEREUM_MAX_FEE_GWEI` (`Web3::KeySigner#assert_gas_reserve!`): 0.09 ETH на дефолтних 100 Gwei. Canopy запінено на 10 Gwei (`config/deploy.canopy.yml`) — резерв 0.009 ETH, під операторським порогом 0.01.
+🔴 **[ARCH.66] Доти ліміт стояв 100 000 на здогаді «~50k, 2 SSTORE», і обидва перші якорі canopy відкотились `out of gas`** (Sepolia, `gasUsed = gasLimit`, `status 0x0`): 2026-09-07 `0x81fe8794a14abe8f62806e8f61591152e4436ad4ef41b9e7956da8888779c799` і 2026-09-14 `0xc9b29dbe3281e7ae0c96b767417dfedbdc43f31c9a6210c465607f705eaede81`. Зайвий ліміт газу не коштує, але на гаманці мусить лежати резерв `ліміт × ETHEREUM_MAX_FEE_GWEI` (`Web3::KeySigner#assert_gas_reserve!`): за стелі 10 Gwei — 0.009 ETH, під операторським порогом 0.01, тож алерт балансу говорить раніше, ніж якір стане.
+
+⚖️ **Стеля ціни газу — 10 Gwei: делеговано founder-ом 2026-12-25 («вирішуй»).** *Рішення:* найвища ціна, яку згодні платити за газ печатки, — удесятеро нижча за попередню, як уже стояло на canopy: `ETHEREUM_MAX_FEE_GWEI: "10"` у `config/deploy.yml` і той самий дефолт у `Web3::FeePolicy`. Дефолтом жоден слот не живе, лише локальний запуск і процес без змінної: старий вимагав би там тих самих 0.09 ETH, а anvil і Sepolia десятьох Gwei вистачає. *Підстава:* платимо ціну мережі, а стеля лише замикає резерв — 0.009 ETH замість 0.09; на гаманці тепер досить порога, 0.01 ETH (≈ 16 $ проти ≈ 140 $, курс того дня). За рік понеділків (виміряно до подання, 53 із 53) мережа в годину печатки до 10 Gwei не дійшла, найбільше — 6.34. *Ціна:* поки мережа дорожча за стелю, печатки немає: вузол відмовляє або транзакція лежить у мемпулі ≈ 3 год і йде в `:manual_review` (§5.1), а наступного понеділка — та сама стеля; у січні–липні 2023-го дорожчими були всі 20 виміряних понеділків. Підняти її — один рядок маніфесту, але з нею росте й резерв, тож водночас доливають гаманець. *Найслабше:* 2027-01-26 мережа міняє правила (таблиця вище), і спокійний рік може не повторитись.
 
 ---
 
@@ -391,7 +393,7 @@ Enqueue'иться `perform_in(30.seconds, anchor.id)` одразу після `
 | `:reverted` | `anchor.mark_failed!` + `silkennet_ethereum_anchor_reverted_total` |
 | `:pending` | `raise` → Sidekiq retry (ще в мемпулі) |
 
-- **Черга/retry:** `web3_low`, фіксований `sidekiq_retry_in { 180 }` плюс джитер самого Sidekiq (до 10 с × номер повтору) × `retry: 39` ≈ 3-год горизонт, у найгіршому разі трохи понад 4 — нижче за 6-год поріг свіпера ↓ (НЕ exponential — 100-Gwei cap може стопорити включення на години; 15–20-хв горизонт дав би хибну ескалацію).
+- **Черга/retry:** `web3_low`, фіксований `sidekiq_retry_in { 180 }` плюс джитер самого Sidekiq (до 10 с × номер повтору) × `retry: 39` ≈ 3-год горизонт, у найгіршому разі трохи понад 4 — нижче за 6-год поріг свіпера ↓ (НЕ exponential — стеля fee може стопорити включення на години; 15–20-хв горизонт дав би хибну ескалацію).
 - **Reorg-depth gate:** «фінальна печатка» не confirm'иться на першому receipt. Чекає `latest_block − receipt.blockNumber >= ETHEREUM_ANCHOR_MIN_CONFIRMATIONS` (default **64** ≈ 2 епохи post-Merge finality; ENV-tunable, `0`=off для dev/testnet). Недостатньо глибоко → на нормальному поллі `raise` (чекати), на фінальному re-check → `escalate` (retries вичерпано, людська звірка) — **gate діє І на final**, «печатка» не осідає на sub-finality блоці (slow-inclusion міг замайнити tx в останні хвилини на глибині < 64).
 - **Exhausted** (~3год поллінгу вичерпано) → **фінальний receipt re-check** (tx міг замайнитись в останній ретрай — сліпий escalate записав би підтверджений-on-chain anchor у `:manual_review` назавжди): `:confirmed`+finalized→`confirm!`, `:reverted`→`mark_failed!`, а `:pending`/shallow/anomalous-no-block→`escalate_to_review!` (`:manual_review`, людська звірка на etherscan). RPC-глюк під час re-check → `rescue`→escalate (не `:sent`-limbo). **НІКОЛИ blind re-broadcast** (поллер лише читає receipt; розштовхування застряглого = операторський same-nonce gas-bump — nonce персиститься перед broadcast, ↓ §nonce-persist). `:manual_review` виходить з `in_flight` → наступний тижневий seal не блокується.
 
@@ -614,7 +616,7 @@ ETHEREUM_ANCHOR_PRIVATE_KEY=0x...   # ⚠️ НІКОЛИ не комітити!
 ETHEREUM_ANCHOR_CONTRACT=0x...
 
 # Gas management (опціональні; значення за замовчуванням — безпечні для більшості умов)
-ETHEREUM_MAX_FEE_GWEI=100        # Default: 100 Gwei cap
+ETHEREUM_MAX_FEE_GWEI=10         # Default: 10 Gwei cap (⚖️ §4; обидва слоти пінять у маніфесті)
 ETHEREUM_PRIORITY_FEE_GWEI=2     # Default: 2 Gwei (validator tip)
 ETHEREUM_GAS_LIMIT=900000        # Default: 900_000 (перший запис — до 687 620 газу, §4)
 ```
@@ -625,8 +627,9 @@ ETHEREUM_GAS_LIMIT=900000        # Default: 900_000 (перший запис —
 # 1. Переконатись, що всі ENV встановлені:
 bin/rails runner "ENV.fetch('ALCHEMY_ETHEREUM_RPC_URL'); ENV.fetch('ETHEREUM_ANCHOR_PRIVATE_KEY'); ENV.fetch('ETHEREUM_ANCHOR_CONTRACT'); puts 'OK'"
 
-# 2. Перевірити баланс oracle-гаманця (≥ ліміт × ETHEREUM_MAX_FEE_GWEI — 0.09 ETH на дефолтах, §4):
-# Через Alchemy Dashboard або etherscan.io
+# 2. Гаманець якоря: не менше 0.01 ETH плюс плата за самі записи до наступного поповнення.
+#    0.01 — поріг, нижче якого сервіс не шле (резерв §4 — під ним); записи — ≈ 0.01 ETH на рік,
+#    після Glamsterdam ≈ 0.03 («Anchor-транспорт»). Дивитись: rake treasury:balances, Alchemy Dashboard, etherscan.io
 
 # 3. Запустити тести:
 bin/rspec spec/services/ethereum/ spec/workers/ethereum_anchor_worker_spec.rb spec/models/ethereum_anchor_spec.rb
@@ -784,7 +787,7 @@ aderyn . --skip-update-check -o aderyn-report.sarif            # aderyn.toml
 
 ### Anchor-транспорт: baseline direct-L1; AVS відхилено; довготривала тривкість (far-horizon)
 
-**Baseline (чинний, лишається).** State root пишеться напряму в Ethereum L1 — найвища децентралізація/immutability + золотий стандарт для аудиторів. Вартість неістотна: 52 якорі — ≈ 4.8 млн газу на рік за чинними правилами mainnet і ≈ 15.6 млн за Glamsterdam (§4), тобто при base fee ≈ 0.1 Gwei і нашій чайовій 2 Gwei **≈ 0.01 і ≈ 0.03 ETH на рік** (переміряно 2026-12-24; доти — «~50k gas»), а не «$5–15/tx» старої оцінки (та стояла на 40–100 gwei — режимі, якого більше немає). 100-Gwei cap = worst-case стеля від рідкого спайку (він лише відкладе включення — weekly+retry це терпить), не робоча ціна.
+**Baseline (чинний, лишається).** State root пишеться напряму в Ethereum L1 — найвища децентралізація/immutability + золотий стандарт для аудиторів. Вартість неістотна: 52 якорі — ≈ 4.8 млн газу на рік за чинними правилами mainnet і ≈ 15.6 млн за Glamsterdam (§4), тобто при base fee ≈ 0.1 Gwei і нашій чайовій 2 Gwei **≈ 0.01 і ≈ 0.03 ETH на рік** (переміряно 2026-12-24; доти — «~50k gas»), а не «$5–15/tx» старої оцінки (та стояла на 40–100 gwei — режимі, якого більше немає). Стеля fee (§4) — не робоча ціна: дорожча за неї мережа відкладає печатку або лишає тиждень без неї.
 
 **EigenLayer AVS — відхилено (won't-do, 2026-07-19).** Розглядався як дешевша L1-альтернатива для weekly-запису; присуд — не робити, за трьома незалежними осями:
 - **Economics зникла.** Стара теза «дешевший AVS» стояла на 40–100 gwei; у 2026 direct-L1 = копійки/рік → оптимізувати нічого.
