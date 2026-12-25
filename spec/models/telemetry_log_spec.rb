@@ -17,7 +17,13 @@ RSpec.describe TelemetryLog, type: :model do
     end
   end
 
-
+  # ⚖️ [ARCH.102, 2026-12-25] Порожня колонка читається як вимір, якого вузол не робить. Сокорух повертають разом із
+  # датчиком у BOM і рядком у wire-ledger (`04_01 §3`) — тим самим комітом прибирають його й звідси.
+  describe "columns" do
+    it "declares neither a sap flow no sensor measures nor a root of the archive that is gone" do
+      expect(described_class.column_names).not_to include("sap_flow", "archive_root")
+    end
+  end
 
   describe "#relayed_via_mesh?" do
     # Стартовий TTL залежить від типу пакета (firmware DEFAULT_TTL=3 /
