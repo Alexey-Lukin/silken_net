@@ -159,7 +159,7 @@ CREATE TABLE public.actuator_commands (
     user_id bigint,
     command_payload text NOT NULL,
     duration_seconds integer,
-    status integer DEFAULT 0,
+    status integer DEFAULT 0 NOT NULL,
     sent_at timestamp(6) without time zone,
     executed_at timestamp(6) without time zone,
     error_message text,
@@ -201,7 +201,7 @@ CREATE TABLE public.actuators (
     gateway_id bigint NOT NULL,
     name character varying,
     device_type integer,
-    state integer,
+    state integer NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     last_activated_at timestamp(6) without time zone,
@@ -538,7 +538,7 @@ CREATE TABLE public.ews_alerts (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     resolved_at timestamp(6) without time zone,
-    status integer,
+    status integer NOT NULL,
     resolved_by bigint,
     message_key character varying,
     message_params jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -1448,7 +1448,7 @@ CREATE TABLE public.trees (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     tiny_ml_model_id bigint,
-    status integer DEFAULT 0,
+    status integer DEFAULT 0 NOT NULL,
     last_seen_at timestamp(6) without time zone,
     firmware_version character varying,
     latest_voltage_mv integer,
@@ -3449,6 +3449,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261225120000'),
 ('20261225080000'),
 ('20261225010000'),
 ('20261224170000'),

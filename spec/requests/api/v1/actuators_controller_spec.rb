@@ -466,7 +466,7 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
         first_id = response.parsed_body["command_id"]
 
         # Clear the pending command so second request doesn't get conflict
-        own_actuator.commands.update_all(status: :delivered)
+        own_actuator.commands.update_all(status: :confirmed)
 
         post "/actuators/#{own_actuator.id}/execute",
              params: { action_payload: "CLOSE_VALVE", duration_seconds: 15 },
