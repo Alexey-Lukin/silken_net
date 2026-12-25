@@ -68,15 +68,8 @@ class EcosystemHealingWorker
 
       # 3. ЗАКРИТТЯ ТРИВОГИ
       alert = record.ews_alert
-      if alert&.queen_still_silent? || alert&.tree_still_silent?
-        # Папір тиші не спростовує (той самий клас, що `mark_seen!` вище): запис «модем мертвий,
-        # замовили» закривав би єдину правдиву тривогу з текстом «Відновлено обслуговуванням».
-        # Закриє її свіп, щойно Королева чи дерево озветься, або людина — власною рукою.
-        Rails.logger.warn "[ARCH.54 · SILENCE-1] Запис ##{record.id} тривогу ##{alert.id} не закриває: тиша триває."
-      elsif alert&.fire_started_after?(record.performed_at)
-        # Липневий візит, у який вписали тривогу, серпневого вогню не гасив: повторний перетин порога
-        # переписує той самий рядок тривоги. Закриє її людина або запис про пізнішу роботу.
-        Rails.logger.warn "[ARCH.75] Запис ##{record.id} пожежу ##{alert.id} не закриває: її прийнято після візиту."
+      if (reason = alert&.outlasts(record))
+        Rails.logger.warn "[E.20] Запис ##{record.id} тривогу ##{alert.id} не закриває: #{reason}."
       elsif alert.present? && !alert.status_resolved?
         # [I18N.1] Ключ замість зашитої укр. прози з `.humanize`-токеном усередині:
         # тип дії у фразу НЕ інтерпольовано свідомо — його видно з самого запису
@@ -91,8 +84,7 @@ class EcosystemHealingWorker
       # Одрук у номері чи часі гасив чужу пожежу, а виправлений запис лишав її закритою: у списку активних її
       # вже немає, а журнал посилається на роботу про інше. Повертаємо лише те, що закрив саме він.
       EwsAlert.closed_by_maintenance(record).includes(cluster: :organization).find_each do |closed|
-        next if closed == record.ews_alert && !closed.fire_started_after?(record.performed_at)
-        next if closed.superseded?(record.ews_alert)
+        next unless closed.withdrawn_by?(record)
 
         closed.log_resolution(key: "maintenance_withdrawn", params: { record_id: record.id })
         closed.reopen!

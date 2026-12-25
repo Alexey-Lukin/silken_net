@@ -7,6 +7,7 @@ lv:
         actuator_bulk_cancelled: Komandu rinda atcelta
         attestation_key_registered: Queen atestācijas atslēga reģistrēta
         factory_flash: Rūpnīcas programmēšana
+        factory_flash_failed: Rūpnīcas programmēšana neizdevās
         firmware_deploy_ordered: Programmaparatūras izvietošanas rīkojums
         firmware_uploaded: Programmaparatūra augšupielādēta
         hardware_key_recovered: Aparatūras atslēga atgūta

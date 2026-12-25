@@ -76,6 +76,7 @@ module Views
           "actuator_bulk_cancelled"       => :destructive,
           "attestation_key_registered"    => :creative,
           "factory_flash"                 => :creative,
+          "factory_flash_failed"          => :destructive,
           "firmware_deploy_ordered"       => :mutative,
           "firmware_uploaded"             => :creative,
           "hardware_key_recovered"        => :mutative,

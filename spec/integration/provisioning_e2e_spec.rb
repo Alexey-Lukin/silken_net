@@ -323,10 +323,14 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       FactoryFlashing::TreeResolver.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: batch_family.id)
     end
 
+    # Живий прогін на підставному CLI: план ключа в базу не кладе.
     def flash_board!
       supervisor = create(:user, :admin, organization: organization)
       session = create(:provisioning_session, :supervisor_approved, operator: forester, supervisor: supervisor, device_uid: did)
-      FactoryFlashing::Session.run(session: session, executor: FactoryFlashing::Executor.new(io: StringIO.new),
+      allow(FactoryFlashing::Executor).to receive(:programmer_available?).and_return(true)
+      allow(Open3).to receive(:capture3).and_return([ "0x1FFF7590 : 0039002F 31385115 38323634\n0x0803E000 : FFFFFFFF", "",
+                                                      instance_double(Process::Status, success?: true, exitstatus: 0) ])
+      FactoryFlashing::Session.run(session: session, executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new),
                                    master_key_source: instance_double(FactoryFlashing::MasterKeySource::EnvAdapter,
                                                                       fetch_master_key: "factory-master"))
     end

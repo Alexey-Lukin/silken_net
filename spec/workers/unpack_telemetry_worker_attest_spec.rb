@@ -673,6 +673,139 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(QattEnvelope.sole.unpacked_at).to be_present
       end
 
+      # [ARCH.59] Батч не вклався в `:timeout:`: Sidekiq кладе джобу назад у чергу й убиває тред посеред нього. Дедупу
+      # кадрів на ECB немає, тож повтор із початку подвоював те, що лягло, а відкинутий цілком губив би решту — Королева
+      # батча вже не тримає.
+      describe "жорстка зупинка Sidekiq посеред батча" do
+        let(:health) { golden_health }
+        let(:body) do
+          [ [ "0000ABCD", 100, 20 ], [ "0000ABCE", 200, 110 ], [ "0000ABCD", 300, 20 ] ]
+            .map { |did, dt, temp| build_chunk(did, -70, 3300, temp, 0, dt, 0, 3) }.join
+        end
+        let(:keys) { %w[0000ABCD 0000ABCE].index_with { |did| create(:hardware_key, :for_tree, tree: create(:tree, did: "SNET-#{did}")).binary_key } }
+        let(:batch) do
+          keys
+          Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: health,
+                                                      iv_ct: encrypt_body(body, key_record.binary_key)))
+        end
+
+        before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
+
+        # Убитий тред лишає по собі рядок цього кадру й нічого після нього.
+        def killed_after(delta_t)
+          dispatched = 0
+          allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_wrap_original do |dispatch, log, **options|
+            raise Sidekiq::Shutdown if log.metabolism_s == delta_t && (dispatched += 1) == 1
+
+            dispatch.call(log, **options)
+          end
+          expect { perform_with_jid(worker_jid, batch) }.to raise_error(Sidekiq::Shutdown)
+        end
+
+        # Середній кадр — пожежа: тред убито між його рядком і тривогою.
+        it "повтор дотискає лише записи, що не лягли, і тривогу обірваного кадру, а ланцюга Лоренца вдруге не крокує" do
+          killed_after(200)
+          perform_with_jid(worker_jid, batch)
+
+          rows = TelemetryLog.order(:id)
+          expect(rows.pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(rows.pluck(:cold_start_flag)).to eq([ true, true, false ])
+          expect(EwsAlert.alert_type_fire_detected.sole.tree.did).to eq("SNET-0000ABCE")
+          expect(QattEnvelope.sole.unpacked_at).to be_present
+        end
+
+        # Нема чого дотискати — але конверт мусить стати розпакованим: інакше його повтор після строку nonce ліг би ще раз.
+        it "ліг увесь — повтор не пише нічого, а конверт позначає розпакованим" do
+          killed_after(300)
+          perform_with_jid(worker_jid, batch)
+
+          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(QattEnvelope.sole.unpacked_at).to be_present
+        end
+
+        # Перший прохід убито ще до трансляції, тож рядок стрічки про цей конверт один — і про все, що лягло, а не про рештки.
+        describe "рядок стрічки" do
+          let(:body) do
+            build_panic_chunk("0000ABCD", 7) + build_chunk("0000ABCE", -70, 3300, 20, 0, 200, 0b00100001, 3) +
+              build_chunk("0000ABCD", -70, 3300, 20, 0, 300, 0, 3)
+          end
+
+          { 200 => "частина батча ще не лягла", 300 => "ліг увесь батч" }.each do |delta_t, landed|
+            it "каже про конверт цілком — #{landed}" do
+              lines = []
+              allow(Telemetry::BatchSummary).to receive(:new).and_wrap_original { |line, **parts| lines << parts[:summary]; line.call(**parts) }
+
+              killed_after(delta_t)
+              perform_with_jid(worker_jid, batch)
+
+              expect(lines.sole).to have_attributes(records: 3, committed: 3, statuses: { homeostasis: 2, stress: 1 }, panics: 1)
+            end
+          end
+        end
+
+        # Рядка вікно повтору вдруге не пустить — але разом із дублем відкинуло б і кадр, чиєї тривоги ніхто не підняв.
+        describe "на CCM" do
+          let(:health) { ccm_health }
+          let(:body) do
+            [ [ "0000ABCD", 100, 20, 1 ], [ "0000ABCE", 200, 110, 1 ], [ "0000ABCD", 300, 20, 2 ] ].map { |did, dt, temp, fc|
+              build_ccm_chunk(did_hex: did, key: keys.fetch(did), rssi: -70, vcap: 3300, temp: temp, dt: dt, status: 0, ttl: 3, fc: fc, fw_report7: 0x82)
+            }.join
+          end
+
+          before { ENV["TELEMETRY_CCM_ENABLED"] = "true" } # cleanup: глобальний ENV-snapshot у rails_helper
+
+          def alerts_of(did) = EwsAlert.where(tree: Tree.find_by(did: "SNET-#{did}"))
+
+          it "повтор піднімає тривоги обірваного кадру — і з номером прошивки, як його дозволяє прочитати дріт" do
+            killed_after(200)
+            perform_with_jid(worker_jid, batch)
+
+            expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+            expect(alerts_of("0000ABCE").pluck(:alert_type)).to contain_exactly("fire_detected", "firmware_reverted")
+            expect(alerts_of("0000ABCE").find_by(alert_type: :firmware_reverted).message_params["burned_version"]).to eq("2 (mod 128)")
+          end
+
+          it "те саме, коли між рядком і тривогою лягла база" do
+            outage = nil
+            down = -> { raise ActiveRecord::ConnectionFailed, "server closed the connection unexpectedly" if outage }
+            allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_wrap_original do |dispatch, log, **options|
+              outage = true if outage.nil? && log.metabolism_s == 200
+              down.call
+              dispatch.call(log, **options)
+            end
+            allow(CcmReplayWindow).to receive(:admit!).and_wrap_original { |admit, **frame| down.call; admit.call(**frame) }
+
+            expect { perform_with_jid(worker_jid, batch) }.to raise_error(ActiveRecord::ConnectionFailed)
+            outage = false
+            perform_with_jid(worker_jid, batch)
+
+            expect(alerts_of("0000ABCE").alert_type_fire_detected.count).to eq(1)
+          end
+
+          # Обірваний повтор устиг докласти решту — і останнім став уже інший рядок.
+          it "не губить її й тоді, коли обірвано і повтор" do
+            killed_after(200)
+            allow(TelemetryUnpackerService).to receive(:call).and_wrap_original { |unpack, *batch, **origin| unpack.call(*batch, **origin); raise Sidekiq::Shutdown }
+            expect { perform_with_jid(worker_jid, batch) }.to raise_error(Sidekiq::Shutdown)
+            allow(TelemetryUnpackerService).to receive(:call).and_call_original
+            perform_with_jid(worker_jid, batch)
+
+            expect(alerts_of("0000ABCE").alert_type_fire_detected.count).to eq(1)
+          end
+
+          it "збій цього суду решти кадрів не спиняє" do
+            killed_after(200)
+            allow(SilkenNet::SentryReport).to receive(:capture)
+            allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_raise(NoMethodError, "broken rule")
+            perform_with_jid(worker_jid, batch)
+
+            expect(TelemetryLog.count).to eq(3)
+            expect(QattEnvelope.sole.unpacked_at).to be_present
+            expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(NoMethodError), any_args).at_least(:twice)
+          end
+        end
+      end
+
       it "in-flight claim чужим jid → reject як replay (CoAP-ретрансміт без подвійного unpack)" do
         unpacker_raises_once!
         allow(SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL).to receive(:increment)

@@ -94,7 +94,7 @@ namespace :factory do
          "(without EXECUTE=1 it touches no board and spends no approval)"
   end
 
-  desc "Execute a supervisor-approved session (dry-run unless EXECUTE=1). Args: session_id. Production burns RDP L2 outside this pipeline (SEC.2, 03_05 §3.6: RDP_LEVEL=0 here → self-test → WRP → L2). Re-flashing an already-provisioned board without a silicon passport (a Queen) needs REFLASH_ACK=<device_uid> — the key-page erase is irreversible. A master key other than the one the last flashed tree was made with is refused; a real master rotation is announced per device with NEW_MASTER_ACK=<device_uid> (06_04 §5.8). After a DB rollback a tree is re-flashed only with EPOCH_FLOOR=<n> above any epoch of the fleet: the row has forgotten the one on the chip (06_06 §5.8). A station with several ST-LINK probes needs STLINK_SN=<probe serial>: every line reconnects, and only the first checks the board's passport."
+  desc "Execute a supervisor-approved session (dry-run unless EXECUTE=1). Args: session_id. Production burns RDP L2 outside this pipeline (SEC.2, 03_05 §3.6: RDP_LEVEL=0 here → self-test → WRP → L2). A Queen is recognized by the name on her page 127: her own board needs no announcement, another Queen's is refused. An already-provisioned board with neither a silicon passport nor a name needs REFLASH_ACK=<device_uid> — the key-page erase is irreversible. A master key other than the one the last flashed tree was made with is refused; a real master rotation is announced per device with NEW_MASTER_ACK=<device_uid> (06_04 §5.8). After a DB rollback a tree is re-flashed only with EPOCH_FLOOR=<n> above any epoch of the fleet: the row has forgotten the one on the chip (06_06 §5.8). A station with several ST-LINK probes needs STLINK_SN=<probe serial>: every line reconnects, and only the first checks the board's passport."
   task :execute, %i[session_id] => :environment do |_t, args|
     session = ProvisioningSession.find(Integer(args[:session_id]))
     dry_run = ENV["EXECUTE"] != "1"
@@ -107,7 +107,7 @@ namespace :factory do
     else
       puts "✅ Session ##{session.id} completed (gilka=#{session.gilka})"
     end
-    puts "   HardwareKey:  ##{outcome.hardware_key.id}"
+    puts "   HardwareKey:  ##{outcome.hardware_key.id}" if outcome.hardware_key.persisted? # план першого провіжну рядка не пише
     puts "   AuditLog:     ##{outcome.audit_log.id}"
     puts "   Commands:     #{outcome.transcript.size}"
     if outcome.se_transcript

@@ -206,6 +206,129 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
     end
   end
 
+  # [E.20] Тривогу закриває воркер, уже після відповіді, а двох родів він не закриває: тиші папір не спростовує, пожежі,
+  # пізнішої за візит, робота не гасила. Хто прочитав «екосистему оновлено», на сторінку тривоги вже не піде, тож кожен
+  # приклад звіряє слова з тим, що воркер справді зробив.
+  describe "a record that does not close its alert" do
+    def attributes(target, alert, **overrides)
+      { maintainable_type: target.class.name, maintainable_id: target.id, ews_alert_id: alert.id, action_type: "inspection",
+        performed_at: 1.hour.ago.iso8601, notes: "The unit is dead, a new one is on its way.", **overrides }
+    end
+
+    def answer_and_outcome(target, alert, **overrides)
+      post "/maintenance_records", params: { maintenance_record: attributes(target, alert, **overrides) },
+                                   headers: idempotent(headers), as: :json
+      EcosystemHealingWorker.new.perform(response.parsed_body.dig("record", "id"))
+      [ response.parsed_body["message"], alert.reload.status ]
+    end
+
+    let(:silent_tree) { create(:tree, cluster: own_cluster, last_seen_at: 30.hours.ago) }
+    let(:summons) do
+      EwsAlert.escalate_field_audit!(cluster: own_cluster, tree: silent_tree, message_key: TreeStalenessSweepWorker::SILENCE_MESSAGE_KEY)
+    end
+
+    it "says that the summons about a silent tree stays open" do
+      expect(answer_and_outcome(silent_tree, summons))
+        .to match([ /\AHealing record committed\. The alert stays open: the unit is still silent/, "active" ])
+    end
+
+    it "says the same about a silent Queen" do
+      queen = create(:gateway, cluster: own_cluster, state: :faulty, last_seen_at: 2.days.ago)
+      alert = create(:ews_alert, cluster: own_cluster, tree: nil, severity: :critical, alert_type: :queen_offline,
+                                 message_key: "queen_silent", message_params: { uid: queen.uid })
+
+      expect(answer_and_outcome(queen, alert)).to match([ /stays open: the unit is still silent/, "active" ])
+    end
+
+    it "says that a fire received after the visit is open" do
+      fire = create(:ews_alert, :fire, cluster: own_cluster, tree: own_tree)
+
+      expect(answer_and_outcome(own_tree, fire)).to match([ /The alert is open: the fire was received after this visit/, "active" ])
+    end
+
+    it "keeps the usual words when the record does settle it — the tree leaves the fleet, or the alert is about something else" do
+      drought = create(:ews_alert, :drought, cluster: own_cluster, tree: silent_tree)
+
+      expect(answer_and_outcome(silent_tree, drought)).to eq([ "Healing record committed. Ecosystem updated.", "resolved" ])
+      expect(answer_and_outcome(silent_tree, summons, action_type: "decommissioning"))
+        .to eq([ "Healing record committed. Ecosystem updated.", "resolved" ])
+    end
+
+    it "keeps them for an alert that a person has already closed, though the tree is still silent" do
+      summons.resolve!(user: forester)
+
+      expect(answer_and_outcome(silent_tree, summons)).to eq([ "Healing record committed. Ecosystem updated.", "resolved" ])
+    end
+
+    it "says it to the browser, and on an edit that names the alert" do
+      sign_in_via_form(forester, password: "password12345")
+      post "/maintenance_records", params: { maintenance_record: attributes(silent_tree, summons) }, headers: { "Accept" => "text/html" }
+      expect(flash[:success]).to include("The alert stays open")
+
+      record = create(:maintenance_record, user: forester, maintainable: silent_tree, action_type: :inspection)
+      patch "/maintenance_records/#{record.id}", params: { maintenance_record: { ews_alert_id: summons.id } }, headers: headers, as: :json
+      expect(response.parsed_body["message"]).to match(/\ARecord updated\. The alert stays open/)
+    end
+
+    # Перша відповідь загубилась — іншої звістки про лишену тривогу лісник не дістане.
+    it "says it again when the same form comes twice" do
+      same_form = idempotent(headers)
+      2.times { post "/maintenance_records", params: { maintenance_record: attributes(silent_tree, summons) }, headers: same_form, as: :json }
+
+      expect(response.parsed_body["message"]).to match(/\AThis form has already been submitted.+ The alert stays open: the unit is still silent/)
+    end
+
+    # Запис тривогу закрив, а правка забрала підставу: воркер відкриває її знову. Він буває й швидшим за відповідь, тож
+    # слова мусять бути ті самі в обох порядках.
+    { "later than" => false, "quicker than" => true }.each do |order, quicker|
+      describe "an edit that takes the closing back, the worker being #{order} the answer" do
+        let!(:fire) { create(:ews_alert, :fire, cluster: own_cluster, tree: own_tree, created_at: 3.hours.ago) }
+        let!(:record) do
+          create(:maintenance_record, user: forester, maintainable: own_tree, ews_alert: fire, action_type: :inspection, performed_at: 1.hour.ago)
+            .tap { |filed| EcosystemHealingWorker.new.perform(filed.id) }
+        end
+
+        before do
+          allow(EcosystemHealingWorker).to receive(:perform_async) { |id| EcosystemHealingWorker.new.perform(id) } if quicker
+        end
+
+        def correct(**attributes)
+          patch "/maintenance_records/#{record.id}", params: { maintenance_record: attributes }, headers: headers, as: :json
+          EcosystemHealingWorker.new.perform(record.id)
+          [ response.parsed_body["message"], fire.reload.status ]
+        end
+
+        def updated(tail) = "Record updated. #{I18n.t("flash.maintenance.#{tail}")}"
+
+        it "names the fire once the visit turns out to be older" do
+          expect(correct(performed_at: 1.day.ago.iso8601)).to eq([ updated("alert_left_open.later_fire"), "active" ])
+        end
+
+        # Ціль міняється — і тривогу читає ще валідація, до збереження.
+        it "names it also when the edit moves the record to another unit" do
+          queen = create(:gateway, cluster: own_cluster)
+
+          expect(correct(performed_at: 1.day.ago.iso8601, maintainable_type: "Gateway", maintainable_id: queen.id))
+            .to eq([ updated("alert_left_open.later_fire"), "active" ])
+        end
+
+        it "names the alert that the record no longer names" do
+          overheat = create(:ews_alert, cluster: own_cluster, tree: own_tree, alert_type: :hardware_fault)
+
+          expect(correct(ews_alert_id: overheat.id)).to eq([ updated("alert_reopened"), "active" ])
+          expect(overheat.reload.status).to eq("resolved")
+        end
+
+        it "adds nothing while the reason stands, or when a newer alert already says the same" do
+          expect(correct(performed_at: 2.hours.ago.iso8601)).to eq([ "Record updated.", "resolved" ])
+
+          create(:ews_alert, :fire, cluster: own_cluster, tree: own_tree)
+          expect(correct(performed_at: 1.day.ago.iso8601)).to eq([ "Record updated.", "resolved" ])
+        end
+      end
+    end
+  end
+
   # [ARCH.91] `system_generated` звільняє запис від Evidence Protocol, тож воно
   # є ознакою ПРОВЕНАНСУ, а не полем форми: щойно воно потрапить у permit-список,
   # будь-який лісник зніме з себе вимогу фотодоказів одним ключем у payload'і.

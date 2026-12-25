@@ -753,6 +753,30 @@ class EwsAlert < ApplicationRecord
     alert_type_fire_detected? && occurred_at.beginning_of_minute > moment
   end
 
+  # Чому після запису обслуговування ця тривога відкрита; nil — він її закриє або її вже закрито. Питають двоє: воркер, що
+  # закриває, і відповідь лісникові, яка летить раніше за нього. Тиші папір не спростовує: запис «модем мертвий,
+  # замовили» закривав би єдину правдиву тривогу — її закриє сигнал вузла або людина. «Демонтаж» самого дерева знімає
+  # питання його тиші: статус воркер міняє кроком раніше. Липневий візит, у який вписали тривогу, серпневого вогню не
+  # гасив — і тоді, коли запис його вже закрив, а час візиту виправили згодом.
+  # @return [Symbol, nil] `:silence` · `:later_fire` — ключі `flash.maintenance.alert_left_open`
+  def outlasts(record)
+    return (:later_fire if withdrawn_by?(record)) if status_resolved?
+    return :later_fire if fire_started_after?(record.performed_at)
+
+    taken_down = record.action_type_decommissioning? && record.maintainable == tree
+    :silence if queen_still_silent? || (tree_still_silent? && !taken_down)
+  end
+
+  # Закрив її саме цей запис (двійник скоупа `closed_by_maintenance`), а тепер не пояснює: називає іншу чи жодну або візит
+  # виявився ранішим за пожежу. Таку воркер відкриває знову, доки про те саме не каже інша. Судимо прочитаний рядок, а не
+  # базу: відповідь лісникові не сміє залежати від того, чи воркер уже встиг.
+  def withdrawn_by?(record)
+    closing = Array(resolution_log).last if status_resolved?
+    return false unless closing && closing["key"] == "maintenance_restored" && closing.dig("params", "record_id") == record.id
+
+    (self != record.ews_alert || fire_started_after?(record.performed_at)) && !superseded?(record.ews_alert)
+  end
+
   # Чи потребує цей інцидент негайного втручання актуаторів?
   def actionable?
     severity_critical? && (alert_type_fire_detected? || alert_type_severe_drought?)

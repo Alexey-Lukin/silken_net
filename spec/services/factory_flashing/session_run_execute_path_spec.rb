@@ -13,7 +13,8 @@ require "rails_helper"
 # форму виклику звірено з мануалом ST, решта — bench (00_07 SEC.3).
 #
 # Сценарії шима керуються ENV: FAKE_STM32_MODE = ok | verify_fail | rdp_fail | erase_fail | no_probe;
-# FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста).
+# FAKE_STM32_KEY_PAGE — перше слово стор. 124 у preflight (дефолт FFFFFFFF = чиста);
+# FAKE_STM32_NAME_PAGE — рядки стор. 127, коли про неї питають (дефолт — стерта).
 RSpec.describe FactoryFlashing::Session, ".run", type: :service do
   let(:operator)   { create(:user, :super_admin) }
   let(:supervisor) { create(:user, :admin, organization: operator.organization) }
@@ -41,6 +42,9 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       case "$@" in
         *"-r32 0x1FFF7590"*) echo "0x1FFF7590 : 0039002F 31385115 38323634"
                              echo "0x0803E000 : ${FAKE_STM32_KEY_PAGE:-FFFFFFFF}";;
+      esac
+      case "$@" in
+        *"-r32 0x0803F800"*) echo "${FAKE_STM32_NAME_PAGE:-0x0803F800 : FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF}";;
       esac
       case "$FAKE_STM32_MODE" in
         verify_fail)
@@ -72,17 +76,20 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       orig_mode = ENV["FAKE_STM32_MODE"]
       orig_log  = ENV["FAKE_STM32_LOG"]
       orig_page = ENV["FAKE_STM32_KEY_PAGE"]
+      orig_name = ENV["FAKE_STM32_NAME_PAGE"]
       begin
         ENV["PATH"] = "#{dir}#{File::PATH_SEPARATOR}#{orig_path}"
         ENV["FAKE_STM32_LOG"] = File.join(dir, "invocations.log")
         ENV["FAKE_STM32_MODE"] = "ok"
         ENV.delete("FAKE_STM32_KEY_PAGE")
+        ENV.delete("FAKE_STM32_NAME_PAGE")
         example.run
       ensure
         ENV["PATH"] = orig_path
         ENV["FAKE_STM32_MODE"] = orig_mode
         ENV["FAKE_STM32_LOG"] = orig_log
         ENV["FAKE_STM32_KEY_PAGE"] = orig_page
+        ENV["FAKE_STM32_NAME_PAGE"] = orig_name
       end
     end
   end
@@ -250,6 +257,36 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
+  # Прогін, що забрав схвалення, вже міг стерти чи переписати ключі плати, а рядок сесії ніщо не запечатує: хто, що й
+  # під чиїм схваленням шив, каже ланцюг аудиту — і тоді, коли прогін упав.
+  describe "слід провалу в ланцюзі аудиту" do
+    def failure_trail = AuditLog.where(action: "factory_flash_failed")
+
+    it "провал після запису ключів лишає рядок з епохою, яку тепер тримає чип, і клас помилки" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      ENV["FAKE_STM32_MODE"] = "rdp_fail"
+      session = make_session
+      expect { live_service(session).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
+
+      expect(failure_trail.sole).to have_attributes(user: operator, organization: operator.organization,
+                                                    auditable: HardwareKey.find_by!(device_uid: tree.did))
+      expect(failure_trail.sole.metadata).to include(
+        "session_id" => session.id, "supervisor_id" => supervisor.id, "device_uid" => tree.did, "key_epoch" => 1,
+        "command_count" => shim_invocations.size, "error" => "FactoryFlashing::Executor::CommandFailedError"
+      )
+      expect(AuditLog.verify_chain_integrity(operator.organization_id)).to include(valid: true)
+    end
+
+    it "обірваний без підсумку дістає його від сесії, що його закрила, — від імені свого оператора" do
+      dead = make_session(state: "active", started_at: 1.hour.ago, operator: create(:user, :admin, organization: operator.organization))
+      live_service(fresh = make_session).run
+
+      expect(failure_trail.sole.user).to eq(dead.operator)
+      expect(failure_trail.sole.metadata).to include("session_id" => dead.id, "closed_by_session_id" => fresh.id, "key_epoch" => 0)
+      expect(failure_trail.sole.metadata).not_to include("command_count", "error")
+    end
+  end
+
   # Одне схвалення — один прогін, що дійшов до першої незворотної команди, — і не менше.
   describe "що витрачає схвалення" do
     let(:session) { make_session }
@@ -278,6 +315,8 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil)
 
       expect(live_service(session).run.session).to be_completed
+      # перша прошивка лишається першою: корінь нульової епохи, і попереднього ключа в неї немає
+      expect(HardwareKey.find_by!(device_uid: tree.did)).to have_attributes(epoch: 0, previous_aes_key_hex: nil)
     end
 
     # Немає CLI, master key, зонда з таким серійником чи плати, яку чекали: стирання ще не було.
@@ -296,6 +335,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
         expect { service.run }.to raise_error(Exception)
         expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
         expect(session.reload).to have_attributes(state: "supervisor_approved", error_message: nil)
+        expect(AuditLog.count).to eq(0) # плати не торкались — і сліду провалу немає
       end
     end
 
@@ -461,10 +501,18 @@ end
     end
   end
 
-  # [SEC.3] Королеву за чипом конвеєр не впізнає (паспорта немає), а `-e` стор. 124
-  # незворотний: уже прошиту плату стирає лише оголошення саме цього пристрою.
-  describe "Королева без паспорта — стирання лише чистої плати або за REFLASH_ACK" do
+  # [SEC.3] Кремнієвого паспорта в Королеви немає, а `-e` стор. 124 незворотний. Впізнає її ім'я, яке завод сам і
+  # пише на стор. 127; безіменну вже прошиту плату стирає лише оголошення саме цього пристрою.
+  describe "Королева — чия плата на джизі" do
     let(:gateway) { create(:gateway) }
+
+    # Плата, яку цей самий конвеєр уже прошив під `queen`: ім'я на ній — те, що записав CommandBuilder.
+    def on_the_jig(queen)
+      image = flash_image(FactoryFlashing::CommandBuilder.new(session: make_session, device: queen, aes_key_hex: "F" * 64,
+                                                              bcast_key_hex: "B" * 32).commands)
+      ENV["FAKE_STM32_KEY_PAGE"]  = "4B45594C"
+      ENV["FAKE_STM32_NAME_PAGE"] = flash_dump(image, 0x0803F800, 20)
+    end
 
     def run_live(**opts)
       described_class.run(session: make_session(device_uid: gateway.uid),
@@ -472,7 +520,25 @@ end
                           master_key_source: master_key_source, **opts)
     end
 
-    it "прошита плата без ack → відмова ДО стирання, ключ не матеріалізовано" do
+    it "своя — шиється без жодного оголошення" do
+      on_the_jig(gateway)
+
+      expect(run_live(reflash_ack: nil).session).to be_completed
+    end
+
+    # Оголошення каже «перепрошити саме цей пристрій», а на джизі інший: ключі чужої Королеви воно не відчиняє.
+    it "чужа — відмова ДО стирання і з оголошенням, і без, а названо обох" do
+      on_the_jig(neighbour = create(:gateway))
+
+      [ gateway.uid, nil ].each do |ack|
+        expect { run_live(reflash_ack: ack) }
+          .to raise_error(FactoryFlashing::Session::WrongBoardError, /На джизі Королева #{neighbour.uid}, сесія для #{gateway.uid}/)
+      end
+      expect(shim_invocations.grep(/ -e | -w32 /)).to be_empty
+      expect(HardwareKey.where(device_uid: gateway.uid)).to be_empty
+    end
+
+    it "прошита безіменна плата без ack → відмова ДО стирання, ключ не матеріалізовано" do
       ENV["FAKE_STM32_KEY_PAGE"] = "4B45594C"
 
       expect { run_live(reflash_ack: nil) }
@@ -487,7 +553,7 @@ end
       expect { run_live(reflash_ack: nil) }.to raise_error(FactoryFlashing::Session::WrongBoardError, /не прочитано/)
     end
 
-    it "прошита плата з ack саме цього uid → стирає, шиє, а pubkey відповідає прошитій сім'ї" do
+    it "прошита безіменна плата з ack саме цього uid → стирає, шиє, а pubkey відповідає прошитій сім'ї" do
       ENV["FAKE_STM32_KEY_PAGE"] = "4B45594C"
 
       outcome = run_live(reflash_ack: gateway.uid)

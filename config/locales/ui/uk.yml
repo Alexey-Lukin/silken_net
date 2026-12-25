@@ -7,6 +7,7 @@ uk:
         actuator_bulk_cancelled: Чергу наказів скасовано
         attestation_key_registered: Ключ атестації Королеви зареєстровано
         factory_flash: Фабрична прошивка
+        factory_flash_failed: Фабрична прошивка не вдалася
         firmware_deploy_ordered: Наказано розгорнути прошивку
         firmware_uploaded: Прошивку завантажено
         hardware_key_recovered: Апаратний ключ відновлено

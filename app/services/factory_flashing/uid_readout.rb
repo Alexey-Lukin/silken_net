@@ -45,5 +45,19 @@ module FactoryFlashing
       word = m && m[1][/\b(?:0x)?(\h{8})\b/i, 1]
       word && Integer(word, 16)
     end
+
+    # Ім'я Королеви зі стор. 127 того самого виводу — кілька рядків, бо CLI друкує по чотири слова. Дзеркало
+    # `queen/queen_uid.h`: магія словом, далі `[len:1][uid]` байтами. nil — імені нашої форми на сторінці немає
+    # (стерта, нечитана, не Королева).
+    NAME_LINE = /0803F8\h\h\s*:\s*(.+)$/i
+
+    def queen_uid(stdout)
+      magic, *words = stdout.to_s.gsub(ANSI, "").scan(NAME_LINE).join(" ")
+                            .scan(/\b(?:0x)?(\h{8})\b/i).flatten.map { |word| Integer(word, 16) }
+      return unless magic == Integer(CommandBuilder::QUID_MAGIC, 16)
+
+      len, name = words.pack("L<*").unpack("Ca*")
+      name.byteslice(0, len.to_i)[Gateway::UID_FORMAT]
+    end
   end
 end

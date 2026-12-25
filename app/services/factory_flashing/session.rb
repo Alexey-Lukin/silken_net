@@ -12,10 +12,11 @@
 #      (#guard_fleet_master!); the fetched key is then threaded into
 #      every HKDF derivation below (SEC.3 DI — so a non-ENV adapter is
 #      honoured, not bypassed).
-#   2. Materialize the HardwareKey row through HardwareKeyService.provision
+#   2. Materialize the HardwareKey row through HardwareKeyService.build
 #      (the row's HKDF — same derivation firmware will run; KEYB and the epoch
 #      KEYL come from HardwareKeyService too, the seed from SeedDerivation,
-#      the OTA-seal pubkey from OtaSealKeyService — no fourth path).
+#      the OTA-seal pubkey from OtaSealKeyService — no fourth path). A dry-run
+#      derives the same and writes no row.
 #   3. Generate the STM32CubeProgrammer command sequence (CommandBuilder).
 #   4. For Гілка B — also emit the ATCA write-zone transcript.
 #   5. Execute (dry-run or live subprocess via Executor).
@@ -28,7 +29,7 @@
 # irreversible command (#claim!) — a dry-run, a missing CLI or a wrong board spend
 # nothing. After it everything runs inside one ActiveRecord::Base.transaction, so a
 # downstream failure rolls back the HardwareKey + audit rows together and rolled-back
-# rows never enter the audit chain.
+# rows never enter the audit chain; the failure leaves a row of its own (#record_failure!).
 # The chip does not roll back. A tree key whose Flash write was launched is written
 # to the DB after the rollback (#keep_flashed_tree_key!), and a run that died without
 # a verdict stays :active until the board's next session closes it and pays for its
@@ -129,9 +130,15 @@ module FactoryFlashing
       ProvisioningSession.active.where(device_uid: @session.device_uid).find_each do |dead|
         dead.with_lock do
           ensure_hardware_key if @device.is_a?(Tree)
+          record_failure!(dead, closed_by_session_id: @session.id)
           dead.fail_with!("прогін обірвано без підсумку; закрито сесією ##{@session.id}")
         end
       end
+    end
+
+    def record_failure!(run, transcript: nil, **cause)
+      AuditTrail.new(session: run, device: @device, transcript: transcript,
+                     hardware_key: HardwareKey.find_by(device_uid: run.device_uid)).record_failure!(**cause)
     end
 
     # Одне схвалення — один прогін. Сесію забирають окремою закоміченою транзакцією рівно перед першою
@@ -238,11 +245,12 @@ module FactoryFlashing
       reprovision_tree_key!(existing || provision_first_key)
     end
 
-    # HardwareKeyService.provision raises if the master key is blank (тут
+    # HardwareKeyService.build raises if the master key is blank (тут
     # @master_key — уже провалідований адаптером; SEC.11 hard cutover).
+    # План рядка не пише: той описував би чип, якого ще не прошито, і перша жива
+    # прошивка читалась би повторною — епохою 1 з попереднім ключем, якого не було ніде.
     def provision_first_key
-      HardwareKeyService.provision(@device, master_key: @master_key)
-      HardwareKey.find_by!(device_uid: @session.device_uid)
+      HardwareKeyService.build(@device, master_key: @master_key).tap { |key| key.save! unless @executor.dry_run? }
     end
 
     # [FW.17] Re-provision дерева = нова ЕПОХА ключа (⚖️ founder 2026-09-28,
@@ -337,26 +345,34 @@ module FactoryFlashing
             "чужа плата, жоден -w32 не виконано"
     end
 
-    # Паспорт є лише в дерева з прив'язаним кремнієм; Королеву (і legacy-дерево)
-    # за чипом конвеєр не впізнає.
+    # Паспорт є лише в дерева з прив'язаним кремнієм: legacy-дерева конвеєр не впізнає,
+    # а Королеву — за іменем, яке на ній (нижче).
     def identity_verifiable?
       @device.is_a?(Tree) && @device.silicon_uid_hex.present?
     end
 
-    # `-e` сторінок ключів незворотний, а плату без паспорта не впізнати: уже
-    # прошиту (або нечитану — fail-closed) таку плату стираємо лише за оголошенням
-    # саме цього пристрою — та сама форма, що набране «RDP2» у 01_option_bytes.sh.
-    # Інакше чужа Королева на джизі втратила б свої ключі й отримала б наші. Чиста
-    # сторінка ack не потребує.
+    # `-e` сторінок ключів незворотний, а чужа Королева на джизі втратила б свої ключі й отримала б наші. Плату без
+    # паспорта називає ім'я, яке завод сам пише на стор. 127: своя шиється, чужа — ні, і оголошення її не відчиняє, бо
+    # воно про цей пристрій, а на джизі інший. Безіменну вже прошиту (або нечитану — fail-closed) стираємо лише за
+    # оголошенням саме цього пристрою — та сама форма, що набране «RDP2» у 01_option_bytes.sh; чиста його не потребує.
     def guard_unverified_reflash!
       return if @executor.dry_run? || identity_verifiable?
 
-      word = UidReadout.key_page_word(@executor.results.last&.stdout)
+      stdout = @executor.results.last&.stdout
+      name = UidReadout.queen_uid(stdout)
+      return if name == @session.device_uid
+
+      if name
+        raise WrongBoardError, "На джизі Королева #{name}, сесія для #{@session.device_uid} — чужа плата, " \
+                               "жоден -w32 не виконано, і REFLASH_ACK її не відчиняє"
+      end
+
+      word = UidReadout.key_page_word(stdout)
       return if word == 0xFFFFFFFF || @reflash_ack == @session.device_uid
 
       seen = word ? format("0x%08X", word) : "не прочитано"
       raise WrongBoardError,
-            "Плата на джизі вже несе ключі (перше слово стор. 124: #{seen}), а паспорта, " \
+            "Плата на джизі вже несе ключі (перше слово стор. 124: #{seen}), а ні паспорта, ні імені, " \
             "щоб її впізнати, немає — стирання незворотне; перепрошити саме " \
             "#{@session.device_uid}: REFLASH_ACK=#{@session.device_uid}"
     end
@@ -424,6 +440,7 @@ module FactoryFlashing
         next unless @session.may_fail_with?
 
         keep_flashed_tree_key!
+        record_failure!(@session, transcript: @executor.results, error: error.class.name)
         @session.fail_with!(reason)
       end
     rescue StandardError => persist_error

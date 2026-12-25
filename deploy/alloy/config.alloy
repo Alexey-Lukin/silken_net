@@ -91,8 +91,9 @@ prometheus.relabel "cardinality_budget" {
   // (network / queue / reason / status / database …) except `cluster_id`
   // — the single legitimate growth axis, kept as-is. ⚠️ Its OWNERS are
   // `silkennet_cluster_tree_count_drift` (SLASH-1 — the displayed tree count;
-  // the slashing trigger it once fed left with block W2) and the silent-Queen pair
-  // `silkennet_gateways_faulty` / `silkennet_gateways_offline_total` (ARCH.54 — one
+  // the slashing trigger it once fed left with block W2) and the three about Queens,
+  // `silkennet_gateways_faulty` / `silkennet_gateways_offline_total` /
+  // `silkennet_gateways_not_polling` (ARCH.54, INF.17 — one
   // series per cluster, because merged clusters mute each other). ⛔ Do NOT justify this axis by per-forest entropy: that
   // whole tract (gauge, workers, service, cron, alert, panel) was removed
   // 2026-09-05 (E.64 — 06_03 §2.6), so the axis is live and that reason is

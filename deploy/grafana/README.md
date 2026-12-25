@@ -99,6 +99,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-rate-limit-store-errors | time() − rate_limit_store_error_timestamp < 10 хв — ліміт запитів і бан не діють (INF.22); поодинокий збій не будить, гасне саме | critical | 10m |
 | sn-alert-sidekiq-sample-stale | time() − sidekiq_sample_timestamp > 120 с у job-процесі — Redis черг не відповідає, правила про черги читають ЗАМЕРЗЛЕ (INF.22) | critical | 5m |
 | sn-alert-gateway-faulty | gateways_faulty > 0 — ряд на кластер, якого не чує жодна Королева (dead-man switch ARCH.54) | critical | 5m |
+| sn-alert-gateway-not-polling | gateways_not_polling > 0 — ряд на кластер: Королеву чути, а по накази вона не приходить (INF.17); поодинокий загублений poll не будить | warning | 1h |
 | sn-alert-trees-silent | trees_silent > 0 (відкриті повістки «дерево мовчить» — per-tree field_audit) | warning | 30m |
 | sn-alert-tree-sweep-stale | time() − tree_sweep_timestamp > 6 год — свіп тиші дерев не доходив до кінця, dead-man сліпий (SILENCE-1) | warning | 30m |
 | sn-alert-cluster-tree-count-drift | abs(cluster_tree_count_drift) > 0 — показане число дерев розійшлося з живим COUNT | warning | 0m |

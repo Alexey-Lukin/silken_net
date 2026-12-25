@@ -81,17 +81,21 @@ class GatewayStalenessSweepWorker
   # Ґейдж P0 «кластер осліп» — ряд на кластер: скільки Королев `faulty`, якщо його не чує жодна, і нуль, якщо чує хоч
   # одна. Числа на весь флот замало: стану списання в шлюзу немає (ARCH.76), тож замінена Королева тримала б правило
   # запаленим, і наступна справжня смерть міняла б число, а не стан, — без нового виклику.
+  # Поруч — скільки Королев чути, а по накази вони не приходять [INF.17]: батчу досить Redis, а poll питає ще базу й
+  # ключ шлюзу, тож сирена, час і OTA зникають, поки телеметрія йде.
   # Ряди, які процес уже тримає, теж пише: кластер, з якого шлюзи забрали, інакше застиг би сліпим.
   # Нульовий приріст лише народжує ряд переходів: інакше його народжував би перший обрив, одразу одиницею, і `increase()`
   # правила мерехтіння того обриву не бачив би. ⛔ Не `init_label_set` — той пише нуль поверх числа.
   def publish_state
     gauge = SilkenNet::Metrics::GATEWAYS_FAULTY
     faulty = Gateway.faulty.where.not(cluster_id: Gateway.online.select(:cluster_id)).group(:cluster_id).count
+    unserved = Gateway.online.where.not(id: Gateway.polling).group(:cluster_id).count
     held = gauge.values.keys.map { |labels| labels[:cluster_id].to_i }
 
     (Gateway.distinct.pluck(:cluster_id) | held).each do |cluster_id|
       labels = { cluster_id: cluster_id.to_s }
       gauge.set(faulty.fetch(cluster_id, 0), labels: labels)
+      SilkenNet::Metrics::GATEWAYS_NOT_POLLING.set(unserved.fetch(cluster_id, 0), labels: labels)
       SilkenNet::Metrics::GATEWAYS_OFFLINE_TOTAL.increment(by: 0, labels: labels)
     end
   end

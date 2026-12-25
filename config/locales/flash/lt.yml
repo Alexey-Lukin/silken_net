@@ -45,10 +45,15 @@ lt:
       target_type_mismatch: target_type neatitinka mikroprograminės įrangos aparatūros tipo (%{expected}).
       uploaded: Nauja evoliucija v%{version} įkelta į Vandenyną.
     maintenance:
+      alert_left_open:
+        later_fire: 'Įspėjimas atviras: gaisras gautas jau po šio apsilankymo. Uždarykite jį patys, kai įsitikinsite, kad niekas nedega, arba vėlesnio darbo įrašu.'
+        silence: 'Įspėjimas lieka atviras: mazgas vis dar tyli, o įrašas tylos nepaneigia. Jį uždarys pirmas mazgo signalas — arba jūs patys, kai reikalas bus išspręstas.'
+      alert_reopened: 'Įspėjimas, kurį šis įrašas buvo uždaręs, vėl atviras: įrašas jo nebemini. Uždarykite jį patys, jei reikalas išspręstas, arba atskiru įrašu.'
       already_attested: Šį įrašą jau patvirtino kitas asmuo — parašas neperrašomas.
       already_filed: Ši forma jau pateikta — štai jos įrašas. Kitą apsilankymą teikite nauja forma.
       attested: Patvirtinta antrąja akių pora.
       content_changed: Įrašas pakeistas po to, kai jį atvėrėte — parašas nepadėtas. Peržiūrėkite naują turinį ir patvirtinkite dar kartą.
+      ecosystem_updated: Ekosistema atnaujinta.
       hardware_pulse_missing: 'Kol kas nėra kuo patvirtinti: įskaitomas tik impulsas, gautas po darbo ir po paskutinio šio įrašo pakeitimo, tad palaukite kito mazgo pranešimo. Medžiui jis įskaitomas ne anksčiau kaip po %{minutes} min. nuo abiejų: iki tol Karalienė galėjo perduoti kadrą, išsiųstą dar prieš darbą.'
       hardware_verified: Aparatūros būsena patikrinta. STM32 impulsas patvirtintas.
       idempotency_required: Priežiūros įrašų teikimui per API reikalinga Idempotency-Key antraštė.
@@ -57,7 +62,7 @@ lt:
       photo_deleted: Nuotrauka pašalinta iš įrodymų matricos.
       photo_evidence_locked: Ši nuotrauka yra remonto arba įrengimo įrašo įrodymas, todėl jos ištrinti negalima. Vietoj to pridėkite pataisytą kadrą.
       photo_not_found: Nuotrauka nerasta.
-      record_created: Gydymo įrašas išsaugotas. Ekosistema atnaujinta.
+      record_created: Gydymo įrašas išsaugotas.
       record_updated: Įrašas atnaujintas.
       self_attestation: Negalima patvirtinti įrašo, kurį pats pateikėte ar taisėte — esmė būtent antroji akių pora.
     organizations:

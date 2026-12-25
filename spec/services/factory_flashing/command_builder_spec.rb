@@ -34,7 +34,7 @@ RSpec.describe FactoryFlashing::CommandBuilder do
     it "reads the UID, erases the key pages, writes KEYL·LSED and KPUB·KEYB as whole doublewords, then IWDG and RDP" do
       expect(commands).to eq([
         # [FW.54] SWD-read кремнієвого паспорта — wrong-board guard (Session)
-        "STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x1FFF7590 12 -r32 0x0803E000 4",
+        "STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x1FFF7590 12 -r32 0x0803E000 4 -r32 0x0803F800 20",
         # `-w32` не стирає — re-flash без цього рядка впав би на першому ж записі
         "STM32_Programmer_CLI -c port=SWD mode=UR -e 124 125",
         # стор. 124: KEYL magic + 4 AES words, LSED magic + 8 K_seed words —
@@ -138,7 +138,7 @@ RSpec.describe FactoryFlashing::CommandBuilder do
     let(:session) { build(:provisioning_session, gilka: "A", rdp_level: 1) }
 
     it "writes KEYC magic + 8 AES-256 words at FLASH_COAP_KEY_ADDR" do
-      expect(commands.first).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x1FFF7590 12 -r32 0x0803E000 4")
+      expect(commands.first).to eq("STM32_Programmer_CLI -c port=SWD mode=UR -r32 0x1FFF7590 12 -r32 0x0803E000 4 -r32 0x0803F800 20")
       expect(flash_image(commands)[0x0803E040]).to eq("0x4B455943")
       # KEYL(broadcast, 5) + стерте слово · KEYC(9) + стерте слово — FW.2 (в) · QUID(5) + стерте слово
       expect(flash_image(commands).keys).to eq((0x0803E000...0x0803E018).step(4).to_a +

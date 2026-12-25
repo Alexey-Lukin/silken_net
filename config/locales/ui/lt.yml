@@ -7,6 +7,7 @@ lt:
         actuator_bulk_cancelled: Komandų eilė atšaukta
         attestation_key_registered: Queen atestavimo raktas užregistruotas
         factory_flash: Gamyklinis programavimas
+        factory_flash_failed: Gamyklinis programavimas nepavyko
         firmware_deploy_ordered: Mikroprograminės įrangos diegimo užsakymas
         firmware_uploaded: Mikroprograminė įranga įkelta
         hardware_key_recovered: Aparatūros raktas atkurtas

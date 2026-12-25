@@ -190,14 +190,18 @@ class UnpackTelemetryWorker
       return
     end
 
+    # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
+    # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
+    # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож на ECB він лягає ще раз.
+    landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256) : []
+    judge_again(landed.last) if landed.any?
+
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
     # Конвеєр: [DID:4][RSSI:1][Payload:16] x N
     # [L1 QATT] gateway_attested протягується до кожного TelemetryLog-рядка.
     # [ARCH.41] received_at — стабільний між ретраями якір доби для cold-derive.
-    summary = TelemetryUnpackerService.call(decrypted_data, gateway.id,
-                                            gateway_attested: gateway_attested,
-                                            qatt_envelope_sha256: qatt_envelope_sha256,
-                                            received_at: @received_at)
+    summary = unpack(decrypted_data, landed, gateway.id,
+                     gateway_attested: gateway_attested, qatt_envelope_sha256: qatt_envelope_sha256, received_at: @received_at)
     # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
     # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
     after_unpack { gateway.heard!(new_ip: sender_ip, at: @received_at) } if !gateway_attested && summary.committed.positive?
@@ -240,9 +244,9 @@ class UnpackTelemetryWorker
   private
 
   # [ARCH.45] Кроки ПІСЛЯ розпакування: рядки вже лягли, тож повертати батч на повтор заради позначки чи IP можна
-  # лише там, де повтор їх не подвоїть (та сама підстава, що в `finalize_qatt_nonce_fallback!`). На ECB збій тут, хай
-  # який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і після строку nonce його
-  # чужий повтор ліг би ще раз.
+  # лише там, де повтор їх не подвоїть. На ECB ручається за це тільки збережений конверт (`#unpack`), а батч без нього ліг
+  # би ще раз, тож збій тут, хай який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і
+  # після строку nonce його чужий повтор ліг би ще раз.
   def after_unpack
     yield
   rescue StandardError => e
@@ -251,6 +255,44 @@ class UnpackTelemetryWorker
     Rails.logger.error "🛑 [Uplink] Крок після розпакування не вдався (#{e.class}: #{e.message}) — рядки в базі, " \
                        "ECB-батч не повторюємо."
     SilkenNet::SentryReport.capture(e)
+  end
+
+  # [ARCH.59] Рядки, які цей конверт уже поклав, у порядку запису. Доба запасу під межею — на розбіжність годинників
+  # демона й job-процесу.
+  def landed_rows(envelope_sha256)
+    TelemetryLog.includes(:tree).where(qatt_envelope_sha256: envelope_sha256,
+                                       created_at: ((@received_at || Time.current) - 1.day)..).order(:id).to_a
+  end
+
+  # Тривогу, що вже є, сервіс упізнає сам. Збій тут решти кадрів не спиняє — як і в розпакувальнику.
+  def judge_again(row)
+    id_mask = TelemetryUnpackerService.ccm_enabled? ? TelemetryLog::FW_REPORT_CCM_ID_MASK : TelemetryLog::FW_REPORT_ID_MASK
+    AlertDispatchService.analyze_and_trigger!(row, fw_report_id_mask: id_mask, received_at: @received_at)
+  rescue StandardError => e
+    Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
+    SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })
+  end
+
+  # [ARCH.59] Те, що вже лягло, на CCM відкине вікно повтору, а зведення сервіс візьме з бази. На ECB дедупу кадрів немає:
+  # рядки подвоїлись би, і ланцюг Лоренца крокнув би по них удруге. Тож там розпаковуємо лише решту — Королева батча вже
+  # не тримає, — а зведення доповнюємо самі: стрічка й позначка судять конверт, а не прохід.
+  def unpack(batch, landed, gateway_id, **origin)
+    return TelemetryUnpackerService.call(batch, gateway_id, **origin) if landed.empty? || TelemetryUnpackerService.replay_safe?
+
+    rest = TelemetryUnpackerService.call(records_not_landed(batch, landed), gateway_id, **origin)
+    rest.with(records: rest.records + landed.size, committed: rest.committed + landed.size,
+              statuses: rest.statuses.merge(landed.map { |row| row.bio_status.to_sym }.tally) { |_status, now, before| now + before },
+              panics: rest.panics + landed.count(&:panic))
+  end
+
+  # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.
+  # ⚠️ Стеля: відкинутий кадр (шум) рядка не має, тож сусід того самого дерева, що ліг за ним, ляже ще раз.
+  def records_not_landed(batch, landed)
+    left = landed.map { |row| row.tree.did }.tally
+    batch.b.scan(/.{#{TelemetryUnpackerService::ECB_CHUNK_SIZE}}/m).reject { |record|
+      did = format("SNET-%08X", record.unpack1("N"))
+      (left[did] = left.fetch(did, 0) - 1) >= 0
+    }.join
   end
 
   # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки,
@@ -320,6 +362,7 @@ class UnpackTelemetryWorker
     # Питання до бази — ДО claim: збій після нього робив повтор `:resumed`, і пульсу батча не ставив уже ніхто.
     already_unpacked = QattEnvelope.where(sha256: QattEnvelopeSignature.sha256(payload)).where.not(unpacked_at: nil).exists?
     claim = claim_qatt_nonce(signature, gateway)
+    @resumed = claim == :resumed
     case claim
     when :replay
       return :reject
@@ -348,7 +391,7 @@ class UnpackTelemetryWorker
 
     # Пульс — один на батч: на повторі тим самим jid він уже в черзі. Першим після claim, бо збій запису нижче
     # лишив би батч без нього — повтор прийде вже як `:resumed`.
-    enqueue_envelope_health(gateway, payload) unless claim == :resumed
+    enqueue_envelope_health(gateway, payload) unless @resumed
     # Момент прийому й лише вперед, як у `Gateway#mark_seen!`: батч, дотиснутий після відмови бази, не показує черговому
     # свіжого підпису Королеви, якої давно не чути.
     Gateway.where(id: gateway.id).update_all([ "last_attested_at = GREATEST(last_attested_at, ?)", @received_at || Time.current ])
@@ -427,8 +470,8 @@ class UnpackTelemetryWorker
   # [L1 QATT] Фаза 2 (finalize): після успішного unpack і чужі replay, і
   # власний post-success retry ріжуться однаково. Безумовний SET безпечний:
   # NX у claim гарантує, що ключ тримає саме наш token. Rescue обов'язковий —
-  # без нього Redis-аутедж ПІСЛЯ успішного unpack ішов би в retry → resume →
-  # подвійний unpack (over-credit growth_points).
+  # без нього Redis-аутедж ПІСЛЯ успішного unpack вертав би на повтор батч, з
+  # якого вже все лягло: марно, а ECB-батч без збереженого конверта — ще й удруге.
   def finalize_qatt_nonce!
     nonce_key = Kredis.namespaced_key("qatt_nonce:#{@qatt_nonce_digest}")
     Kredis.redis(config: :shared).set(nonce_key, QATT_NONCE_DONE, ex: QATT_NONCE_TTL.to_i)
@@ -438,8 +481,8 @@ class UnpackTelemetryWorker
   end
 
   # Фаза 2 фолбеку. ⛔ Raise тут заборонений тією ж підставою, що й rescue вище: батч уже
-  # розпаковано, а ретрай дав би resume → подвійний unpack. Тож збій Postgres лише логується —
-  # owner-токен доживає TTL, і чужий повтор його однаково не перехопить.
+  # розпаковано. Тож збій Postgres лише логується — owner-токен доживає TTL, і чужий повтор
+  # його однаково не перехопить.
   def finalize_qatt_nonce_fallback!
     ReplayNonce.finalize!(scope: QATT_FALLBACK_SCOPE, digest: @qatt_nonce_digest, owner: QATT_NONCE_DONE, ttl: QATT_NONCE_TTL)
   rescue ActiveRecord::ActiveRecordError => e
