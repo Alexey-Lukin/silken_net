@@ -197,7 +197,8 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
           expect(fire.reload.status).to eq("active")
 
           allow(AlertNotificationWorker).to receive(:perform_async).and_call_original
-          AlertNotificationSweepWorker.new.perform
+          expect { AlertNotificationSweepWorker.new.perform }.not_to change(AlertNotificationWorker.jobs, :size) # ще в запасі
+          travel(AlertNotificationSweepWorker::GRACE + 1.minute) { AlertNotificationSweepWorker.new.perform }
 
           expect(letters).to match([ open_again ])
         end
