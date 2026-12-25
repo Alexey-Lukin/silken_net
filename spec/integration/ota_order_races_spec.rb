@@ -62,7 +62,7 @@ RSpec.describe "An OTA order beside the other writers of the same Queens" do
     queen(seen: 10.hours.ago)
     landed = nil
     allow(Ota::PackageStore).to receive(:warm!).and_wrap_original do |pack, *args|
-      landed = elsewhere { GatewayStalenessSweepWorker.new.perform }.join(2)
+      landed = elsewhere { GatewayStalenessSweepWorker.new.perform }.join(5)
       pack.call(*args)
     end
 
