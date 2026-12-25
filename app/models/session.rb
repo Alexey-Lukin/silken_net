@@ -34,7 +34,8 @@ class Session < ApplicationRecord
   end
 
   # `reconnect: false` свідомо: дефолт гема — `true`, а перепідключений сокет підписався б на ті самі імена, бо вони
-  # лежать у ще не перезавантаженому DOM. Новий сокет підніме наступна сторінка.
+  # лежать у ще не перечитаному DOM. Новий сокет підніме свіжа сторінка — наступна або ця сама, перечитавши себе
+  # (`application.js`).
   def close_sockets
     ActionCable.server.remote_connections.where(login: self).disconnect(reconnect: false)
   end
