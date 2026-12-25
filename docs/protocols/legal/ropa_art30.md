@@ -226,7 +226,7 @@
 
 - [`04_01 §11`](../../04_01_Data_Models_and_Entities.md) — PII-реєстр, One-Home колонкового рівня для всіх (c)-клітинок вище.
 - [`b2c_tos_privacy`](b2c_tos_privacy.md) §B.3 (категорії даних × правова підстава), §B.6–§B.13 (ролі/transfers/DPO/Art.27), §D.1–§D.4 (controller/processor-мапа, субпроцесор-реєстр), §A.1/§A.9/§A.14 (контролер, on-chain незворотність, контакти).
-- [`b2b_readiness`](../business/b2b_readiness.md) §2.1 (RoPA gap-analysis, звідки цей документ виводиться), §2.2 (DPIA anchor-geo мапінг), §2.6 (GDPR-стандарт ↔ трекер-мапа).
+- [`b2b_readiness`](../business/b2b_readiness.md) §2.1 (чому виняток «менш ніж 250 працівників» не рятує), §2.2 (DPIA anchor-geo мапінг), §2.6 (GDPR-стандарт ↔ трекер-мапа).
 - [`03_04 §6.3`](../../03_04_mruby_Lorenz_Attractor.md) — canon-підстава «дерево не є субʼєктом даних».
 - [`entity_structure`](entity_structure.md) — тришар-матриця operational-vehicle/IP-owner/token-контур (BIZ.20).
 - [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md) — IP-розподіл, canon-джерело тришар-присуду.
