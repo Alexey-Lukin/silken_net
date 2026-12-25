@@ -292,6 +292,74 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     rest&.close
   end
 
+  # Кінець входу, новий пароль, інша організація: сервер рве сокет і вертатись не велить, бо підписався б він на ті самі
+  # імена. Другого підключення, за яким сторінка доганяє, тоді не буде — і вона глухла назавжди, без слова.
+  describe "коли сервер закрив сокет назавжди" do
+    # Дія — в сусідньому вікні того самого браузера, а ця сторінка лишається відкритою.
+    def next_door(path)
+      here = page.current_window
+      within_window(open_new_window) do
+        visit_ok path
+        yield
+      end
+      switch_to_window(here)
+    end
+
+    it "чує пожежу й після зміни пароля в сусідньому вікні" do
+      open_live "/alerts"
+      next_door("/account_security") do
+        within("form[action='/account_security/password']") do
+          fill_in "current_password", with: password
+          fill_in "new_password", with: "live-page-catch-up-2"
+          fill_in "new_password_confirmation", with: "live-page-catch-up-2"
+          click_button(type: "submit")
+        end
+        expect(page).to have_css("#flash_assertive > div")
+      end
+      missed = fire
+      signal
+
+      expect(page).to have_css(row_of(missed), wait: 10)
+      expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+      heard = fire
+      signal
+      expect(page).to have_css(row_of(heard))
+    end
+
+    it "показує нову організацію, коли перемкнулись у сусідньому вікні" do
+      other = create(:organization)
+      foreign = create(:ews_alert, :fire, cluster: create(:cluster, organization: other))
+      forester.update!(role: :super_admin)
+      known = fire
+      open_live "/alerts"
+      next_door("/organizations") do
+        find("form[action='/organizations/#{other.id}/switch'] button").click
+        settle_on("/")
+      end
+
+      expect(page).to have_css(row_of(foreign), wait: 10)
+      expect(page).to have_no_css(row_of(known))
+    end
+
+    # Поки телефон спить, сервер його сокета не рве: рвати нічого. Прокинувшись, той сам дістає відмову — уже без
+    # «підписка відпала», бо вона відпала раніше.
+    it "просить увійти, коли вхід скінчили, поки телефон спав" do
+      open_live "/alerts"
+
+      asleep { forester.sessions.destroy_all }
+
+      expect(page).to have_field("password", wait: 15)
+    end
+
+    it "каже про це там, де перечитати себе сторінка не вміє" do
+      open_live "/telemetry/live"
+
+      forester.update!(password: "live-page-catch-up-2")
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i, wait: 10)
+    end
+  end
+
   describe "коли перечитати не вдалося" do
     # На обрив Turbo відповідав повним перезавантаженням: список, потрібний саме без звʼязку, ставав сторінкою
     # браузера «немає інтернету».

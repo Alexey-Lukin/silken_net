@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Configure your import map in config/importmap.rb. Read more: https://github.com/rails/importmap-rails
-import { Turbo } from "@hotwired/turbo-rails"
+import { Turbo, cable } from "@hotwired/turbo-rails"
 import "controllers"
 
 // Контрол із `data-autosubmit` надсилає свою форму, щойно вибір змінився (перемикач мови).
@@ -98,12 +98,15 @@ let behind = false
 let visiting = false
 let asked = performance.timeOrigin // коли про сторінку питали сервера
 
+const listens = () => document.querySelector("turbo-cable-stream-source")
+
 // Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
 // він не памʼятає, а введене у форму морф стер би.
 function catchUp() {
-  if (document.querySelector("turbo-cable-stream-source[catch_up]")) {
-    Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
-  }
+  if (!document.querySelector("turbo-cable-stream-source[catch_up]")) return false
+
+  Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
+  return true
 }
 
 document.addEventListener("turbo:before-stream-render", ({ detail: { newStream } }) => {
@@ -132,6 +135,7 @@ document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
   behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
   if (behind) catchUp()
+  if (listens()) cable.getConsumer().then((consumer) => consumer.ensureActiveConnection()) // закритий назавжди сам не встане
 })
 
 // Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
@@ -200,3 +204,14 @@ new MutationObserver((records) => {
     heard.add(target)
   }
 }).observe(document, { subtree: true, attributeFilter: ["connected"] })
+
+// А закрив його сервер назавжди (`Session#close_sockets`: вхід скінчено, пароль дістав новий хеш, організація інша) — другого
+// підключення не буде. Самим його тут не піднімаємо: імена стрімів на сторінці, можливо, вже чужі. Спершу вона перечитує
+// себе — і показує форму входу або дістає чинні імена, — а сокет вертає вже свіжа (`turbo:load`). Діємо з другої перевірки:
+// дія, що його закрила, могла ще везти сусідній вкладці нову cookie, а зі старою ця показала б форму входу при живому вході.
+let closed = 0
+setInterval(async () => {
+  const { connection: { monitor } } = await cable.getConsumer()
+  closed = listens() && !monitor.isRunning() ? closed + 1 : 0
+  if (closed === 2 && !catchUp()) say("refresh_lost")
+}, 2000)
