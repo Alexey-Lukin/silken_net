@@ -96,7 +96,7 @@
     призначається (обрізаний дамп міг не дійти до епохи, якій він належить); `capture` такий
     дамп відкидає й просить повтор. Код 2 — і тоді, коли ряд порвано.
 
-Залежність: capture — pip install pyserial; map і --selftest — лише stdlib (Python 3.9 теж).
+Залежність: capture — pyserial (RUNBOOK §0, рядок «Python»); map і --selftest — лише stdlib (Python 3.9 теж).
 Паритет із прошивкою: `make -C firmware/test logger_readout` — цей самотест і розбір справжнього
 виводу консолі образу (firmware/test/logger_readout_parity.py).
 """
@@ -156,6 +156,7 @@ HEX16 = re.compile(r"[0-9a-f]{16}")
 PLAN = """\
 — план зчитування логера П3 (RUNBOOK §6, «Журнал логера на кремнії») —
 Файли дерева, від install.txt, — у теці пілота, не в репозиторії (він публічний): mkdir -p ~/pilot_2027; cd ~/pilot_2027.
+У кожному новому вікні спершу: export PATH="$HOME/miniforge3/bin:$PATH" — інакше capture не знайде pyserial.
 Команди пп. 2–5 — звідти, скрипти — повним шляхом: python3 ~/silken_net/firmware/scripts/bench/08_logger_readout.py …
 1. FT232RL на TX2/RX2 (J1-13/14) і GND, 115200 8N1; образ із циклом запису (до фліпу —
    soldier_lora_e5_cycle, після — soldier_lora_e5; 00_07 FW.70); журнал стенду стерти ДО останньої
@@ -1770,7 +1771,7 @@ def main() -> int:
 
         import serial  # type: ignore
     except ImportError:
-        print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
+        print(f"❌ у {sys.executable} немає pyserial — RUNBOOK §0, рядок «Python»; або --plan")
         return 1
     try:                                           # exclusive — замок: поруч міг лишитись термінал, і рядки ділились би навпіл
         with serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True) as ser, open(args.out, "w") as fh:
