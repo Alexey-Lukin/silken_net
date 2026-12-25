@@ -21,13 +21,17 @@ module Alerts
     # Дім кроків тут, поки їх читає одна сторінка; третій читач => константа моделі.
     SOP_STEPS = %i[acknowledge verify field_audit].freeze
 
-    def initialize(alert:, current_user: nil, named_gateway: nil)
+    def initialize(alert:, organization: nil, current_user: nil, named_gateway: nil)
       @alert = alert
+      @organization = organization
       @current_user = current_user
       @named_gateway = named_gateway
     end
 
     def view_template
+      # Закрив чи взяв колега — сторінка перечитує себе, як і список: інакше вона далі пропонувала б обидві дії.
+      turbo_stream_from TurboStreams::Name.org(:alerts, @organization), catch_up: true if @organization
+
       div(class: "space-y-8") do
         alert_table
         location_panel

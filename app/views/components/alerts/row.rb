@@ -112,10 +112,11 @@ module Alerts
         # turbo-submission помирала в JSON-403 без жодного пояснення.
         return unless @current_user&.forest_commander?
 
-        # The closing form posts via Turbo Stream — single-row replace.
+        # У списку відповідь міняє сам рядок (Turbo Stream). Зі сторінки тривоги просимо сторінку: закриття міняє там і панелі,
+        # і бейдж, а сигналу від власного натискання вкладка не чує — Turbo впізнає в ньому номер свого запиту.
         # [UI.20] Імʼя — видимий текст (WCAG 2.5.3); номер тривоги — sr-only, не `aria-label`.
         button_to(
-          resolve_alert_path(@alert),
+          resolve_alert_path(@alert, format: (:html unless @detail_href)),
           method: :patch,
           class: resolve_button_classes,
           data: { turbo_confirm: t(".resolve_confirm", id: @alert.id) }
