@@ -210,7 +210,7 @@ RSpec.describe OtaPackagerService do
     # [FW.53] Wire-потік LoRa-шару: Soldier рахує отримане як
     # 11 × chunks, тож CRC32 мусить лягати РІВНО в кінець останнього 11-байт
     # чанка. Інваріанти нижче — крос-шаровий контракт із firmware
-    # (test_soldier_logic.c OTA_Verify_CRC + queen broadcast math).
+    # (Soldier_Ota_Accept — firmware/soldier/ota_assembly.h + queen broadcast math).
     describe "wire payload invariants (LoRa CRC32 trailer)" do
       [ 1, 3, 7, 11, 33, 512, 1025 ].each do |size|
         context "with #{size}-byte payload" do
