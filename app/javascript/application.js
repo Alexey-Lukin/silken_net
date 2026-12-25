@@ -102,16 +102,36 @@ const listens = () => document.querySelector("turbo-cable-stream-source")
 
 // Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
 // він не памʼятає, а введене у форму морф стер би.
+const catchesUp = () => document.querySelector("turbo-cable-stream-source[catch_up]")
+
 function catchUp() {
-  if (!document.querySelector("turbo-cable-stream-source[catch_up]")) return false
+  if (!catchesUp()) return false
 
   Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
   return true
 }
 
-document.addEventListener("turbo:before-stream-render", ({ detail: { newStream } }) => {
-  if (visiting && newStream.action === "refresh") behind = true
+// У пожежу сигнали йдуть пачкою, і за кожним перечитував би себе кожен екран контори — а сервер у цю мить розбирає кадри й
+// накази сирен. Тож поспіль — щонайбільше три рази, далі чекаємо, доки перше з них постаріє; у кожного екрана свій строк,
+// щоб не били разом. Схованої вкладки не бачить ніхто: наздожене, щойно на неї глянуть.
+let allowed = 3
+function rest() {
+  allowed -= 1
+  setTimeout(() => {
+    allowed += 1
+    if (behind) catchUp()
+  }, 15000 + Math.random() * 3000)
+}
+
+document.addEventListener("turbo:before-stream-render", (event) => {
+  if (event.detail.newStream.action !== "refresh" || !catchesUp()) return // не наздожене, то й відкладати не можна
+
+  const later = document.hidden || allowed < 1
+  behind ||= visiting || later
+  if (later) event.preventDefault()
 })
+
+document.addEventListener("visibilitychange", () => { if (!document.hidden && behind) catchUp() })
 
 // Запит самої сторінки: принесе все, що сталося до нього. Відповідь, узята з передзавантаження під курсором
 // (`fetchRequest`), старша: про неї питали тоді, а не тепер, тож вона нічого не наздоганяє.
@@ -126,6 +146,7 @@ document.addEventListener("turbo:visit", () => {
   visiting = true
   const { isPageRefresh, response } = Turbo.navigator.currentVisit
   if (!isPageRefresh) notice?.remove()
+  else if (!response) rest() // відповідь форми сторінку вже принесла
   held &&= !!response // людина пішла сама, а не за відповіддю форми: повторювати там нічого
 })
 

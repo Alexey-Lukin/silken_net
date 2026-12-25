@@ -207,6 +207,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
     missed = fire
     page.go_back
+    page.driver.browser.page.command("Page.bringToFront") # друге вікно закрило цю вкладку, а сховану не перечитують
 
     expect(page).to have_css(row_of(missed))
     expect(page.evaluate_script("performance.getEntriesByType('navigation')[0].transferSize")).to eq(0)
@@ -290,6 +291,60 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page.evaluate_script("document.documentElement.lang")).to eq("uk")
   ensure
     rest&.close
+  end
+
+  # У пожежу кожна тривога змушує перечитатись кожен екран контори, і веб-сервер був зайнятий майже лише ними — на тій самій
+  # машині, що розбирає кадри й сирени.
+  describe "коли тривоги йдуть одна за одною" do
+    def storm(signals)
+      signals.times do
+        signal
+        sleep 0.4 # довше за 0,15 с, у які Turbo зливає сусідні сигнали, і за саме перечитування
+      end
+    end
+
+    # Паузу між перечитуваннями сторінка бере довгу, а приклад її не чекає.
+    def hurry
+      page.execute_script("const wait = window.setTimeout; window.setTimeout = (run, ms) => wait(run, ms >= 15000 ? 2000 : ms)")
+    end
+
+    it "перечитує себе не частіше ніж тричі поспіль — і останньої тривоги не губить" do
+      open_live "/alerts"
+      hurry
+
+      expect { storm(4) }.to change(&rereads).by(3)
+      last = fire
+      signal
+
+      expect(page).to have_css(row_of(last), wait: 5)
+      expect { sleep 2.5 }.not_to change(&rereads)
+    end
+
+    it "сховану не перечитує, доки на неї не глянуть" do
+      open_live "/alerts"
+      here = page.current_window
+      other = open_new_window
+      wait_until("document.hidden")
+
+      missed = fire
+      expect { storm(3) }.not_to change(&rereads)
+      switch_to_window(other)
+      switch_to_window(here)
+
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # Стрічка телеметрії наздогнати не вміє, тож відкласти її сигнал — загубити: з ним їде нова адреса стріму.
+    it "сигналу сторінки, яка не наздожене, не відкладає" do
+      open_live "/telemetry/live"
+      open_new_window
+      wait_until("document.hidden")
+
+      organization.rotate_stream_epoch!
+
+      address = Turbo::StreamsChannel.signed_stream_name(TurboStreams::Name.org(:telemetry, organization))
+      expect(page).to have_css("turbo-cable-stream-source[signed-stream-name='#{address}']", visible: :all)
+    end
   end
 
   # Кінець входу, новий пароль, інша організація: сервер рве сокет і вертатись не велить, бо підписався б він на ті самі
