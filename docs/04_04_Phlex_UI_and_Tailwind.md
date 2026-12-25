@@ -2463,8 +2463,8 @@ CSS lives in `app/assets/tailwind/application.css` § "Responsive Table Pattern"
 
 **The room the table got decides, not the width of the window** [ARCH.108, 2026-12-25]. From 768 px on, the sidebar takes 256 px of the window, so a tablet held upright leaves the content 398 px — less than a window one pixel narrower does (685) — and some tables share the rest with a second column. A threshold on the window kept rows exactly where the row action was past the edge. Every wrapper is therefore a container, by one rule (`:has(> .gaia-responsive-table)`): it needs no class, and a new table cannot forget it.
 
-- **Wider than 42rem** — nothing changes.
-- **36–42rem** — still a table, with narrower cell padding: on an eight-column one the padding alone is 256 px.
+- **Wider than 44rem** — nothing changes.
+- **36–44rem** — still a table, with narrower cell padding: on an eight-column one the padding alone is 256 px. The upper number adds to 36rem the 1rem per column (our widest table has eight) which the full padding takes on top of the narrow one: any earlier, the words would get less room than they had at 36rem, and the row action would go past the edge again.
 - **Below 36rem** — cards, as below. The number is the narrowest wrapper that still holds our widest table; a wider threshold would turn the tables of a 1280 px laptop that share the page with a second column (585 px) into cards.
 
 What a card changes:
@@ -2476,7 +2476,7 @@ What a card changes:
 - ⚠️ Leave the table's width to its content: a fixed `min-w-[…]` wider than the page column pushes the last column — the row action — past the edge.
 - **On screen only**: the wrapper is a container under `@media screen`, so on paper — an A4 sheet is narrower still — a row stays a row.
 
-Carrier — `spec/features/tables_on_narrow_screen_spec.rb` (every column visible and named from a phone to a laptop in all four languages, both sides of the threshold included; the action tapped by coordinates); paper — `spec/features/print_in_full_spec.rb`.
+Carrier — `spec/features/tables_on_narrow_screen_spec.rb` (every column visible and named from a phone to a laptop in all four languages, both sides of each threshold included; the action tapped by coordinates); paper — `spec/features/print_in_full_spec.rb`.
 
 ### 17.4 Sticky-bottom pagination on mobile
 

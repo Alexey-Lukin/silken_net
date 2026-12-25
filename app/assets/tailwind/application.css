@@ -441,8 +441,8 @@ dialog[open]::backdrop {
  * 768px on, the sidebar takes 256px of it, and some tables share the rest
  * with a second column — a tablet held upright lost the row action past the
  * edge. So the wrapper of every table is a container.
- *   wider than 42rem: nothing changes — sticky <thead>, hover rows, etc.
- *   36–42rem:         still a table, with narrower cell padding: on an
+ *   wider than 44rem: nothing changes — sticky <thead>, hover rows, etc.
+ *   36–44rem:         still a table, with narrower cell padding: on an
  *                     eight-column one the padding alone is 256px.
  *   below 36rem:      <thead> hidden, every <tr> becomes a bordered card,
  *                     every <td> a label/value flex row. The label comes
@@ -451,8 +451,11 @@ dialog[open]::backdrop {
  * On paper nothing changes either: an A4 sheet is narrower still, so the
  * container exists on `screen` only.
  * 36rem is the narrowest wrapper that still holds our widest table; a wider
- * threshold would turn the tables of a 1280px laptop into cards. Both ends
- * are measured by spec/features/tables_on_narrow_screen_spec.rb. */
+ * threshold would turn the tables of a 1280px laptop into cards. 44rem adds
+ * the 1rem per column (that table has eight) which the full padding takes on
+ * top of the narrow one: any earlier, the words would get less room than they
+ * had at 36rem. Both sides of each number are measured by
+ * spec/features/tables_on_narrow_screen_spec.rb. */
 .gaia-responsive-table {
   width: 100%;
   border-collapse: collapse;
@@ -472,7 +475,7 @@ dialog[open]::backdrop {
   }
 }
 
-@container (width < 42rem) {
+@container (width < 44rem) {
   .gaia-responsive-table :is(th, td) {
     padding-inline: 0.5rem;
   }

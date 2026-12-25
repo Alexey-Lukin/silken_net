@@ -14,12 +14,14 @@ RSpec.describe "Таблиці на вузькому екрані", :js do
   let(:actuator)     { create(:actuator, gateway: create(:gateway, cluster: cluster)) }
   let(:password)     { "tables-on-narrow-1" }
   # Телефон · планшет сторчма й упоперек · ноутбук. Між ними — обидва боки порога карток: 885 px, де найширша таблиця вже не
-  # вмістилась би, і 946, де їй лишилось місця рівно на те, щоб бути таблицею.
-  let(:windows) { [ 390, 768, 885, 946, 1024, 1280 ] }
+  # вмістилась би, і 946, де їй лишилось місця рівно на те, щоб бути таблицею; і обидва боки порога повних полів: 1074, де
+  # з ними довгий рядок пішов би за край, і 1090, де вже ні.
+  let(:windows) { [ 390, 768, 885, 946, 1024, 1074, 1090, 1280 ] }
+  # Довге прізвище й найдовша дія: з коротшими словами рядок вміщався б і там, де справжній — ні.
   let!(:user) do
-    create(:user, :super_admin, organization: organization, password: password, first_name: "Олена", last_name: "Коваленко")
+    create(:user, :super_admin, organization: organization, password: password, first_name: "Олена", last_name: "Кропивницька")
   end
-  let!(:record)      { create(:maintenance_record, maintainable: tree, user: user) }
+  let!(:record)      { create(:maintenance_record, maintainable: tree, user: user, action_type: :decommissioning) }
   let!(:log)         { create(:audit_log, user: user, auditable: cluster) }
   let!(:firmware)    { create(:bio_contract_firmware) }
   let!(:neighbour)   { create(:organization, name: "Канівський заповідник") }
