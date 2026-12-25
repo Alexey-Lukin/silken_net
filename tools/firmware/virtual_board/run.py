@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import contextlib
+import csv
 import importlib.util
 import io
 import itertools
@@ -232,6 +233,31 @@ def scene_bus(d: Path, build: Path) -> list[str]:
         bad.append(f"постійне живлення: код {rc}, порушень {log_at}")
     if "SDA тримають" in b.close():
         bad.append("постійне живлення: після двох збоїв поспіль датчик лишився тримати SDA")
+    return bad
+
+
+def scene_stand(d: Path, build: Path) -> list[str]:
+    """Година шуму датчика: справжній 07_ktr_stand.py крізь скиди вікон консолі; без датчика — не ✅."""
+    stand, bad = bench("07_ktr_stand"), []
+    for what, minutes, want in (("датчик", 25, 0), ("датчика немає", 2, 3)):
+        b, got, said = Board(d / "vboard", build / f"{LOGGER}.elf"), [], io.StringIO()
+        b.run(3.0)                                               # скрипт запускають, коли плата вже жива
+        b.cmd(f"potdis {want and 1}")
+        stand.time = Clock(b)
+        args = argparse.Namespace(interval=10.0, minutes=minutes, count=None)
+        with contextlib.redirect_stdout(said):
+            rc = stand.outcome(stand.run(b, csv.writer(io.StringIO()), io.StringIO(), args, got), got)[1]
+        gap = max((q["host_unix"] - p["host_unix"] for p, q in itertools.pairwise(got)), default=0.0)
+        windows = len({r["segment"] for r in got})
+        if rc != want or "мовчить" in said.getvalue():
+            bad.append(f"{what}: код {rc}, а не {want}: {said.getvalue().strip()[-200:]}")
+        if windows != 1 + minutes // 10 or gap > 2.5 * args.interval:       # вікно — 10 хв; на зміні губиться один рядок
+            bad.append(f"{what}: вікон {windows} за {minutes} хв, найдовша перерва {gap:.0f} с")
+        if not want and not all(stand.good(r) and abs(r["reading"] - POT) <= 60 for r in got):
+            bad.append(f"{what}: не кожен рядок — код 0 і хід ≈ {POT}")
+        if not want and not (s := stand.detrended_sigma(got) or 0.0) * 2 * stand.SELLER_UM <= 5:
+            bad.append(f"{what}: σ {s:.1f} відліків — межі А (2σ ≤ 5 мкм) не пройшла б і сама модель")
+        bad += done(b)
     return bad
 
 
