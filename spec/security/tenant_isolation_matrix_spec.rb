@@ -38,8 +38,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       [ "tree_families#create", %i[shared] ] => [ platform, "писач спільного довідника — лише super_admin (`04_03 §3.1`)" ],
       [ "tree_families#update", %i[shared] ] => [ platform, "те саме" ],
       [ "firmwares#create", %i[shared] ] => [ platform, "те саме" ],
-      [ "firmwares#deploy", %i[shared] ] => [ [ "admin", platform.last ], "ліс свій, а позначка чинної версії одна на платформу; читає її лише лічильник розбіжності" ],
-      [ "provisioning#register", %i[shared] ] => [ [ "forester", "admin", platform.last ], "лічильник дерев породи по всій платформі; сторінки його не друкують" ]
+      [ "firmwares#deploy", %i[shared] ] => [ [ "admin", platform.last ], "ліс свій, а позначка чинної версії одна на платформу; читає її лише лічильник розбіжності" ]
     }
   end
   let(:verdicts) do
@@ -108,9 +107,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       "provisioning#register hardware_uid" => %i[oracle],
       # Кадр пристрою їде в чергу як є: чий він, судить воркер.
       "helium_sos#create dev_eui" => %i[touched], "helium_sos#create payload" => %i[touched],
-      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched],
-      # Масив там, де одне число, — складений руками запит: 500, і нічого не зроблено.
-      "firmwares#deploy canary_percentage" => %i[crash], "trees#chronicle page" => %i[crash]
+      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched]
     )
   end
 

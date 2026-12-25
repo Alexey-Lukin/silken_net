@@ -1031,7 +1031,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `cluster_id` | Integer | ID кластера (якщо відсутній — оновлення для всього лісу = усі кластери організації). **MUST належати організації caller-а** — інакше `404 Not Found` (запобігає cross-tenant OTA-розгортанню). |
 | `target_type` | String | `"Tree"` або `"Gateway"` **тільки** (allow-list `DEPLOY_TARGET_TYPES`). Інші значення → `400 Bad Request` з `flash.firmwares.invalid_target_type`. Суперечність із `firmware.target_hardware_type` → `400` з `flash.firmwares.target_type_mismatch` (human-error guard). |
 | `organization_id` | Integer | Організація сторінки, з якої наказано (шле кнопка `/firmwares`). Розійшлась із контекстом запиту → `409` `code: "context_changed"` (§3.1); без поля — контекст запиту |
-| `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта |
+| `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Інше — слово, дріб, масив, число поза межами — `400 Bad Request` з `flash.firmwares.invalid_canary_percentage`: частки, якої не зрозуміли, не розгортаємо. Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта |
 
 **Success Response `202 Accepted`:**
 

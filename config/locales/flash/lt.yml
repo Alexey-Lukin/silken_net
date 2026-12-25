@@ -31,6 +31,7 @@ lt:
       deployment_skipped_more: ir dar %{number}
       file_too_large: Failo dydis viršija %{limit} KB limitą.
       gateway_without_address: dar nebuvo prisijungęs
+      invalid_canary_percentage: canary_percentage turi būti sveikasis skaičius nuo 1 iki 100.
       invalid_target_type: 'target_type turi būti vienas iš: %{allowed}.'
       skip_reasons:
         foreign_master_key: klasterio plokštės užprogramuotos su kitu pagrindiniu raktu, nei turi serveris

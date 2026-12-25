@@ -31,6 +31,7 @@ uk:
       deployment_skipped_more: і ще %{number}
       file_too_large: Розмір файлу перевищує ліміт %{limit} КБ.
       gateway_without_address: ще не виходила в ефір
+      invalid_canary_percentage: canary_percentage має бути цілим числом від 1 до 100.
       invalid_target_type: 'target_type має бути одним з: %{allowed}.'
       skip_reasons:
         foreign_master_key: плати кластера прошито під іншим майстер-ключем, ніж у сервера

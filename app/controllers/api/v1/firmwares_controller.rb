@@ -164,7 +164,13 @@ module Api
       # Ota::DeploymentDispatcherService (SEC.20 Rails-half).
       def deploy
         @firmware = BioContractFirmware.find(params[:id])
-        canary_percentage = params[:canary_percentage].present? ? params[:canary_percentage].to_i.clamp(1, 100) : 100
+        # Частка, якої не зрозуміли, не сміє стати чинною: слово читалося як 0 і піднімалось до 1 %.
+        canary_percentage = params[:canary_percentage].then { |share| share.nil? || share == "" ? "100" : share.to_s }
+        unless canary_percentage.match?(/\A(?:100|[1-9]\d?)\z/)
+          return render json: { error: I18n.t("flash.firmwares.invalid_canary_percentage") }, status: :bad_request
+        end
+
+        canary_percentage = canary_percentage.to_i
 
         # [INPUT GUARD]: target_type must be on the allow-list — otherwise an
         # arbitrary string reaches the dispatcher and dies without client feedback.

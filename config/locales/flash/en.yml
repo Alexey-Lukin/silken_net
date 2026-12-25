@@ -31,6 +31,7 @@ en:
       deployment_skipped_more: and %{number} more
       file_too_large: File size exceeds the %{limit} KB limit.
       gateway_without_address: has never been online
+      invalid_canary_percentage: canary_percentage must be a whole number from 1 to 100.
       invalid_target_type: 'target_type must be one of: %{allowed}.'
       skip_reasons:
         foreign_master_key: the cluster's boards were flashed under a different master key than the server's

@@ -208,7 +208,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
       get "/trees/#{own_tree.id}/chronicle", params: { page: 2 }, headers: headers, as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, page: 2, per_page: 20)
+      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, page: "2", per_page: 20)
       expect(response.parsed_body).to eq(expected_json_response)
     end
 

@@ -60,12 +60,13 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(response.parsed_body["canary_percentage"]).to eq(100)
     end
 
-    it "clamps canary_percentage to valid range" do
-      post "/firmwares/#{firmware.id}/deploy",
-           params: { canary_percentage: 200 }, headers: headers, as: :json
+    [ "five", 200, 0, 5.5, [ 5 ] ].each do |share|
+      it "refuses the canary share #{share.inspect} instead of deploying to somebody" do
+        post "/firmwares/#{firmware.id}/deploy", params: { canary_percentage: share }, headers: headers, as: :json
 
-      expect(response).to have_http_status(:accepted)
-      expect(response.parsed_body["canary_percentage"]).to eq(100)
+        expect(response).to have_http_status(:bad_request)
+        expect(gateway.reload.pending_firmware_id).to be_nil
+      end
     end
 
     # =========================================================================

@@ -31,6 +31,7 @@ lv:
       deployment_skipped_more: un vēl %{number}
       file_too_large: Faila izmērs pārsniedz %{limit} KB ierobežojumu.
       gateway_without_address: vēl nav bijusi tiešsaistē
+      invalid_canary_percentage: canary_percentage jābūt veselam skaitlim no 1 līdz 100.
       invalid_target_type: 'target_type jābūt vienam no: %{allowed}.'
       skip_reasons:
         foreign_master_key: klastera plates programmētas ar citu galveno atslēgu, nekā ir serverim
