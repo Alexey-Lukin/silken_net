@@ -32,7 +32,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 CMSIS = REPO / "firmware/extern/cmsis-device-wl/Include/stm32wle5xx.h"
 BENCH = REPO / "firmware/scripts/bench"
-CYCLE, SELFTEST, LOGGER, GATED, QUARTZ, TORN = (f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse", "_torn"))
+CYCLE, SELFTEST, LOGGER, GATED, QUARTZ, TORN, RADIO = (
+    f"soldier_lora_e5{x}" for x in ("_cycle", "_selftest", "", "_gated", "_cycle_lse", "_torn", "_radio"))
 UTC0 = 1_798_848_000.0          # 2027-01-02: годинник «ноутбука» біля віртуальної плати
 CADENCE_S = 1800                # LOGC_CADENCE_S: вимір що 30 хв
 SLEEP_MIN = 99                  # %: частка часу в Stop 2; наяву логер — вікно консолі, старт і частки секунди на тік
@@ -452,6 +453,48 @@ def scene_boot(d: Path, build: Path) -> list[str]:
         if (n := b.rx.count(b"#S,")) != 2:
             bad.append(f"{image}: банерів за 7 с — {n}, а не 2")
         bad += done(b)
+    return bad
+
+
+def scene_radio(d: Path, build: Path) -> list[str]:
+    """Образ дня першого кадру (RUNBOOK 2.1a): кожен RST — кадр CCM і зойк 0x56; з пасткою чи без ключа кластера — тиша."""
+    # Радіо модель не знає, тож кожна функція його HAL вертає «вдалося» (movs r0, #0 · bx lr), а дві ще й дописують байт у
+    # поле ErrorCode дескриптора: WriteBuffer — довжину кадру, ExecSetCmd — команду передачі SetTx (0x83). Отже 1e831083 —
+    # це 30 байтів і передача, тоді 16 і передача. Судимо саме це: лічильник кадрів CCM (DR15) і sync_request_ever ростуть
+    # і тоді, коли радіо не дістало нічого. Свідок, якого читає й сам день: FFFF — до радіо не дійшло
+    elf, bad = ElfImage(build / f"{RADIO}.elf"), []
+    ok = (0x2000, 0x4770)
+    trace = {"WriteBuffer": (0x6881, 0x0209, 0x4319, 0x6081, *ok),                 # ErrorCode = ErrorCode << 8 | Size
+             "ExecSetCmd": (0x2983, 0xD103, 0x6882, 0x0212, 0x430A, 0x6082, *ok)}  # те саме з Command, лише за 0x83
+    for name, (at, _) in elf.sym.items():
+        if m := re.fullmatch(r"HAL_SUBGHZ_(Init|ExecSetCmd|ExecGetCmd|(?:Read|Write)(?:Buffer|Registers?))", name):
+            code = trace.get(m[1], ok)
+            struct.pack_into(f"<{len(code)}H", elf.raw, elf.offset(at & ~1), *code)
+    trap = elf.offset(elf.sym["lora_e5_radio_facts_verified"][0])
+    if elf.raw[trap]:
+        bad.append("пастку фактів модуля знято в самому дереві, а не на час збірки дня (RUNBOOK §0)")
+    for what, lifted, keyb in (("пастка на місці", 0, True), ("ключа кластера немає, як на логері", 1, False),
+                               ("пастку знято, обидва ключі є", 1, True)):
+        elf.raw[trap] = lifted
+        with tempfile.NamedTemporaryFile(suffix=".elf") as f:
+            f.write(elf.raw)
+            f.flush()
+            b, sent = Board(d / "vboard", Path(f.name)), []
+            for at, magic in ((0x0803E000, 0x4B45594C), *([(0x0803E828, 0x4B455942)] if keyb else [])):  # KEYL · KEYB
+                b.cmd(f"poke {at:x} {magic:x}")
+                b.cmd(f"poke {at + 4:x} 11111111")
+            for _ in range(2):
+                b.cmd("nrst")
+                b.run(3)
+                sent.append((int(b.cmd("r32 4000b13c").split()[-1], 16) & 0xFFFFFF, b.word(elf, "sync_request_ever") & 1,
+                             b.cmd(f"r32 {elf.sym['hsubghz'][0] + 8:x}").split()[-1].decode(),
+                             f"{b.word(elf, 'lora_e5_radio_dev_errors') & 0xFFFF:04X}"))
+            claims = done(b)
+        fc, ready = sent[0][0], lifted and keyb
+        want = [(fc + i, 1, "1e831083", "0000") if ready else (0, 0, "00000000", "FFFF") for i in range(2)]
+        if sent != want or (ready and not fc):
+            claims.append(f"(лічильник кадрів CCM, зойк, віддано радіо, свідок радіо) після двох RST — {sent}")
+        bad += [f"{what}: {x}" for x in claims]
     return bad
 
 

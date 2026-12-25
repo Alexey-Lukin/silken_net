@@ -2070,7 +2070,7 @@ TEST(test_ota_duplicate_with_different_payload_preserves_original) {
 }
 
 TEST(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise) {
-    uint8_t f[16] = { OTA_MARKER, 0, 93, 1, 0, 1,2,3,4,5,6,7,8,9,10,11 };
+    uint8_t f[16] = { OTA_MARKER, 0, 93, 2, 0, 1,2,3,4,5,6,7,8,9,10,11 };  /* total 512: судять межі, а не заголовок */
     uint8_t req[OTA_REQ_PACKET_SIZE];
     ota_node_boot();
     ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 93 × 11 + 11 > 1024 */
@@ -2190,20 +2190,32 @@ TEST(test_ota_seal_without_an_assembly_is_nobodys) {
     ASSERT_EQ(ota_total_mismatch_streak, 0);                      /* і наступній кампанії ліку не вкорочує */
 }
 
-/* Кадр, що заявляє нуль чанків, до Flash не веде, але лягає на місце чужого: кампанія, яку він
- * отруїв, дістає REJECT і збирається з другого разу. Захист від такого — печатка, не розбір. */
+/* Заголовок, якого не буває, — шум: чанк, чий номер не менший за його ж total (нуль чанків — теж такий), і блок
+ * печатки з номером поза 1..7 чи з total = 0. До кампанії він збирання не починає й чужого місця не займає, а посеред
+ * неї не лічиться за чужу кампанію (FW.53). */
 TEST(test_ota_total_chunks_zero_never_reaches_flash) {
+    static const uint16_t lies[][3] = {                           /* маркер · номер · total */
+        { OTA_MARKER, 0, 0 }, { OTA_MARKER, 7, 7 },
+        { OTA_SEAL_MARKER, 1, 0 }, { OTA_SEAL_MARKER, 0, 9 }, { OTA_SEAL_MARKER, 8, 9 }, { OTA_SEAL_MARKER, 0x0101, 9 },
+    };
     Campaign c;
-    uint8_t zero[16] = { OTA_MARKER, 0, 0, 0, 0, 'R','I','T','E',1,2,3,4,5,6,7 };
     uint8_t req[OTA_REQ_PACKET_SIZE];
     campaign_make(&c, 7, 42, 0x30);
-    ota_node_boot();
-    ASSERT_EQ(hear_frame(zero, 16), OTA_FINALIZE_WAIT);
-    for (int w = 0; w < 200; w++) ASSERT_EQ(Soldier_Ota_Silent_Wakeup(1u, req), 0);  /* і зойку не будить */
-    for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
-    for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
-    ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_REJECT);
-    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+    for (size_t l = 0; l < sizeof(lies) / sizeof(lies[0]); l++) {
+        const uint8_t lie[16] = { (uint8_t)lies[l][0], (uint8_t)(lies[l][1] >> 8), (uint8_t)lies[l][1],
+                                  0, (uint8_t)lies[l][2], 'R','I','T','E',1,2,3,4,5,6,7 };
+        ota_node_boot();
+        ASSERT_EQ(hear_frame(lie, 16), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(ota_total_chunks, 0);
+        ASSERT_EQ(ota_chunks_received, 0);
+        ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);         /* і зойку не будить */
+        for (uint16_t i = 0; i < 6; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+        for (int k = 0; k < OTA_MISMATCH_RESET_THRESHOLD; k++) ASSERT_EQ(hear_frame(lie, 16), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(ota_chunks_received, 6);
+        ASSERT_EQ(hear_chunk(&c, 6), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_APPLY);          /* з першого разу */
+    }
 }
 
 TEST(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause) {
@@ -3379,36 +3391,17 @@ TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2 #5] Gossip-Piggyback (wall_time.h)
- * ════════════════════════════════════════════════════════════════════
- * Pack кладе байт у CCM-кадр; Apply — freeze-contract, викликача ще не має. */
+ * [FW.20-S2 #5] Байт часу, який CCM-кадр несе відкрито (wall_time.h)
+ * ════════════════════════════════════════════════════════════════════ */
 TEST(test_fw20s2_gossip_pack_zero_ts_returns_zero) {
-    /* Cold-boot Solider не знає часу → пакує 0 → бекенд інтерпретує як
-     * «no fresh gossip». */
+    /* Часу вузол ще не чув — байт 0. */
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0u), 0);
 }
 
 TEST(test_fw20s2_gossip_pack_extracts_low_byte) {
-    /* unix_ts = 1714000000 → 0x66225180 → low byte = 0x80 */
+    /* 1714000000 = 0x66299080 */
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
-}
-
-TEST(test_fw20s2_gossip_apply_cold_boot_returns_zero) {
-    /* local_ts == 0 → freeze-contract: gossip недостатньо для cold-start */
-    ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(0, 0x42), 0);
-}
-
-TEST(test_fw20s2_gossip_recovers_any_drift_inside_the_window) {
-    /* Байт сусіда повертає його час за будь-якого дрейфу до ±127 с, зокрема через межу 256-секундного
-     * вікна в обидва боки; рівно 128 с двозначні (назад чи вперед), тож лишається свій час. */
-    for (uint32_t local = 1714000000u; local < 1714000000u + 256u; local++) {
-        for (int32_t drift = -127; drift <= 127; drift++) {
-            const uint32_t theirs = local + (uint32_t)drift;
-            ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(theirs)), theirs);
-        }
-        ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(local + 128u)), local);
-    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4261,11 +4254,9 @@ int main(void)
     RUN(test_arch41_real_0xfe_clamped_never_impersonates_sentinel);
     RUN(test_arch41_normal_acoustic_passthrough_incl_saturation);
 
-    printf("\n  Gossip-Piggyback (FW.20-S2 #5, freeze-contract):\n");
+    printf("\n  Байт часу в CCM-кадрі (FW.20-S2 #5):\n");
     RUN(test_fw20s2_gossip_pack_zero_ts_returns_zero);
     RUN(test_fw20s2_gossip_pack_extracts_low_byte);
-    RUN(test_fw20s2_gossip_apply_cold_boot_returns_zero);
-    RUN(test_fw20s2_gossip_recovers_any_drift_inside_the_window);
 
     printf("\n  FW.29 Follow-ups (StatusByte + panic boundary):\n");
     RUN(test_fw29_status_byte_panic_with_max_growth_points);

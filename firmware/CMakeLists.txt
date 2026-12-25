@@ -95,8 +95,8 @@ if(CMAKE_CROSSCOMPILING)
   # компілятором у CI. Уже зловив: __HAL_RCC_CRYP_* (F4-стиль) ≠ WL
   # __HAL_RCC_AES_*. [Шлях A] radio.h тепер СПРАВЖНІЙ Semtech-header із
   # stm32-mw-subghz-phy @v1.5.0 (owned-стаб hal_glue/radio.h видалено);
-  # radio.c/radio_driver.c НЕ компілюються (потребують radio_conf.h — .ioc) — крім образу-доказу
-  # лінку soldier_lora_e5_radio нижче (⚖️ 2026-11-29: власний radio_conf.h для mini).
+  # radio.c/radio_driver.c НЕ компілюються (потребують radio_conf.h — .ioc) — крім образу з радіо
+  # soldier_lora_e5_radio нижче (⚖️ 2026-11-29: власний radio_conf.h для mini).
   # Повний link (startup/ld/radio middleware .c) — HAL-фаза. docs/03_01 §12.4.
   option(SILKEN_WITH_HAL "HAL compile-lane: soldier/queen main.c vs vendored WL HAL" OFF)
   if(SILKEN_WITH_HAL)
@@ -289,7 +289,8 @@ if(CMAKE_CROSSCOMPILING)
     #    відкриє фліп (CCM, Standby, MPU, CAD/TDMA, ratchet, mesh), лінкується вже сьогодні. Доказ
     #    лінку, не образ для прошивки: радіо — та сама заглушка. Пару «POST + гейти» не лінкує ніхто —
     #    свідомо: гейтованих гілок POST не має.
-    #  · soldier_lora_e5_radio — четвертий (⚖️ 2026-11-29): той самий список + справжній SubGHz-драйвер, доказ лінку — блок після циклу.
+    #  · soldier_lora_e5_radio — четвертий (⚖️ 2026-11-29): образ дня першого кадру (RUNBOOK 2.1a), справжній SubGHz-
+    #    драйвер — блок після циклу. ⛔ Лише на плату «2 — друга».
     #  · soldier_lora_e5_cycle — пʼятий (⚖️ 2026-12-23 «Писати за гейтом»): логер із власним циклом на
     #    таймері пробудження (FW70_LOGGER_CYCLE_ENABLED). Доказ лінку, доки стенд не доведе
     #    пробудження: після вікна консолі він назад не повертається — на стенд KTR його не шити.
@@ -332,11 +333,12 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(soldier_lora_e5_cycle PRIVATE FW70_LOGGER_ENABLED=1 FW70_LOGGER_CYCLE_ENABLED=1)
     target_compile_definitions(soldier_lora_e5_cycle_lse PRIVATE FW70_LOGGER_ENABLED=1 FW70_LOGGER_CYCLE_ENABLED=1 FW70_LOGGER_LSE_ENABLED=1)
     target_compile_definitions(soldier_lora_e5_torn PRIVATE FW70_LOGGER_ENABLED=1 FW70_TORN_BENCH_ENABLED=1)
-    # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ-доказ лінку зі СПРАВЖНІМ SubGHz-
-    # драйвером замість заглушки: без логера й без POST-ів, щоб число було ціною самого драйвера.
-    # Не для прошивки: факти модуля звірені лише за столом (hal_glue/boards/lora_e5/radio/radio_conf.h),
-    # і образ падає в Error_Handler до першого звернення до радіо. Мʼякий таймер і no-op лог —
-    # owned-шими Королеви (queen/lorawan_glue), яких вимагає той самий драйвер.
+    # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ дня першого кадру (RUNBOOK 2.1a): СПРАВЖНІЙ
+    # SubGHz-драйвер замість заглушки, без логера й POST-ів. CCM тут увімкнено прапором образу, фліпом це не є; маяка в
+    # той день немає, тож hello замість телеметрії (grace холодного старту) вимкнено: кожен RST дає кадр CCM, а за ним
+    # зойк 0x56. ⛔ Лише на плату «2 — друга»: факти модуля звірені лише за столом, тож пастку radio_conf.h знімають
+    # тільки на час збірки дня, а без ключа кластера образ радіо не будить (MX_SUBGHZ_Init). Мʼякий таймер і
+    # no-op лог — owned-шими Королеви (queen/lorawan_glue), яких вимагає той самий драйвер.
     target_sources(soldier_lora_e5_radio PRIVATE
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio.c
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_driver.c
@@ -344,7 +346,7 @@ if(CMAKE_CROSSCOMPILING)
       queen/lorawan_glue/soft_timer.c
       ${WL_HAL_SRC}/stm32wlxx_hal_subghz.c)
     target_include_directories(soldier_lora_e5_radio PRIVATE ${LORA_E5_DIR}/radio queen/lorawan_glue)
-    target_compile_definitions(soldier_lora_e5_radio PRIVATE SILKEN_REAL_RADIO=1)
+    target_compile_definitions(soldier_lora_e5_radio PRIVATE SILKEN_REAL_RADIO=1 FW2_CCM_ENABLED=1 TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS=0u)
     set_source_files_properties(
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio.c
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_driver.c

@@ -14,8 +14,9 @@
  * ⊕ [FW.70 ⚖️ 2026-11-26] Цей TU лінкує кілька образів — набір дефайнів у firmware/CMakeLists.txt:
  * логер пілота soldier_lora_e5 (без бенч-POST-ів), образ-самотест soldier_lora_e5_selftest
  * (CCM_SELFTEST · BME280_SELFTEST, без логера) і доказ лінку гейтованих гілок soldier_lora_e5_gated.
- * ⊕ [FW.70 ⚖️ 2026-11-29] Четвертий — soldier_lora_e5_radio: доказ лінку зі справжнім SubGHz-драйвером
- * (гілка SILKEN_REAL_RADIO нижче, конфігурація — radio/radio_conf.h). Не для прошивки.
+ * ⊕ [FW.70 ⚖️ 2026-11-29] Четвертий — soldier_lora_e5_radio: образ дня першого кадру зі справжнім SubGHz-драйвером
+ * (гілка SILKEN_REAL_RADIO нижче, конфігурація — radio/radio_conf.h), RUNBOOK 2.1a. ⛔ Лише на плату «2 — друга». На
+ * кремнії не бігло.
  * ⊕ [FW.70 ⚖️ 2026-12-23] Пʼятий — soldier_lora_e5_cycle: логер із власним циклом на таймері
  * пробудження (FW70_LOGGER_CYCLE_ENABLED). На кремнії не бігло — приймає його RUNBOOK §6, крок (8).
  * ⊕ [FW.49 · FW.70, 2026-12-24] Шостий — soldier_lora_e5_cycle_lse: той самий логер, а RTC — від кварцу
@@ -70,7 +71,7 @@
 #include "../../../soldier/main.c"
 #include <errno.h>
 #ifdef SILKEN_REAL_RADIO
-#include "radio_conf.h"   /* образ-доказ лінку зі справжнім драйвером — hal_glue/boards/lora_e5/radio/ */
+#include "radio_conf.h"   /* справжній драйвер — hal_glue/boards/lora_e5/radio/ */
 #endif
 
 /* ── Такт ────────────────────────────────────────────────────────────────── */
@@ -307,14 +308,15 @@ static void MX_RTC_Init(void)
  * відпустить скид і заговорить із радіо, той мусить його й приспати. */
 static void MX_SUBGHZ_Init(void) { }
 #else
-/* [FW.70 ⚖️ founder 2026-11-29] Образ-доказ лінку soldier_lora_e5_radio: справжній SubGHz-
- * драйвер замість заглушки. Не для прошивки — факти модуля звірені лише за столом (radio/radio_conf.h),
- * тож до першого звернення до радіо образ падає в Error_Handler. Читання volatile, а не
- * #if: інакше компілятор викинув би решту тіла, і лінк міряв би менше, ніж несе драйвер. */
+/* [FW.70 ⚖️ founder 2026-11-29] Образ дня першого кадру soldier_lora_e5_radio (RUNBOOK 2.1a): справжній SubGHz-драйвер
+ * замість заглушки. Він передає на кожному старті, тож радіо будить лише на платі, яку до того готували: пастку фактів
+ * знято на час її збірки (radio/radio_conf.h) і ключ кластера записано. Логер, прошитий ним помилково, KEYB не має — і
+ * мовчить. Читання volatile, а не #if: інакше компілятор викинув би решту тіла, і лінк міряв би менше, ніж несе драйвер. */
 static volatile const uint8_t lora_e5_radio_facts_verified = LORA_E5_RADIO_FACTS_VERIFIED;
 static void MX_SUBGHZ_Init(void)
 {
-    if (!lora_e5_radio_facts_verified) Error_Handler();
+    if (!lora_e5_radio_facts_verified ||
+        !Flash_Key_Present((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, FLASH_BCAST_KEY_WORDS)) Error_Handler();
     hsubghz.Init.BaudratePrescaler = SUBGHZSPI_BAUDRATEPRESCALER_4;
     if (HAL_SUBGHZ_Init(&hsubghz) != HAL_OK) Error_Handler();
 }
@@ -447,7 +449,7 @@ void *_sbrk(int incr)
 }
 
 #ifdef SILKEN_REAL_RADIO
-/* ── Радіо — справжній драйвер (образ-доказ лінку, шапка radio/radio_conf.h) ─────────── */
+/* ── Радіо — справжній драйвер (образ дня першого кадру, шапка radio/radio_conf.h) ───── */
 #include "radio_driver.h"   /* SUBGRF_*Register · SUBGRF_*DeviceErrors · SUBGHZ_SMPSC0R · SMPS_CLK_DET_ENABLE */
 /* RADIO_INIT: перший виклик SUBGRF_Init. Помилки радіо чистимо ДО SetTcxoMode — з TCXO XoscStart
  * защіпається вже при скиді (свідок lora_e5_radio_dev_errors нижче). */

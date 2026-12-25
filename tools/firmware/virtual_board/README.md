@@ -12,7 +12,7 @@ STM32WLE5: інтерпретатор Cortex-M4 і периферія, якої 
 ## Вирок (так кличе CI)
 
 ```bash
-cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_torn
+cmake --build firmware/build --target soldier_lora_e5 soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_torn soldier_lora_e5_radio
 python3 tools/firmware/virtual_board/run.py --build firmware/build            # код 0 — усі сцени пройшли
 python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # одна сцена
 ```
@@ -43,7 +43,7 @@ python3 tools/firmware/virtual_board/run.py --build firmware/build --only day # 
   PWR (Stop 2, Standby) · RTC/WUT/TAMP від LSI чи від кварцу (LSE: час старту, привід, «став») · IWDG · Flash із
   ECC, обривами запису (живлення — командою `cut`, скид — псом, чий строк припав на саму операцію), мертвою коміркою (`dead`) і запізнілим NMI (`nmilate`) · I2C2 з BME280 · АЦП із потенціометром · USART2 · RNG · AES (ECB, CBC, CTR, CCM) · GPIO з
   перевіркою альтернативних функцій.
-- **Немає:** радіо SUBGHZ, DMA, PLL, HSE, сторожа кварцу (LSECSS), точної тривалості інструкцій, струму. Звернення,
+- **Немає:** радіо SUBGHZ (сцена `radio` підмінює його HAL і судить, що вузол віддав радіо: довжину кожного кадру й команду передачі; ні вмісту кадрів, ні ефіру вона не бачить), DMA, PLL, HSE, сторожа кварцу (LSECSS), точної тривалості інструкцій, струму. Звернення,
   якого модель не знає, друкується в журнал, а не ковтається.
 - **Порушення** — дія, якої довідник не дозволяє (сон з увімкненим I2C, запис дільника поза INIT, замало тактів
   очікування Flash), або втрата, від якої образ мусив уберегтись (стек, стертий тампером): модель її виконує,

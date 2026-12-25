@@ -22,9 +22,9 @@ require "openssl"
 #   │ tag[8]                                                             │
 #   └────────────────────────────────────────────────────────────────────┘
 #
-# The gossip byte rides cleartext ON PURPOSE: neighbouring Soldiers refine
-# their clocks from it without holding this Soldier's key (FW.20-S2 #5
-# survives per-Soldier CCM keys); the backend authenticates it via the MIC.
+# The gossip byte rides cleartext ON PURPOSE: it is meant for neighbouring
+# Soldiers, who do not hold this one's key (FW.20-S2 #5). No firmware reads it
+# (SEC.42, docs/03_05 §2.4); the backend authenticates it via the MIC.
 #
 # Nonce construction (12 bytes, byte-identical to wire-rev1 — the FC top
 # byte was always 0x00 because the counter is 24-bit):

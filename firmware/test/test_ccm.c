@@ -502,10 +502,8 @@ static int test_mesh_ctrl_bitfield_extraction(void) {
 }
 
 static int test_gossip_byte_is_mic_protected(void) {
-    /* [wire-rev2] AAD byte 4 = gossip_ts_lsb. Сусід читає його без ключа,
-     * але бекенд верифікує MIC'ом: підміна gossip на дроті → decrypt fail.
-     * (Сусідська довіра до gossip лишається untrusted-уточненням ±128 c —
-     * та сама модель, що ECB-piggyback FW.20-S2 #5.) */
+    /* [wire-rev2] AAD byte 4 = gossip_ts_lsb: їде відкрито, але бекенд звіряє
+     * його MIC'ом — підміна на дроті → decrypt fail. */
     uint32_t key[4] = {0xCAFE0000, 0xCAFE0001, 0xCAFE0002, 0xCAFE0003};
     uint8_t pkt[FW2_CCM_AIR_PACKET_LEN];
     Build_Reference_Packet(key, 0xAABBCCDD, 42, pkt);

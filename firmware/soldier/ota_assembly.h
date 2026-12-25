@@ -99,6 +99,11 @@ static uint8_t Ota_Body_Chunk_Accept(const uint8_t *frame, uint16_t size, uint32
     uint16_t incoming_total = (uint16_t)(((uint16_t)frame[3] << 8) | frame[4]);
     uint8_t chunk_size = (uint8_t)(size - OTA_HEADER_SIZE);
 
+    // Номер не менший за власний total (total = 0 — теж такий) — шум: записаний, він зайняв би
+    // місце справжнього чанка, і чесна кампанія дістала б REJECT. До лічби чужих total нижче:
+    // та рахує кампанії, а не шум.
+    if (chunk_idx >= incoming_total) return 0;
+
     // [FIX: AUDIT] Валідація: total_chunks не повинно змінюватися між пакетами.
     // [FW.53] ...але мертва кампанія не має права блокувати живу:
     // N поспіль чужих total → стираємо незавершену збірку (deadlock-захист).
@@ -135,6 +140,10 @@ static uint8_t Ota_Body_Chunk_Accept(const uint8_t *frame, uint16_t size, uint32
 // Блок печатки (0x9B): 6 несуть 64-байтний підпис, 7-й — version_id. 1 — новий блок; 0 — шум чи повтор.
 static uint8_t Ota_Seal_Block_Accept(const uint8_t *frame, uint16_t size)
 {
+    // Номер поза 1..7 чи total = 0 — шум, а не чужа кампанія: теж до лічби нижче.
+    const uint16_t seg = (uint16_t)(((uint16_t)frame[1] << 8) | frame[2]);
+    if (seg < 1u || seg > OTA_SEAL_TRAILER_CHUNKS || (frame[3] | frame[4]) == 0u) return 0;
+
     // [FW.68] Трейлер чужої кампанії (total ≠ total нашого збирання тіла) —
     // шум: інакше він мовчки перезаписав би печатку, і чесне тіло дістало б REJECT.
     // Іде в той самий streak, що й чужий чанк тіла (FW.53): дерево, яке проспало

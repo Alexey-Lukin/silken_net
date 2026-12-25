@@ -2002,8 +2002,8 @@ end
     end
 
     it "rejects a chunk whose cleartext gossip byte was tampered (AAD under MIC)" do
-      # [wire-rev2] gossip_ts_lsb (chunk byte 5) їде відкритим для
-      # сусідів-Солдатів, але бекенд автентифікує його MIC'ом.
+      # [wire-rev2] gossip_ts_lsb (chunk byte 5) їде відкритим; читача на
+      # Солдатах немає (SEC.42), а бекенд автентифікує його MIC'ом.
       chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
                               dt: 100, status: 0, ttl: 3, fc: 46, gossip_ts_lsb: 0x42)
       tampered = chunk.dup
