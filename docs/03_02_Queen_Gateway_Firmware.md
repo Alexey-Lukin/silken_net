@@ -1168,7 +1168,8 @@ Soldier — gossip-uplift (3-hop reach)
 | Шар | Тест-blok | Файл |
 |-----|-----------|------|
 | Backend `CoapEncryption` envelope | TIME_SYNC envelope strip + roundtrip | `spec/workers/concerns/coap_encryption_spec.rb` |
-| Queen beacon plaintext | `Build_Time_Beacon_Plaintext` byte 9 = 0x82 (auth=1 \| TTL=2 — регресійна точка) | `firmware/test/test_queen_logic.c` |
+| Маяк Королеви → Солдат | складений `Silken_Beacon_Build` кадр читає `Silken_Beacon_Receive`, і байти — ще й золотом (byte 9 = 0x82: auth=1 \| TTL=2); що без часу маяк мовчить, а летить зашифрованим і в межах ефіру, — пін цілі `queen` | `firmware/test/test_soldier_logic.c` |
+| Конверт `0x9C` у Королеви | `Queen_Time_Envelope`: мітка сервера й довжина конверта, без маркера чи куций — годинника не чіпає; місце виклику — пін цілі `queen` | `firmware/test/test_queen_logic.c` |
 | Queen: вік мітки сервера | `Queen_Time_Now` — 60 діб без сервера через переповнення тіка: рівно до доби, далі «часу не знаю», стара мітка не воскресає | `firmware/test/test_queen_logic.c` |
 | Soldier beacon RX | authoritative/relay/legacy byte9 → flag | `firmware/test/test_soldier_logic.c` |
 | Soldier drift-monitor | вузол пробудження за пробудженням: hello в grace, перший зойк, cooldown, поріг тиші (`Soldier_Grace_Hello` · `Soldier_Should_Request_Time_Sync`) і кадр `0x56` байт у байт; місця виклику в `main.c` — піни цілі `soldier` | `firmware/test/test_soldier_logic.c` |
@@ -1182,7 +1183,7 @@ Soldier — gossip-uplift (3-hop reach)
 ### 5а.6 Що ще лежить як freeze-contract (deferred TRL-7)
 
 - ✅ (2026-06-12) **Anti-storm журнал поколінь** — реалізовано: `common/beacon_dedup.h` поверх Flash-KV ключа `0x20` (реєстр — [`03_01 §2.3 ARCH.28`](03_01_Firmware_Lifecycle_and_DMA#23-overflow-strategy-flash-based-kv-store-arch28)); wiring у `soldier/main.c` за гейтом `FW20_MESH_RELAY_ENABLED=0` — residual = чистий bench-фліп (верифікація Flash-KV HAL, спільна з FW.17/FW.2; FW.8 ⚫)
-- ✅ (2026-06-12) **Queen beacon TTL=2** (`BEACON_BYTE9_AUTHORITATIVE = 0x82`) — канонічна умова «перемикається коли реалізуємо anti-storm» виконана. Глибше TTL (3+ хопи) — рішення founder'а про airtime: журнал робить його шторм-безпечним (TTL обмежує лише глибину, обсяг ≤1 ретрансляція/покоління/Провідник), фліп = одна константа
+- ✅ (2026-06-12) **Queen beacon TTL=2** (`SILKEN_BEACON_QUEEN_TTL`, byte 9 = 0x82) — канонічна умова «перемикається коли реалізуємо anti-storm» виконана. Глибше TTL (3+ хопи) — рішення founder'а про airtime: журнал робить його шторм-безпечним (TTL обмежує лише глибину, обсяг ≤1 ретрансляція/покоління/Провідник), фліп = одна константа
 - **Hot-path виклик** `Soldier_Pack_Gossip_Ts_Byte` у Phase 2 normal-telemetry pack + RX-обробник для прийому. (Дім у CCM-кадрі вже зарезервовано — AAD byte 4, wire-rev2: gossip переживає per-Soldier ключі; CCM-фліп вшиває pack-половину автоматично через параметр `Soldier_Build_CCM_LoRa_Packet`)
 - **Drift compensation** при ΔT = ±60°C lab-вимірювання (потребує термокамери — RUNBOOK 4.3)
 
@@ -1454,8 +1455,8 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[FW.3] LoRa RX Ring Buffer** | FIFO семантика, переповнення → drop counter, RSSI clamp passthrough, flush-вікно сценарій (ISR-пакети під час розмови з модемом), довжина й мить прийому їдуть із кадром — на справжньому `queen/lora_rx_ring.h` |
 | **[FW.68] За ким рефлекс** (`test_queen_rx_route.c`) | Лише кадр автора (ретрансляція, PANIC і чужий KEYB — ні), лише щойно почутий (кадр, що перечекав флаш, — ні, і через переповнення тіка), маяк · чанк · печатка іншої Королеви — не дерево, а власне дерево з DID-маркером лишається деревом; порядок у дренажі `main.c` тримають текстові піни цілі `queen` |
 | **[FW.1] Flash Key Loading** | Слоти KEYL · KEYC · EDSK словами заводської сторінки через справжній читач (`common/flash_keys.h`), стерта сторінка — «немає»; що порожній KEYL веде в `Error_Handler`, а ключі лягають до `MX_CRYP_Init`, тримають піни цілі `queen` |
-| **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
-| **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`BEACON_AUTH_FLAG=0x80`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Layout `[0x9C][ts_be:4][reserved:0×4][AUTH_FLAG\|TTL][magic 'B'][padding:0×5]` |
+| **[FW.20] Конверт часу й вік мітки** | На справжньому `queen/queen_time.h`: `Queen_Time_Envelope` віддає мітку сервера й довжину конверта, а без маркера чи куций годинника не чіпає; `Queen_Time_Now` — вік мітки. Що мітку застосовано, вантаж починається за конвертом, а порожній спиняє дренаж, тримає пін цілі `queen` |
+| **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`SILKEN_BEACON_AUTH_FLAG`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Сам кадр складає й читає `common/wall_time.h`, судить сюїта Солдата (§5а.5) |
 | **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг |
 | **[FW.23] Seal Trailer Relay** | На справжньому `queen/ota_window.h`: 7 блоків, кожен цілим на своєму місці, номер поза 1..7 — відмова, перезапис того самого блока, дубль повного трейлера вдруге його не довершує; FW.52б — вікно воскресає рівно на сьомому. Маркер `0x9B` і саме воскресіння живуть у `main.c` — їх тримає пін цілі `queen` |
 | **[FW.20-Q2 · FW.17] Soldier Cmd Queue** (`test_soldier_cmd_queue.c`) | Структурна перевірка на golden downlink-кадрах (чужі опкоди й довжини), адресність за DID, порядок за DLFC із переходом 0xFFFF→0x0000, бюджет спроб у ціль, освіження дубліката, жертва — найдавніше поставлений, байт-у-байт прохід кадру Rails → Солдат |

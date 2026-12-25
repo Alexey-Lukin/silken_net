@@ -1674,6 +1674,26 @@ TEST(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts) {
     ASSERT_EQ(test_wall_now, ts);                       /* ts = 0 — розібрано, не застосовано */
 }
 
+TEST(test_queen_beacon_is_read_by_the_soldier_byte_for_byte) {
+    /* Маяк складає Королева, читає Солдат — обидві половини справжні. Байти — ще й золотом: помилка,
+     * однакова з обох боків, лишила б пару зеленою, а вузли зі старим образом — без часу. */
+    static const uint8_t gold[16] = { 0x9C, 0x65, 0x53, 0xF1, 0x00, 0,0,0,0, 0x82, 'B', 0,0,0,0,0 };
+    uint8_t plain[SILKEN_BEACON_PLAINTEXT_SIZE];
+    memset(plain, 0xEE, sizeof plain);
+    Silken_Beacon_Build(plain, 1700000000u);
+    ASSERT_EQ(memcmp(plain, gold, sizeof gold), 0);
+
+    test_wall_now = 1700000000u - 7u; test_soldier_unix_ts = 0u; test_wake_base = 0u;
+    const SilkenBeaconRx rx = Silken_Beacon_Receive(&test_calendar_ops, plain, sizeof plain, &test_soldier_unix_ts,
+                                                    &test_wake_base, &test_beacon_wakeups);
+    ASSERT_EQ(rx.is_beacon, 1);
+    ASSERT_EQ(rx.authoritative, 1);
+    ASSERT_EQ(rx.beacon_ts, 1700000000u);
+    ASSERT_EQ(rx.committed, 1);
+    ASSERT_EQ(test_wall_now, 1700000000u);
+    test_wall_now = 946684800u + 100u; test_soldier_unix_ts = 0;
+}
+
 TEST(test_beacon_rx_replay_is_clamped_through_shared_commit) {
     /* [SEC.42] Синк щойно, повтор маяка 30-секундної давності: годинник назад лише на 2 с,
      * а база delta_t — разом із ним. */
@@ -4799,6 +4819,7 @@ int main(void)
     printf("\n  Time-Sync Beacon RX (FW.20-S1):\n");
     RUN(test_beacon_rx_sets_unix_ts);
     RUN(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts);
+    RUN(test_queen_beacon_is_read_by_the_soldier_byte_for_byte);
     RUN(test_beacon_rx_replay_is_clamped_through_shared_commit);
     RUN(test_beacon_rx_rejects_wrong_marker);
     RUN(test_beacon_rx_rejects_wrong_magic_byte);

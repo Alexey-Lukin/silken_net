@@ -146,19 +146,9 @@
 // [HW.41] APN (`QUEEN_APN`, build-time `-D`) — дім у sim7070_init.h разом із
 // init-послідовністю, що його споживає.
 
-// [FW.20] Конверт CMD_TIME_SYNC (UTC-секунди від сервера як єдиного джерела істини).
-// Бекенд CoapEncryption.coap_encrypt обгортає КОЖЕН downlink у цей конверт,
-// щоб Королева могла звірити свій годинник із сервером ПЕРЕД маршрутизацією
-// внутрішнього корисного навантаження.
-// Формат на дроті: [0x9C маркер][unix_ts_be:u32][inner_payload].
-// SSOT: app/workers/concerns/coap_encryption.rb (CMD_TIME_SYNC = 0x9C).
-#define CMD_TIME_SYNC_MARKER       0x9C
-#define CMD_TIME_SYNC_HEADER_SIZE  5
-
 // [FW.20-Q2] LoRa-маяк синхронізації часу (Голос Королеви про UTC).
-// Королева транслює UTC-секунди Солдатам через ECB-шифрований 16-байтний LoRa-пакет.
-// Формат відкритого тексту (16 байт):
-//   [BEACON_MARKER 0x9C][unix_ts_be:u32][резерв: 0x00 × 4][AUTH|TTL][магія 'B':1][padding 0x00 × 5]
+// Королева транслює UTC-секунди Солдатам через ECB-шифрований 16-байтний LoRa-пакет;
+// відкритий текст складає Silken_Beacon_Build — поруч із розбором Солдата (wall_time.h).
 // Солдат дивиться на байт 0 розшифрованого RX — відрізняється від OTA (0x99),
 // телеметрії (починається з DID) та текстового CMD:. Маяк лунає приблизно раз на
 // 15 хвилин у звичайному циклі скидання + reflex'ом на зойк 0x56 (перемотка
@@ -166,14 +156,9 @@
 // понести голос на 1 хоп далі (FW.20-S2 mesh-relay): TTL задає лише ГЛИБИНУ,
 // обсяг луни гасить журнал поколінь Солдата (beacon_dedup.h, ≤1 ретрансляція
 // на покоління на Провідника) — глибше TTL = рішення founder'а, тепер шторм-безпечне.
-#define BEACON_MARKER              0x9C
-#define BEACON_TTL                 2                    // 1 relay-хоп (03_02 §5а)
-#define BEACON_MAGIC_BYTE          'B'                  // 0x42
 // [FW.20-S2] Authoritativeness flag — біт 7 байту 9. Королева є єдиним
 // authoritative джерелом часу (1); relay-маяки Провідників транслюють
 // з 0. TTL фактично у нижніх 7 бітах.
-#define BEACON_AUTH_FLAG           0x80
-#define BEACON_BYTE9_AUTHORITATIVE ((uint8_t)(BEACON_AUTH_FLAG | BEACON_TTL))
 #define TIME_BEACON_INTERVAL_MS    900000U              // 15 хвилин
 
 // [ARCH.26 L2] Розкладка синхронних вікон у байтах 5..8 маяка (wire-дім
@@ -1939,21 +1924,17 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
     uint8_t* inner_payload = cmd_decrypt_buf;
     uint16_t inner_aligned = aligned;
 
-    if (aligned >= CMD_TIME_SYNC_HEADER_SIZE && cmd_decrypt_buf[0] == CMD_TIME_SYNC_MARKER) {
-        // Витягуємо unix_ts (big-endian uint32) з байтів 1..4
-        uint32_t server_unix_ts = ((uint32_t)cmd_decrypt_buf[1] << 24) |
-                                  ((uint32_t)cmd_decrypt_buf[2] << 16) |
-                                  ((uint32_t)cmd_decrypt_buf[3] << 8)  |
-                                  (uint32_t)cmd_decrypt_buf[4];
-
+    uint32_t server_unix_ts = 0u;
+    const uint16_t envelope_len = Queen_Time_Envelope(cmd_decrypt_buf, aligned, &server_unix_ts);
+    if (envelope_len != 0u) {
         // Оновлюємо Королевський RTC + запам'ятовуємо авторитетний UTC для маяків.
         // Apply_Server_Time персистить ts у нашому queen_unix_ts кеші — періодична
         // beacon-трансляція використає це значення коли транслюватиме час Солдатам.
         Apply_Server_Time(server_unix_ts);
 
         // Маршрутизуємо inner_payload (пропускаємо 5-байтний конверт)
-        inner_payload = cmd_decrypt_buf + CMD_TIME_SYNC_HEADER_SIZE;
-        inner_aligned = (uint16_t)(aligned - CMD_TIME_SYNC_HEADER_SIZE);
+        inner_payload = cmd_decrypt_buf + envelope_len;
+        inner_aligned = (uint16_t)(aligned - envelope_len);
 
         // Конверт без inner-пейлоада (time-only "ping") — [FW.60] це і є
         // сигнал «черга порожня» для poll-циклу. Zero-pad CBC дає inner з
@@ -2593,9 +2574,7 @@ static uint32_t Get_Current_Unix_Ts(void)
     return Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());
 }
 
-// Транслюємо 16-байтний маяк синхронізації часу через LoRa (ECB-encrypted),
-// макет відкритого тексту:
-//   [0x9C][unix_ts_be:u32][резерв:0×4][AUTH|TTL][магія 'B'][pad:0×5]
+// Транслюємо 16-байтний маяк синхронізації часу через LoRa (ECB-encrypted).
 // Придушено, коли часу немає (щоб не навчати Солдатів хибній епосі). Кожен маяк
 // коштує ≈ 165 мс ефірного часу (16 Б @ SF9, `Lora_Phy_Time_On_Air_Ms`).
 // [FW.61] Повертає 1, коли маяк сказано АБО казати нічого (часу немає);
@@ -2607,26 +2586,16 @@ static uint8_t Broadcast_Time_Beacon(void)
     const uint32_t air = Lora_Phy_Time_On_Air_Ms(LORA_PHY_PREAMBLE_SYMBOLS, 16u);
     if (!Tx_Duty_Allows(&g_tx_duty, HAL_GetTick(), air, TX_DUTY_BEACON)) return 0u;
 
-    uint8_t plaintext[16] = {0};
+    uint8_t plaintext[SILKEN_BEACON_PLAINTEXT_SIZE];
     uint8_t ciphertext[16] = {0};
 
-    plaintext[0] = BEACON_MARKER;
-    plaintext[1] = (uint8_t)(now >> 24);
-    plaintext[2] = (uint8_t)(now >> 16);
-    plaintext[3] = (uint8_t)(now >> 8);
-    plaintext[4] = (uint8_t)(now & 0xFFu);
+    Silken_Beacon_Build(plaintext, now);
 #if ARCH26_TDMA_ENABLED
     // [ARCH.26 L2] Байти 5..8 — слот-розкладка синхронних вікон (03_02 §5а.2).
     Tdma_Pack_Beacon_Bytes(TDMA_PERIOD_MIN, TDMA_WINDOW_100MS,
                            TDMA_SLOT_COUNT, TDMA_PHASE_4S, &plaintext[5]);
 #endif
     // при вимкненому ARCH26_TDMA_ENABLED байти 5..8 лишаються 0x00 = TDMA off
-    // [FW.20-S2] Байт 9: біт 7 = authoritativeness (Королева=1), нижні 7
-    // біт = TTL (BEACON_TTL=2 — Провідник несе на 1 хоп далі). Соціолог-
-    // Солдат зчитує біт 7 у time_source_authoritative для mesh-арбітрації.
-    plaintext[9]  = BEACON_BYTE9_AUTHORITATIVE;
-    plaintext[10] = (uint8_t)BEACON_MAGIC_BYTE;
-    // байти 11..15 = 0x00 (padding до 16-байтного AES-блоку)
 
     HAL_CRYP_Encrypt(&hcryp, (uint32_t*)plaintext, 4, (uint32_t*)ciphertext, 1000);
     Tx_Duty_Charge(&g_tx_duty, HAL_GetTick(), air);

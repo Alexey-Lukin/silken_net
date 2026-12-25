@@ -51,7 +51,9 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # ворота з локальною тишею → мережа своєю розмовою, до DNS → спроби лише за неї, з перевіркою між ними →
 # лічильники · мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
-# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
+# маяк мовчить без часу, летить лише зашифрованим, а вуха після нього вертає він сам, а не кожен оберт із простроченим
+# тактом (сам кадр — wall_time.h, судить test_soldier) · час — лише через Queen_Time_Now, а мітка — з конверта сервера, і
+# порожній конверт спиняє дренаж черги (розбір — queen_time.h, судить тест) ·
 # дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
 # блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
 # тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
@@ -67,7 +69,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 queen: $(BINDIR)/test_queen
 	@./$(BINDIR)/test_queen
 	@awk 'function need(s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.1 · FW.56 · FW.68]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.1 · FW.20 · FW.56 · FW.68]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -83,9 +85,10 @@ queen: $(BINDIR)/test_queen
 	        need("if (decrypted_payload[0] == SYNC_REQ_MARKER &&\ndecrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {\nif (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {\nlast_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Device_Event_Is(decrypted_payload)) {"); \
 	        need("queen_evt_count++;\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Queen_Rx_Is_Downlink(decrypted_payload)) {\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nuint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |"); \
 	        need("#if FW2_CCM_ENABLED\n(void)sender_id;\nif (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {\nccm_legacy_telemetry_drops++;\n}\n#else\nQueen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);\nProcess_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,\nEDGE_FMT_ECB16);\n#endif"); \
-	        need("static uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
+	        need("static void Apply_Server_Time(uint32_t server_unix_ts)\n{\nqueen_unix_ts = server_unix_ts;\nqueen_unix_ts_local_tick = HAL_GetTick();\n}\nstatic uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
+	        need("uint8_t* inner_payload = cmd_decrypt_buf;\nuint16_t inner_aligned = aligned;\nuint32_t server_unix_ts = 0u;\nconst uint16_t envelope_len = Queen_Time_Envelope(cmd_decrypt_buf, aligned, &server_unix_ts);\nif (envelope_len != 0u) {\nApply_Server_Time(server_unix_ts);\ninner_payload = cmd_decrypt_buf + envelope_len;\ninner_aligned = (uint16_t)(aligned - envelope_len);\nif (inner_aligned == 0 || inner_payload[0] == 0x00u) return 0;\n}"); \
 	        need("if ((HAL_GetTick() - last_beacon_time) > TIME_BEACON_INTERVAL_MS) {\nif (Broadcast_Time_Beacon()) {\nlast_beacon_time = HAL_GetTick();\n}\n}\n}\n}"); \
-	        need("HAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
+	        need("uint32_t now = Get_Current_Unix_Ts();\nif (now == 0) return 1u;\nconst uint32_t air = Lora_Phy_Time_On_Air_Ms(LORA_PHY_PREAMBLE_SYMBOLS, 16u);\nif (!Tx_Duty_Allows(&g_tx_duty, HAL_GetTick(), air, TX_DUTY_BEACON)) return 0u;\nuint8_t plaintext[SILKEN_BEACON_PLAINTEXT_SIZE];\nuint8_t ciphertext[16] = {0};\nSilken_Beacon_Build(plaintext, now);\n#if ARCH26_TDMA_ENABLED\nTdma_Pack_Beacon_Bytes(TDMA_PERIOD_MIN, TDMA_WINDOW_100MS,\nTDMA_SLOT_COUNT, TDMA_PHASE_4S, &plaintext[5]);\n#endif\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)plaintext, 4, (uint32_t*)ciphertext, 1000);\nTx_Duty_Charge(&g_tx_duty, HAL_GetTick(), air);\nHAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
 	        need("static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)\n{\nif (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;"); \
 	        if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \

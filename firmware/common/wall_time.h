@@ -148,13 +148,29 @@ static inline uint8_t Silken_Beacon_Commit(const SilkenCalendarOps *ops, uint32_
 }
 
 /*
- * [SEC.42] Маяк часу Королеви на дроті (16 Б ECB-плейнтексту, дзеркало Queen):
+ * [SEC.42] Маяк часу Королеви на дроті (16 Б ECB-плейнтексту). Складає його Silken_Beacon_Build,
+ * читає Silken_Beacon_Receive — один дім розкладки на обидва боки ефіру:
  * [0x9C][unix_ts_be:u32][TDMA:4][auth|TTL][магія 'B'][padding:5].
  */
 #define SILKEN_BEACON_MARKER          0x9Cu
 #define SILKEN_BEACON_MAGIC_BYTE      0x42u   /* 'B' */
 #define SILKEN_BEACON_PLAINTEXT_SIZE  16u
 #define SILKEN_BEACON_AUTH_FLAG       0x80u   /* біт 7 байту 9: пряма трансляція Королеви */
+#define SILKEN_BEACON_QUEEN_TTL       2u      /* нижні 7 біт: 1 relay-хоп (03_02 §5а) */
+
+/* Байти 5..8 лишає нулями — «TDMA вимкнено»; розкладку вікон під гейтом дописує викликач.
+ * Мовчати, коли часу немає, — теж його справа. */
+static inline void Silken_Beacon_Build(uint8_t plain[SILKEN_BEACON_PLAINTEXT_SIZE], uint32_t unix_ts)
+{
+    for (uint8_t i = 0u; i < SILKEN_BEACON_PLAINTEXT_SIZE; i++) plain[i] = 0u;
+    plain[0]  = SILKEN_BEACON_MARKER;
+    plain[1]  = (uint8_t)(unix_ts >> 24);
+    plain[2]  = (uint8_t)(unix_ts >> 16);
+    plain[3]  = (uint8_t)(unix_ts >> 8);
+    plain[4]  = (uint8_t)(unix_ts & 0xFFu);
+    plain[9]  = (uint8_t)(SILKEN_BEACON_AUTH_FLAG | SILKEN_BEACON_QUEEN_TTL);
+    plain[10] = SILKEN_BEACON_MAGIC_BYTE;
+}
 
 typedef struct {
     uint8_t  is_beacon;      /* кадр — маяк часу (довжина, маркер, магія) */
