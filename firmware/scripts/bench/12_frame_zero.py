@@ -27,8 +27,9 @@
 середнє, а ніч понад межу звіт називає.
 
 Стелі:
-  · мертвий датчик дав би ідеальний нуль. Його видно: коли раму збирали, живий шток пройшов міліметри, і файл це памʼятає. А шток, що
-    застряг уже потім, виглядає як нерухома рама — знявши останній файл, доки рама ще стоїть, натиснути на щуп: показ мусить піти;
+  · мертвий датчик дав би ідеальний нуль. Живого видно з файла: у струбцині, на упорі й на рамі шток стояв у різних місцях; ніде не
+    рушив — звіт числа в клітинку не дає. А шток, що застряг уже на рамі, виглядає як нерухома рама — знявши останній файл, доки рама
+    ще стоїть, натиснути на щуп: показ мусить піти;
   · тертя штока ховає початок кожного повороту: рама гнеться на 7 мкм від 1 Н (аркуш §3), тож 60 г подвоєного тертя, з ваг, — це
     ≈ 4 мкм, а вся межа 0.3 за ніч, на 12 °C холоднішу, — 3.6;
   · зсув рами, про який не сказано: від ≈ 12 мкм ночі поруч випадають самі, а дрібнішого не видно — за 5–9 мкм така ніч хибить і на 0.5;
@@ -172,21 +173,25 @@ def signed(v: float, digits: int) -> str:
     return f"{round(v, digits) + 0.0:+.{digits}f}"            # «+ 0.0» — щоб нуль не мав мінуса
 
 
-def blind(text: str, scale: float, since: str, rows: dict, r: dict[int, float], air: dict[int, float], stuck: bool) -> str:
-    """Чому міряти нема чим; порожньо — прилад живий."""
+def blind(since: str, rows: dict, r: dict[int, float], air: dict[int, float], stuck: bool) -> str:
+    """Чому міряти нема чим; порожньо — показ і температура є."""
     if not rows:
         return f"від {since} у файлі немає виміру з часом: або --from не той, або бракує ще одного зчитування (08 capture, тоді `map`)"
     if not r:
         return "показу немає: " + ("увесь — на упорі доріжки, обрив дроту чи шток поза ходом" if stuck else "датчик чи дріт")
-    life = [int(x["reading"]) for x in csv.DictReader(text.splitlines()) if x["reading"] != "NA"]     # увесь файл, і домашнє теж
-    life = [x for x in life if tomst.TRACK[0] <= x <= tomst.TRACK[1]]
-    if (max(life) - min(life)) * abs(scale) < STIR:
-        return "датчик мертвий: показ за весь файл не рушив, навіть коли раму збирали. Натиснути на щуп — показ мусить піти"
     if not air:
         return "температури немає: термометр біля рами мовчить"
     if len(air) >= DAY and max(air.values()) - min(air.values()) < 1:
         return f"температура весь час {air[max(air)]:.1f} °C: термометр мертвий або вузол удома"
     return ""
+
+
+def still(text: str, scale: float, start: float) -> bool:
+    """За весь файл, і вдома, показ не пройшов і STIR: мертвий датчик це чи нерухома рама, файл не розрізнить. Удома вільний шток стоїть
+    на упорі, і це теж його місце; а упор уже на рамі — обрив дроту."""
+    at = [int(x["reading"]) for x in csv.DictReader(text.splitlines()) if x["reading"] != "NA" and (
+        tomst.TRACK[0] <= int(x["reading"]) <= tomst.TRACK[1] or (x["utc_unix"] != "NA" and float(x["utc_unix"]) < start))]
+    return (max(at) - min(at)) * abs(scale) < STIR
 
 
 def verdict(slopes: list[float], walk: float) -> tuple[str, str]:
@@ -225,7 +230,7 @@ def report(text: str, scale: float, since: str, suns: list[str]) -> tuple[list[s
         out.append(f"раму ще рухали о {dt.datetime.fromtimestamp(start, KYIV):%H:%M %Y-%m-%d}, показ стрибнув: рахую відтоді")
     rows = {t: v for t, v in rows.items() if t >= start}
     air = bridge(tomst.cells((t, v[1]) for t, v in rows.items()))
-    if why := blind(text, scale, since, rows, r, air, not stops.isdisjoint(rows)):
+    if why := blind(since, rows, r, air, not stops.isdisjoint(rows)):
         return [*out, f"РАМА: НЕ МІРЯВ — {why}", answer([])], "na"
     born: dict[str, int] = {}                        # перша комірка кожної епохи живлення
     for x in csv.DictReader(text.splitlines()):
@@ -294,7 +299,12 @@ def report(text: str, scale: float, since: str, suns: list[str]) -> tuple[list[s
         odd = [tomst.iso(mid // DAY) for mid, k in slopes.items() if round(abs(k), 2) > GOOD]
         said += (f"; та ніч на {', '.join(odd)} — понад межу: шум це чи рама, скаже ще одна холодна ніч" if odd else "") + (
             "; звір із вагами: кожні 15 г подвоєного тертя штока ховають ≈ 1 мкм добового ходу")
-    return [*out, f"РАМА: {said}", answer(list(slopes.values()))], kind
+    cell = answer(list(slopes.values()))
+    if still(text, scale, start):
+        said = (f"НЕ МІРЯВ — живий датчик чи мертвий, файл не каже: показ у ньому не пройшов і {STIR:g} мкм. Ще на кругляку натиснути на щуп: "
+                "не піде — мертвий; піде — " + (f"у клітинку {cell.removeprefix('№ 44: ')}; " if slopes else "") + said)
+        kind, cell = "na", answer([])
+    return [*out, f"РАМА: {said}", cell], kind
 
 
 # ── самотест ─────────────────────────────────────────────────────────────────
@@ -432,11 +442,31 @@ def selftest() -> int:
     lines, _ = ask(torn(0) + "\n" + "\n".join(x.replace(",x,0,1,", ",x,0,2,") for x in torn(0).splitlines()[-20:]))
     check("  дві епохи на той самий час — не враховано жодної, і сказано", "40 вимірів там, де дві епохи" in lines[0] and told(lines) == four, lines)
 
+    # живий датчик чи мертвий: скільки пройшов шток, відколи логер пише
+    for home in (65520, 30):
+        lines, kind = ask(paper(home=home))
+        check(f"удома шток стояв на упорі, {home} — датчик живий, рама як рама", told(lines) == four and kind == "good" and lines[-1] == "№ 44: 0,30 ± 0,00", lines)
+
+    def alone(text: str) -> str:
+        """Ряд без домашніх показів."""
+        return "\n".join(x for i, x in enumerate(text.splitlines()) if i != 1)
+
+    def dead(home: int, cut=lambda i: False) -> str:
+        return paper(lambda i, v: 65520 if cut(i) else 30000 + hiss.randint(-20, 20), home=home)
+    for name, text, word in (("датчик шумить на місці, і вдома показував те саме", dead(30400), "добре"), ("  те саме, а дріт на пʼять годин відпав", dead(30400, lambda i: 140 <= i < 150), "добре"),
+                             ("  домашніх показів немає", alone(dead(0)), "добре"), ("  їх немає, а рама ходить на 0.30", alone(paper()), "добре"),
+                             ("  є упор, та без часу", alone(paper()) + "\nNA,x,0,9,linear,65520,21.0,lse", "добре"),
+                             ("  на 0.60", alone(paper(per=2)), "більше за 0.3")):
+        lines, kind = ask(text)
+        nought = cell(ask(text.replace(HEAD, HEAD + "\n0,x,0,0,linear,9000,21.0,lse"))[0])       # те саме з домашнім показом
+        want = f"Ще на кругляку натиснути на щуп: не піде — мертвий; піде — у клітинку {nought:.2f} ± ".replace(".", ",").replace("-", "−")
+        check(f"{name} — число є, та живий датчик чи мертвий, скаже лише натиск на щуп", kind == "na" and lines[-1] == "№ 44: НЕ МІРЯВ"
+              and want in lines[-2] and f"; {word}" in lines[-2], (lines, want))
+    lines, _ = ask(alone(paper(swing=19)))
+    check("  ночей ще немає, датчик під сумнівом — сказано про обидва", "не піде — мертвий; піде — НЕ МІРЯВ — жодної ночі" in lines[-2], lines)
+
     # прилад не міряв
-    def dead(home: int) -> str:
-        return paper(lambda i, v: 30000 + hiss.randint(-20, 20), home=home)
-    for name, text, word in (("мертвий датчик шумить на місці — не «ідеальна рама»", dead(30400), "датчик мертвий"), ("  удома він стояв на упорі", dead(65520), "датчик мертвий"),
-                             ("показу немає (NA)", paper(lambda i, v: "NA"), "датчик чи дріт"),
+    for name, text, word in (("показу немає (NA)", paper(lambda i, v: "NA"), "датчик чи дріт"),
                              ("показ на упорі доріжки", paper(lambda i, v: 65520), "на упорі доріжки, обрив"),
                              ("температури немає", paper(air=lambda i, c: "NA"), "термометр біля рами мовчить"),
                              ("температура стоїть", paper(air=lambda i, c: 21.0), "температура весь час 21.0 °C"),
