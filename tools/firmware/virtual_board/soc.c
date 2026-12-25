@@ -362,6 +362,7 @@ void soc_reset(int cause) {
   S.fsr = S.env.optverr ? FLASH_SR_OPTVERR : 0;
   S.fcr = FLASH_CR_LOCK | FLASH_CR_OPTLOCK;
   S.feccr = 0;
+  S.nmi_t = NEVER;
   S.fkey = S.fokey = 0;
   S.fpg_have = 0;
   memset(S.exti, 0, sizeof S.exti);
@@ -2391,6 +2392,14 @@ static uint32_t sysmem(uint32_t a) {
   }
   return v >> 8 * (a & 3);
 }
+static void ecc_nmi(void) {
+  S.nmi_t = NEVER;
+  mut++;
+  if (S.feccr & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC))
+    return; // регістр зайнятий (RM0461 §3.3.3)
+  S.feccr = S.nmi_eccr;
+  cpu_set_pend(&S.cpu, 2);
+}
 uint32_t soc_read(Cpu *c, uint32_t a, int sz, int fetch) {
   uint32_t v = 0;
   if (a < 0x40000u)
@@ -2410,12 +2419,20 @@ uint32_t soc_read(Cpu *c, uint32_t a, int sz, int fetch) {
         return 0;
       }
       if (!(S.feccr & (FLASH_ECCR_ECCD | FLASH_ECCR_ECCC))) {
-        S.feccr = (S.feccr & 0x01000000u) |
-                  (two ? (S.env.eccr_blind ? 0u : FLASH_ECCR_ECCD)
-                       : FLASH_ECCR_ECCC) |
-                  (o & ~7u & 0x1FFFFu);
-        if (two)
-          cpu_set_pend(c, 2);
+        uint32_t w = (S.feccr & 0x01000000u) |
+                     (two ? (S.env.eccr_blind ? 0u : FLASH_ECCR_ECCD)
+                          : FLASH_ECCR_ECCC) |
+                     (o & ~7u & 0x1FFFFu);
+        if (!two)
+          S.feccr = w;
+        else if (S.nmi_t == NEVER) {
+          S.nmi_eccr = w;
+          S.nmi_t = S.t + (uint64_t)S.env.nmi_late * S.upc;
+          if (S.env.nmi_late)
+            sched();
+          else
+            ecc_nmi();
+        }
       } else if (two) {
         if (!S.n_ecc_hidden++)
           soc_log(
@@ -2559,9 +2576,12 @@ static void sched(void) {
   MIN_EV(S.a_ev);
   MIN_EV(S.r_ev);
   MIN_EV(S.aes_ev);
+  MIN_EV(S.nmi_t);
   S.next_ev = n;
 }
 static void events(int in_stop) {
+  if (S.t >= S.nmi_t)
+    ecc_nmi();
   if (S.t >= S.lse_t) {
     int was = rtc_ck();
     int64_t s = cal_now_s(S.t, NULL);

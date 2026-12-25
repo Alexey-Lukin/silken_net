@@ -13,6 +13,7 @@
 //   cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
 //   dead <адреса> [1|2] — dw, що запису не бере ніколи; 1 — каже, що взяв, а
 //   читається нечитабельним, 2 — а читається іншим словом ·
+//   nmilate <тактів> — ECCD і NMI видно аж тоді, а не одразу після читання ·
 //   ecc1|ecc2 <адреса> — помилка в dw ram <адреса> <байтів> · poke <адреса>
 //   <слово> · w32 <адреса> <слово> · r32 <адреса> — як `-w32` і `-r32` зонда,
 //   і в регістри ·
@@ -275,6 +276,8 @@ int main(int argc, char **argv) {
       unsigned x, lies = 0;
       sscanf(arg, "%x %u", &x, &lies);
       S.dead_dw[(x - 0x08000000u) / 8] = (uint8_t)(1 + lies);
+    } else if (!strcmp(w, "nmilate")) {
+      S.env.nmi_late = (int)a;
     } else if (!strcmp(w, "ecc1")) {
       unsigned x;
       sscanf(arg, "%x", &x);

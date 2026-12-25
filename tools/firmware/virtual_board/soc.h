@@ -38,6 +38,8 @@ typedef struct {
   int berr_every; // хибний BERR на кожному N-му прийнятому байті I2C (ES0506
                   // §2.7.2); 0 — ні
   int eccr_blind; // 1 — NMI є, а ECCD у FLASH_ECCR = 0 (ES0506 §2.2.5)
+  int nmi_late;   // на стільки тактів після читання пізніше видно ECCD і NMI;
+                  // коли саме, RM0461 §3.3.3 не каже, 0 — одразу
 } Env;
 
 typedef struct {
@@ -63,6 +65,8 @@ typedef struct {
   uint32_t pwr[0x100 / 4];
   // FLASH
   uint32_t facr, fsr, fcr, feccr, foptr;
+  uint64_t nmi_t; // коли стане видно відкладену подвійну помилку; NEVER — немає
+  uint32_t nmi_eccr;
   int fkey, fokey;
   uint32_t fpg_lo;
   int fpg_have;
