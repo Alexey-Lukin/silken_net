@@ -75,11 +75,11 @@ module Telemetry
           # Оборотно одним рядком (`bg-radial` + ті самі стопи), і числа для того
           # ходу вже пораховані: найтонша пара сторінки зійшла б 4.83 → 4.63.
 
-          # HUD-таблиця поверх градієнта. Mobile рендериться як
-          # стек карток через `gaia-responsive-table` (CSS-only flip).
-          div(class: "relative z-10 w-full h-[400px] md:h-[600px] overflow-y-auto md:overflow-x-auto custom-scrollbar") do
+          # HUD-таблиця. Де їй тісно, рядки стають картками
+          # (`gaia-responsive-table`, CSS-only flip).
+          div(class: "relative z-10 w-full h-[400px] md:h-[600px] overflow-y-auto custom-scrollbar") do
             table(
-              class: "gaia-responsive-table gaia-labels-published w-full text-left font-mono text-tiny md:min-w-[640px]",
+              class: "gaia-responsive-table gaia-labels-published w-full text-left font-mono text-tiny",
               role: "table",
               style: published_column_labels
             ) do
@@ -92,7 +92,7 @@ module Telemetry
                 end
               end
 
-              tbody(id: FEED_TARGET, class: "md:divide-y md:divide-gaia-border") do
+              tbody(id: FEED_TARGET, class: "divide-y divide-gaia-border") do
                 tr(id: PLACEHOLDER_TARGET) do
                   # 🔴 [UI.16] `flex` СТОЯВ ТУТ, НА `td` — і мовчки вимикав `colspan`.
                   # Tailwind-клас `flex` дає `display:flex`, що знімає з елемента

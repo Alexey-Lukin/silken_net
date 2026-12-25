@@ -20,7 +20,7 @@ module TreeFamilies
       div(class: "space-y-8") do
         render_header
 
-        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full shadow-2xl") do
+        div(class: "border border-gaia-border bg-gaia-surface w-full shadow-2xl") do
           table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do

@@ -35,11 +35,11 @@ module Alerts
 
 
     def render_table
-      # `gaia-responsive-table` flips into card-list on mobile via CSS only
+      # `gaia-responsive-table` flips into card-list where it gets little room, via CSS only
       # (see application.css § "Responsive Table Pattern"). Markup stays a
       # real <table> so AT and Turbo Streams keep working unchanged.
-      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
-        table(class: "gaia-responsive-table w-full text-left font-mono text-compact md:min-w-[640px]", role: "table") do
+      div(class: "border border-gaia-border bg-gaia-surface w-full") do
+        table(class: "gaia-responsive-table w-full text-left font-mono text-compact", role: "table") do
           render_thead
           render_tbody
         end
@@ -60,7 +60,7 @@ module Alerts
     end
 
     def render_tbody
-      tbody(id: "alerts_list", class: "md:divide-y md:divide-gaia-border") do
+      tbody(id: "alerts_list", class: "divide-y divide-gaia-border") do
         @alerts.each do |alert|
           # [ARCH.31] Адресу будує ПРОДЮСЕР — рядок рендериться ще й через `.call`
           # (turbo_stream `alerts#resolve`), де маршрут-хелпера немає. На самій

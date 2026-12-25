@@ -419,8 +419,8 @@ dialog[open]::backdrop {
 }
 
 /* ── Responsive Table Pattern ──
- * "Card-flip" CSS that turns a semantic <table> into a stack of cards on
- * narrow viewports without any JS. Markup contract:
+ * "Card-flip" CSS that turns a semantic <table> into a stack of cards where
+ * the table has little room, without any JS. Markup contract:
  *   <table class="gaia-responsive-table">
  *     <thead>…</thead>
  *     <tbody>
@@ -437,13 +437,22 @@ dialog[open]::backdrop {
  * https://www.a11yproject.com/posts/accessible-data-tables/ — and Heydon
  * Pickering's "Inclusive Components" responsive-table chapter.
  *
- * On desktop (≥ md): nothing changes — sticky <thead>, hover rows, etc.
- * On mobile (< md):  <thead> hidden, every <tr> becomes a bordered card,
- *                    every <td> a label/value flex row. The label comes
- *                    from `data-label` so the visible markup matches the
- *                    desktop column header, character for character.
- * On paper:          nothing changes either — an A4 sheet is narrower than
- *                    768px, hence `screen` in the query below. */
+ * What decides is the room the TABLE got, not the width of the window: from
+ * 768px on, the sidebar takes 256px of it, and some tables share the rest
+ * with a second column — a tablet held upright lost the row action past the
+ * edge. So the wrapper of every table is a container.
+ *   wider than 42rem: nothing changes — sticky <thead>, hover rows, etc.
+ *   36–42rem:         still a table, with narrower cell padding: on an
+ *                     eight-column one the padding alone is 256px.
+ *   below 36rem:      <thead> hidden, every <tr> becomes a bordered card,
+ *                     every <td> a label/value flex row. The label comes
+ *                     from `data-label` so the visible markup matches the
+ *                     desktop column header, character for character.
+ * On paper nothing changes either: an A4 sheet is narrower still, so the
+ * container exists on `screen` only.
+ * 36rem is the narrowest wrapper that still holds our widest table; a wider
+ * threshold would turn the tables of a 1280px laptop into cards. Both ends
+ * are measured by spec/features/tables_on_narrow_screen_spec.rb. */
 .gaia-responsive-table {
   width: 100%;
   border-collapse: collapse;
@@ -455,7 +464,21 @@ dialog[open]::backdrop {
   z-index: 1;
 }
 
-@media screen and (max-width: 767px) {
+/* `:has`, not a class on the wrapper: a new table cannot forget it. */
+@media screen {
+  :has(> .gaia-responsive-table) {
+    container-type: inline-size;
+    overflow-x: auto;
+  }
+}
+
+@container (width < 42rem) {
+  .gaia-responsive-table :is(th, td) {
+    padding-inline: 0.5rem;
+  }
+}
+
+@container (width < 36rem) {
   .gaia-responsive-table,
   .gaia-responsive-table tbody,
   .gaia-responsive-table tr,
@@ -565,7 +588,7 @@ dialog[open]::backdrop {
    * BIO_STATUS_LABEL_SCOPE` (модель) і `TelemetryUnpackerService::
    * BATCH_STATE_LABEL_SCOPE` (виробник стану), за `04_04 §12.14`.
    *
-   * ⚠️ І ці правила СВІДОМО поза мобільним media-блоком: підпис колонки потрібен
+   * ⚠️ І ці правила СВІДОМО поза блоком карток: підпис колонки потрібен
    * лише в картці, а мітка статусу — на ОБОХ ширинах, бо вона є самим значенням. */
 
   /* An opted-in table carries no `data-label` at all, so the "no label →
@@ -603,7 +626,7 @@ dialog[open]::backdrop {
  * layered-утиліти НЕЗАЛЕЖНО від специфічності (виміряно — глобал без шару
  * зʼїв явний клас auth-полів і поклав 4.39 на sunken). */
 /* [UI.16 / I18N.1] Мітки ЗНАЧЕНЬ, опубліковані сторінкою (див. врізку вище).
- * Поза мобільним media-блоком свідомо: підпис колонки потрібен лише в картці, а
+ * Поза блоком карток свідомо: підпис колонки потрібен лише в картці, а
  * мітка статусу є САМИМ значенням і потрібна на обох ширинах. */
 [data-bio-label="homeostasis"]::before { content: var(--gaia-bio-homeostasis, "HOMEOSTASIS"); }
 [data-bio-label="stress"]::before      { content: var(--gaia-bio-stress, "STRESS"); }

@@ -57,7 +57,7 @@ module Actuators
     end
 
     def render_command_table_inner
-      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+      div(class: "border border-gaia-border bg-gaia-surface w-full") do
         table(class: "gaia-responsive-table w-full text-left font-mono text-tiny", role: "table") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro tracking-widest") do
             tr do

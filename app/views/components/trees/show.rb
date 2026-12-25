@@ -164,7 +164,7 @@ module Trees
       div(class: "space-y-4") do
         panel_heading(t(".headings.maintenance"), @maintenance_history.size, @maintenance_total)
 
-        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        div(class: "border border-gaia-border bg-gaia-surface w-full") do
           table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-tiny") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro") do
               tr do

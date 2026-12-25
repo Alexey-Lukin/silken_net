@@ -141,7 +141,7 @@ module Clusters
     end
 
     def render_gateways_table
-      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+      div(class: "border border-gaia-border bg-gaia-surface w-full") do
         div(class: "p-4 border-b border-gaia-border") { panel_heading(t(".gateways.heading"), @gateways.size, @gateways_total) }
         table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-tiny") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro tracking-widest") do

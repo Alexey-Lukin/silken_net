@@ -1211,7 +1211,7 @@ Turbo::StreamsChannel.broadcast_refresh_to([ self, :commands ])
 >
 > 🔬 **Три виміри 2026-08-14, кожен звужує вибір.** (1) **CSS custom property ПРАЦЮЄ** — властивість, поставлена на таблицю, резолвиться в рядку, вставленому ПІЗНІШЕ, а `var(--x, attr(data-label))` лишає фолбек живим, тож наявні таблиці не чіпаються (носій — той самий feature-приклад). Ціна — ~2 рядки CSS плюс `style` на таблиці. (2) **Мітка суто ДЕКОРАТИВНА**, і це сказано в самому CSS: `<thead>` ховається `clip`-технікою, тобто лишається доступним AT, а `::before` малює лише *paint*. Отже для МІТКИ CSS-генерований текст доречний — на відміну від ВМІСТУ комірки, де він був би a11y-регресією. (3) **Периметр класу = ОДИН сайт.** Рядки решти таблиць із `gaia-responsive-table` малює сторінка, у локалі глядача: броадкастом їх не шле ніхто (`Alerts::Index` пішов сигналом). Тобто «успадковує будь-яка» правдиве як ПРАВИЛО і хибне як опис населення; це різниця між «будувати загальний механізм» і «полагодити один сайт».
 >
-> ⚠️ І четвертий вимір, який робить опцію «відмова від card-flip» дорожчою, ніж вона читається: горизонтальний скрол цієї таблиці увімкнено **`md:`-префіксом** (`md:overflow-x-auto` + `md:min-w-[640px]`), тобто на мобільному його НЕМАЄ — card-flip там не «краще подання», а єдине, що не дає HUD'у розчавитись. Відмова означає ще й зняти обидва префікси.
+> ⚠️ І четвертий вимір, який робить опцію «відмова від card-flip» дорожчою, ніж вона читається: горизонтальний скрол цієї таблиці увімкнено **`md:`-префіксом** (`md:overflow-x-auto` + `md:min-w-[640px]`), тобто на мобільному його НЕМАЄ — card-flip там не «краще подання», а єдине, що не дає HUD'у розчавитись. Відмова означає ще й зняти обидва префікси. ⊕ [2026-12-25] Обидва префікси знято: картки вмикає місце, яке таблиця дістала (§17.3), — висновок про відмову чинний.
 >
 > ✅ **ТІЛО рядка вирішено окремо від міток (⚖️ founder 2026-08-14): заморожене в locale-інваріантні токени.** Підстава — не «транслітерація» (канонний критерій вище), а **мертвий переклад**: компонент рендериться лише з Sidekiq, тож `ПАКЕТ_ОТРИМАНО`/`НЕВІДОМИЙ_ШЛЮЗ` були справжніми перекладами, яких не бачив ЖОДЕН користувач. Заразом `IP:`-префікс і `?.?.?.?` пішли з YAML із ІНШОЇ підстави — байт-у-байт однакові в чотирьох локалях, тобто дані. **Тож у одному компоненті зійшлись ТРИ різні підстави прибрати `t()`, і плутати їх не можна: мертвий переклад · locale-інваріантні дані · (для міток) відкритий ⚖️.** Носій — `log_entry_spec` «тіло рендериться побайтово однаково в кожній налаштованій локалі», зі свідомо вирізаним `data-label` і названою стелею; mutation-verified (повернений `t()` червонить).
 >
@@ -2395,9 +2395,9 @@ These encode brand expression, not theme intent — leave them alone.
 
 ## 17. Responsive Tables — CSS-only Card Flip (Phase 5)
 
-> Tables that work as a real `<table>` on desktop and become a stack of
-> labelled cards on mobile — without JS, without dual-render, without
-> losing semantics. Pattern crystallised in Phase 5 to ship `Alerts::Index`
+> Tables that stay a real `<table>` where they have the room and become a
+> stack of labelled cards where they do not — without JS, without dual-render,
+> without losing semantics. Pattern crystallised in Phase 5 to ship `Alerts::Index`
 > and `Telemetry::LiveStream` to mobile users without breaking Turbo
 > Streams or screen readers. Every table wider than two columns uses it: without
 > it the right-hand part — the row action included — lies past the edge of a
@@ -2420,7 +2420,7 @@ The chosen pattern is documented in [A11Y Project — Accessible Data Tables](ht
 # Wrap any <table> with `gaia-responsive-table`. Mark <thead> with
 # `gaia-sticky-thead` for sticky headers on desktop. Each <td> gets
 # `data-label` matching its column header — that becomes the visible
-# label on mobile.
+# label of a card. The wrapper needs no class of its own (§17.3).
 table(class: "gaia-responsive-table w-full text-left font-mono", role: "table") do
   thead(class: "gaia-sticky-thead bg-gaia-surface-sunken text-gaia-text-subtle uppercase") do
     tr do
@@ -2433,10 +2433,10 @@ table(class: "gaia-responsive-table w-full text-left font-mono", role: "table") 
       tr do
         td(class: "p-4", data_label: t("table.severity")) { severity_badge }
         # …
-        # A cell is a flex row on mobile: several children go into one `div`.
+        # A cell of a card is a flex row: several children go into one `div`.
         td(class: "p-4", data_label: t("table.message")) { div { … } }
         # Action cells WITHOUT data_label collapse into a centred footer
-        # block on mobile (no duplicate column heading).
+        # block of the card (no duplicate column heading).
         td(class: "p-4 text-right") { action_button }
       end
     end
@@ -2457,16 +2457,24 @@ end
 
 CSS lives in `app/assets/tailwind/application.css` § "Responsive Table Pattern".
 
-### 17.3 What changes on mobile (`< 768px`)
+### 17.3 What decides, and what changes
+
+**The room the table got decides, not the width of the window** [ARCH.108, 2026-12-25]. From 768 px on, the sidebar takes 256 px of the window, so a tablet held upright leaves the content 398 px — less than a window one pixel narrower does (685) — and some tables share the rest with a second column. A threshold on the window kept rows exactly where the row action was past the edge. Every wrapper is therefore a container, by one rule (`:has(> .gaia-responsive-table)`): it needs no class, and a new table cannot forget it.
+
+- **Wider than 42rem** — nothing changes.
+- **36–42rem** — still a table, with narrower cell padding: on an eight-column one the padding alone is 256 px.
+- **Below 36rem** — cards, as below. The number is the narrowest wrapper that still holds our widest table; a wider threshold would turn the tables of a 1280 px laptop that share the page with a second column (585 px) into cards.
+
+What a card changes:
 
 - `<thead>` is **visually hidden** (clip-path), not removed — assistive tech in browse mode still sees the real table.
 - Each `<tr>` becomes a bordered card (`bg-gaia-surface`, `border-gaia-border`).
 - Each `<td>` becomes a flex row with `var(--gaia-col-N, attr(data-label))` rendered via `::before` as the left-side label and the cell value on the right — **сторінкова властивість виграє в атрибута**, і саме це дозволяє broadcast-рядку не нести мітки взагалі (§17.2, другий контракт).
 - Cells without `data-label` (action buttons) become centred footer blocks — **крім таблиць із `gaia-labels-published`**, де мітки НЕМАЄ в жодної комірки за задумом і центрування зняте вищою специфічністю.
-- `md:overflow-x-auto` on the wrapper drops the horizontal-scroll fallback on mobile so the card layout occupies full width. ⚠️ Leave the table's width to its content: a fixed `min-w-[…]` wider than the page column pushes the last column — the row action — past the edge on a laptop.
-- **On screen only** (`@media screen and …`): an A4 sheet is narrower than 768 px too, and on paper a row stays a row.
+- ⚠️ Leave the table's width to its content: a fixed `min-w-[…]` wider than the page column pushes the last column — the row action — past the edge.
+- **On screen only**: the wrapper is a container under `@media screen`, so on paper — an A4 sheet is narrower still — a row stays a row.
 
-Carrier — `spec/features/tables_on_narrow_screen_spec.rb` (every column visible and named at 390 px in all four languages, the action tapped by coordinates); paper — `spec/features/print_in_full_spec.rb`.
+Carrier — `spec/features/tables_on_narrow_screen_spec.rb` (every column visible and named from a phone to a laptop in all four languages, both sides of the threshold included; the action tapped by coordinates); paper — `spec/features/print_in_full_spec.rb`.
 
 ### 17.4 Sticky-bottom pagination on mobile
 

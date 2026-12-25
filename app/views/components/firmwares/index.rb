@@ -96,7 +96,7 @@ module Firmwares
           end
         end
 
-        div(class: "md:overflow-x-auto w-full border border-gaia-border bg-gaia-surface") do
+        div(class: "w-full border border-gaia-border bg-gaia-surface") do
           table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-xs") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
