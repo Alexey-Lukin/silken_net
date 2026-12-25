@@ -124,6 +124,25 @@ RSpec.describe Tree, type: :model do
     end
   end
 
+  # ⚖️ 2026-12-25: повішену й забуту плату сторож тиші не стереже, тож її мусить назвати екран. Сон, який оголосила
+  # людина, має координати: там мовчання дозволене, і знаку не треба.
+  describe "#heard_unregistered?" do
+    let(:board) { { status: :dormant, silicon_uid_hex: "0039002F3138511538323634", latitude: nil, longitude: nil, last_seen_at: 1.hour.ago } }
+
+    it "names a factory board that is heard, asleep and has no place" do
+      expect(build(:tree, **board)).to be_heard_unregistered
+    end
+
+    # Плату стенда заводить міст (`lib/frame_bridge.rb`) без паспорта — форма такої не візьме, тож і радити її нема чого.
+    { "put to sleep at its tree" => { latitude: 49.4, longitude: 32.0 }, "in service" => { status: :active },
+      "a bench board without a passport" => { silicon_uid_hex: nil },
+      "never heard" => { last_seen_at: nil }, "silent past the threshold" => { last_seen_at: 25.hours.ago } }.each do |state, change|
+      it "does not name a node that is #{state}" do
+        expect(build(:tree, **board, **change)).not_to be_heard_unregistered
+      end
+    end
+  end
+
   describe "#supply_voltage_mv" do
     it "returns latest_voltage_mv when present" do
       tree = build(:tree, latest_voltage_mv: 4200)

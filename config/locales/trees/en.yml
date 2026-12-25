@@ -43,6 +43,7 @@ en:
       header_operational_unit: Nodes
       header_population: Population
       header_population_unit: Soldiers
+      heard_unregistered: heard, not registered
       supply_voltage: Supply Voltage
     index_title: Sector Matrix // %{name}
     show:
@@ -63,6 +64,7 @@ en:
         deployment_matrix: Deployment Matrix
         hardware_vault: Hardware Security Vault
         maintenance: Maintenance Rituals & Healing History
+      heard_unregistered: 'This node is heard but has not been registered at a tree. If it is already mounted, register it (‘%{menu}’, UID %{uid}): until then nobody will know when it falls silent, and its readings stay out of the daily summary of its sector.'
       labels:
         family: 'Family: %{name}'
         family_unknown: Unknown

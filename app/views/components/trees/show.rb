@@ -71,6 +71,11 @@ module Trees
             render Views::Shared::UI::StatusBadge.new(status: @tree.status)
             span(class: "text-tiny text-gaia-text-subtle font-mono") { t(".labels.family", name: @family&.name || t(".labels.family_unknown")) }
           end
+          if @tree.heard_unregistered?
+            p(class: "mt-4 max-w-xl text-compact text-status-warning-text") do
+              t(".heard_unregistered", menu: t("navigation.items.initiate_node"), uid: @tree.silicon_uid_hex)
+            end
+          end
         end
 
         div(class: "mt-6 md:mt-0 flex items-center gap-12") do

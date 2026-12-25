@@ -132,6 +132,20 @@ RSpec.describe Trees::Index do
     end
   end
 
+  # Бейдж каже лише «спокій», а лампа — лише «чути»: забуту на дереві плату з них не вичитати.
+  describe "a board that is heard but not registered at a tree" do
+    def tile(**state)
+      board = build_tree(**state).tap { |tree| tree.silicon_uid_hex = "0039002F3138511538323634" }
+      render_component(cluster: cluster, trees: [ board ], pagy: pagy)
+    end
+
+    it "says so on its tile, and only there" do
+      expect(tile(status: :dormant)).to include("heard, not registered")
+      expect(tile(status: :dormant, last_seen_at: nil)).not_to include("heard, not registered")
+      expect(tile(status: :active)).not_to include("heard, not registered")
+    end
+  end
+
   # Статус іде через спільний `StatusBadge` (I18N.1, 2026-08-05). ⚠️ Приватна
   # мапа, яку він замінив, СХЛОПУВАЛА `active` і `dormant` в один клас — тобто
   # здорове й спляче дерево виглядали однаково; централізована їх розрізняє.

@@ -44,6 +44,7 @@ lt:
       header_operational_unit: Mazgai
       header_population: Populiacija
       header_population_unit: Kariai
+      heard_unregistered: girdimas, bet neužregistruotas
       supply_voltage: Maitinimo įtampa
     index_title: Sektoriaus matrica // %{name}
     show:
@@ -64,6 +65,7 @@ lt:
         deployment_matrix: Diegimo matrica
         hardware_vault: Aparatūros saugumo saugykla
         maintenance: Priežiūros ritualai ir gydymo istorija
+      heard_unregistered: 'Mazgas girdimas, bet prie medžio neužregistruotas. Jei jis jau sumontuotas, užregistruokite jį („%{menu}“, UID %{uid}): iki tol niekas nesužinos, kada jis nutils, o jo matavimai neįtraukiami į sektoriaus dienos ataskaitą.'
       labels:
         family: 'Šeima: %{name}'
         family_unknown: Nežinoma

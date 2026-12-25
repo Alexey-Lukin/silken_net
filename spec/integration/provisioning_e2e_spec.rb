@@ -380,6 +380,33 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(factory_tree).to be_active.and be_geolocated
     end
 
+    # Повісили, а зареєструвати забули: сторож тиші такої не стереже, тож кажуть екрани — доки її чути й не зареєстровано.
+    describe "heard but not registered" do
+      def screens
+        Prosopite.pause do # дві сторінки — два запити, а не повтор в одному
+          [ cluster_trees_path(cluster), tree_path(factory_tree) ].map do |path|
+            get path, headers: headers.merge("Accept" => "text/html")
+            response.body
+          end
+        end
+      end
+
+      let(:signs) { [ "heard, not registered", "has not been registered at a tree" ] }
+
+      before { factory_tree.mark_seen! }
+
+      it "is named on the tree list and on its own page" do
+        expect(screens).to match(signs.map { |sign| include(sign) })
+      end
+
+      it "is no longer named once it speaks from its tree" do
+        register(as: :json)
+        factory_tree.mark_seen!
+
+        expect(screens.join).not_to match(Regexp.union(signs))
+      end
+    end
+
     # Другий клік бачить координати — звичайна повторна відправка, а не новий монтаж.
     it "answers a repeated submission with 409 and no second installation" do
       flash_board!

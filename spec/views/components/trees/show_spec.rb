@@ -154,6 +154,27 @@ RSpec.describe Trees::Show do
     end
   end
 
+  describe "a board that is heard but not registered at a tree" do
+    def page(**state)
+      board = build_tree(status: "dormant", **state).tap { |tree| tree.silicon_uid_hex = "0039002F3138511538323634" }
+      render_component(tree: board, latest_log: latest_log, maintenance_history: [])
+    end
+
+    # Форма питає UID чипа, а не DID, — без нього порада нездійсненна.
+    it "names the menu entry that registers it and the UID the form asks for" do
+      expect(page(latitude: nil, longitude: nil))
+        .to include("has not been registered at a tree", "Initiate Node", "0039002F3138511538323634")
+    end
+
+    it "keeps quiet about a tree a person has put to sleep" do
+      expect(page).not_to include("has not been registered at a tree")
+    end
+
+    it "speaks the viewer's language" do
+      I18n.with_locale(:uk) { expect(page(latitude: nil, longitude: nil)).to include("не зареєстровано", "«Ініціювати вузол»") }
+    end
+  end
+
   describe "family name" do
     it "displays 'Unknown' when family is nil" do
       t = build_tree(family_name: nil)

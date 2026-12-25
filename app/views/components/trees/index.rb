@@ -68,6 +68,7 @@ module Trees
           end
           div(class: tokens("h-1.5 w-1.5 rounded-full", tree_status_led(tree)))
         end
+        p(class: "mb-3 text-micro text-status-warning-text font-mono") { t(".heard_unregistered") } if tree.heard_unregistered?
 
         # ⛔ [ARCH.99] Смуги «заряду» тут немає: вона рахувала відсоток від мВ VDDA —
         # шини MCU, що за LDO 3.3 В про запас енергії мовчить, крім холодного dropout

@@ -43,6 +43,7 @@ lv:
       header_operational_unit: Mezgli
       header_population: Populācija
       header_population_unit: Karavīri
+      heard_unregistered: dzirdams, bet nav reģistrēts
       supply_voltage: Barošanas spriegums
     index_title: Sektora matrica // %{name}
     show:
@@ -63,6 +64,7 @@ lv:
         deployment_matrix: Izvietojuma matrica
         hardware_vault: Aparatūras drošības glabātuve
         maintenance: Apkopes rituāli un dziedināšanas vēsture
+      heard_unregistered: 'Mezgls ir dzirdams, bet pie koka nav reģistrēts. Ja tas jau ir uzstādīts, reģistrējiet to (“%{menu}”, UID %{uid}): līdz tam neviens neuzzinās, kad tas apklusīs, un tā mērījumi netiek iekļauti sektora dienas pārskatā.'
       labels:
         family: 'Dzimta: %{name}'
         family_unknown: Nezināms
