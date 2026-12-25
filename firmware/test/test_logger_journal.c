@@ -83,7 +83,7 @@ typedef struct {
     int      fail_erase_page;   /* -1 = ніколи */
     uint32_t fail_erase_mask;   /* біт p = відмовляє стирання сторінки p */
     int      dirty_erase_page;  /* -1 = ніколи; інакше стирання «вдається», але лишає нестертий dw */
-    int      reprogram_errors;  /* спроби програмувати НЕстертий dw (на WL — PROGERR) */
+    int      reprogram_errors;  /* спроби писати поверх записаного не нуль (на WL — PROGERR) */
     uint32_t pg;                /* dw на сторінку — геометрія, з якою змонтовано журнал */
     int      die_in;            /* -1 = ніколи; 0 = чип гине на наступній операції Flash (longjmp у DIE) */
     uint32_t die_how;           /* що лишає по собі обірвана операція */

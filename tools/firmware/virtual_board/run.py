@@ -235,17 +235,20 @@ def scene_bus(d: Path, build: Path) -> list[str]:
 
 
 def scene_torn(d: Path, build: Path) -> list[str]:
-    """Порваний dw після давньої виправленої помилки (RM0461 §3.3.3): `#X`, а не вимір."""
-    path = build / f"{CYCLE}.elf"
-    b = Board(d / "vboard", path)
-    b.run(86400)
-    b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
-    b.cmd("ecc2 08034050")                       # десятий dw першої сторінки журналу
-    rc, lines, said = capture(b)
-    bad = judge_rows(rc, lines, said, 46)
-    if sum(x.startswith("#X,") for x in lines) != 1:
-        bad.append("порваний dw не названо `#X`")
-    return bad + done(b)
+    """Порваний dw — `#X`, а не вимір: і після давньої виправленої помилки (RM0461 §3.3.3), і коли NMI запізнився."""
+    path, bad = build / f"{CYCLE}.elf", []
+    for late in (0, 100):                        # тактів; без витримки вікна такий NMI зациклив би старт
+        b = Board(d / "vboard", path)
+        b.run(86400)
+        b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
+        b.cmd("ecc2 08034050")                   # десятий dw першої сторінки журналу
+        b.cmd(f"nmilate {late}")
+        rc, lines, said = capture(b)
+        claims = judge_rows(rc, lines, said, 46)
+        if sum(x.startswith("#X,") for x in lines) != 1:
+            claims.append("порваний dw не названо `#X`")
+        bad += [f"NMI + {late} тактів: {x}" for x in claims + done(b)]
+    return bad
 
 
 def scene_dead_cell(d: Path, build: Path) -> list[str]:
@@ -401,7 +404,7 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
 
     b = Board(d / "vboard", path)                          # NMI приходить поза вікном читання: старт крутиться до пса
     b.run(5)
-    b.cmd("nmilate 100")
+    b.cmd("nmilate 1000")                                  # довше за витримку вікна (SILKEN_FLASH_NMI_HOLD)
     while b.resets - len(torn_rows(b)) < 2 and b.t < 200:  # два старти поспіль не дійшли до рядка: рядки стали
         b.run(5)
     if any("END" in x for x in torn_rows(b)[-1]):
