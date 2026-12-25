@@ -27,7 +27,8 @@ CSV, рядок на читання: chip,stage,point,pass,kind,bx_mT,by_mT,t_C[
 `b_i` аркуша §1). Розійшлись вироки — це питання founder-у, а не вибір скрипта.
 
 ⚠️ Чого скрипт НЕ бачить: на кремнії не ганявся; дрібної нерівності напрямної (іній, пил) не знімає — вона йде в ε;
-гістерезису датчика модель `--selftest` не знає.
+гістерезису датчика модель `--selftest` не знає; спільного повороту обох каналів (чип чи шкала зсунулись як ціле) еліпс не
+показує — ε і Δφ ті самі, а положення їде на повну фазу (0.02 рад — 25 мкм); кривизну дрейфу фази судить половинною вагою.
 """
 
 from __future__ import annotations
@@ -143,8 +144,11 @@ def chord(points: list, key: str, fit: tuple) -> float:
                default=float("nan"))
 
 
+UM_PER_RAD = PERIOD_MM / (2 * math.pi) * 1000
+
+
 def um_per_k(dbx: float, dby: float, amp: float, deps: float, dphi: float) -> float:
-    return PERIOD_MM / (2 * math.pi) * 1000 * (math.hypot(dbx, dby) / amp + 0.5 * math.hypot(deps, dphi))
+    return UM_PER_RAD * (math.hypot(dbx, dby) / amp + 0.5 * math.hypot(deps, dphi))
 
 
 def merged(points: list, sets: set) -> list:
@@ -161,18 +165,21 @@ def judge(before: list, after: list) -> dict:
             keys = (bx, by, "eps", "dphi")
             fit = {k: form(before, k) for k in keys}
             worst = {k: max(abs(p[k] - fit[k][1] - fit[k][0] * (temp(p, k) - SPLIT_C)) for p in before) for k in keys}
-            branches = {}
+            # Фазу прошивка не компенсує (аркуш §1: лише b та ε), тож її прямий дрейф судимо сирим і повною вагою: зсув фази d
+            # одного каналу зсуває положення на d·cos²θ — десь на нуль, десь на все d. Стане компенсувати — член зняти (у В — лишити)
+            phase, branches = UM_PER_RAD * abs(fit["dphi"][0]), {}
             for br, pts in (("холодна", [p for p in before if p["set"] <= SPLIT_C]), ("гаряча", [p for p in before if p["set"] >= SPLIT_C])):
                 amp = max(pts, key=lambda p: p["set"])["amp"]       # теплий край гілки: поле NdFeB там найслабше
-                branches[br] = um_per_k(*(chord(pts, k, fit[k]) for k in (bx, by)), amp, *(chord(pts, k, fit[k]) for k in ("eps", "dphi")))
+                branches[br] = phase + um_per_k(*(chord(pts, k, fit[k]) for k in (bx, by)), amp,
+                                                *(chord(pts, k, fit[k]) for k in ("eps", "dphi")))
             extra = None
             if after:                                               # В — на ТИХ САМИХ уставках, інакше крива чипа читалась би як зрушення
                 sets = {p["set"] for p in before} & {p["set"] for p in after}
                 dk = [form(merged(after, sets), k)[0] - form(merged(before, sets), k)[0] for k in keys]
-                extra = um_per_k(dk[0], dk[1], min(p["amp"] for p in before), dk[2], dk[3])
+                extra = um_per_k(dk[0], dk[1], min(p["amp"] for p in before), dk[2], 0.0) + UM_PER_RAD * abs(dk[3])
             off = max(worst[bx], worst[by])
             out[source, name] = {"offset_mT": off, "eps": worst["eps"], "A": off <= width * LIN_OFFSET_MT and worst["eps"] <= width * LIN_EPS,
-                                 "B": branches, "V": extra, "B_ok": all(v + (extra or 0) <= FRAME_UM_PER_K for v in branches.values())}
+                                 "B": branches, "phase": phase, "V": extra, "B_ok": all(v + (extra or 0) <= FRAME_UM_PER_K for v in branches.values())}
     return out
 
 
@@ -228,7 +235,7 @@ def report(result: dict) -> None:
             b = " · ".join(f"{k} {x:.3f}" for k, x in v["B"].items())
             tail = "" if v["V"] is None else f" + В {v['V']:.3f}"
             print(f"  {source}, пряма «{form}»: залишок зміщення {1000 * v['offset_mT']:.1f} мкТл, ε {100 * v['eps']:.3f} % → А {'так' if v['A'] else 'НІ'};"
-                  f" Б {b} мкм/К{tail} (рама {FRAME_UM_PER_K}) → {'так' if v['B_ok'] else 'НІ'}")
+                  f" Б {b} мкм/К, з них дрейф фази {v['phase']:.3f}{tail} (рама {FRAME_UM_PER_K}) → {'так' if v['B_ok'] else 'НІ'}")
         if not any(k[0] == "нульове поле" for k in r["verdict"]):
             print("  ⚠️ показів нульового поля бракує — лише центр еліпса, разом із полем шкали")
         elif len({(v["A"], v["B_ok"]) for (_, f), v in r["verdict"].items() if f == "найкраща"}) > 1:
@@ -297,7 +304,8 @@ class Scale:
         return tuple(sum(m * p[k] for m, p in zip(self.m, parts, strict=True)) for k in (0, 1))
 
 
-LINEAR = {"kb": 0.005, "cb": 0.0, "ke": 1e-4, "ce": 0.0, "ler": 0.0, "t_scale": 1.0, "t_shift": 0.0}   # дрейф великий, але прямий
+# дрейф великий, але прямий; kp — фази каналу Y, рад/К: її прошивка не компенсує
+LINEAR = {"kb": 0.005, "cb": 0.0, "ke": 1e-4, "ce": 0.0, "kp": 0.0, "ler": 0.0, "t_scale": 1.0, "t_shift": 0.0}
 
 
 def reading(rng, field: tuple, chip: dict, t: float) -> tuple[float, float]:
@@ -322,6 +330,8 @@ def hand_sweep(rng, scale: Scale, chip: dict, t: float, n=700, span=20.0, back=F
         s += span * step / total
         k = boost * hot(t) * math.exp(-2 * math.pi / PERIOD_MM * (gap(s) if gap else 0.0))
         bx, by = scale.at(s)
+        if chip["kp"]:
+            by = scale.at(s + chip["kp"] * (t - SPLIT_C) * UM_PER_RAD / 1000)[1]
         x, y = reading(rng, (k * bx, k * by), chip, t)
         out[0].append(x)
         out[1].append(y)
@@ -431,12 +441,23 @@ def selftest() -> int:
                ("дрібну нерівність методика НЕ знімає (вимога до оснастки)", floors["дрібна нерівність 5 мкм"][-1] > FRAME_UM_PER_K / 2)]
 
     checks.append(("крива зміщення понад рядок паспорта: А — НІ", not verdict(dict(LINEAR, cb=6e-5))[zero]["A"]))
+    skew = verdict(dict(LINEAR, kp=2.6e-4))[zero]                  # 1.3° на 90 К, у межах паспортних ±2.3°
+    print(f"  чип, у якого прямо пливе фаза одного каналу, 2.6e-4 рад/К: Б {max(skew['B'].values()):.3f} мкм/К (правда {2.6e-4 * UM_PER_RAD:.3f})")
+    checks.append(("фаза одного каналу пливе прямо: її ніхто не компенсує, тож Б — НІ, хоч А — так", skew["A"] and not skew["B_ok"]))
     loose = verdict(LINEAR, after={"kb": 0.025})[zero]
     checks.append(("коефіцієнт зрушив після циклів: Б з членом В — НІ, А — так", loose["A"] and not loose["B_ok"]))
+    drift = verdict(LINEAR, after={"kp": 2.6e-4})[zero]
+    print(f"  той самий дрейф фази, але лише після циклів: Б {max(drift['B'].values()):.3f} + В {drift['V']:.3f} мкм/К")
+    checks.append(("фаза одного каналу поплила після циклів: Б з членом В — НІ, А — так", drift["A"] and not drift["B_ok"]))
 
-    def exact(eps, seen=lambda t: t, sets=(25, -30, -15, 0, 15, 25, 40, 60)) -> list:       # точки без шуму: відповідь відома
-        return [{"set": float(t), "t": seen(t), "tz": seen(t), "bx": 0.0, "by": 0.0, "zx": 0.0, "zy": 0.0, "eps": eps(t), "dphi": 0.0, "amp": 60.0} for t in sets]
+    def exact(eps, seen=lambda t: t, sets=(25, -30, -15, 0, 15, 25, 40, 60), kp=0.0) -> list:       # точки без шуму: відповідь відома
+        return [{"set": float(t), "t": seen(t), "tz": seen(t), "bx": 0.0, "by": 0.0, "zx": 0.0, "zy": 0.0, "eps": eps(t), "dphi": kp * (t - 25),
+                 "amp": 60.0} for t in sets]
 
+    slow, fast = (judge(exact(lambda t: 0.0, kp=kp), [])[zero] for kp in (2.3e-4, -2.4e-4))
+    checks.append(("фаза судиться повною вагою: 0.293 мкм/К — так, 0.306 — НІ", slow["B_ok"] and not fast["B_ok"]))
+    slow, fast = (judge(exact(lambda t: 0.0), exact(lambda t: 0.0, sets=(-30, 25, 60), kp=kp))[zero] for kp in (2.3e-4, -2.4e-4))
+    checks.append(("і у члені В, коли вона поплила після циклів", slow["B_ok"] and not fast["B_ok"]))
     curved = judge(exact(lambda t: 3e-6 * (t - 25) ** 2), exact(lambda t: 3e-6 * (t - 25) ** 2, sets=(-30, 25, 60)))[zero]
     checks.append(("кривий, але незмінний чип: В — нуль", curved["V"] < 1e-9))
     kink = {-15: 0.004, 0: -0.004}                                # злам рівно на хорді 15 K між уставками

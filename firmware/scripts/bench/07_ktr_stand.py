@@ -20,6 +20,10 @@
 продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
 ✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
+Код виходу: 0 — рядки є (✅ чи ⚠️) · 1 — аргументи, файл чи порт, прогін не почався · 2 — образ не знає `M` · 3 — рядків бракує
+чи порівняти нема чим · 4 — дроти не ті самі · 5 — порт зник чи CSV не записався посеред прогону: підсумок — за тим, що
+прийшло · 130 — Ctrl-C.
+
 --compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу, крок показу за прогін,
 скид плати, календар і температуру; код 4 — не ті самі. Чи ворушив хтось кабель, скрипт не знає. Стелі: кілька зайвих Ом у
 «землі» зсувають показ на десятки мкм, а збудження — на десяті частки відсотка, тож видно їх лише кроком; дріт, обірваний
@@ -312,15 +316,22 @@ def main() -> int:
         return 1
 
     rows: list[dict] = []
-    rc = 0
-    with serial.Serial(args.port, args.baud, timeout=0.2) as ser, open(args.out, "w", newline="") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(FIELDS)
-        try:
-            rc = run(ser, writer, fh, args, rows)
-        except KeyboardInterrupt:
-            print("\n— перервано (Ctrl-C)")
-            rc = 130
+    rc = None                                  # прогін не почався
+    try:                                       # exclusive — замок: поруч міг лишитись термінал
+        with serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True) as ser, open(args.out, "w", newline="") as fh:
+            rc, writer = 0, csv.writer(fh)
+            writer.writerow(FIELDS)
+            try:
+                rc = run(ser, writer, fh, args, rows)
+            except KeyboardInterrupt:
+                print("\n— перервано (Ctrl-C)")
+                rc = 130
+    except OSError as e:                       # SerialException — його підклас; повний диск відмовляє ще й на закритті файла
+        if rc is None:                         # імʼя файла несе лише відмова open(), решта — порт
+            print(f"❌ {e}" + ("" if e.filename else " — закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель"))
+            return 1
+        print(f"\n❌ прогін обірвано: {e} — підсумок за тим, що прийшло; у файлі — що встигло лягти")
+        rc = 5
     mark, rc = outcome(rc, rows)
     if ref is None:
         print(f"{mark} {args.out}: {summary(rows)}")

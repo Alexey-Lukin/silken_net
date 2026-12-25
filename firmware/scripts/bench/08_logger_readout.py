@@ -7,11 +7,12 @@
 консолі, поруч із яким хост ставить власний UTC. Три режими:
 
   capture  RST біля плати → банер `#S` → скрипт одразу шле `D` (вікно чекає першого байта 5 с),
-           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` шле `Q`.
+           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` шле `Q`. Код: 0 дамп
+           цілий · 1 аргументи чи порт · 2 плата відповіла помилкою · 3 банера чи кінця дампа немає · 4 дамп неповний.
   map      УСІ файли захоплень у порядку часу → один CSV вимірів з UTC: кільце тримає ≈ 180 діб
            на каденсі 30 хв, тож старіші виміри зшивають із попередніх візитів за спільною парою.
 
-  judge    ті самі файли + мить монтажу → межі ⚖️ 2026-12-23: запис (частка міток на сітці пристрою,
+  judge    ті самі файли + мить, коли на дереві став датчик, → межі ⚖️ 2026-12-23: запис (частка міток на сітці пристрою,
            найдовша перерва) і елемент; датчик і мороз — окремими рядками. Код: 0 пройшов ·
            2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано.
 
@@ -41,7 +42,8 @@
   · джерело годинника кожна епоха бере з останнього поля `#S` своїх захоплень (0 — LSI, 1 — кварц, 2 — LSI
     після відмови кварцу; firmware/common/rtc_source.h), і `--clock` тоді не потрібен: `lse` поверх LSI — відмова,
     а `lsi` поверх кварцу `map` приймає з попередженням і позначкою `@lsi` у стовпчику `map` — так дістає UTC ряд,
-    де кварц часом стояв (швидкість поза ±200 ppm). Поля немає в жодному файлі епохи — `--clock`, типово LSI.
+    де кварц часом стояв (швидкість поза ±200 ppm); кварцова епоха з одним якорем лишається зі сталим зсувом. Поля
+    немає в жодному файлі епохи — `--clock`, типово LSI.
 
     08_logger_readout.py --plan
     08_logger_readout.py capture --port /dev/cu.usbserial-XXX --out install.txt
@@ -54,11 +56,22 @@
     візитами (≈ 1 % різниці частот — години на місяць): що частіші візити, то менше; на LSE сталий
     зсув дрейфує на хвилини за сезон; надрукована швидкість — середня на відрізку, не крива;
   · елемент, що сів до ПЕРШОГО візиту, лишає епоху з одним якорем — на LSI весь її UTC `NA`;
-  · шов стоїть на спільному вимірі двох дампів; дампи без жодного спільного (суцільні `#X`, інший
-    журнал) дають розрив, і тоді той самий вимір може стояти в обох епохах — звіт каже «РЯД ПОРВАНО»;
+  · шов стоїть на спільних вимірах двох дампів, і пізніший цілий мусить нести все, що ряд мав від першого з
+    них; інакше це збіг (удома шток обох плат стоїть на упорі), і ряд порвано так само, як без жодного спільного
+    (суцільні `#X`, кільце затерло спільне, інша плата), — звіт каже «РЯД ПОРВАНО». До останнього цілого дампа
+    попередньої плати дерево — її, з тишею включно, а виміри наступної до тієї миті домашні й відкинуті, як і її
+    епохи без UTC, яких після тієї миті не застав жоден файл: тому нову зчитують того ж дня. Дня заміни файли
+    не кажуть: старій платі дамп знімають перед самою заміною, а домашніх файлів — її після заміни й нової до
+    неї — сюди не дають: короткий буває тотожний install.txt першої. Нова плата — та, чий журнал починається зі
+    сторінки 0. Не з неї — кільце вже оберталось, і це читається тією самою платою, чиє спільне воно затерло: усе
+    в ній — з дерева. Запасну, що обернула кільце ще вдома (≈ 180 діб під живленням) чи має мертву першу сторінку,
+    від неї не відрізнити: тишу старої тоді доведено й далі, а домашні виміри запасної лишаються в ряді;
+  · зняту плату на дерево не повертають: котра з двох коли стояла, файли не кажуть. Коли їхні файли в часі
+    перемішані, рядок «запис» не каже «пройшов», а провал у ньому міг припасти на час, коли стояла інша; повернули —
+    судити відрізками, кожен за файлами плати, що стояла, з --mounted і --until того відрізка;
   · якір — ±1 с (секунди `#S` цілі) і за умови, що годинник хоста синхронізовано (NTP);
   · brownout без скиду backup-домену теж дає межу (BOOT із POWER_ON) — ціна обережності:
-    епоха, що насправді тривала, ділиться, і половина без якоря дістає `NA`;
+    епоха, що насправді тривала, ділиться, і половина без якоря дістає `NA` (`judge` лічить її далі тим самим календарем);
   · межу не видно, якщо попередня епоха коротша за час від увімкнення до першого запису
     наступної, а BOOT цієї наступної не записався або несе не POWER_ON (після ввімкнення був
     ще скид до першої пари): їх зіллє;
@@ -70,9 +83,13 @@
   · ключова пара разом із seq сторінки повториться в чужій епосі лише після обгортки 8-бітного
     seq (роки на каденсі 30 хв); тоді лишається гейт швидкості, а вікно LSI пропускає розбіжність
     епох до ≈ 2–4 тижнів на сезоні ≈ 170 діб;
-  · дві втрати живлення між сусідніми візитами лишають середню епоху без якоря: мапа UTC їй не
-    дає (NA), а `judge` затискає її між сусідніми — скільки було темряви, відомо, де саме — ні, тож
-    вирок лише той, що однаковий для крайніх місць і рівного поділу;
+  · епоха, що не дочекалась візиту (дві втрати живлення між візитами; елемент просів, ожив і сів), якоря не
+    має: мапа UTC їй не дає (NA), а `judge` затискає її між сусідніми, останню — до миті, коли плату ввімкнено
+    знову. Скільки було темряви, відомо, де саме — ні, тож вирок лише той, що однаковий для крайніх місць і
+    рівного поділу; є епоха LSI з одним якорем — ще й для кожної швидкості паспортної смуги. Секунди, що йдуть
+    далі за попередню епоху, — просідання, календар тривав. Та коли вона молода (до двох діб), так само виглядає
+    й новий календар, що переріс її в петлі скидів, — тоді вирок мусить пережити обидва прочитання; петлі, довшої
+    за дві доби, не припускаємо. На розриві ряду місця такій епосі немає — «не обчислено»;
   · рядок із прапорцем «час виставлено» = 1 береться як UTC календаря лише в епосі, де якоря
     немає (у пілоті календар не пише ніхто — прапорець 0);
   · дамп без `#E` або з битим рядком — CSV пишеться, код виходу 2, а якір зчитування не
@@ -92,10 +109,13 @@ import csv
 import datetime as dt
 import io
 import re
+import resource
 import sys
+import tempfile
 import time
 from pathlib import Path
 from statistics import median
+from unittest import mock
 
 REASON_BOOT = 0
 REASON_TIME_SET = 1
@@ -124,6 +144,7 @@ REC_PASS, REC_FAIL = 0.90, 0.75
 GAP_PASS_D, GAP_FAIL_D = 7.0, 21.0
 FROST_MIN_H = 100.0
 LSI_WANDER = 0.01        # хід LSI між візитами, частка (стеля в шапці: «≈ 1 % різниці частот»)
+YOUNG_S = 2 * 86400      # `[вибір]` машини: скидів, частіших за каденс, довше поспіль не припускаємо (squeeze)
 FIELDS = ("utc_unix", "utc_iso", "board_s", "epoch", "map", "reading", "temp_c", "clock")
 # Форми рядка дампа — LogJ_Format (firmware/common/logger_journal.h): показ — ціле або NA,
 # температура — пів-градуси, `#X` — 16 hex. Рядок поза формою — битий, не вимір.
@@ -170,22 +191,29 @@ PLAN = """\
       точний час (на LSI кожен 1 % ходу — 6 год за 25 діб). Годину записати, і не раніше ніж за 45 хв — ще один capture, з першою
       парою нової епохи: інакше на LSI без часу лишиться й вона. Елемент сів, і г не йде, — міняти одразу. Запасний — у
       пластиковому футлярі, ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
-   Коли. Перше — за 2–4 тижні відтоді, як став датчик: доти UTC тримається на одному якорі, і елемент, що сяде раніше, забере
-   час усього ряду. Тому того дня — два захоплення: mount_1.txt, поки нічого не чіпав, і mount_2.txt через 45 хв після останнього
+   є. Плату міняти запасною — теж лише ПІСЛЯ г: тишу старої доводить тільки її цілий файл (мовчить — дати свіжий елемент і ще раз). З
+      нової — capture не раніше ніж за 45 хв. День записати; домашніх файлів — нової до заміни, старої після — до списку п. 4 не давати.
+      Зняту на дерево не повертати: котра з двох коли стояла, файли не кажуть. Повернули — judge і map окремо на кожен відрізок, лише з
+      файлами плати, що стояла: --mounted — коли поставили, --until — її останній capture перед зняттям.
+   Коли. Монтаж — два виїзди (⚖️ founder 2026-12-24): спершу отвори, стрижень і TOMST — без логера, потім рама, датчик і
+   коробка; встигне коробка — усе одним днем. Перше зчитування — за 2–4 тижні відтоді, як став датчик: доти UTC
+   тримається на одному якорі, і елемент, що сяде раніше, забере час усього ряду. Тому в день датчика — два захоплення:
+   mount_1.txt — ДО рами, щойно коробка біля дерева (мовчить — датчика не ставити), і mount_2.txt через 45 хв після останнього
    натискання кнопки (пара лягає в журнал на 31-й хвилині); install.txt зняти щонайменше за 6 год до них.
    ⛔ Далі — не рідше ніж раз на 5 місяців: кільце тримає ≈ 180 діб і затирає НАЙСТАРІШЕ, тобто початок росту; частіше —
    точніший час (на LSI — помітно).
 4. Ще біля дерева, до відʼїзду — чи тримаються межі присуду 2026-12-23 (вирок — після 31 серпня 2027). Файли — ЗАВЖДИ всі, у
    порядку часу:
-     08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … --mounted <дата>T<година>+02:00
-   (година — коли датчик уже стояв, після останньої кнопки: бланк «Монтаж»; пояс — +02:00 до 28 березня, +03:00 після; кварц це
-   чи LSI, каже сам файл).
+     08_logger_readout.py judge install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … --mounted <дата>T<година>+03:00
+   (--mounted — день, коли став ДАТЧИК, другий виїзд, і година після останньої кнопки: бланк «Монтаж»; день отворів додав би тижні
+   «перерви»; пояс — +02:00 до 28 березня, +03:00 після; кварц це чи LSI, каже сам файл).
    Добре: «запис … пройшов», «живлення не зникало» (міняв елемент — «скидались: 1»), «без показу 0», «показ не стрибає»,
    слів «на упорі» немає; «ЛОГЕР: проміжно» — норма до осені.
 5. Того ж вечора — дві копії: файли захоплень, visit_….csv, файл TOMST і фото бланка — у теку пілота й листом собі. Логера й TOMST
    не стирати, доки не прочитано обидві. Тоді мапа, з тими самими файлами:
      08_logger_readout.py map install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … readout_<датаN>.txt --out pilot.csv
-   «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне. Без файлів захоплень журнал має лише секунди пристрою.
+   «РЯД ПОРВАНО» у звіті — між візитами кільце затерло спільне або міняли плату. Без файлів захоплень журнал має лише секунди
+   пристрою.
    Датчик стоїть ≥ 3 тижні — проба проти TOMST:
      11_tomst_rhythm.py --logger pilot.csv --tomst data_*.csv --um-per-reading <мкм на відлік зі стенда, ЗІ ЗНАКОМ: ≈ 0.15, не 6.5> \\
        --start <день після монтажу> --end <день перед візитом>
@@ -405,6 +433,19 @@ def common(old: list[dict], new: list[dict]) -> list[tuple[int, int]]:
     return out
 
 
+def one_board(old: list[dict], new: list[dict], at: list[tuple[int, int]], later: bool) -> bool:
+    """Спільні виміри — один журнал чи збіг двох плат: удома шток обох стоїть на упорі за тієї самої кімнатної температури, і перші
+    мітки після ввімкнення бувають ті самі. Цілий дамп, знятий пізніше (later), несе все, що ряд мав від першого спільного виміру;
+    раніший чи битий — сам лежить у ряді. Половина — запас на нечитабельні dw і биті рядки."""
+    def held(a: list[dict], b: list[dict]) -> bool:
+        keys = {meas_key(r)[1:] for r in b if r["kind"] == "meas"}      # без сторінки: її номер битий дамп міг загубити
+        own = [meas_key(r)[1:] in keys for r in a if r["kind"] == "meas"]
+        return 2 * sum(own) >= len(own)
+
+    i, k = at[0]
+    return held(old[i:], new) or (not later and held(new[k:], old))
+
+
 def union(a: list[dict], b: list[dict], after_s: int | None) -> list[dict]:
     """Проміжок між спільними вимірами: записи обох дампів без повторів (один міг дістати `#X` чи загубити
     рядок там, де другий цілий). За часом — лише коли проміжок у межах однієї епохи; інакше — `a`, тоді `b`."""
@@ -437,6 +478,18 @@ def merge(old: list[dict], new: list[dict], at: list[tuple[int, int]]) -> list[d
 def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
     """Дампи візитів → ряди без повторів: кільце старе затирає, тож виміри, яких в останньому дампі
     вже немає, беруть із попередніх файлів. Немає спільного виміру — ряд порвано вголос."""
+    # У битому дампі міг загубитись рядок `#P`, і тоді виміри носять номер попередньої сторінки. Номер беремо з цілого дампа, де
+    # ті самі виміри є (повтор візиту, наступний візит), — інакше вони ляжуть у ряд удруге. Номера, який цілий дамп підтверджує, не
+    # чіпаємо: такий самий вимір буває й в іншій епосі.
+    whole = [r for t in parsed if dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"]
+    sure, page = {meas_key(r) for r in whole}, {meas_key(r)[1:]: r["pg"] for r in whole}
+    for r in (r for t in parsed if not dump_whole(t["dump"]) for r in t["dump"]["records"] if r["kind"] == "meas"):
+        if meas_key(r) not in sure:
+            r["pg"] = page.get(meas_key(r)[1:], r["pg"])
+
+    def last(g: dict) -> float:
+        return max((parsed[n]["anchors"][0][1] for n in g["files"] if parsed[n]["anchors"]), default=0.0)
+
     groups: list[dict] = []
     for n, t in enumerate(parsed):
         records = t["dump"]["records"]
@@ -451,8 +504,15 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
         if g and not records:
             report.append(f"файл {n + 1}: дампа немає — не використано")
             continue
-        at = common(g["records"], records) if g else []
+        taken = t["anchors"][0][1] if t["anchors"] and dump_whole(t["dump"]) else 0.0
+        same = [(x, p) for x in groups if (p := common(x["records"], records)) and one_board(x["records"], records, p, taken > last(x))]
+        g, at = max(same, key=lambda f: len(f[1]), default=(g, []))
         if g and at:
+            if g is not groups[-1]:
+                g["mixed"] = True
+                report.append(f"файл {n + 1}: плата та сама, що у файлі {g['files'][-1] + 1}, а між ними — файли іншої; першою на "
+                              f"дереві вважаю ту, чий останній візит раніший; якщо плату знімали й повернули, це хибно — судити "
+                              f"відрізками (--plan, п. 3 є)")
             newer = (any(r["kind"] in ("meas", "anchor") for r in records[at[-1][1] + 1:])
                      or n_meas(g["records"][at[-1][0] + 1:]) == 0)
             g["records"] = merge(g["records"], records, at)
@@ -468,10 +528,11 @@ def stitch(parsed: list[dict], report: list[str]) -> list[dict]:
                           f"неоднозначно, якір не призначено")
             groups.pop()
         elif g:
-            report.append(f"файл {n + 1}: спільного виміру з попереднім немає — РЯД ПОРВАНО: кільце затерло "
-                          f"спільне (візити рідші за місткість журналу) або журнал стерто; далі — окремі епохи")
+            report.append(f"файл {n + 1}: попереднього не продовжує — РЯД ПОРВАНО: кільце затерло спільне (візити рідші за "
+                          f"місткість журналу), журнал стерто або це інша плата; далі — окремі епохи")
         groups.append({"records": list(records), "files": [n]})
-    return groups
+    # запасну готують удома, поки на дереві стоїть перша, тож файли двох плат у часі перемішані: ряди — за останнім візитом
+    return sorted(groups, key=last)
 
 
 def clock_clash(texts: list[str], named: str | None) -> str:
@@ -491,9 +552,10 @@ def map_captures(texts: list[str], clock: str | None = None) -> tuple[list[dict]
 
 
 def build(texts: list[str], clock: str | None, guess: float | None = None) -> dict:
-    """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, джерело, чи
-    стоїть перед нею розрив ряду) · visits (UTC візитів, чий дамп цілий, а якорі згодні) · reset_after
-    (календар скинувся після останнього запису журналу) · boots (якорі BOOT: код скиду, UTC або None)."""
+    """Зшитий і відображений ряд: rows · report · whole · epochs (по епосі: вимірів, UTC якорів, мапа, джерело; seam — чи
+    стоїть перед нею розрив ряду: UTC, до якого попередній ряд доведено цілим дампом, −inf — нічим; reborn — UTC, коли після
+    останнього її запису календар почався знову, або None) · visits (UTC візитів, чий дамп цілий, а якорі згодні) · boots
+    (якорі BOOT: епоха, код скиду, UTC або None) · mixed (файли двох плат у часі перемішані)."""
     parsed = [parse_capture(t) for t in texts]
     report: list[str] = []
     for n, t in enumerate(parsed):
@@ -512,14 +574,25 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     rows: list[dict] = []
     corrupt = garbage = 0
     infos: list[dict] = []
-    boots: list[tuple[int, float | None]] = []
-    reset_after = False
+    boots: list[tuple[int, int, float | None]] = []
+    seen_at = {n: t["anchors"][0][1] for n, t in enumerate(parsed) if t["anchors"] and dump_whole(t["dump"])}
+    till = float("-inf")                           # до цієї миті ряди доведено цілими дампами
     groups = stitch(parsed, report)
     for g in groups:
         epochs = split_epochs(g["records"]) or [[]]
-        seam = len(infos)
-        reset_after = _map_group([parsed[n] for n in g["files"]], g["files"], epochs, clock, guess, rows, report, infos, boots)
-        infos[seam]["seam"] = seam > 0
+        e0, r0 = len(infos), len(rows)
+        reborn = _map_group([parsed[n] for n in g["files"]], g["files"], epochs, clock, guess, rows, report, infos, boots)
+        infos[-1]["reborn"] = reborn
+        if e0:
+            first = e0
+            # Домашнє буває лише в іншої плати, і журнал її починається зі сторінки 0. Не з неї — кільце вже оберталось: найпевніше це та
+            # сама плата, чиє спільне воно затерло, і все, що в ньому є, — з дерева
+            if next((r["pg"] for r in g["records"] if r["kind"] == "meas"), None) == 0:
+                first = _off_tree(rows, r0, infos, e0, till, report)
+                boots = [x for x in boots if x[0] < e0 or (x[0] >= first and (x[2] is None or x[2] > till))]
+            for k in range(e0, min(first, len(infos) - 1) + 1):
+                infos[k]["seam"] = till
+        till = max([till, *(seen_at[n] for n in g["files"] if n in seen_at)])
         seen = sum(1 for r in g["records"] if r["kind"] == "corrupt")
         corrupt += seen
         garbage += sum(1 for e in epochs for r in e if r["kind"] == "corrupt") - seen
@@ -528,15 +601,33 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     if garbage:
         report.append(f"вимірів зі сміттєвого dw без #X (час потім вернувся назад): {garbage} — відкинуто")
     return {"rows": rows, "report": report, "whole": whole and len(groups) == 1, "epochs": infos,
-            "visits": [t["anchors"][0][1] for t in parsed if t["anchors"] and dump_whole(t["dump"])],
-            "reset_after": reset_after, "boots": boots}
+            "visits": list(seen_at.values()), "boots": boots, "mixed": any("mixed" in g for g in groups)}
+
+
+def _off_tree(rows: list[dict], r0: int, infos: list[dict], e0: int, till: float, report: list[str]) -> int:
+    """Ряд після розриву (рядки від r0, епохи від e0). До миті till на дереві стояла попередня плата, тож усе, що ця писала
+    раніше, — домашнє: викидає такі рядки й епохи без UTC перед першою, що має після till вимір чи якір (на LSI з одним якорем
+    UTC немає, але дерево епоха бачила). → номер тієї першої."""
+    dated = [(r["epoch"], int(r["utc_unix"])) for r in rows[r0:] if r["utc_unix"] != "NA"]
+    if till < 0 or not dated:
+        return e0
+    seen = dated + [(k, u) for k in range(e0, len(infos)) for u in infos[k]["anchors"]]
+    first = min((k for k, u in seen if u > till), default=dated[-1][0] + 1)
+    keep = [r for r in rows[r0:] if r["epoch"] >= first and (r["utc_unix"] == "NA" or int(r["utc_unix"]) > till)]
+    if len(keep) < len(rows) - r0:
+        report.append(f"останній цілий дамп попередньої плати — {dt.datetime.fromtimestamp(till, dt.timezone.utc):%Y-%m-%d}: доти на "
+                      f"дереві стояла вона, тож раніші виміри цієї — домашні, відкинуто {len(rows) - r0 - len(keep)}")
+        rows[r0:] = keep
+    for k in range(e0, first):
+        infos[k].update(n=0, anchors=[], kind="home")
+    return first
 
 
 def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clock: str | None, guess: float | None,
-               rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, float | None]]) -> bool:
+               rows: list[dict], report: list[str], infos: list[dict], boots: list[tuple[int, int, float | None]]) -> float | None:
     """Один зшитий ряд: якорі файлів → епохи → рядки з UTC (дописує в rows, report, infos, boots).
-    → чи скинувся календар після останнього запису."""
-    base, reset_after = len(infos), False
+    → коли календар почався знову після останнього запису (UTC), або None."""
+    base, reborn = len(infos), None
     per_epoch: list[list[tuple[int, float]]] = [[] for _ in epochs]
     said: list[set[str]] = [set() for _ in epochs]         # джерело годинника — за `#S` якорів епохи; мовчазні не рахуються
     last = epochs[-1]
@@ -550,7 +641,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
         else:
             report.append(f"якір зчитування {a[0]} < останнього запису {last_rec_s}: календар скинувся "
                           f"після журналу — якір не належить жодній епосі дампа")
-            reset_after = True
+            reborn = a[1] - (a[0] - CAL0)
 
     for i, t in enumerate(caps[:-1]):
         n = names[i]
@@ -577,18 +668,20 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
             anc = []
         src = said[k].pop() if len(said[k]) == 1 else None
         ck = clock or src or "lsi"                 # чиї межі швидкості ставлять мапу
+        if src == "lse" and make_map(anc, "lse")[1] == "offset":
+            ck = "lse"                             # один якір кварцу швидкості не має, тож --clock lsi їй нічого не лікує — лише забрав би UTC
         mark = f"@{ck}" if src and ck != src else ""       # межі назвав --clock поверх поля `#S`
         if anc and not (clock or src):
             report.append(f"епоха {base + k}: джерела годинника не каже жоден рядок `#S` — взято LSI; якщо це кварц — --clock lse")
         f, kind, note, bounds = make_map(anc, ck, guess)
         meas = [r for r in ep if r["kind"] == "meas"]
         report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{mark}{note}")
-        infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "clock": ck})
+        infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "reborn": None, "clock": ck})
         cad, press = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN), 0
         for r in ep:
             cad = r.get("cad") or cad              # каденс може змінитись посеред епохи (перепрошивка)
             if r["kind"] == "anchor" and r["reason"] == REASON_BOOT:
-                boots.append((r["code"], f(r["s"]) if f is not None else None))
+                boots.append((base + k, r["code"], f(r["s"]) if f is not None else None))
                 press += r["code"] == RESET_PIN
             if r["kind"] != "meas":
                 continue
@@ -609,7 +702,7 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
                 "board_s": r["s"], "epoch": base + k, "map": how,
                 "reading": r["reading"], "temp_c": r["temp"], "cad_s": 60 * cad, "clock": src or ck, "leg": (base + k, press),
             })
-    return reset_after
+    return reborn
 
 
 def write_csv(fh, rows: list[dict]) -> None:
@@ -659,11 +752,21 @@ def since_button(records: list[dict], limit: int) -> str:
 
 # ── межі присуду ─────────────────────────────────────────────────────────────
 
-def squeeze(b: dict, where: str) -> dict | None:
-    """Епохи без UTC, затиснуті між епохами з UTC, → копія b, де вони мають місце. Кожна втрата живлення
-    починає календар із CAL0, тож тривалість епохи відома з її секунд, а темрява в сумі — це проміжок
-    хоста мінус тривалості; як вона ділиться між сусідніми розривами — ні. where: `early` — вся після
-    епох, `late` — вся перед ними, `even` — порівну. None — затиснути нема чим або числа не сходяться."""
+def on_tree(rows: list[dict], mounted: float) -> int:
+    """Епоха живлення, що пережила монтаж, — перша на дереві; −1 — журнал починається вже після нього. Каденс запасу: --mounted
+    дають до хвилини, а новий елемент пише перший вимір уже за кілька секунд, і без запасу «змонтованою» лишалась би епоха,
+    яку він обірвав."""
+    return max((r["epoch"] for r in rows if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted + 60 * DEFAULT_CAD_MIN), default=-1)
+
+
+def squeeze(b: dict, where: str, anew: bool) -> dict | None:
+    """Епохи без UTC → копія b, де вони мають місце: між сусідніми епохами з UTC, а після останньої — до миті, коли календар
+    почався знову (`reborn`). Тривалість епохи відома з її секунд, а темрява в сумі — це проміжок хоста мінус тривалості; бути
+    вона могла лише там, де календар почався з CAL0, а як ділиться між такими місцями — невідомо. where: `early` — вся після
+    епох, `late` — вся перед ними, `even` — порівну. Секунди, що йдуть далі за попередню епоху, — просідання: календар уцілів. За
+    молодої попередньої (YOUNG_S) так само виглядає й новий календар: якір BOOT і перша пара чекають у RAM каденсу без скиду
+    (logger_journal.h), і в петлі скидів він її переростає. anew — друге прочитання: такі календарі нові, скільки їх вмістить
+    темрява. None — затиснути нема чим або числа не сходяться."""
     rows = [dict(r) for r in b["rows"]]
     infos = [dict(e) for e in b["epochs"]]
     by: dict[int, list[dict]] = {}
@@ -677,32 +780,42 @@ def squeeze(b: dict, where: str) -> dict | None:
         dev = z["board_s"] - a["board_s"]
         return (int(z["utc_unix"]) - int(a["utc_unix"])) / dev if dev > 0 else None
 
-    for n in range(1, len(dated)):
-        left, right = dated[n - 1], dated[n]
-        mid = [k for k in order if left < k < right]
+    for n, left in enumerate(dated):
+        right = dated[n + 1] if n + 1 < len(dated) else None
+        mid = [k for k in order if k > left and (right is None or k < right)]
         if not mid:
             continue
-        if any(infos[k]["seam"] for k in range(left + 1, right + 1)):
-            return None                            # розрив ряду: чи все між ними збереглось, невідомо
-        known = [x for x in (pace(left), pace(right)) if x]
-        rate = sum(known) / len(known) if known else 1.0
-        since = {k: (by[k][0]["board_s"] - CAL0, by[k][-1]["board_s"] - CAL0) for k in (*mid, right)}
-        if any(lo < 0 for lo, _ in since.values()):
+        born = infos[mid[-1]]["reborn"]
+        chain = [left, *mid] if born is not None else [left, *mid, right]
+        if chain[-1] is None or any(infos[k]["seam"] for k in range(left + 1, chain[-1] + 1)):
+            return None                            # праворуч краю немає або розрив ряду: чи все між ними збереглось, невідомо
+        zero_s = {}                                # секунда календаря, від якої лічити епоху
+        for i in range(1, len(chain)):
+            k, s = chain[i], by[chain[i - 1]][-1]["board_s"]
+            zero_s[k] = s if by[k][0]["board_s"] > s else CAL0
+        if any(by[k][0]["board_s"] < s for k, s in zero_s.items()):
             return None                            # календар не від нуля — тривалості з секунд не видно
+        known = [x for x in (pace(left), pace(right) if born is None else None) if x]
+        rate = sum(known) / len(known) if known else 1.0
         start = int(by[left][-1]["utc_unix"])
-        end = int(by[right][0]["utc_unix"]) - since[right][0] * (pace(right) or rate)
-        lit = sum(hi for _, hi in (since[k] for k in mid)) * rate
-        dark = end - start - lit
+        end = born if born is not None else (
+            int(by[right][0]["utc_unix"]) - (by[right][0]["board_s"] - zero_s[right]) * (pace(right) or rate))
+        dark = end - start - sum(by[k][-1]["board_s"] - zero_s[k] for k in mid) * rate
         if dark < -(LSI_WANDER * (end - start) + 2 * by[left][-1]["cad_s"]):
             return None
-        dark = max(dark, 0.0)
-        step = {"early": 0.0, "late": 0.0, "even": dark / (len(mid) + 1)}[where]
-        zero = start + (dark if where == "late" else step)
-        for k in mid:
+        for k in chain[1:] if anew else ():        # молоду епоху переріс новий календар
+            if CAL0 < zero_s[k] < CAL0 + YOUNG_S and (zero_s[k] - CAL0) * rate <= dark:
+                dark, zero_s[k] = dark - (zero_s[k] - CAL0) * rate, CAL0
+        at = [i for i, k in enumerate(chain[1:]) if zero_s[k] == CAL0]      # i — «перед i-ю», len(mid) — «після всіх»
+        at = [*at, len(mid)] if born is not None else at or [len(mid)]
+        at = {"early": at[-1:], "late": at[:1], "even": at}[where]
+        zero = float(start)
+        for i, k in enumerate(mid):
+            zero += max(dark, 0.0) / len(at) * (i in at)
             for r in by[k]:
-                r["utc_unix"], r["map"] = f"{zero + (r['board_s'] - CAL0) * rate:.0f}", "squeezed"
+                r["utc_unix"], r["map"] = f"{zero + (r['board_s'] - zero_s[k]) * rate:.0f}", "squeezed"
             infos[k]["anchors"] = [zero]
-            zero += since[k][1] * rate + step
+            zero += (by[k][-1]["board_s"] - zero_s[k]) * rate
     return {**b, "rows": rows, "epochs": infos}
 
 
@@ -728,36 +841,56 @@ def record(b: dict, mounted: float, until: float) -> dict:
         return (int(ep[-1]["utc_unix"]) - int(ep[0]["utc_unix"])) / dev if dev > 0 else 1.0
 
     known = [(r["epoch"], int(r["utc_unix"])) for r in rows]
-    home = max((k for k, t in known if t <= mounted), default=-1)    # −1: журнал починається вже після монтажу
+    home = on_tree(rows, mounted)
     # Пропуски — на сітці ПРИСТРОЮ (секунди журналу): повільний LSI дає менше міток на добу UTC, і лік за
     # UTC карав би справний логер; на краях вікна — темп епохи, між епохами — UTC. Дробом, без округлення
     # кожного проміжку: петля скидів раз на 1.2 каденсу інакше виглядала б цілим рядом.
-    missing, tail, gaps = 0.0, end - mounted, []     # перерва: (секунд, від коли, невпевненість, на розриві ряду)
+    missing, tail, gaps = 0.0, end - mounted, []     # перерва: (секунд, від коли, невпевненість, чому це не логер — або '')
+    ring = "на розриві ряду: виміри затерло кільце чи міняли плату"
+
+    def torn(a: int, z: int) -> float | None:
+        """Розрив ряду між епохами a і z → до якої миті попередній ряд доведено; None — розриву немає."""
+        return max((e["seam"] for e in b["epochs"][a + 1:z + 1] if e["seam"]), default=None)
+
+    def quiet(x: dict, since: float, till: float) -> float:
+        """Тиша після виміру x, від since до till, куди дістає цілий дамп: дописує перерву, → пропущених міток. Дві не лічаться:
+        незакрита пара живе в RAM, і в дампі її немає й у справного логера."""
+        if till >= since:
+            gaps.append((till - since, since, err(x), ""))
+        return max(0.0, (till - since) / (x["cad_s"] * pace(x)) - 2.0)
+
     for n in range(1, len(inside)):
         x, y = inside[n - 1], inside[n]
-        utc = int(y["utc_unix"]) - int(x["utc_unix"])
+        t0, utc = int(x["utc_unix"]), int(y["utc_unix"]) - int(x["utc_unix"])
         same = x["epoch"] == y["epoch"]
-        seam = any(b["epochs"][k]["seam"] for k in range(x["epoch"] + 1, y["epoch"] + 1))
-        if not seam:
+        till = torn(x["epoch"], y["epoch"])
+        if till is None:
             missing += max(0.0, (y["board_s"] - x["board_s"] if same else utc) / y["cad_s"] - 1.0)
-        # у межах епохи перерву міряє сам годинник пристрою — хибить лише його хід за час перерви
-        gaps.append((utc, int(x["utc_unix"]), min(err(x) + err(y), LSI_WANDER * utc) if same else err(x) + err(y), seam))
+            # у межах епохи перерву міряє сам годинник пристрою — хибить лише його хід за час перерви
+            gaps.append((utc, t0, min(err(x) + err(y), LSI_WANDER * utc) if same else err(x) + err(y), ""))
+        else:
+            missing += quiet(x, t0, till)
+            gaps.append((t0 + utc - max(t0, till), max(t0, till), err(x) + err(y), ring))
     if inside:
         first, last = inside[0], inside[-1]
         head, tail = int(first["utc_unix"]) - mounted, end - int(last["utc_unix"])
-        # перед першим виміром вікна — розрив ряду чи невідомий початок журналу: це кільце, не логер
-        lost = home < 0 or any(b["epochs"][k]["seam"] for k in range(home + 1, first["epoch"] + 1))
-        if not lost:
+        till = float("-inf") if home < 0 else torn(home, first["epoch"])      # невідомий початок журналу — це кільце, не логер
+        if till is None:
             missing += max(0.0, head / (first["cad_s"] * pace(first)) - 1.0)
-        # хвіст: незакрита пара живе в RAM (до двох міток) — у дампі її немає й у справного логера
-        missing += max(0.0, tail / (last["cad_s"] * pace(last)) - 2.0)
-        gaps += [(head, mounted, err(first), lost), (tail, int(last["utc_unix"]), err(last), False)]
+            gaps.append((head, mounted, err(first), ""))
+        else:
+            if till > mounted:                     # плата замовкла ще до монтажу
+                missing += quiet([r for r in rows if r["epoch"] <= home][-1], mounted, till)
+            gaps.append((head - max(0.0, till - mounted), max(mounted, till), err(first), ring if home >= 0 else
+                         "журнал починається вже після --mounted: початок затерло кільце, або це день отворів, а не датчика"))
+        missing += quiet(last, int(last["utc_unix"]), end)
     else:
-        gaps.append((tail, mounted, 0.0, False))
+        gaps.append((tail, mounted, 0.0, ""))
     share = len(inside) / (len(inside) + missing) if inside else 0.0
     day, final = 86400.0, end >= until
     # перерва понад межу — вирок одразу; частка до кінця вікна ще може вирівнятись
-    if any(g - e > GAP_FAIL_D * day and not seam for g, _, e, seam in gaps) or (final and share < REC_FAIL):
+    over = [g for g in gaps if g[0] - g[2] > GAP_FAIL_D * day and not g[3]]
+    if over or (final and share < REC_FAIL):
         rec = "fail"
     elif share >= REC_PASS and all(g + e <= GAP_PASS_D * day for g, _, e, _ in gaps):
         rec = "pass"
@@ -767,8 +900,8 @@ def record(b: dict, mounted: float, until: float) -> dict:
     start = dict(reversed(known))
     alive = bool(known) and known[-1][1] >= end      # журнал пережив кінець вікна — що було далі, не судимо
     resets = sum(1 for k in range(max(home, 0) + 1, len(b["epochs"])) if not b["epochs"][k]["seam"]
-                 and (start[k] <= end if k in start else not alive)) + (b["reset_after"] and not alive)
-    return {"rec": rec, "inside": inside, "missing": missing, "share": share, "gap": max(gaps), "end": end,
+                 and (start[k] <= end if k in start else not alive)) + (b["epochs"][-1]["reborn"] is not None and not alive)
+    return {"rec": rec, "inside": inside, "missing": missing, "share": share, "gap": max(over or gaps), "end": end,
             "final": final, "resets": resets, "torn": any(e["seam"] for e in b["epochs"]),
             "stopped": not inside or tail > 3 * inside[-1]["cad_s"] + err(inside[-1])}
 
@@ -780,8 +913,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
         return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")
 
     def home(b: dict) -> int:
-        """Епоха живлення, що пережила монтаж."""
-        return max((r["epoch"] for r in b["rows"] if r["utc_unix"] != "NA" and int(r["utc_unix"]) <= mounted), default=0)
+        return max(on_tree(b["rows"], mounted), 0)
 
     def usable(b: dict) -> bool:
         """Викидає виміри без UTC, зняті певно ДО монтажу; → чи решта вся з UTC."""
@@ -807,16 +939,17 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
         clock_line = "годинник ішов від LSI — не судимо (присуд — лише кварц)"
 
     def placed(x: dict) -> list[dict]:
-        """Збірка як є, а з епохами без якоря — три її прочитання; [] — UTC решти не дістати."""
+        """Збірка як є, а з епохами без якоря — усі її прочитання; [] — UTC решти не дістати."""
         if usable(x):
             return [x]
-        three = [y for y in (squeeze(x, w) for w in ("early", "even", "late")) if y and usable(y)]
-        return three if len(three) == 3 else []
+        reads = [squeeze(x, w, anew) for anew in (False, True) for w in ("early", "even", "late")]
+        return reads if all(y and usable(y) for y in reads) else []
 
-    tries, edges = placed(b), False
-    if not tries:                                  # епоха LSI з одним якорем: обидва краї паспортної смуги
-        sides = [placed(build(texts, clock, g)) for g in RATE_BOUNDS["lsi"]]
-        tries, edges = (sides[0] + sides[1], True) if all(sides) else ([], False)
+    tries, swept = placed(b), False
+    if not tries:                                  # епоха LSI з одним якорем: уся паспортна смуга, крок 1 % — як LSI_WANDER у err().
+        lo, hi = RATE_BOUNDS["lsi"]                # Швидкість, за якої темрява відʼємна, неможлива; решта мусить сказати те саме
+        tries = [x for n in range(15) for x in placed(build(texts, clock, lo + (hi - lo) * n / 14))]
+        swept = bool(tries)
     early = not b["visits"] or max(b["visits"]) < mounted + 3 * 60 * DEFAULT_CAD_MIN
     if early or not tries:
         out += ["запис: НЕ ОБЧИСЛЕНО — " + ("немає цілого захоплення після монтажу" if early else
@@ -824,8 +957,11 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
                 "ЛОГЕР: не обчислено"]
         return out, "na"
     res = [record(x, mounted, until) for x in tries]
-    r = max(res, key=lambda x: x["gap"][0])        # звіт — за найдовшою перервою з прочитань
+    top = max(range(len(res)), key=lambda n: res[n]["gap"][0])       # звіт — за найдовшою перервою з прочитань
+    r, x = res[top], tries[top]
     rec = r["rec"] if len({x["rec"] for x in res}) == 1 else "founder"
+    if b["mixed"] and rec == "pass":               # тишу однієї плати могли закрити домашні рядки іншої
+        rec = "founder"
     resets = max(x["resets"] for x in res)
     squeezed = any(x["map"] == "squeezed" for x in tries[0]["rows"])
     inside, final = r["inside"], r["final"]
@@ -842,8 +978,8 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
     out.append(f"запис: {span([x['share'] * 100 for x in res], ' %')}, найдовша перерва "
                f"{span([x['gap'][0] / 86400 for x in res], ' доби')} від {day(r['gap'][1])}"
                + (f" (± {r['gap'][2] / 86400:.1f} — хід LSI)" if r["gap"][2] > 4320 else "")
-               + (" — на розриві ряду: виміри затерло кільце, логера за це не судимо" if r["gap"][3] else "")
-               + (" — швидкість годинника однієї епохи невідома, пораховано для обох країв LSI" if edges else "")
+               + (f" — {r['gap'][3]}; логера за це не судимо" if r["gap"][3] else "")
+               + (" — швидкість годинника однієї епохи невідома, пораховано по всій смузі LSI" if swept else "")
                + (" — є епоха живлення без якоря: темряви відомо скільки, не відомо де, тож пораховано для крайніх місць і "
                   "рівного поділу" if squeezed else "")
                + f" — {word[rec]}")
@@ -867,7 +1003,7 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
                      lambda n: day(int(inside[n]["utc_unix"])))
     out.append(f"окремо — {said}" + (f" — {do}" if do else "")
                + " · тихого обриву звідси не видно: добовий розмах проти TOMST — --plan, п. 5")
-    seen = [c for c, u in b["boots"] if u is None or mounted <= u <= r["end"]]
+    seen = [c for k, c, u in x["boots"] if k >= home(x) and (u is None or mounted <= u <= r["end"])]      # вдома скидали руками
     kinds = " · ".join(f"{RESET_NAMES.get(c, f'код {c}')} {seen.count(c)}" for c in sorted(set(seen)))
     out.append(f"окремо — скиди у вікні: {kinds or 'немає'} (візит — одна-дві «кнопки»; петлі скидів, коротшої за каденс, "
                f"видно лише останній)" + (" — ⚠️ логер зависав: шукати причину, доки сезон іде" if 4 in seen or 6 in seen else ""))
@@ -923,6 +1059,7 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
             elif line.startswith("#E,"):
                 ser.write(b"Q\n")
                 ser.flush()
+                fh.flush()                            # «файл цілий» — лише про те, що диск прийняв
                 print(f"— дамп: {line}")
                 d = parse_capture("\n".join(lines))["dump"]
                 if not dump_whole(d):
@@ -1129,15 +1266,110 @@ def selftest() -> int:
     died = story([k for k in full if k <= 3782], 0.0, vis)
     died[2] = cap(o + 60, E + 300, died[2].split("\n", 4)[-1].rsplit("#E", 1)[0])
     verdict("founder", died, M, E, "перерва 21.2 доби", "± 0.3 — хід LSI", "ряд став")
-    # нова епоха з одним якорем на LSI: швидкість невідома, але обидва краї смуги кажуть те саме
-    verdict("founder", [*cut, swap(100, o + 1800 * 100 + 100, at(4905))], M, at(4905), "обох країв LSI", "скидались: 1")
-    verdict("fail", [cut[0], swap(100, o + 1800 * 100 + 100, at(9000))], M, at(9000), "обох країв LSI")
+    # нова епоха з одним якорем на LSI: швидкість невідома, але вся смуга каже те саме
+    verdict("founder", [*cut, swap(100, o + 1800 * 100 + 100, at(4905))], M, at(4905), "по всій смузі LSI", "скидались: 1")
+    verdict("fail", [cut[0], swap(100, o + 1800 * 100 + 100, at(9000))], M, at(9000), "по всій смузі LSI")
     verdict("na", cut[:1], M, E, "немає цілого захоплення після монтажу")
     # живлення блимнуло вдома, до монтажу: сліпа домашня епоха вироку не забирає й скидом не рахується
     home = f"#P,0,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{n},-1.5\n" for n, k in enumerate(range(1, 9), 7))
     clean = [cap(o + 1800 * q + 100, at(q + 100 / 1800), home + f"#R,0,1,{o + 1800},0,30\n" + "".join(
         f"{o + 1800 * k},0,{30000 + k},-1.5\n" for k in range(1, q + 1))) for q in vis]
     verdict("pass", clean, M, E, "дожив", "запис: 100.0 %")
+    # втрати живлення після мітки 3000: епоха на кожну (runs — скільки в ній вимірів), останній візит — на секунді dev останньої
+    def losses(runs: tuple, dev: int, hole: range = range(0)) -> list[str]:
+        files = story([k for k in full if k <= 3000 and k not in hole], 0.0, vis)
+        lost = "".join(f"#R,0,1,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{20000 + 1000 * e + k},-1.5\n" for k in range(1, n + 1))
+                       for e, n in enumerate(runs))
+        return [*files[:2], cap(dev, E + 100, files[2].split("\n", 4)[-1].rsplit("#E", 1)[0] + lost)]
+
+    # елемент просів, ожив на 9 год і сів; його міняють і зчитують одразу — епоха без якоря тягнеться щонайдалі до ввімкнення
+    for ck in ("lsi", "lse"):
+        verdict("fail", losses((18,), o + 60), M, E, "перерва 18.6…37.1 доби", "скидались: 2", clock=ck)
+    # LSI двічі блимнув перед єдиним візитом: на −7.8 % епохи налазять одна на одну, а решта смуги каже те саме — і провалу,
+    # доведеного ще до блимань, вони не ховають
+    verdict("founder", losses((400, 1400), o + 1800 * 1400 + 100), M, E, "найдовша перерва 0.1…2.0 доби", "пройшов", "скидались: 2")
+    verdict("fail", losses((400, 1400), o + 1800 * 1400 + 100, range(500, 500 + 48 * 24)), M, E, "перерва 24.0 доби")
+    # напруга просіла двічі, а календар ішов далі: темряви між епохами немає; третя втрата — вже з темрявою, і місце її відоме
+    def dips(last: int) -> str:
+        return f"#P,0,{o + 1800},0,30\n" + "".join((f"#R,0,1,{o + 1800 * k},0,30\n" if k in (3000, 3500) else "")
+                                                  + f"{o + 1800 * k},0,{29999 + k},-1.5\n" for k in range(1, last + 1))
+    for ck, says in (("lse", "запис: 100.0 %"), ("lsi", "по всій смузі LSI")):
+        verdict("founder", [*cut[:2], cap(o + 1800 * 4800 + 100, E + 100, dips(4800))], M, E, says, "пройшов", "скидались: 2", clock=ck)
+    tail = f"#R,0,1,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{k},-1.5\n" for k in range(1, 821))
+    verdict("founder", [*cut[:2], cap(o + 1800 * 820 + 100, E + 100, dips(3500) + tail)], M, E, "найдовша перерва 10.0 доби", clock="lse")
+    # 25 діб без живлення, а далі просідання з живим календарем: уся темрява — перед першою з двох епох, на них її не ділимо
+    late = "".join((f"#R,0,1,{o + 1800 * k},0,30\n" if k in (1, 301) else "") + f"{o + 1800 * k},0,{20000 + k},-1.5\n" for k in range(1, 601))
+    verdict("fail", [*cut[:2], cap(o + 1800 * 600 + 100, E + 100, dips(2999) + late)], M, E, "найдовша перерва 25.0 доби", clock="lse")
+    # темрява, одна пара, знову темрява, а тоді просідання на другому вимірі: перша пара нового календаря лягла пізніше за ту єдину, і файли не
+    # кажуть, чи темрява була одна (24 доби), чи дві по 12; з двома такими парами — одна на 45 чи три по 15. Новий календар мусить уміститись
+    # у темряву: 14-годинний у семигодинну не лізе, а двадцять чотири просідання за дві доби — не всі
+    def relapse(dark: float, *lives: tuple) -> tuple[list[str], float]:
+        """Після мітки 3000 — dark діб без живлення, тоді епохи (перша секунда календаря, вимірів). → файли, мить візиту."""
+        body = story([k for k in full if k <= 3000], 0.0, vis)[2].split("\n", 4)[-1].rsplit("#E", 1)[0] + "".join(
+            f"#R,0,1,{o + s},0,30\n" + "".join(f"{o + s + 1800 * k},0,{20000 + k},-1.5\n" for k in range(n)) for s, n in lives)
+        end = lives[-1][0] + 1800 * lives[-1][1]
+        return [*cut[:2], cap(o + end, at(3000) + dark * day + end, body)], at(3000) + dark * day + end
+
+    for dark, lives, more, want, says in (
+            (24, [(5, 2), (1806, 601)], 0, "founder", "12.0…24.0"), (45, [(5, 2), (1806, 2), (3700, 601)], 10, "interim", "15.0…45.0"),
+            (0.3, [(5, 30), (55805, 601)], 0, "founder", "0.3"), (22, [*((5 + 7200 * k, 3) for k in range(24)), (172805, 601)], 0, "founder", "1.8…22.0")):
+        files, end = relapse(dark, *lives)
+        verdict(want, files, M, end + more * day, f"найдовша перерва {says} доби", clock="lse")
+    # приймання коробки: новий елемент вставлено о 14:32:40, а --mounted — 14:32. Змонтована — його епоха, не перевірного
+    verdict("interim", clean[:2], at(1) - 40, at(9000), "вимірів 2400, пропущено 0", "живлення не зникало")
+    # пес, що скинув плату вдома, на столі, — не привід шукати поломку на дереві; той самий пес на дереві — привід
+    def bite(files: list[str], spot: str) -> list[str]:
+        """Пес скинув плату перед самим рядком spot."""
+        return [re.sub(r"#E,(\d+)", lambda m: f"#E,{int(m[1]) + 1}", t.replace(spot, f"#R,0,4,{spot.split(',')[0]},0,30\n" + spot))
+                if spot in t else t for t in files]
+
+    for spot, seen in ((f"{o + 1800},0,7,-1.5\n", False), (f"{o + 1800 * 2000},0,32000,-1.5\n", True)):
+        lines = judge(bite(clean, spot), M, E, "lsi")[0]
+        assert any("живлення не зникало" in x for x in lines) and any("логер зависав" in x for x in lines) is seen, (seen, lines)
+    # плата стала на мітці 2000, з неї знято цілий дамп, і її замінено: тишу до того візиту доведено, хоч би що писала вдома
+    # запасна — з часу до заміни (since), на перевірному елементі (home), ті самі перші мітки, що стара (stop: шток обох на упорі), чи
+    # й у файлі, знятому ще до останнього візиту старої (box)
+    mute = story([k for k in full if k <= 2000], 0.0, (40, 1900, 4000))
+    stop = "".join(mute[0].splitlines(keepends=True)[4:8])
+    box = cap(o + 1800 * 3 + 100, at(2100), stop)
+    def spare(since: int, *marks: int, before: str = f"#P,0,{o + 1800},0,30\n") -> list[str]:
+        return [cap(o + 1800 * q + 100, at(since + q + 100 / 1800), before + f"#R,0,1,{o + 1800},0,30\n" + "".join(
+            f"{o + 1800 * k},0,{20000 + k},-1.5\n" for k in range(1, q + 1))) for q in marks]
+
+    for files, ck in (([*mute, *spare(4000, 10, 802)], "lsi"), ([*mute, *spare(2100, 1910, 2702)], "lsi"),
+                      ([*mute, *spare(4000, 10, 802, before=home)], "lse"), ([*mute, *spare(2100, 1910, 2702, before=home)], "lsi"),
+                      ([*mute[:2], *spare(2100, 300), mute[2], *spare(2100, 1910, 2702)], "lsi"),
+                      ([*spare(-100, 40), *mute, *spare(-100, 4110, 4902)], "lsi"), ([*spare(2100, 1910, 2702), *mute], "lsi"),
+                      ([*mute, *spare(2100, 1910, 2702, before=stop)], "lsi"),
+                      ([*mute[:2], box, mute[2], *spare(4000, 10, 802, before=stop)], "lse")):
+        lines = verdict("fail", files, M, E, "пропущено 1998", "перерва 41.7 доби від 2026-01-05", clock=ck)
+        assert not any("логера за це не судимо" in x or "скидались" in x for x in lines), lines      # заміна — розрив ряду, не скид
+    # пес кусав запасну ще вдома — в епосі без UTC чи в тій, що дожила до дерева, — тривоги немає; кусав на дереві, її чи стару, — є
+    for spot, seen in ((f"{o + 1800},0,7,-1.5\n", False), (f"{o + 1800 * 1899},0,21899,-1.5\n", False),
+                       (f"{o + 1800 * 1901},0,21901,-1.5\n", True), (f"{o + 1800 * 1000},0,30999,-1.5\n", True)):
+        lines = judge(bite([*mute, *spare(2100, 1910, 2702, before=home)], spot), M, E, "lsi")[0]
+        assert any("логер зависав" in x for x in lines) is seen, (spot, seen, lines)
+    # справну плату замінено — розрив лише від її останнього візиту, і домашнього в ряді немає
+    rows, rep, _ = map_captures([*cut[:2], *spare(2000, 410, 2802, before=home)])
+    assert len(rows) == 4800 + 2 and any("домашні, відкинуто 408" in m for m in rep), (len(rows), rep)
+    verdict("founder", [*cut[:2], *spare(2000, 410, 2802, before=home)], M, E, "пропущено 0", "найдовша перерва 0.0 доби", "ряд порвано")
+    # нову зчитано за 45 хв після заміни, а на 25-ту добу живлення зникло на дві: перша її епоха має один якір, тож на LSI не має UTC, але
+    # знято його вже після дампа старої — епоха дожила до дерева, і її 1200 вимірів не домашні
+    run = f"#P,0,{o + 1800},0,30\n#R,0,1,{o + 1800},0,30\n" + "".join(f"{o + 1800 * k},0,{40000 + k},-1.5\n" for k in range(1, 1201))
+    soon = cap(o + 3700, at(2402), "".join(run.splitlines(keepends=True)[:4]))
+    lines = verdict("founder", [*cut[:2], soon, *spare(3696, 200, 1104, before=run)], M, E, "пройшов", "скидались: 1 · ряд порвано")
+    assert not any("відкинуто" in x or "логера за це не судимо" in x for x in lines), lines
+    # плату, що мовчала, замінили, а тоді повернули: котра з двох коли стояла, файли не кажуть. Запасна писала вдома, і її рядки закрили б
+    # ту тишу, — «пройшов» тут сказати не можна. Відрізками, як велить план, кожен своє й каже: перша — «ПРОВАЛ», повернена — ціла
+    again = cap(o + 1800 * 300 + 100, E + 100, mute[2].split("\n", 4)[-1].rsplit("#E", 1)[0] + f"#R,0,1,{o + 1800},0,30\n" + "".join(
+        f"{o + 1800 * k},0,{40000 + k},-1.5\n" for k in range(1, 301)))
+    for ck in ("lsi", "lse"):
+        lines = verdict("founder", [*mute, *spare(-100, 4110, 4590), again], M, E, "не доведено", "відрізками (--plan, п. 3 є)", clock=ck)
+        assert not any("пройшов" in x for x in lines), lines
+    verdict("fail", mute, M, at(4000), "перерва 41.7 доби")
+    verdict("na", [*mute, again], at(4500), E, "запис: 100.0 %", "живлення не зникало", clock="lse")
+    # плата стала ще до монтажу, а запасна пише від дня заміни
+    verdict("fail", [*story([k for k in full if k <= 44], 0.0, (40, 4000)), *spare(4000, 10, 802)], M, E, "перерва 82.3 доби")
     # на кварці: справний — чекає TOMST; швидкість поза межами кварцу — запис судимо, годинник — founder
     verdict("na", story(full, 0.0, vis), M, E, "годинник ще не суджено", "TOMST", clock="lse")
     verdict("founder", story(full, 0.03, vis), at(47.5, 0.03), at(4800, 0.03), "поза межами кварцу", "запис: 100.0 %", clock="lse")
@@ -1152,6 +1384,15 @@ def selftest() -> int:
     verdict("founder", [cap(o + 1800 * 40 + 100, ru(o + 1800 * 40 + 100), cut[0].split("\n", 4)[-1].rsplit("#E", 1)[0]), ring],
             ru(o + 1800 * 45), ru(o + 1800 * 6299), "затерло кільце", clock="lse")
     verdict("founder", [ring], ru(o + 1800 * 45), ru(o + 1800 * 6299), "затерло кільце", clock="lse")
+    # --mounted — день отворів, а логер увімкнено за 24 доби: рядок каже, де шукати помилку, замість «пройшов» чи «провал»
+    verdict("founder", cut, at(1) - 24 * day, E, "перерва 24.0 доби", "це день отворів, а не датчика; логера за це не судимо")
+    # те саме кільце, а між візитами ще й зникало живлення: епоха без UTC на початку дампа — з дерева, не «домашня», бо плата та сама.
+    # Скільки перед нею затерло, невідомо, тож вироку немає, а виміри в CSV лишаються рядками NA
+    old = f"#P,9,{o + 1800 * 240},0,30\n" + "".join(f"{o + 1800 * k},0,{k},-1.5\n" for k in range(240, 480)) + f"#R,0,1,{o + 1800},0,30\n"
+    turn = [*cut[:2], cap(o + 1800 * 900 + 100, at(4000), old + "".join(f"{o + 1800 * k},0,{20000 + k},-1.5\n" for k in range(1, 901)))]
+    rows, rep, _ = map_captures(turn, "lse")
+    assert len(rows) == 3540 and sum(r["utc_unix"] == "NA" for r in rows) == 240 and not any("домашн" in m for m in rep), (len(rows), rep)
+    verdict("na", turn, M, at(4000), "немає вимірів або їхнього UTC", clock="lse")
     # каденс змінено посеред епохи: рядок несе каденс свого якоря
     mix = "".join(f"{o + 3600 * n},0,{n},-1.5\n" for n in range(1, 1201)) + f"#R,2,0,{o + 4321800},0,30\n" + "".join(
         f"{o + 4320000 + 1800 * n},0,{n},-1.5\n" for n in range(1, 2401))
@@ -1168,6 +1409,26 @@ def selftest() -> int:
     verdict("pass", story(full, 0.0, vis, "NA"), M, E, "є в 0 із", "мороз не суджено")
     verdict("pass", story(full, 0.0, vis, "3.0"), M, E, "мороз: 0 год")
     assert not any("не суджено" in x for x in verdict("pass", story(full, 0.0, vis), M, E, "мороз: 2376 год"))
+    # захоплення без одного рядка `#P`, повторене цілим: founder віддає обидва файли, і жоден вимір не лягає двічі
+    def pages(k: int) -> str:
+        return "".join(page(q, 1 + 400 * q, min(400, k - 400 * q)) for q in range(k // 400 + 1) if k > 400 * q)
+    whole = [cap(o + 1800 * k + 100, at(k + 100 / 1800), pages(k)) for k in vis]
+    for n, q in ((1, 0), (2, 7)):
+        cracked = whole[n].replace(f"#P,{q},{o + 1800 * (1 + 400 * q)},0,30\n", "", 1)
+        files = [*whole[:n], cracked, *whole[n:]]
+        assert len(map_captures(files)[0]) == 4800, (n, q, len(map_captures(files)[0]))
+        verdict("pass", files, M, E, "вимірів 4753, пропущено 0", "дожив")
+    # битий файл, а перший вимір двох епох той самий (шток на упорі): номера, який цілий дамп підтверджує, не чіпаємо
+    two = "".join(f"#R,0,1,{o + 1800},0,30\n#P,{q},{o + 1800},0,30\n{o + 1800},0,500,-1.5\n" + "".join(
+        f"{o + 1800 * k},0,{100 * q + k},-1.5\n" for k in range(2, 5)) for q in (1, 2))
+    again = cap(o + 7300, u0, two)
+    rows, rep, _ = map_captures([again.replace(f"{o + 7200},0,204,-1.5\n", ""), again])
+    assert [r["epoch"] for r in rows] == [0] * 4 + [1] * 4, (rows, rep)
+    # биті обидва дампи, і в старшому немає рядків двох сторінок: номери розійшлись, а плата та сама — розриву немає
+    rough = [v[1].replace(f"#P,1,{o + 1800 * 21},0,30\n", "").replace(f"#P,2,{o + 1800 * 41},0,30\n", ""),
+             cap(o + 1800 * 80 + 100, ru(o + 1800 * 80 + 100), p0 + p1 + p2 + p3).replace(f"{o + 1800 * 70},0,31070,-1.5\n", "")]
+    rep = map_captures(rough)[1]
+    assert any("дамп зчитування неповний" in m for m in rep) and not any("РЯД ПОРВАНО" in m for m in rep), rep
     # якір без пари в дампі (одразу після першого запису — вимір ще в RAM) або без дампа — не призначено
     for early in (cap(o + 1900, u0, f"#P,0,{o + 1800},0,30\n#R,0,1,{o + 1800},0,30\n"), cap(o + 100, u0)):
         rows, rep, _ = map_captures([early, cap(o + 93700, ru(o + 93700), after)])
@@ -1279,6 +1540,14 @@ def selftest() -> int:
     rows, rep, _ = map_captures(stood, "lsi")
     assert {(r["map"], r["clock"]) for r in rows} <= {("piecewise@lsi", "lse"), ("piecewise-extrap@lsi", "lse")} and any("@lsi" in m for m in rep), rep
     assert not any("@" in r["map"] for r in map_captures([src(t, "0") for t in cut], "lsi")[0])
+    # після простою міняли елемент, і нова епоха має один візит: `--clock lsi` повертає UTC першій і не забирає в другої, а `judge`,
+    # що ставить його сам, 22.5 доби мовчання нової епохи лічить без ± на хід LSI
+    fresh = [k for k in range(1, 1601) if not 200 <= k < 1280]
+    back = [*stood[:2], src(cap(o + 1800 * 1600 + 100, E, stood[1].split("\n", 4)[-1].rsplit("#E", 1)[0] + f"#R,0,1,{o + 1800},0,30\n"
+                                + "".join(f"{o + 1800 * k},0,{20000 + k},-1.5\n" for k in fresh)), "1")]
+    maps = {(r["epoch"], r["map"].replace("-extrap", ""), r["utc_unix"] == "NA") for r in map_captures(back, "lsi")[0]}
+    assert maps == {(0, "linear@lsi", False), (1, "offset", False)}, maps
+    verdict("fail", back, M, E, "перерва 22.5 доби", "map --clock lsi", clock=None)
     verdict("founder", stood, M, E, "(±200 ppm)", "map --clock lsi", clock=None)
     # якорі епохи суперечать: на LSI рядок годинника про кварц мовчить, а домашня епоха кварцу дерева не судить
     def life(*hosts: int) -> list[str]:            # епохи по 20 год, у кожній два візити; hosts — скільки це за годинником хоста
@@ -1295,7 +1564,7 @@ def selftest() -> int:
     verdict("na", [src(t, "1") for t in cut], M, E, "TOMST", "годинник ще не суджено", clock=None)
     verdict("pass", [src(t, "2") for t in cut], M, E, "ішов від LSI — не судимо", clock=None)
     verdict("founder", [*(src(t, "1") for t in cut), src(swap(100, o + 1800 * 100 + 100, at(4905)), "2")], M, at(4905),
-            "кварц став посеред ряду", "обох країв LSI", clock=None)
+            "кварц став посеред ряду", "по всій смузі LSI", clock=None)
     # на кварці край перерви відомий точно: ті самі 21.2 доби, що на LSI ще не провал, тут — провал
     verdict("fail", [src(t, "1") for t in died], M, E, "перерва 21.2 доби", clock=None)
     # домашня епоха на LSI, на дереві — кварц: годинник судимо за тим, від чого він ішов після монтажу
@@ -1357,6 +1626,38 @@ def selftest() -> int:
     for code, says in ((2, "показ не стрибає"), (4, "показ стрибнув, разів — 2")):
         files = [cap(o + 1800 * q + 100, at(q + 100 / 1800), diary(q, code)) for q in (40, 900)]
         assert says in visit(diary(900, code)) and any(says in x for x in judge(files, M, E, None)[0]), says
+    # порт не відкрився чи кабель вискочив посеред дампа — рядок і код 1, не трейсбек; файл не записався — теж, але порт тут ні до чого,
+    # і «файл цілий» про нього не сказано
+    class Lost(OSError):
+        """serial.SerialException."""
+
+    class Unplugged(Port):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_) -> None:
+            pass
+
+        def read(self, n: int) -> bytes:
+            if not self.left:
+                raise Lost(6, "Device not configured")
+            return super().read(n)
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    dump = f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{pair}"
+    for port, out, disk, why in ((Lost(2, "could not open port x"), "a.txt", soft, "термінал"), (Unplugged(dump), "a.txt", soft, "термінал"),
+                                 (Unplugged(dump + "#E,4\n"), "теки немає/a.txt", soft, "No such file"), (Unplugged(dump + "#E,4\n"), "a.txt", 150, "File too large")):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as told, \
+                mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]), SerialException=Lost)), \
+                mock.patch.object(sys, "argv", ["08", "capture", "--port", "x", "--out", str(Path(tmp) / out)]):
+            resource.setrlimit(resource.RLIMIT_FSIZE, (disk, hard))      # далі ОС у файл не пише, як на повному диску
+            try:
+                rc = main()
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        text = told.getvalue()
+        assert rc == 1 and why in text and "зніми ще раз" in text and "файл цілий" not in text, (rc, why, text)
+        assert ("термінал" in text) is (why == "термінал"), text
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
@@ -1444,17 +1745,24 @@ def main() -> int:
         print("❌ capture: потрібні --port і --out")
         return 1
     try:
+        import termios
+
         import serial  # type: ignore
     except ImportError:
         print("❌ pyserial не встановлено (pip install pyserial) — або --plan")
         return 1
-    with serial.Serial(args.port, args.baud, timeout=0.2) as ser, open(args.out, "w") as fh:
-        fh.write(f"# 08_logger_readout capture {dt.datetime.now(dt.timezone.utc).isoformat()} port={args.port}\n")
-        try:
+    try:                                           # exclusive — замок: поруч міг лишитись термінал, і рядки ділились би навпіл
+        with serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True) as ser, open(args.out, "w") as fh:
+            fh.write(f"# 08_logger_readout capture {dt.datetime.now(dt.timezone.utc).isoformat()} port={args.port}\n")
             return capture(ser, fh, args.wait, args.jump)
-        except KeyboardInterrupt:
-            print("\n— перервано (Ctrl-C)")
-            return 130
+    except KeyboardInterrupt:
+        print("\n— перервано (Ctrl-C)")
+        return 130
+    except (OSError, termios.error) as e:          # порту немає, його тримають чи вискочив кабель; flush() pyserial кидає termios.error
+        port = isinstance(e, (serial.SerialException, termios.error))
+        print(f"❌ {e} — " + ("закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель" if port else
+                             "це файл, не порт: звір --out і місце на диску") + "; зніми ще раз")
+        return 1
 
 
 if __name__ == "__main__":

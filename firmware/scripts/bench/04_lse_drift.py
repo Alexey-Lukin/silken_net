@@ -18,13 +18,14 @@ t_rtc несе частку секунди з SSR і PREDIV_S (RTC_PRER): ціл
 дефолт тіньових регістрів одразу після скиду (2000-01-01 00:00:00) чи застаріле перше читання
 після сну. Фолт SWD на зразку пише рядок і не зупиняє прогін; 10 поспіль — зупинка й фіт.
 
-    04_lse_drift.py --hours 24 [--interval 60] [--out CSV] [--host-ms 20]
+    04_lse_drift.py --hours 24 [--interval 60] [--out CSV [--force]] [--host-ms 20]
     04_lse_drift.py --fit CSV     # ppm із наявного CSV (перерваний чи камерний прогін)
     04_lse_drift.py --plan        # лише кроки, без заліза
     04_lse_drift.py --self-check  # дата з DR, фіт на синтетиці з викидами
 
-Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, CSV не читається,
-регістри RTC не читаються (PREDIV_S = 0).
+Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, --out уже є (перезаписати —
+--force) чи не відкрився, CSV для --fit не читається, зонда немає чи SWD не з'єднався, регістри RTC не читаються
+(PREDIV_S = 0). Збій посеред прогону (диск повний, SWD) — рядок ❌, а далі фіт за тим, що встигло прийти.
 
 Залежність: pip install pyocd && pyocd pack --install stm32wl
 """
@@ -33,12 +34,18 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import contextlib
 import csv
 import datetime
+import io
 import math
+import resource
 import statistics
 import sys
+import tempfile
 import time
+from pathlib import Path
+from unittest import mock
 
 # RM0461: RTC base 0x4000_2800; зсуви — stm32wle5xx.h, RTC_TypeDef
 RTC_BASE = 0x40002800
@@ -171,6 +178,23 @@ def read_csv(path: str) -> list[tuple[float, float | None]]:
     return [(float(r["t_host_unix"]), float(r["rtc_unix"]) if r["rtc_unix"] else None) for r in rows]
 
 
+def bench_day(regs, *argv: str) -> tuple[int, str]:
+    """main() на підставному pyOCD: regs — регістри плати; виняток — SWD не з'єднався; None — зонда немає."""
+    session = mock.MagicMock()
+    session.__enter__.side_effect = [regs if isinstance(regs, Exception) else session]
+    session.__exit__.return_value = False
+    session.target.read32 = getattr(regs, "__getitem__", None)
+
+    def chosen(blocking=True, **_):
+        assert not blocking, "без зонда pyOCD чекав би його вічно"
+        return regs and session
+    helpers = mock.Mock(ConnectHelper=mock.Mock(session_with_chosen_probe=chosen))
+    with mock.patch.dict(sys.modules, {"pyocd": mock.Mock(), "pyocd.core": mock.Mock(), "pyocd.core.helpers": helpers,
+                                       "pyocd.core.exceptions": mock.Mock(Error=RuntimeError)}), \
+            mock.patch.object(sys, "argv", ["04", *argv]), contextlib.redirect_stdout(io.StringIO()) as said:
+        return main(), said.getvalue()
+
+
 def self_check() -> int:
     tr, dr = 0x235959, 0x260131  # 2026-01-31 23:59:59
     assert rtc_unix(tr, dr) == calendar.timegm((2026, 1, 31, 23, 59, 59, 0, 0, 0))
@@ -192,7 +216,42 @@ def self_check() -> int:
     ppm, se, n, span, out = fit_ppm(pts)
     assert missing == 1 and frozen == 1 and out == 2 and abs(ppm - 20.0) < 0.5, (missing, frozen, out, ppm)
     assert fit_ppm([(0.0, 0.0), (1.0, 1.0)]) is None
-    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем) і фіт ppm з викидами й застиглими")
+    # другий відрізок під імʼям першого не стирає його; відмова на регістрах RTC порожнього файла не лишає
+    rtc = {RTC_PRER: 249, RTC_ICSR: ICSR_INITS, RTC_SSR: 0, RTC_TR: 0x235959, RTC_DR: 0x260131}
+    with tempfile.TemporaryDirectory() as tmp:
+        kept, fresh = Path(tmp) / "lsi_i.csv", Path(tmp) / "lsi_ii.csv"
+        kept.write_text("перший відрізок\n")
+        for regs, out, says in ((rtc, kept, "--force"), ({**rtc, RTC_PRER: 0}, fresh, "PREDIV_S = 0")):
+            rc, said = bench_day(regs, "--hours", "0.0001", "--interval", "0.1", "--out", str(out))
+            assert rc == 2 and says in said, (rc, said)
+        assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
+        for regs, says in ((None, "зонда не видно"), (RuntimeError("SWD/JTAG communication failure"), "communication failure")):
+            for out in ((str(fresh),), (str(kept), "--force")):
+                rc, said = bench_day(regs, "--out", *out)
+                assert rc == 2 and says in said, (rc, said)
+        assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
+        bench_day(rtc, "--hours", "0.0001", "--interval", "0.1", "--out", str(kept), "--force")
+        assert kept.read_text().startswith("t_host_unix,"), kept.read_text()
+        # збій файла — не збій SWD: про дроти мовчимо, а точки, зняті до повного диска, доходять до фіту
+        rc, said = bench_day(rtc, "--out", str(Path(tmp) / "теки немає" / "x.csv"))
+        assert rc == 2 and "No such file" in said and "дроти" not in said, (rc, said)
+
+        class Ticking(dict):
+            """Календар, що йде: кожне читання SSR — на 1/250 с далі."""
+            now = 0
+
+            def __getitem__(self, reg: int) -> int:
+                self.now += reg == RTC_SSR
+                return {RTC_SSR: 249 - self.now % 250, RTC_TR: self.now // 250}.get(reg, dict.get(self, reg))
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (300, hard))       # далі ОС у файл не пише, як на повному диску
+        try:
+            rc, said = bench_day(Ticking(rtc), "--hours", "0.0002", "--interval", "0.01", "--out", str(fresh))
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        assert rc == 0 and "File too large" in said and "обірвано" in said and "drift" in said and "дроти" not in said, (rc, said)
+    print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем), фіт ppm з викидами й застиглими, наявний CSV цілий, SWD без зонда")
     return 0
 
 
@@ -201,6 +260,7 @@ def main() -> int:
     p.add_argument("--hours", type=float, default=24.0)
     p.add_argument("--interval", type=float, default=60.0)
     p.add_argument("--out", default=None)
+    p.add_argument("--force", action="store_true", help="перезаписати наявний --out")
     p.add_argument("--fit", metavar="CSV", help="ppm із наявного CSV цього скрипта")
     p.add_argument("--host-ms", type=float, default=20.0,
                    help="припущене блукання годинника хоста (NTP), мс — межа точності поруч із σ")
@@ -222,19 +282,29 @@ def main() -> int:
         return report(points, args.fit, args.host_ms)
 
     try:
+        from pyocd.core.exceptions import Error as PyocdError  # type: ignore
         from pyocd.core.helpers import ConnectHelper  # type: ignore
     except ImportError:
         print(f"❌ у {sys.executable} немає pyocd — RUNBOOK §0, рядок «Python»; або --plan")
         return 2
 
     out = args.out or f"bench_lse_drift_{int(time.time())}.csv"
+    if Path(out).exists() and not args.force:  # відрізки (і) та (іі) кроку (5а) різняться в команді однією літерою
+        print(f"❌ {out} уже є — інше --out або --force")
+        return 2
     points: list[tuple[float, float | None]] = []
+    fh = None
     # дефолт pyOCD — connect_mode="halt": зупинене ядро зупиняє вікно консолі
     # логера, а пес IWDG лічить далі (RUNBOOK §6, крок (5а))
     try:
-        with ConnectHelper.session_with_chosen_probe(
-            target_override="stm32wle5jcix", options={"connect_mode": "attach"}
-        ) as session, open(out, "w", newline="") as fh:
+        # blocking=False: без зонда pyOCD чекав би його вічно
+        session = ConnectHelper.session_with_chosen_probe(
+            blocking=False, target_override="stm32wle5jcix", options={"connect_mode": "attach"}
+        )
+        if session is None:
+            print("❌ зонда не видно — перевір ST-LINK і його USB")
+            return 2
+        with session, open(out, "w", newline="") as fh:
             target = session.target
             prediv_s = target.read32(RTC_PRER) & 0x7FFF
             if prediv_s == 0:
@@ -280,6 +350,15 @@ def main() -> int:
                 time.sleep(args.interval)
     except KeyboardInterrupt:
         print("⏹ перервано — фіт за тим, що встигло прийти")
+    except (OSError, PyocdError) as e:  # не трейсбек: його код 1 тут — «замало точок»; OSError — здебільшого файл, не плата
+        print(f"❌ {type(e).__name__}: {e}"
+              + (" — SWD: живлення плати, дроти SWDIO/SWCLK/GND, інша програма на зонді" if isinstance(e, PyocdError) else "")
+              + (" — прогін обірвано, фіт за тим, що встигло прийти" if points else ""))
+        if not points:
+            return 2
+    finally:
+        if fh and not points:  # відкрили, а нічого не виміряли — порожній файл не мусить заступати наступної спроби
+            Path(out).unlink()
     return report(points, out, args.host_ms)
 
 
