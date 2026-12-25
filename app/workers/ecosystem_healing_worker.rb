@@ -88,7 +88,7 @@ class EcosystemHealingWorker
         next unless closed.withdrawn_by?(record)
 
         # ⚖️ [E.20, делеговано 2026-12-25] Критична вертається з листом — раз на запис: закриття листа не шле, тож сказане
-        # першим лишається правдою, скільки б разів запис не правили.
+        # першим лишається правдою. ⚠️ Журнал памʼятає повернення, не доставку — ціна в `04_02 §11`, «Найслабше».
         told = closed.resolution_log.any? { |entry| entry["key"] == "maintenance_withdrawn" && entry.dig("params", "record_id") == record.id }
         closed.notification_pending ||= closed.severity_critical? && !told
         closed.log_resolution(key: "maintenance_withdrawn", params: { record_id: record.id })
