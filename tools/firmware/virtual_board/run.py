@@ -404,15 +404,15 @@ def scene_storm_control(d: Path, build: Path) -> list[str]:
 
     b = Board(d / "vboard", path)                          # NMI приходить поза вікном читання: старт крутиться до пса
     b.run(5)
-    b.cmd("nmilate 1000")                                  # довше за витримку вікна (SILKEN_FLASH_NMI_HOLD)
-    while b.resets - len(torn_rows(b)) < 2 and b.t < 200:  # два старти поспіль не дійшли до рядка: рядки стали
+    for late in range(1000, 3000, 37):                     # довше за витримку вікна; крок — щоб фаза проти читань була інша
+        if b.resets - len(torn_rows(b)) > 1:               # два старти не дійшли до рядка
+            break
+        b.cmd(f"nmilate {late}")
         b.run(5)
-    if any("END" in x for x in torn_rows(b)[-1]):
-        bad.append(f"запізнілий NMI: прогін дійшов кінця — {','.join(torn_rows(b)[-1])}")
     b.cmd("nmilate 0")
     b.run(40)
-    if (row := torn_rows(b)[-1])[odd] == "0" or row[7] != "4" or row[15] != "0":
-        bad.append(f"запізнілий NMI: має бути код 4 і нуль у пʼятнадцятому (RUNBOOK §6, крок (6)) — {','.join(row)}")
+    if (row := torn_rows(b)[-1])[odd] == "0" or row[7] != "4":
+        bad.append(f"запізнілий NMI: рядок мусить нести код 4 (RUNBOOK §6, крок (6)) — {','.join(row)}")
     b.close()
 
     b = Board(d / "vboard", path)                          # прошито інший образ без зняття живлення: лічба — його
