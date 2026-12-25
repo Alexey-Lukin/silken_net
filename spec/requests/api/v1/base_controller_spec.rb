@@ -224,7 +224,7 @@ RSpec.describe Api::V1::BaseController, type: :request do
       end
     end
 
-    # Матриця параметрів (`tenant_isolation_matrix_spec`) шле самі рядки, а фото їдуть масивом.
+    # Матриця параметрів (`tenant_isolation_matrix_spec`) сюди теж ходить, але судить лише, що це не 500.
     it "текст замість фото дістає 400" do
       tree = create(:tree)
       sign_in_via_form(create(:user, :forester, organization: tree.cluster.organization), password: "password12345")
