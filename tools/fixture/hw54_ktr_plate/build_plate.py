@@ -18,7 +18,10 @@
 
 ⚠️ Чого скрипт НЕ бачить: тіла — коробки з каталогів; різьба наконечника датчика (чи викручується він і чи вистачить її на
 прапорець 4 мм); гайки за плитою; справжня товщина листа (вирізи — під 6 мм, не товщий за 6.4); перекіс від зазорів — його
-виставляють штангенциркулем від кромок плити; згин тонкого стрижня щупа TOMST (аркуш §3, крок 5).
+виставляють штангенциркулем від кромок плити.
+
+TOMST на плиту не ставлять: його звіряють у струбцині (⚖️ 2026-12-25, аркуш §3, крок 5), тож рецепт і малюнок про нього мовчать.
+Фаза `tomst` нижче лишається, бо пази під його опору вже в DXF, який має цех.
 """
 
 from __future__ import annotations
@@ -80,8 +83,8 @@ UNKNOWN = {  # імʼя: (низ, номінал, верх, звідки)
     "nose_cap": (6.5, 7.5, 8.0, "пластикова кришка носа: з фото"),
     "spindle_out": (25.5, 27.0, 28.5, "виліт шпинделя за стебло на позначці 0: з фото 14.6 + відлік 12.4"),
     "head_travel": (13.0, 25.0, 25.0, "хід головки: куплено 0–25; на 13 теж стає"),
-    "tomst_pitch": (48.0, 49.0, 51.0, "TOMST: щуп → гвинт; рама пілота — ≈ 49–50"),
-    "tomst_probe": (18.0, 19.9, 21.0, "TOMST: корпус → кінчик щупа"),
+    "tomst_pitch": (48.0, 49.0, 51.0, "TOMST: щуп → гвинт; не міряти — на плиту він не стає"),
+    "tomst_probe": (18.0, 19.9, 21.0, "TOMST: корпус → кінчик щупа; не міряти — на плиту він не стає"),
 }
 NOMINAL = {k: v[1] for k, v in UNKNOWN.items()}
 
@@ -583,7 +586,7 @@ def garbled(parts: list, change) -> str:
 
 
 def svg(u: dict) -> str:
-    """Вид спереду: плита й тіла на своїх місцях; TOMST — пунктиром, бо стає замість датчика."""
+    """Вид спереду: плита й тіла на своїх місцях."""
     s, k = solve(u), 4.0
     x0, x1, y0, y1 = -100.0, 188.0, -98.0, 108.0
     colour = {"датчик": "#2a9d8f", "головка": "#577590", "індикатор": "#e9b10a", "прапорець": "#d1495b"}
@@ -591,15 +594,12 @@ def svg(u: dict) -> str:
            f'<rect x="{x0 * k}" y="{-y1 * k}" width="{(x1 - x0) * k}" height="{(y1 - y0) * k}" fill="#fff"/>']
     path = " ".join("M" + " L".join(f"{x * k:.1f},{-y * k:.1f}" for x, y in points(c)) + "Z" for c in plate())
     out.append(f'<path d="{path}" fill="#d9dce1" stroke="#333" stroke-width="1.5" fill-rule="evenodd"/>')
-    for phase, dash in (("ktr", ""), ("tomst", ' stroke-dasharray="7 5"')):
-        for group, name, a, b, c, d, _, _ in sorted(bodies(u, s, phase), key=lambda q: q[7]):
-            if (phase == "tomst" and group != "датчик") or group not in colour:
-                continue
-            fill = "none" if dash else colour[group]
-            out.append(f'<rect x="{a * k:.1f}" y="{-d * k:.1f}" width="{(b - a) * k:.1f}" height="{(d - c) * k:.1f}" fill="{fill}" fill-opacity=".45" '
-                       f'stroke="{colour[group]}" stroke-width="1.5"{dash}><title>{name}</title></rect>')
+    for group, name, a, b, c, d, _, _ in sorted(bodies(u, s, "ktr"), key=lambda q: q[7]):
+        if group in colour:
+            out.append(f'<rect x="{a * k:.1f}" y="{-d * k:.1f}" width="{(b - a) * k:.1f}" height="{(d - c) * k:.1f}" fill="{colour[group]}" fill-opacity=".45" '
+                       f'stroke="{colour[group]}" stroke-width="1.5"><title>{name}</title></rect>')
     for x, y, text in ((-98, 27, "датчик KTR-10 у своїх скобах"), (88, 38, "головка в щоці, на своїй гайці"), (-98, -68, "індикатор у SK8, екраном до людини"),
-                       (30, -52, "прапорець на штоку"), (62, 82, "TOMST — крок 5, замість датчика: на гвинті в SK6"), (-60, -95, "ноги — у вирізах")):
+                       (30, -52, "прапорець на штоку"), (-60, -95, "ноги — у вирізах")):
         out.append(f'<text x="{x * k}" y="{-y * k}" fill="#111">{text}</text>')
     return "\n".join([*out, "</svg>", ""])
 
@@ -610,20 +610,18 @@ def bolt(length: float) -> int:
 
 
 def recipe(u: dict) -> None:
-    both = solve(u)
-    s, tom = both["ktr_phase"], both["tomst_phase"]
+    s = solve(u)["ktr_phase"]
     reach, width, lift = R + FLAG_LOW + FLAG_UP, flag_width(s), s["ind"][0] * T + s["ind"][1]
     bend = 1000 * 1.5 * R**3 / (3 * 206e3 * width * FLAG_T**3 / 12)
     print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {AXIS:.0f}; "
           f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - M4_HEAD + 1 + 3.2 + 1.5)}")
-    print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}, опора TOMST — М5×{bolt(T + SK_G + 2 + 4.7 + 1.5)}")
+    print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}")
     print(f"  від лівої кромки плити: середина опори індикатора {s['ind_x'] - PLATE[0]:.1f}, задня грань щоки {s['rear'] - PLATE[0]:.1f}, ніс датчика — {s['nose'] - PLATE[0]:.1f}")
     if u["flag_back"] > 4.0:
         print("  ⚠️ це місця під малий наконечник, а прапорець тримає гвинт. Дати reach (від носа до голого кінця штока + головка гвинта) і flag_back (висота головки): "
               "щока стане ≈ на 4 мм лівіше, а без цього головка не дотисне весь прохід")
     if s["deepest"] > IND_LIMIT + 1e-6:
         print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {IND_LIMIT + 0.4:.1f}: далі 12 мм від першого дотику не крутити")
-    keep = "та сама, що з датчиком" if abs(tom["ind_x"] - s["ind_x"]) < 0.05 else "з датчиком — інша"
     wider = f", ширший можна до {FLAG_MAX:.0f}" if width < FLAG_MAX else ""
     print(f"  прапорець датчика: {width:.0f} × {reach:.0f} × {FLAG_T:.0f} мм{wider}; отвір — за {FLAG_UP:.0f} мм від верху посередині, на {LOOSE} мм ширший за різьбу гвинта (М2.5 — Ø{2.5 + LOOSE}); "
           f"щуп — на {R:.0f} мм нижче осі й {s['dz']:.0f} мм до людини; згин під 1.5 Н — {bend:.2f} мкм")
@@ -631,12 +629,6 @@ def recipe(u: dict) -> None:
     near, far = (s["rear"] - x for x in BR_X)
     print(f"  крок 4, морозилка: L — {near:.0f} мм до передньої скоби і {far:.0f} до задньої (сталь: {STEEL * near:.2f} і {STEEL * far:.2f} мкм/К); "
           f"a — {HEAD['len'] + u['spindle_out']:.1f} мм мінус відлік барабана; прапорець у петлі — {STEEL * FLAG_T:.2f} мкм/К")
-    print(f"  крок 5, TOMST на шпильці М6 (не на власному шурупі): вісь корпусу — {tom['body'] - PLATE[0]:.1f} від лівої кромки; "
-          f"середина опори індикатора {tom['ind_x'] - PLATE[0]:.1f}, {keep}; задня грань щоки {tom['rear'] - PLATE[0]:.1f}; ⛔ далі {TOMST_LIMIT:.1f} мм від першого дотику не крутити: прилад міряє {TOMST['span']}")
-    print(f"  прапорець TOMST: той самий розмір, але замість середнього отвору два Ø{3 + LOOSE}, теж за {FLAG_UP:.0f} мм від верху, по 7 мм обабіч середини (диск на кінчику ширший за 9 мм — пів диска + 2.5); "
-          f"за диск — пластинка 30 × {BACK_H:.0f} × {FLAG_T:.0f} мм: такі самі два отвори посередині висоти і проріз 6 мм від краю до осі (пружина товща за 5.5 — її Ø + 0.5); два М3×12, гайки ззаду")
-    print("    робити так: смугу навпіл, половини стиснути струбцинами, верхні краї врівень, і свердлити обидва отвори крізь обидві — так вони збіжаться; тоді відрізати; "
-          "проріз — отвір Ø6.0 на осі й два пропили ножівкою до краю")
 
 
 def corners() -> list:
@@ -655,11 +647,11 @@ def limits(name: str, cuts: list) -> str:
 
 
 def told() -> list:
-    """Чого рецепт не сказав із того, на що спираються аркуш стенда (§3, кроки 4 і 5) і людина біля дриля."""
+    """Чого рецепт не сказав із того, на що спираються аркуш стенда (§3, крок 4) і людина біля дриля, — і зайва деталь, яку він просить."""
     with contextlib.redirect_stdout(io.StringIO()) as out:
         recipe(NOMINAL)
-    return [f"рецепт мовчить: {w}" for w in ("далі 8.5 мм від першого дотику", "L — 102 мм до передньої скоби і 124 до задньої", "прапорець у петлі — 0.05",
-                                             "(М2.5 — Ø3.0)", "опори індикатора 79.8, та сама, що з датчиком") if w not in out.getvalue()]
+    silent = [f"рецепт мовчить: {w}" for w in ("L — 102 мм до передньої скоби і 124 до задньої", "прапорець у петлі — 0.05", "(М2.5 — Ø3.0)") if w not in out.getvalue()]
+    return silent + ["рецепт знову просить деталь для TOMST"] * ("TOMST" in out.getvalue())
 
 
 def check() -> int:
@@ -699,7 +691,7 @@ def check() -> int:
     ok(f"головка на позначці 0 не доводить індикатор до упору (≤ {IND_LIMIT:.1f} мм) і дає ≥ {STROKE}", min(deep) >= STROKE - 1e-6 and max(deep) <= IND_LIMIT + 1e-6, f"{min(deep):.1f}…{max(deep):.1f}")
     ok("прапорець під наконечником: глибину головки рахують від висунутого ним кінчика, в обох фазах",
        all(abs(q["push_at"] - q["tip"] - FLAG_T) < 1e-9 for q in solve(NOMINAL).values()))
-    ok("рецепт називає межу ходу TOMST, обидві довжини L, внесок прапорця, його отвір і місце опори індикатора", not told(), "; ".join(told()))
+    ok("рецепт називає обидві довжини L, внесок прапорця і його отвір, а деталей для TOMST не просить", not told(), "; ".join(told()))
     wrong = unlike(DXF.read_text(encoding="utf-8") if DXF.exists() else "", parts)
     ok(f"{DXF.relative_to(HERE)}, прочитаний назад: R12, шар CUT, ті самі замкнені контури, у міліметрах, дуги в той самий бік", not wrong, "; ".join(wrong))
 
@@ -727,11 +719,10 @@ def check() -> int:
     flaw("М3 × 16 за диском TOMST замість × 12", "зачіпає корпус", lambda: judge(NOMINAL), BACK=12.0)
     flaw("пластинка за диском 20 мм заввишки", "дістає кришки", lambda: judge(NOMINAL), BACK_H=20.0)
     flaw("TOMST ведуть на всю шкалу", "до самого краю шкали", lambda: judge(NOMINAL), TOMST_LIMIT=TOMST["span"])
-    flaw("рецепт каже вести TOMST на всю шкалу", "далі 8.5 мм", told, TOMST_LIMIT=TOMST["span"])
+    flaw("рецепт просить деталь для TOMST", "для TOMST", told, recipe=lambda u: print("прапорець TOMST"))
     flaw("задня скоба на 5 мм ближче, а аркуш рахує за старою L", "L — 102 мм", told, BR_X=(BR_X[0], BR_X[1] + 5))
     flaw("прапорця в петлі немає", "прапорець у петлі", told, STEEL=0.0)
     flaw("отвір у прапорці — рівно за різьбою", "Ø3.0", told, LOOSE=0.0)
-    flaw("у кроці 5 індикатор довелось би рухати", "та сама, що з датчиком", told, TOM_X=40.0)
     for kind in KIT:
         flaw(f"на аркуші на одну деталь менше: {kind}", f"на аркуші {kind}", lambda kind=kind: faults(less(parts, kind)))
     flaw("ногу вкорочено на 30 мм", "нога: габарит", lambda: bent("нога", lambda p: [[(max(x, min(v[0] for v in p[0]) + 30), y, b) for x, y, b in p[0]], *p[1:]]))

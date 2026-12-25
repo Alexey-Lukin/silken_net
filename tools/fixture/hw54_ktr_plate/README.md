@@ -1,6 +1,6 @@
 # HW.54 — two laser-cut parts: the plate of the KTR home stand and the frame on the tree
 
-One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). In step 5 the TOMST takes the sensor's place. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2.
+One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). The TOMST does not go on this plate: it is checked in a clamp (⚖️ 2026-12-25 — `ktr_home_stand_sheet` §3, step 5), and the slots cut for its support stay empty. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2.
 
 ⏳ Nothing is cut yet; the shop has had both files since 2026-12-24; the state of the order — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54. The founder measured the sensor and the head on 2026-12-23; the files carry those numbers; what was read off photos is marked so in `UNKNOWN`.
 
@@ -8,7 +8,7 @@ One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sens
 |---|---|
 | `build_plate.py` | the source: every dimension with where it was read, every unmeasured one as a range (AGPL-3.0-or-later) |
 | `fab/hw54_ktr_plate_6mm.dxf` | what the shop cuts: the plate, two feet, six identical shims, the cheek of the micrometer head |
-| `assembly.svg` | front view of the assembled stand, sensor and TOMST phases |
+| `assembly.svg` | front view of the assembled stand |
 | `build_frame.py` · `fab/hw54_tree_frame_4mm.dxf` · `frame.svg` | the frame that carries the sensor on the tree (⚖️ 2026-12-23): AISI 304, 4 mm, the plate and two clamp straps. How it is assembled and mounted — [`pilot_frame_sheet`](../../../docs/protocols/hardware/pilot_frame_sheet.md) §2 · §4 |
 
 The design outputs are hardware design under **CERN-OHL-S-2.0** by the zone map in [`/NOTICE`](../../../NOTICE).
@@ -37,7 +37,7 @@ Slots, the body sliding in its brackets and stacks of shims absorb what is left 
 Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's friction, isolation from the wires, diameter, and whether it turns (step 0 branches on that); the cable; the thread of the small tip, which on the tree gives way to a wide flat foot, Ø9–10 (the machine's proposal; the frame takes a `reach` of 52–60 mm).
 
 - **On the stand a longer screw replaces that tip:** under the 4 mm flag barely 1.6 of its ≈ 5.6 mm of thread would hold. Give `--set` the screw's numbers — `reach`: nose → bare end of the rod plus the screw's head, `flag_back`: the head's height. The cheek moves ≈ 4 mm; without that the head cannot press the whole pass.
-- **Before the visit to the drill** — `screw_top` (below), `axis_h`, `spindle_out`, `tomst_probe`, the TOMST probe's disc and the spring behind it (Ø8.6 × 1.6 and Ø5.4 on the maker's drawing).
+- **Before the visit to the drill** — `screw_top` (below), `axis_h`, `spindle_out`.
 
 ## What to tell the shop
 
@@ -49,7 +49,7 @@ Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's frict
 
 ## What else to buy
 
-Shaft supports SK8 and SK6, one each; four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the shaft supports), plus eight M5 × 20 for the angle brackets, all with nuts, large washers and 1 mm washers for the stacks; a short M6 threaded rod with two nuts; two M3 × 12 with nuts, not longer; a screw in the small tip's thread, 4–5 mm longer, once that thread is measured; steel strip 30 × 4 mm, ≈ 150 mm, for the two flags and the small plate behind the TOMST's disc. **Measure `screw_top` first** — the bracket plus the head of the M4 you buy: above 11.3 mm, with `axis_h` under 7.5, the recipe wants a flag 32 mm wide, and that strip is too narrow. Tools: spanners 5.5 mm (M3), 7 (M4) and 8 (M5), hex keys for the supports.
+One shaft support SK8; four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner; screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the shaft support), plus eight M5 × 20 for the angle brackets, all with nuts, large washers and 1 mm washers for the stacks; a screw in the small tip's thread, 4–5 mm longer, once that thread is measured; steel strip 30 × 4 mm, ≈ 100 mm, for the flag: 49 mm of it is the part, the rest is what the clamps hold. **Measure `screw_top` first** — the bracket plus the head of the M4 you buy: above 11.3 mm, with `axis_h` under 7.5, the recipe wants a flag 32 mm wide, and that strip is too narrow. Tools: spanners 7 mm (M4) and 8 (M5), hex keys for the support.
 
 The strip is drilled, not lasered, in one visit to the drill — `pilot_frame_sheet` §4, step 0, with the safety rule for small steel under a bit.
 
@@ -59,6 +59,5 @@ The strip is drilled, not lasered, in one visit to the drill — `pilot_frame_sh
 2. Sensor first: its lower bracket screws end up under the indicator. Large washers over the slots.
 3. Set the sensor's side and then the indicator's flat parallel to the plate's long edges, by caliper at both ends — loose screws alone allow more than the 3.3° the sheet tolerates.
 4. The cheek on its two brackets, brackets on the side away from the sensor; the head through it, nut on the sensor side, by hand. Then the flag, then the indicator. The screen reads sideways.
-5. TOMST goes on a piece of M6 threaded rod clamped in SK6, not on its own screw: past the nuts that one is a thinner shank and a wood thread. The indicator's support goes where the recipe's step 5 says; the indicator back in, its preload set anew. Its flag is a second one, in front of the probe's disc: a 30 × 16 mm plate goes behind the disc, its slot around the spring and clear of it, and two M3 beside the disc squeeze all three, nuts behind. Tape alone lets go: the indicator pushes 37 mm off the axis.
 
-⚠️ **Stops, from the first touch: 12 mm with the sensor** (the indicator travels 13, and 0.6 is spent), **8.5 mm with the TOMST** (it reads 8.9; the 0.4 is our margin). Past them the certified instrument or the reference takes the push.
+⚠️ **Stop 12 mm from the first touch:** the indicator travels 13, and 0.6 is spent. Past it the certified instrument takes the push.

@@ -102,6 +102,6 @@ Oleksii Lukin
 ## Cross-references
 
 - Присуд складу пілота — [`01_03 §4`](../../01_03_Node_Rulings.md) ⊕ «П3 — склад пілота»; стан і ноги — [`00_07`](../../00_07_Action_Plan_Tracker.md) HW.54.
-- Домашній стенд, на якому TOMST звіряють з індикатором 1МИГЦ (головка лише тисне щуп), — [`ktr_home_stand_sheet`](../hardware/ktr_home_stand_sheet.md).
+- Домашня звірка TOMST — у струбцині, за барабаном мікрометричної головки (⚖️ делеговано 2026-12-25) — [`ktr_home_stand_sheet`](../hardware/ktr_home_stand_sheet.md) §3, крок 5.
 - Ринкові числа TOMST (рівні джерел) — [`dendrometer_market_scan`](../business/dendrometer_market_scan.md).
 - Прохання власникові сосни (два отвори — гвинт TOMST і Ti-стрижень) — [`pilot_tree_owner_request`](../outreach/pilot_tree_owner_request.md).
