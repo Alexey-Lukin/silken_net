@@ -168,20 +168,26 @@ module RouteMatrix
     { cookie: cookies[session_cookie] }
   end
 
-  # Кожен запит — чистий браузер, холодний кеш (крім `warm:`) і власна точка збереження. `joinable: false` лишає колбеки
-  # коміту живими, а відкат робить порядок маршрутів неважливим: вихід чи нова мова не дістаються наступному.
   def ask(route, numbers, format:, as: {}, params: {}, warm: false)
+    aside(as:, warm:) do
+      process(route.verb.downcase.to_sym, route.fill(numbers), params:, headers: { "Accept" => FORMATS.fetch(format), **as.fetch(:headers, {}) })
+      Answer.new(status: response.status, shown:, comparable:, rows:, aired:)
+    end
+  end
+
+  # Чистий браузер, холодний кеш (крім `warm:`) і власна точка збереження. `joinable: false` лишає колбеки коміту живими, а
+  # відкат робить порядок запитів неважливим: вихід чи нова мова не дістаються наступному.
+  def aside(as: {}, warm: false)
     reset!
     cookies[session_cookie] = as[:cookie] if as[:cookie]
     Rails.cache.clear unless warm
     forget_side_effects
-    answer = nil
+    result = nil
     ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
-      process(route.verb.downcase.to_sym, route.fill(numbers), params:, headers: { "Accept" => FORMATS.fetch(format), **as.fetch(:headers, {}) })
-      answer = Answer.new(status: response.status, shown:, comparable:, rows:, aired:)
+      result = yield
       raise ActiveRecord::Rollback
     end
-    answer
+    result
   end
 
   # Уся база рядками тексту: слід шукають у рядку цілком, без різниці, у якій він колонці.

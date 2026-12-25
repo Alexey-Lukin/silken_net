@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# frozen_string_literal: true
+
+require "rails_helper"
+
+# Людина міняє пароль, бо телефон украли, — і жоден ключ, виданий доти, не сміє лишитись. Рядок таблиці — подія й УСЕ, що
+# після неї ще працює; решта мусить бути мертва (`04_03 §1.2`). Кожен ключ пробують запитом, а не читають у коді, тож новий
+# спосіб увійти, про який подія забула, червоніє тут — варто додати його в `working`.
+RSpec.describe "Матриця: що перестає працювати після чого", type: :request do
+  include RouteMatrix
+
+  browsers = [ "цей браузер", "копія його cookie", "інший пристрій" ]
+  tokens = [ "Bearer", "токен Королеви", "посилання скидання" ]
+  factors = [ "запасний код", "недороблений вхід" ]
+
+  # Подія дістає cookie цього браузера й повертає ту, що в нього після неї. Без запиту — консоль.
+  events = {
+    "вихід" => [ ->(here) { browse(here) { delete "/logout" } }, [ "інший пристрій", *tokens, *factors ] ],
+    # Bearer рядком входу не гасять (`04_03 §1.2`), а пароль лишається чинним.
+    "кінець усіх входів" => [ ->(here) { person.sessions.destroy_all && here }, [ *tokens, *factors ] ],
+    "зміна пароля" => [ ->(here) { browse(here) { patch "/account_security/password", params: step_up(new_password: new_password, new_password_confirmation: new_password) } },
+                        [ "цей браузер", "запасний код" ] ],
+    "скидання пароля" => [ ->(here) { reset_password(person.generate_token_for(:password_reset), new_password) && here }, [ "запасний код" ] ],
+    "увімкнення 2FA" => [ ->(here) { enable_mfa(here) }, [ *browsers, *tokens ] ],
+    "вимкнення 2FA" => [ ->(here) { browse(here) { patch "/account_security/mfa", params: step_up } }, [ *browsers, *tokens, "недороблений вхід" ] ],
+    "нові запасні коди" => [ ->(here) { browse(here) { post "/account_security/mfa_recovery_codes", params: step_up } },
+                             [ *browsers, *tokens, "недороблений вхід" ] ],
+    # Ключ лишається, а права читають із рядка людини щоразу (приклад нижче).
+    "пониження ролі" => [ ->(here) { person.update!(role: :subscriber) && here }, [ *browsers, *tokens, *factors ] ],
+    "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here }, [ *browsers, *tokens, *factors ] ],
+    "стирання акаунта" => [ ->(here) { browse(here) { delete "/account_security/erase", params: step_up } }, [] ]
+  }
+
+  let(:person) { create(:user, :admin, organization: create(:organization, name: "Old home"), otp_secret: ROTP::Base32.random, otp_required_for_login: true) }
+  let(:elsewhere) { create(:organization, name: "New home") }
+  let(:new_password) { "another-long-one" }
+  let!(:codes) { person.generate_recovery_codes! }
+
+  before { prepare_matrix }
+
+  events.each do |event, (act, alive)|
+    it "#{event}: працює далі — #{alive.presence&.join(", ") || "нічого"}" do
+      person.update!(otp_required_for_login: false) if event == "увімкнення 2FA"
+      phone = ROTP::TOTP.new(person.otp_secret) # застосунок в украденому телефоні
+      here, there = sign_in, sign_in
+      bearer, queen, link = %i[api_access m2m_access password_reset].map { |purpose| person.generate_token_for(purpose) }
+      halfway = browse({}) { post "/login", params: { email: person.email_address, password: RouteMatrix::PASSWORD } }
+
+      browser = instance_exec(here, &act)
+
+      working = {
+        "цей браузер" => signed_in?(browser),
+        "копія його cookie" => signed_in?(here),
+        "інший пристрій" => signed_in?(there),
+        "Bearer" => signed_in?({ headers: { "Authorization" => "Bearer #{bearer}" } }),
+        "токен Королеви" => aside { post("/api/v1/auth/m2m_token/refresh", headers: { "Authorization" => "Bearer #{queen}" }) == 201 },
+        "посилання скидання" => aside { reset_password(link, "a-third-long-one") && led_to?("/login") },
+        "запасний код" => [ RouteMatrix::PASSWORD, new_password ].any? { |password| second_factor?(password, codes.last) },
+        "недороблений вхід" => aside(as: halfway) { post("/login/mfa", params: { otp_code: phone.now }) && led_to?("/dashboard") }
+      }
+      expect(working.select { |_, works| works }.keys).to match_array(alive)
+    end
+  end
+
+  # Живий ключ не несе прав: ні роль, ні організація в ньому не записані.
+  it "після пониження чи перенесення старі cookie й Bearer мають уже нові права" do
+    keys = [ sign_in, { headers: { "Authorization" => "Bearer #{person.generate_token_for(:api_access)}" } } ]
+    look = ->(path) { keys.map { |key| aside(as: key) { get path, headers: { **key.fetch(:headers, {}), "Accept" => "application/json" }; [ response.status, response.parsed_body["organization"] ] } } }
+    expect(look.("/reports")).to all(eq([ 200, "Old home" ]))
+    expect(look.("/audit_logs").map(&:first)).to all(eq(200))
+
+    person.update!(organization: elsewhere, role: :subscriber)
+
+    expect(look.("/reports")).to all(eq([ 200, "New home" ]))
+    expect(look.("/audit_logs").map(&:first)).to all(eq(403))
+  end
+
+  # --- ДІЇ ---
+
+  # Запити з cookie, які лишають слід; повертає cookie після них.
+  def browse(as)
+    reset!
+    cookies[session_cookie] = as[:cookie] if as[:cookie]
+    yield
+    { cookie: cookies[session_cookie] }
+  end
+
+  # Другий фактор — щоразу інший запасний код: той самий шестизначний удруге не приймуть.
+  def sign_in
+    browse({}) do
+      post "/login", params: { email: person.email_address, password: RouteMatrix::PASSWORD }
+      post "/login/mfa", params: { recovery_code: codes.shift } if person.mfa_enabled?
+      expect(response).to redirect_to("/dashboard")
+    end
+  end
+
+  def enable_mfa(here)
+    browse(browse(here) { post "/account_security/mfa_setup" }) do
+      patch "/account_security/mfa_setup", params: step_up(otp_code: ROTP::TOTP.new(person.reload.otp_secret).now)
+      expect(person.reload).to be_mfa_enabled
+    end
+  end
+
+  def step_up(**params) = { current_password: RouteMatrix::PASSWORD, **params }
+
+  def reset_password(token, password) = patch("/reset_password", params: { token:, password:, password_confirmation: password })
+
+  # --- ПРОБИ ---
+
+  def signed_in?(key) = aside(as: key) { get("/users/me", headers: key.fetch(:headers, {})) == 200 }
+
+  def second_factor?(password, recovery_code)
+    aside do
+      post "/login", params: { email: person.email_address, password: }
+      led_to?("/login/mfa") && post("/login/mfa", params: { recovery_code: }) && led_to?("/dashboard")
+    end
+  end
+
+  def led_to?(path) = response.redirect? && URI(response.location).path == path
+end

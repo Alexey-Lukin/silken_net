@@ -94,6 +94,7 @@ module Api
         end_login
         session[:mfa_pending_user_id] = user.id
         session[:mfa_pending_at] = Time.current.to_i
+        session[:mfa_pending_ps] = user.session_salt_stamp
 
         respond_to do |format|
           # Bearer-флоу другого фактора не має (форма — браузерна); машинному
