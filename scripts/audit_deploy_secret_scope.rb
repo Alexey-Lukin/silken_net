@@ -36,7 +36,7 @@
 # Env-scoped money/signing set (docs/06_04 §1; = deploy_secret_scan.rb SIGNING_SET).
 # [DOC-T.131] Celo й Solana знято зрізом W5, слешер — W2 (2026-12-03), мінтер — W1 (2026-12-04); імʼя без
 # числа (доти SIGNING_QUINTET) — підстава в deploy_secret_scan.rb. ⚠️ RETIRED нижче СВІДОМО не розширено
-# іменами слешера й мінтера: їхні GitHub-секрети живуть до кінця кампанії (👤, «П4 — W5»), тож на
+# іменами слешера й мінтера: їхні GitHub-секрети стоять, доки founder не скаже окремо (06_04 §1.1), тож на
 # живому аудиті вони стали б шумом — guard і deploy_secret_scan тримають їх на деплой-поверхнях.
 SIGNING_SET = %w[
   ETHEREUM_ANCHOR_PRIVATE_KEY

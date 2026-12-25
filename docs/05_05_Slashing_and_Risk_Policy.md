@@ -11,7 +11,7 @@
 - **Поточний TRL:** TRL 4 — TRL модуля 05 ([`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond)); подія 4 → 5 модуля — [`00_03 §4.1`](00_03_TRL_Matrix_HIL_and_Beyond).
 - **Шляху до спалення немає** — ні в бекенді (з W2), ні в контрактах репо (з W1). Рядки спалення (`direction`, `BURN_SOURCEABLE_TYPE`, `net_minted_supply`, показ «спалено») пішли разом із таблицею `blockchain_transactions` міграцією W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)).
 - **Мінту немає** (знято зрізом W1). Повернути його до свідка росту — лише окремим рішенням founder-а, що називає, що міряють бали (рядок 🚦 «Перед польовим деплоєм», [`00_07`](00_07_Action_Plan_Tracker)).
-- **Відкрите:** пункт [`00_07`](00_07_Action_Plan_Tracker) з домом тут — E.64 (§8); крос-секційні — HW.54 (§7), ARCH.102 (§3.2); ім'я файлу (таксономія кроку 3) і 👤-ноги кінця кампанії W1 — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131.
+- **Відкрите:** пункт [`00_07`](00_07_Action_Plan_Tracker) з домом тут — E.64 (§8); крос-секційні — HW.54 (§7), ARCH.102 (§3.2); ім'я файлу (таксономія кроку 3) — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131.
 
 ---
 
@@ -27,7 +27,7 @@
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `InsightGeneratorService#calculate_stress_index` (§7); `TreeStalenessSweepWorker` — повістка тиші (§5) |
 | [`06_08` — Resilience and Failover Policy](06_08_Resilience_and_Failover_Policy) | §1.3 — сторож тиші дерева: поріг, глушник темного кластера, машинний резолв |
 | [`00_02` — Academic Institutions Registry](00_02_Academic_Integration_and_IP) | Партнерський ростер ЧНУ · ЧДТУ + академічний вихід для ground-truth протоколу (сам протокол — §8) |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DOC-T.131 (👤-ноги кінця кампанії W1; ім'я файлу — до таксономії кроку 3) · E.64 (ground-truth, §8) · E.20 (свідок ↔ бенефіціар, друга рука запису смерті) · SILENCE-1 (тиша й блекаут, §5) |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкрите** (SSOT): DOC-T.131 (ім'я файлу — до таксономії кроку 3) · E.64 (ground-truth, §8) · E.20 (свідок ↔ бенефіціар, друга рука запису смерті) · SILENCE-1 (тиша й блекаут, §5) |
 
 ## 📑 Зміст
 

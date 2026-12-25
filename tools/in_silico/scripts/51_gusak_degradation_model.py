@@ -1,11 +1,11 @@
 #!/usr/bin/env python
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-HW.3 — Гусак degradation models: Arrhenius aging + Kirkendall diffusion + H7/s6 press-fit.
+HW.3 — degradation models: Arrhenius aging + Kirkendall diffusion + H7/s6 press-fit.
 HW.37 — EDLC endurance-hours (Eaton KR / KEMET FG0H474ZF) reuses the generalized Arrhenius
 kernel below + a sibling vendor voltage-doubling model (4th analytical model, added 2026-09-09).
 
-Four analytical models for 20-year anchor/component integrity (школа Гусака):
+Four analytical models for 20-year anchor/component integrity :
 
 1. Arrhenius accelerated aging: lab weeks → field years equivalence (Ti corrosion, HW.3)
 2. Kirkendall ion diffusion: V³⁺/Al³⁺ release through TiO₂ passive layer
