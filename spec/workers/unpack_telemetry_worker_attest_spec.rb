@@ -692,14 +692,14 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
 
         # Убитий тред лишає по собі рядок цього кадру й нічого після нього.
-        def killed_after(delta_t)
+        def killed_after(delta_t, body = batch)
           dispatched = 0
           allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_wrap_original do |dispatch, log, **options|
             raise Sidekiq::Shutdown if log.metabolism_s == delta_t && (dispatched += 1) == 1
 
             dispatch.call(log, **options)
           end
-          expect { perform_with_jid(worker_jid, batch) }.to raise_error(Sidekiq::Shutdown)
+          expect { perform_with_jid(worker_jid, body) }.to raise_error(Sidekiq::Shutdown)
         end
 
         # Середній кадр — пожежа: тред убито між його рядком і тривогою.
@@ -791,6 +791,24 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
             perform_with_jid(worker_jid, batch)
 
             expect(alerts_of("0000ABCE").alert_type_fire_detected.count).to eq(1)
+          end
+
+          # Бэклог кільця лягає після живого кадру: про вогонь, який той уже спростував, сирени не вмикають і на повторі.
+          it "обігнаний гарячий кадр і на повторі лишається звісткою про минуле" do
+            flush = lambda do |fc, dt, temp|
+              chunk = build_ccm_chunk(did_hex: "0000ABCE", key: keys.fetch("0000ABCE"), rssi: -70, vcap: 3300, temp: temp, dt: dt,
+                                      status: 0, ttl: 3, fc: fc)
+              Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: health,
+                                                          iv_ct: encrypt_body(chunk, key_record.binary_key)))
+            end
+            backlog = flush.call(3, 200, 110)
+
+            perform_with_jid("d" * 24, flush.call(9, 900, 20))
+            killed_after(200, backlog)
+            perform_with_jid(worker_jid, backlog)
+
+            alert = alerts_of("0000ABCE").alert_type_fire_detected.sole
+            expect(alert).to have_attributes(message_key: "fire_reported_late", message_params: include("frame" => [ 0, 3 ]))
           end
 
           it "збій цього суду решти кадрів не спиняє" do

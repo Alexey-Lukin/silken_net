@@ -771,8 +771,7 @@ class EwsAlert < ApplicationRecord
   # виявився ранішим за пожежу. Таку воркер відкриває знову, доки про те саме не каже інша. Судимо прочитаний рядок, а не
   # базу: відповідь лісникові не сміє залежати від того, чи воркер уже встиг.
   def withdrawn_by?(record)
-    closing = Array(resolution_log).last if status_resolved?
-    return false unless closing && closing["key"] == "maintenance_restored" && closing.dig("params", "record_id") == record.id
+    return false unless status_resolved? && closing_record_id == record.id
 
     (self != record.ews_alert || fire_started_after?(record.performed_at)) && !superseded?(record.ews_alert)
   end

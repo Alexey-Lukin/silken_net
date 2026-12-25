@@ -265,9 +265,15 @@ class UnpackTelemetryWorker
   end
 
   # Тривогу, що вже є, сервіс упізнає сам. Збій тут решти кадрів не спиняє — як і в розпакувальнику.
+  # [FW.2 · ARCH.35] Місце CCM-кадру в порядку пристрою суд дістає й тут: обігнаний каже лише про минуле. Епоху ключа, якої
+  # рядок не несе, знає вікно повтору.
   def judge_again(row)
     id_mask = TelemetryUnpackerService.ccm_enabled? ? TelemetryLog::FW_REPORT_CCM_ID_MASK : TelemetryLog::FW_REPORT_ID_MASK
-    AlertDispatchService.analyze_and_trigger!(row, fw_report_id_mask: id_mask, received_at: @received_at)
+    if row.frame_counter
+      epoch = CcmReplayWindow.where(device_uid: row.tree.did, created_at: ..row.created_at).order(created_at: :desc).pick(:key_epoch)
+      device_order = { frame: [ epoch, row.frame_counter ], overtaken: row.newer_frames.exists? }
+    end
+    AlertDispatchService.analyze_and_trigger!(row, fw_report_id_mask: id_mask, received_at: @received_at, **device_order)
   rescue StandardError => e
     Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
     SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })
