@@ -1304,8 +1304,8 @@ end
 
       it "tolerates a truncated trailing chunk without raising [TEST.2 regression]" do
         # Обрізана передача: валідний 21-байтний chunk + 2-байтовий хвіст.
-        # preload_trees мусить скіпнути хвіст так само, як головний цикл —
-        # інакше format("SNET-%08X", nil) падає TypeError ще до skip.
+        # Хвіст мусить відпасти ще на нарізці: format("SNET-%08X", nil) у
+        # preload_trees падає TypeError, а то вже поза ізоляцією чанка.
         valid_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
         batch = valid_chunk + "\xAB\xCD".b
 
@@ -2104,6 +2104,42 @@ end
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
         expect { described_class.call(fresh) }.to change(TelemetryLog, :count).by(1)
       end
+
+      # Нова епоха лічить спочатку, тож за самим номером її перший кадр ставав перед старшими й закривав їм grace.
+      { "ahead of" => 2, "behind" => 0 }.each do |place, turn|
+        it "lands every frame of a batch that carries the new key's first one #{place} the older ones, and ends on it" do
+          reprovision!
+          frames = [ [ 600, lora_key_bin ], [ 601, lora_key_bin ], [ 2, epoch1_key_bin ] ].map do |fc, key|
+            build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, key: key)
+          end
+
+          expect { described_class.call(frames.rotate(turn).join) }.to change(TelemetryLog, :count).by(3)
+          expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).not_to have_received(:increment)
+          expect(hardware_key.reload.previous_aes_key_hex).to be_nil
+          expect(Tree.find(tree.id).latest_telemetry_log.frame_counter).to eq(2)
+        end
+      end
+
+      # Рядок старшого кадру забрав збій бази: повторові батча попередній ключ ще потрібен.
+      it "keeps the old key for the retry when the database cost the batch an older frame" do
+        reprovision!
+        frames = [ [ 600, lora_key_bin ], [ 601, lora_key_bin ], [ 2, epoch1_key_bin ] ].map do |fc, key|
+          build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, key: key)
+        end
+        down = true
+        allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **frame|
+          raise ActiveRecord::ConnectionNotEstablished, "db down" if down && frame[:frame_counter] == 600
+
+          admit.call(**frame)
+        end
+
+        expect { described_class.call(frames.join) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+        down = false
+
+        expect { described_class.call(frames.join) }.to change(TelemetryLog, :count).by(1)
+        expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).not_to have_received(:increment)
+        expect(hardware_key.reload.previous_aes_key_hex).to be_nil
+      end
     end
 
     # [FW.65] Ширина contract-id CCM-ери мусить ДОЇХАТИ від чанка до перевірки mismatch і до
@@ -2248,6 +2284,17 @@ end
         expect(seen).to have_attributes(last_seen_at: start, latest_voltage_mv: 3300)
       end
 
+      # Нова епоха ключа лічить спочатку, тож колись доходить і до останнього номера попередньої.
+      it "does not become the last one by repeating the top number of the previous key epoch" do
+        batch(air(37, temp: 10), after: 0.minutes)
+        key = SecureRandom.random_bytes(16)
+        hardware_key.update!(epoch: 1, key_version: 0, aes_key_hex: key.unpack1("H*").upcase, previous_aes_key_hex: nil)
+        batch(air(61, temp: 41, key: key), after: 1.hour)
+        batch(air(37, temp: 5, key: key), after: 2.hours)
+
+        expect(Tree.find(tree.id).latest_telemetry_log.temperature_c).to eq(41)
+      end
+
       # Холодний, виміряний ДО вогню, лягав після гарячого — і читався перервою: другий лист, виконавця знято, протокол удруге.
       it "does not end a fire that is still burning" do
         batch(air(120, temp: 80), after: 0.minutes)
@@ -2304,13 +2351,36 @@ end
           expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
         end
 
+        # Свіжий живий кадр меж того вогню не рухає: горіло до 120, а той ліг ще до закриття.
         it "makes one letter of the whole fire that the backlog brings frame by frame" do
           batch(air(120, temp: 12), after: 0.minutes)
           batch(air(110, temp: 80), after: 10.minutes)
           travel_to(start + 15.minutes) { fires.sole.resolve!(user: create(:user, :forester)) }
-          batch(air(111, temp: 81), air(112, temp: 82), after: 20.minutes)
+          batch(air(121, temp: 12), after: 20.minutes)
+          batch(air(111, temp: 81), air(112, temp: 82), after: 30.minutes)
 
-          expect(fires.sole.message_key).to eq("fire_reported_late")
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start)
+        end
+
+        # Дві доби без виміру роблять вогонь новим, та лічити їх треба до миті, коли горіло, а не коли бэклог доїхав.
+        it "adds nothing to a closed fire even when it lands days later" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(120, temp: 12), after: 3.hours)
+          travel_to(start + 4.hours) { fires.sole.resolve!(user: create(:user, :forester)) }
+          batch(air(110, temp: 81), after: 3.days)
+
+          expect(fires.count).to eq(1)
+        end
+
+        # Два вогні одного обриву: холодний між ними приїхав раніше за найновіший — через іншу Королеву чи частковий бэклог.
+        it "is told apart from an earlier late fire by a cold frame that landed before the newest one" do
+          batch(air(112, temp: 12), after: 0.minutes)
+          batch(air(120, temp: 12), after: 20.minutes)
+          batch(air(110, temp: 80), after: 30.minutes)
+          batch(air(114, temp: 81), after: 40.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start + 20.minutes)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
         end
 
         # Два батчі разом: доки цей кадр ішов до запису, про той самий вогонь уже сказав сусід.
@@ -2346,6 +2416,15 @@ end
 
           expect(fires.sole).to have_attributes(message_key: "fire_detected", occurred_at: start)
           expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+        end
+
+        it "orders no siren when a newer frame measured cold, even if the newest one measured nothing" do
+          batch(air(119, temp: 12), after: 0.minutes)
+          batch(air(120, temp: described_class::CCM_TEMP_UNMEASURED_C), after: 1.minute)
+          batch(air(110, temp: 80), after: 5.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_reported_late")
+          expect(orders).to be_empty
         end
 
         # Новіше за все, що сервер знав до конверта, — живе, хоч сусід по конверту вже холодний і лежить у ранішому слоті.
@@ -2400,12 +2479,13 @@ end
         let(:iwdg) { ResetCause::CAUSES.index(:iwdg) << 5 }
         let(:power_on) { ResetCause::CAUSES.index(:power_on) << 5 }
 
+        # Вузол озвався за три доби: сусід за номером ліг давніше за швидке вікно, а в ньому — лише старший бэклог.
         it "is not judged against an older frame that arrived later" do
           batch(air(100, diag: power_on), after: 0.minutes)
           batch(air(120, diag: iwdg), after: 1.hour)
           resets.sole.resolve!(user: create(:user, :forester))
-          batch(air(110, diag: power_on), after: 2.hours)
-          batch(air(121, diag: iwdg), after: 3.hours)
+          batch(air(110, diag: power_on), after: 2.days)
+          batch(air(121, diag: iwdg), after: 3.days)
 
           expect(resets.count).to eq(1)
         end
@@ -2420,12 +2500,13 @@ end
           expect(resets.count).to eq(1)
         end
 
-        # Перший кадр збою їде бэклогом після того, хто про збій уже сказав.
-        it "adds nothing about a crash the newest frame has already told" do
+        # Перший кадр збою їде бэклогом після того, хто про збій уже сказав, — і після ремонту теж.
+        it "adds nothing about a crash that has already been told and repaired" do
           batch(air(100, diag: power_on), after: 0.minutes)
           batch(air(120, diag: iwdg), after: 1.hour)
           resets.sole.resolve!(user: create(:user, :forester))
-          batch(air(110, diag: iwdg), after: 2.hours)
+          batch(air(130, diag: power_on), after: 2.hours)
+          batch(air(110, diag: iwdg), after: 3.hours)
 
           expect(resets.count).to eq(1)
         end

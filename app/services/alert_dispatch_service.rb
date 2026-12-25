@@ -39,9 +39,10 @@ class AlertDispatchService
     # тишею від `vm_error` того ж кадру (OTA, що валить і mruby, і C-код), він не повторився б
     # ніколи, тоді як `vm_error` повторюється щокадру. Що відкритий `firmware_fault` дерева
     # ковтає перехід і так — ціна, названа у врізці 04_02.
-    # [FW.2] Обігнаний кадр про збій, який несе й найновіший, мовчить: про нього вже сказав той.
+    # [FW.2] Обігнаний кадр мовчить і тоді, коли той самий збій несе наступний за номером: про нього вже сказав той, хоч
+    # вузол відтоді й полагодили.
     if telemetry_log.reset_fault? && telemetry_log.reset_cause_changed_since_previous_frame? &&
-       !(overtaken && tree.latest_telemetry_log.reset_cause == telemetry_log.reset_cause)
+       !(overtaken && telemetry_log.newer_frames.pick(:reset_cause) == telemetry_log.reset_cause)
       create_and_dispatch_alert!(
         cluster: cluster, tree: tree,
         alert_type: :firmware_fault,
@@ -98,12 +99,15 @@ class AlertDispatchService
       crossed_at = received_at || Time.current
       cooled = false
       # 🔴 [FW.2 · ARCH.35] Обігнаний гарячий кадр — вогонь часу обриву: людина мусить про нього дізнатись, а сирени він не
-      # вмикає, якщо найновіший кадр дерева вже холодний (без температури той вогню не гасить). Часу виміру кадр не несе, та
-      # горіло не пізніше, ніж ліг новіший; після відмови бази власний прийом буває й раніший.
+      # вмикає, якщо останній ВИМІР серед новіших уже холодний (кадр без температури вогню не гасить). Часу виміру кадр не
+      # несе, та горіло не пізніше, ніж ліг НАЙРАНІШИЙ із новіших: за вершиною тривога, закрита між ними, оживала б, а
+      # холодний кадр між двома вогнями випадав би. Після відмови бази власний прийом буває й раніший.
       if overtaken
-        newest = tree.latest_telemetry_log
-        cooled = newest.temperature_c.present? && newest.temperature_c < fire_limit
-        crossed_at = [ crossed_at, newest.created_at ].min
+        newer = telemetry_log.newer_frames
+        last_measured = newer.where.not(temperature_c: nil)
+                             .reorder(Arel.sql("#{TelemetryLog::FRAME_COUNTER_SQL} DESC")).pick(:temperature_c)
+        cooled = last_measured.present? && last_measured < fire_limit
+        crossed_at = [ crossed_at, newer.minimum(:created_at) ].compact.min
       end
       heat = { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
                crossed_at: crossed_at.utc.iso8601, frame: frame }.compact
@@ -340,13 +344,14 @@ class AlertDispatchService
   # ключа лічить спочатку, тож там, як і на ECB, судить вставка. Закрита тривога відповідає лише за те, що горіло до закриття.
   private_class_method def self.new_fire?(telemetry_log, told, heat)
     told_frame = told.message_params["frame"]
+    crossed_at = Time.zone.iso8601(heat[:crossed_at])
     if told_frame && heat[:frame]
       return false if (told_frame <=> heat[:frame]) >= 0
 
-      since_frame = told_frame.last if told_frame.first == heat[:frame].first
+      by_number = { since_frame: told_frame.last, burned_by: crossed_at } if told_frame.first == heat[:frame].first
     end
-    return true if told.resolved_at && told.resolved_at < Time.zone.iso8601(heat[:crossed_at])
+    return true if told.resolved_at && told.resolved_at < crossed_at
 
-    telemetry_log.heat_interrupted_since?(told.announced_at, heat[:fire_limit], burning_since: told.occurred_at, since_frame:)
+    telemetry_log.heat_interrupted_since?(told.announced_at, heat[:fire_limit], burning_since: told.occurred_at, **by_number)
   end
 end

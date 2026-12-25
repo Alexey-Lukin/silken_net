@@ -99,10 +99,12 @@ RSpec.describe AlertDispatchService, type: :service do
       expect { described_class.analyze_and_trigger!(log) }.not_to change(EwsAlert, :count)
     end
 
-    # Нова епоха ключа лічить спочатку: той самий номер мають два рядки, і попередник — той, що ліг пізніше.
-    it "takes the later row when a new key epoch repeats the number" do
-      frame(:iwdg, at: 3.hours.ago, fc: 10)
-      frame(:power_on, at: 2.hours.ago, fc: 10)
+    # Нова епоха ключа лічить спочатку, тож ближчий номер буває з попередньої — а то інше життя вузла.
+    it "looks for the predecessor inside the key epoch, whatever number the previous one had reached" do
+      [ [ 0, 10, :iwdg, 3 ], [ 1, 9, :power_on, 2 ] ].each do |key_epoch, fc, cause, hours|
+        travel_to(hours.hours.ago) { CcmReplayWindow.admit!(device_uid: tree.did, key_epoch:, frame_counter: fc) }
+        frame(cause, at: hours.hours.ago + 1.second, fc: fc)
+      end
       log = frame(:iwdg, at: 1.hour.ago, fc: 11)
 
       expect { described_class.analyze_and_trigger!(log) }.to change(soldier_reset_alerts, :count).by(1)

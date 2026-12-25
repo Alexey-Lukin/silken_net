@@ -181,15 +181,16 @@ class TelemetryUnpackerService < ApplicationService
   def perform
     return EMPTY_SUMMARY if @binary_batch.blank?
 
-    chunk_size = active_chunk_size
-    chunks = @binary_batch.b.scan(/.{1,#{chunk_size}}/m)
-    # [FW.2] Кадри одного дерева їдуть у батчі в порядку слотів кешу Королеви, а не пристрою. Розбираємо за номером (байти
-    # 6..8 запису): чи вогонь новий, судять кадри між двома гарячими, а кадр старим ключем мусить лягти раніше за перший
-    # новим, що закриває grace. MIC номера тут ще не звірив, та підробка міняє лише чергу.
-    chunks.sort_by! { |chunk| chunk.byteslice(6, 3).to_s } if ccm_enabled?
+    # Хвіст, коротший за запис, — вирівнювання конверта чи обрізана передача.
+    chunks = @binary_batch.b.scan(/.{#{active_chunk_size}}/m)
 
     # ⚡ [ОПТИМІЗАЦІЯ N+1]: Спершу витягуємо всі DID з батчу
-    preload_trees(chunks, chunk_size)
+    preload_trees(chunks)
+    # [FW.2] Кадри одного дерева їдуть у батчі в порядку слотів кешу Королеви, а не пристрою. Розбираємо в порядку
+    # пристрою — ключ, далі номер (байти 6..8 запису): чи вогонь новий, судять кадри між двома гарячими, а перший кадр
+    # новим ключем закриває grace решті. Самого номера мало: після re-provision нова епоха лічить спочатку. MIC номера тут
+    # ще не звірив, та підробка міняє лише чергу.
+    chunks.sort_by! { |chunk| [ sealed_by_previous_key?(chunk) ? 0 : 1, chunk.byteslice(6, 3) ] } if ccm_enabled?
     # [SEC.42 (б)] Попередній прийом — ДО обробки: `mark_seen!` нижче рухає його на кожному кадрі.
     @seen_before = @trees_cache.transform_values(&:last_seen_at)
     @frame_delta_ts = Hash.new { |h, did| h[did] = [] }
@@ -207,8 +208,6 @@ class TelemetryUnpackerService < ApplicationService
     records     = 0
 
     chunks.each do |chunk|
-      next if chunk.bytesize < chunk_size
-
       records += 1
       if ccm_enabled?
         process_ccm_chunk(chunk)
@@ -351,19 +350,27 @@ class TelemetryUnpackerService < ApplicationService
   # [SEC.11] Eager-load `hardware_key` так само як `device_calibration`/
   # `tree_family` — нам потрібен `binary_lorenz_seed` для per-tree seed dispatch
   # без додаткового N+1 за пакет.
-  def preload_trees(chunks, chunk_size)
-    # Дзеркалимо guard із #perform: обрізаний хвостовий chunk (коротший за
-    # chunk_size) там пропускається, тож і тут не витягуємо з нього DID — на
-    # коротшому за uint32 `unpack1("N")` дає nil, і `format` впав би TypeError
-    # ще до того, як perform встиг би його скіпнути.
-    dids = chunks.filter_map do |c|
-      next if c.bytesize < chunk_size
-
-      format("SNET-%08X", c[0..3].unpack1("N"))
-    end.uniq
-    @trees_cache = Tree.where(did: dids)
+  def preload_trees(chunks)
+    @trees_cache = Tree.where(did: chunks.map { |chunk| did_of(chunk) }.uniq)
                        .includes(:device_calibration, :tree_family, :hardware_key)
                        .index_by(&:did)
+  end
+
+  def did_of(chunk) = format("SNET-%08X", chunk.unpack1("N"))
+
+  def sealed_by_previous_key?(chunk)
+    previous = @trees_cache[did_of(chunk)]&.hardware_key&.binary_previous_key or return false
+
+    Cryptography::LoraCcm.decrypt(key: previous, **sealed_frame(chunk))
+    true
+  rescue Cryptography::LoraCcm::AuthError
+    false
+  end
+
+  # Те, що звіряє MIC: AAD (DID, gossip, номер), шифртекст і сам тег.
+  def sealed_frame(chunk)
+    { did_bytes: chunk[0..3], gossip_ts_lsb: chunk[5].unpack1("C"), frame_counter: ("\x00".b + chunk[6..8]).unpack1("N"),
+      ciphertext: chunk[9..22], mic: chunk[23..30] }
   end
 
   def process_chunk(chunk)
@@ -530,13 +537,10 @@ class TelemetryUnpackerService < ApplicationService
   # backend only authenticates it, no server-side consumption.
   def process_ccm_chunk(chunk)
     raw_did       = chunk[0..3].unpack1("N")
-    hex_did       = format("SNET-%08X", raw_did)
+    hex_did       = did_of(chunk)
     actual_rssi   = -chunk[4].unpack1("C")
-    did_bytes     = chunk[0..3]
-    gossip_ts_lsb = chunk[5].unpack1("C")
-    frame_counter = ("\x00".b + chunk[6..8]).unpack1("N")
-    ciphertext    = chunk[9..22]
-    mic           = chunk[23..30]
+    sealed        = sealed_frame(chunk)
+    did_bytes, frame_counter = sealed.values_at(:did_bytes, :frame_counter)
 
     # Queen sentinel — see ECB path. A Queen never speaks as a Soldier: her pulse
     # rides the signed QATT-v2 header (`UnpackTelemetryWorker#enqueue_envelope_health`).
@@ -559,9 +563,7 @@ class TelemetryUnpackerService < ApplicationService
       return
     end
 
-    plaintext, key_epoch = decrypt_ccm_with_grace(key_record, aes_key,
-                                                  did_bytes: did_bytes, frame_counter: frame_counter,
-                                                  gossip_ts_lsb: gossip_ts_lsb, ciphertext: ciphertext, mic: mic)
+    plaintext, key_epoch = decrypt_ccm_with_grace(key_record, aes_key, **sealed)
     unless plaintext
       # [FW.17 DR] Сирий запис — вхід `rake keys:probe_epoch` (06_06 §5.8): після відкату БД
       # саме ці кадри кажуть, яку епоху й версію тримає вузол. Шифротекст і MIC і так летіли ефіром.
@@ -748,7 +750,8 @@ class TelemetryUnpackerService < ApplicationService
   # re-provision, належить старій епосі.
   def decrypt_ccm_with_grace(key_record, aes_key, **frame)
     plaintext = Cryptography::LoraCcm.decrypt(key: aes_key, **frame)
-    key_record.clear_grace_period!
+    # Збій бази вже коштував батчу рядка, тож він піде на повтор — а той рядок міг бути під попереднім ключем.
+    key_record.clear_grace_period! unless @retry_cause
     [ plaintext, key_record.epoch ]
   rescue Cryptography::LoraCcm::AuthError
     previous = key_record.binary_previous_key
