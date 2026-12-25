@@ -20,7 +20,7 @@ document.addEventListener("change", ({ target }) => {
 })
 
 // Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
-// Тимчасовим його не лишаємо: таке Turbo прибирає ще й на початку перечитування, і слово про те, що впало, зникало за кадр.
+// Не тимчасовий: таке Turbo прибирає ще й на початку перечитування, тож слово про те, що одразу впало, зникло б за кадр.
 let notice
 function say(template) {
   notice = document.getElementById(template).content.firstElementChild.cloneNode(true)

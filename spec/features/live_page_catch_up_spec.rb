@@ -214,7 +214,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page.evaluate_script("performance.getEntriesByType('navigation')[0].transferSize")).to eq(0)
   end
 
-  # Дзеркало трьох попередніх: сторінка, яку сервер щойно віддав, удруге себе не питає — чи її відкрили, чи на неї перейшли.
+  # Дзеркало попередніх: сторінка, яку сервер щойно віддав, удруге себе не питає — чи її відкрили, чи на неї перейшли.
   it "не перечитує щойно відданої сторінки" do
     page.driver.browser.evaluate_on_new_document("Date.now = () => performance.timeOrigin + 4000")
     open_live "/alerts"
