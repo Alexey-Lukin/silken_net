@@ -87,10 +87,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       "maintenance_records#create maintainable_id" => %i[oracle], "maintenance_records#update maintainable_id" => %i[oracle],
       # Кадр пристрою їде в чергу як є: чий він, судить воркер.
       "helium_sos#create dev_eui" => %i[touched], "helium_sos#create payload" => %i[touched],
-      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched],
-      # Сміття в полі дає 500, а не відмову.
-      "firmwares#create binary_file" => %i[crash], "firmwares#create tree_family_id" => %i[crash], "settings#update logo" => %i[crash],
-      "maintenance_records#create action_type" => %i[crash], "maintenance_records#update action_type" => %i[crash]
+      "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched]
     )
   end
 

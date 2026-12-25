@@ -105,6 +105,8 @@ module Api
       rescue_from(ActionController::BadRequest, ActionController::UnknownFormat,
                   ActionDispatch::Http::Parameters::ParseError,
                   ActionDispatch::RemoteIp::IpSpoofAttackError) { |error| raise error }
+      # Текст на місці файлу Active Storage читає як підписаний номер уже завантаженого, а таких номерів ми не видаємо.
+      rescue_from(ActiveSupport::MessageVerifier::InvalidSignature) { raise ActionController::BadRequest }
       rescue_from NoActingOrganization, with: :render_no_organization
       rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing

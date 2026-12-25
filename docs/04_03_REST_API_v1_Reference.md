@@ -230,7 +230,7 @@ POST /api/v1/auth/m2m_token
 | 403 Forbidden | `error` | `"Недостатньо прав для цієї еволюції."` |
 | 404 Not Found | `error` | `"Tree не знайдено в матриці лісу."` |
 | 400 Bad Request | `error` | `"Відсутній обов'язковий параметр: provisioning"` |
-| 400 Bad Request (кривий запит) | `status` + `error` | `{"status":400,"error":"Bad Request"}` — тіло не розібрати, у полі входу нульовий байт або `Client-Ip` суперечить `X-Forwarded-For` (котра з адрес справжня, Rails не судить, а за нею лічать входи); відповідає сам Rails, у Sentry воно не йде |
+| 400 Bad Request (кривий запит) | `status` + `error` | `{"status":400,"error":"Bad Request"}` — тіло не розібрати, у полі входу нульовий байт, на місці фото чи логотипа текст або `Client-Ip` суперечить `X-Forwarded-For` (котра з адрес справжня, Rails не судить, а за нею лічать входи); відповідає сам Rails, у Sentry воно не йде |
 | 409 Conflict | `error` | `"Пристрій з UID ... вже зареєстрований в системі."` |
 | 409 Conflict (контекст, §3.1) | `error` + `code: "context_changed"` | `"Цю сторінку відкрито для іншої організації, а зараз ви працюєте в «...»."` |
 | 422 Unprocessable | `errors` | `["Name can't be blank", ...]` |
@@ -1071,7 +1071,7 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 | `firmware[version]` | String | Версія (напр. `"1.4.2"`) |
 | `firmware[binary_file]` | File | Бінарний файл прошивки. Межа — 256 КБ, половина `BioContractFirmware::MAX_BYTECODE_SIZE` (hex удвічі довший); більший → `422` ще до читання |
 | `firmware[target_hardware_type]` | String | `"Tree"` або `"Gateway"` (allow-list `BioContractFirmware::HARDWARE_TYPES`) — **єдине** поле цільового заліза. Розгорнути можна лише `"Tree"` (§5.7), і форма завантаження пропонує тільки його |
-| `firmware[tree_family_id]` | Integer | Прив'язка до породи (опційно). Такий контракт не розгортається: OTA адресує кластер, а не породу (§5.7) |
+| `firmware[tree_family_id]` | Integer | Прив'язка до породи (опційно; неіснуюча → `422`). Такий контракт не розгортається: OTA адресує кластер, а не породу (§5.7) |
 | `firmware[wire_era]` | String | **Обовʼязковий** — `"ecb"` або `"ccm"` (`BioContractFirmware::WIRE_ERAS`): ера дроту, під яку зібрано байткод (точка входу контракту, [FW.66 S4]); дефолту немає, без нього — `422`. Форма завантаження шле його полем без попереднього вибору |
 | `firmware[bytecode_payload]` | String (HEX) | Альтернатива `binary_file`: hex-encoded bytecode. Довжину судить модель: до `BioContractFirmware::MAX_BYTECODE_SIZE` (512 КБ hex = 256 КБ binary), інакше `422` з `errors` |
 
@@ -1153,7 +1153,7 @@ HTML-відповідь (кнопка на `/firmwares`, завжди весь �
 | `maintenance_record[maintainable_identifier]` | String | Ціль номером пристрою: DID дерева (`SNET-…`) або UID шлюзу (`SNET-Q-…`), регістр і пробіли скраю байдужі. Так її називає форма: id рядка лісникові не друкує жоден екран, а сусіднє число мовчки поставило б роботу іншому дереву. Номер, якого в організації немає, → **422** на цьому полі, однаковий для чужого й неіснуючого |
 | `maintenance_record[maintainable_type]` | String | `"Tree"` або `"Gateway"` — разом із `maintainable_id`, коли клієнт має саме id (без `maintainable_identifier`) |
 | `maintenance_record[maintainable_id]` | Integer | ID рядка пристрою; чужий → **404**, неіснуючий → **422** |
-| `maintenance_record[action_type]` | String | Тип дії (напр. `installation`, `repair`, `inspection`) |
+| `maintenance_record[action_type]` | String | Тип дії (напр. `installation`, `repair`, `inspection`); невідомий → **422** на цьому полі |
 | `maintenance_record[notes]` | String | Опис виконаних робіт |
 | `maintenance_record[performed_at]` | DateTime | Час виконання |
 | `maintenance_record[labor_hours]` | Float | Витрачені людино-години |
