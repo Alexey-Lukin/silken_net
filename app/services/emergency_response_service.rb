@@ -420,19 +420,21 @@ class EmergencyResponseService
   # куплена виміром нижче, існувала в ОДНОМУ екземплярі, а не копіювалась разом
   # із кожним новим родом не-дії.
   private_class_method def self.record_undeliverable(alert, key, dedup:, params:)
-    return if undeliverable_alert_exists?(alert.cluster_id, key, dedup)
+    EwsAlert.tell_once(alert.cluster_id) do
+      next if undeliverable_alert_exists?(alert.cluster_id, key, dedup)
 
-    EwsAlert.create!(
-      cluster_id: alert.cluster_id,
-      severity: :critical,
-      alert_type: :emergency_response_undeliverable,
-      message_key: key,
-      message_params: { **dedup, **params }
-    )
+      EwsAlert.create!(
+        cluster_id: alert.cluster_id,
+        severity: :critical,
+        alert_type: :emergency_response_undeliverable,
+        message_key: key,
+        message_params: { **dedup, **params }
+      )
+    end
   rescue StandardError => e
     # 🔴 `StandardError`, а НЕ `ActiveRecordError`, і межа тут виміряна: ERS біжить
     # ПОЗА транзакцією (`telemetry_unpacker_service` свідомо виніс `AlertDispatchService`
-    # за неї), тож `EwsAlert.create!` виконує свої `after_create_commit` СИНХРОННО —
+    # за неї), тож `EwsAlert.tell_once` виконує `after_create_commit` тривоги СИНХРОННО —
     # `AlertNotificationWorker.perform_async` і Turbo-броадкаст, тобто Redis. Блимання
     # Redis не є `ActiveRecordError`, отже вужчий rescue пропускав би виняток нагору
     # й забирав відповідь решти актуаторів — рівно те, що цей rescue обіцяє не

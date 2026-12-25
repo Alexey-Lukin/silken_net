@@ -493,6 +493,18 @@ class EwsAlert < ApplicationRecord
     nil
   end
 
+  TELL_ONCE_LOCK_NS = 827_549_842 # сусід `AuditLog::CHAIN_LOCK_NS`: advisory-ключі в базі спільні
+
+  # [ARCH.75] «Чи вже сказано?» і сам запис — одним ходом. Без замка потік, що спитав між питанням і записом сусіда, казав
+  # те саме вдруге: друга критична тривога й другий лист. Потрібен там, де вісь дедупу лежить у `message_params` і
+  # унікального індексу немає; питання став усередину блока. Замок — на кластер, до кінця транзакції.
+  def self.tell_once(cluster_id)
+    transaction do
+      connection.execute("SELECT pg_advisory_xact_lock(#{TELL_ONCE_LOCK_NS}, #{cluster_id.to_i})")
+      yield
+    end
+  end
+
   # Виокремлено з escalate_field_audit! (тестований шов гонки: спек стабить nil
   # при реальному дублі в БД → форсує RecordNotUnique з індексу).
   def self.active_cluster_field_audit_for(cluster, message_key)

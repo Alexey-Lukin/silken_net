@@ -99,17 +99,20 @@ class HeliumSosWorker
   def create_sos_alert(gateway, sos, reported_at)
     alerts = EwsAlert.comms_silence_of(gateway).alert_type_queen_uplink_lost
     this_silence = alerts.where(created_at: gateway.last_seen_at..)
-    return if alerts.unresolved.or(this_silence.closed_by_person_lately).exists?
-
     reason = ERROR_CODES.fetch(sos[:error_code], "code_#{sos[:error_code]}")
-    EwsAlert.create!(
-      cluster_id: gateway.cluster_id,
-      severity: :critical,
-      alert_type: :queen_uplink_lost,
-      # Два ключі, а не булевий параметр: reported_at — прозовий фрагмент.
-      message_key: reported_at ? "queen_uplink_lost_reported" : "queen_uplink_lost",
-      message_params: { uid: gateway.uid, reason: reason, vcap_mv: sos[:vcap_mv],
-                        uptime_min: sos[:uptime_min], reported_at: reported_at }
-    )
+
+    EwsAlert.tell_once(gateway.cluster_id) do
+      next if alerts.unresolved.or(this_silence.closed_by_person_lately).exists?
+
+      EwsAlert.create!(
+        cluster_id: gateway.cluster_id,
+        severity: :critical,
+        alert_type: :queen_uplink_lost,
+        # Два ключі, а не булевий параметр: reported_at — прозовий фрагмент.
+        message_key: reported_at ? "queen_uplink_lost_reported" : "queen_uplink_lost",
+        message_params: { uid: gateway.uid, reason: reason, vcap_mv: sos[:vcap_mv],
+                          uptime_min: sos[:uptime_min], reported_at: reported_at }
+      )
+    end
   end
 end
