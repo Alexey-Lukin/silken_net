@@ -113,12 +113,15 @@ function catchUp() {
 
 // У пожежу сигнали йдуть пачкою, і за кожним перечитував би себе кожен екран контори — а сервер у цю мить розбирає кадри й
 // накази сирен. Тож поспіль — щонайбільше три рази, далі чекаємо, доки перше з них постаріє; у кожного екрана свій строк,
-// щоб не били разом. Схованої вкладки не бачить ніхто: наздожене, щойно на неї глянуть.
+// щоб не били разом. Схованої вкладки не бачить ніхто: наздожене, щойно на неї глянуть. А «Назад» натискає людина, а не
+// сигнал: перечитування сторінки, взятої з кешу, не чекає й до трьох не лічиться.
 let allowed = 3
+let cached = false
 function rest() {
-  allowed -= 1
+  const taken = cached ? 0 : 1
+  allowed -= taken
   setTimeout(() => {
-    allowed += 1
+    allowed += taken
     if (behind) catchUp()
   }, 15000 + Math.random() * 3000)
 }
@@ -126,7 +129,7 @@ function rest() {
 document.addEventListener("turbo:before-stream-render", (event) => {
   if (event.detail.newStream.action !== "refresh" || !catchesUp()) return // не наздожене, то й відкладати не можна
 
-  const later = document.hidden || allowed < 1
+  const later = document.hidden || (allowed < 1 && !cached)
   behind ||= visiting || later
   if (later) event.preventDefault()
 })
@@ -154,9 +157,12 @@ document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   visiting = false
   if (held) say("submission_held", true)
   // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
-  behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
+  cached = timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
+  behind ||= cached
   if (behind) catchUp()
-  if (listens()) cable.getConsumer().then((consumer) => consumer.ensureActiveConnection()) // закритий назавжди сам не встане
+  // Закритий назавжди сокет сам не встане. Та Turbo кличе сюди й після перечитування, що впало: імена на сторінці старі.
+  if (!listens() || Turbo.navigator.currentVisit?.state === "failed") return
+  cable.getConsumer().then((consumer) => consumer.ensureActiveConnection())
 })
 
 // Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
@@ -228,8 +234,9 @@ new MutationObserver((records) => {
 
 // А закрив його сервер назавжди (`Session#close_sockets`: вхід скінчено, пароль дістав новий хеш, організація інша) — другого
 // підключення не буде. Самим його тут не піднімаємо: імена стрімів на сторінці, можливо, вже чужі. Спершу вона перечитує
-// себе — і показує форму входу або дістає чинні імена, — а сокет вертає вже свіжа (`turbo:load`). Діємо з другої перевірки:
-// дія, що його закрила, могла ще везти сусідній вкладці нову cookie, а зі старою ця показала б форму входу при живому вході.
+// себе — і показує форму входу або дістає чинні імена, — а сокет вертає вже свіжа (`turbo:load`). Діємо з другої перевірки,
+// за 2–4 с: дія, що його закрила, могла ще везти сусідній вкладці нову cookie. Стеля: їде та відповідь довше — сторінка
+// питає зі старою, тож показує форму входу при живому вході або лишається в попередній організації до її сигналу.
 let closed = 0
 setInterval(async () => {
   const { connection: { monitor } } = await cable.getConsumer()

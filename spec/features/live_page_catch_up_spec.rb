@@ -72,6 +72,11 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
   # Годинник сторінки йде вперед, а приклад не чекає.
   def pass(time) = page.execute_script("const now = Date.now; Date.now = () => now() + #{time.in_milliseconds}")
 
+  # Паузу між перечитуваннями сторінка бере довгу, а приклад її не чекає.
+  def hurry
+    page.execute_script("const wait = window.setTimeout; window.setTimeout = (run, ms) => wait(run, ms >= 15000 ? 2000 : ms)")
+  end
+
   def rereads
     -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
   end
@@ -303,11 +308,6 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       end
     end
 
-    # Паузу між перечитуваннями сторінка бере довгу, а приклад її не чекає.
-    def hurry
-      page.execute_script("const wait = window.setTimeout; window.setTimeout = (run, ms) => wait(run, ms >= 15000 ? 2000 : ms)")
-    end
-
     it "перечитує себе не частіше ніж тричі поспіль — і останньої тривоги не губить" do
       open_live "/alerts"
       hurry
@@ -318,6 +318,44 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
       expect(page).to have_css(row_of(last), wait: 5)
       expect { sleep 2.5 }.not_to change(&rereads)
+    end
+
+    # Пожежа сталась, поки людина читала тривогу.
+    def read_and_return(alert)
+      find("a[href='/alerts/#{alert.id}']").click
+      settle_on("/alerts/#{alert.id}")
+      missed = fire
+      page.go_back
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # «Назад» натискає людина, а не сигнал. Лічене разом із ними, четверте поспіль лишало старий список без слова, а пожежа
+    # після трьох чекала, наче в шторм.
+    it "«Назад» показує свіже щоразу, і в шторм теж, а дозволів у сигналів не забирає" do
+      read = fire
+      open_live "/alerts"
+      4.times { read_and_return(read) }
+      heard = fire
+      signal
+      expect(page).to have_css(row_of(heard))
+
+      storm(4)
+      read_and_return(read)
+    end
+
+    # «Стоп» вертає цю саму сторінку свіжою, і вдруге сервера про неї не питають.
+    it "сторінки, яку принесла відповідь форми, до трьох разів не лічить" do
+      actuator = create(:actuator, gateway: create(:gateway, cluster: cluster))
+      open_live "/actuators/#{actuator.id}"
+      1.upto(3) do |pressed|
+        click_button(I18n.t("actuators.card.emergency_stop"))
+        expect(page).to have_css("tbody tr", count: pressed)
+      end
+
+      create(:actuator_command, actuator: actuator)
+      Turbo::StreamsChannel.broadcast_refresh_to([ actuator, :commands ])
+
+      expect(page).to have_css("tbody tr", count: 4)
     end
 
     it "сховану не перечитує, доки на неї не глянуть" do
@@ -360,15 +398,19 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       switch_to_window(here)
     end
 
+    def change_password
+      within("form[action='/account_security/password']") do
+        fill_in "current_password", with: password
+        fill_in "new_password", with: "live-page-catch-up-2"
+        fill_in "new_password_confirmation", with: "live-page-catch-up-2"
+        click_button(type: "submit")
+      end
+    end
+
     it "чує пожежу й після зміни пароля в сусідньому вікні" do
       open_live "/alerts"
       next_door("/account_security") do
-        within("form[action='/account_security/password']") do
-          fill_in "current_password", with: password
-          fill_in "new_password", with: "live-page-catch-up-2"
-          fill_in "new_password_confirmation", with: "live-page-catch-up-2"
-          click_button(type: "submit")
-        end
+        change_password
         expect(page).to have_css("#flash_assertive > div")
       end
       missed = fire
@@ -394,6 +436,51 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
       expect(page).to have_css(row_of(foreign), wait: 10)
       expect(page).to have_no_css(row_of(known))
+    end
+
+    # Сокет рветься ще до того, як нова cookie доїде до вікна, що міняло пароль, а cookie в них одна: спитавши одразу, це
+    # показало б форму входу при живому вході. Перевірки сокета тут кличе приклад, а не годинник.
+    it "не питає сервера, доки нова cookie ще їде до сусіднього вікна" do
+      page.driver.browser.evaluate_on_new_document(<<~JS)
+        const every = window.setInterval
+        window.setInterval = (run, ms) => ms === 2000 ? (window.check = run) : every(run, ms)
+      JS
+      open_live "/alerts"
+      here = page.current_window
+      answer = Queue.new
+      allow(Rails.application).to receive(:call).and_wrap_original do |call, env|
+        call.call(env).tap { answer.pop if env["PATH_INFO"] == "/account_security/password" }
+      end
+      next_door("/account_security") { change_password }
+      expect(page).to have_no_css("turbo-cable-stream-source[connected]", visible: :all)
+
+      page.execute_script("window.check()")
+      sleep 0.5 # перечитування, якби воно було, стартує за 0,15 с
+      answer.close
+      within_window(windows.last) { expect(page).to have_css("#flash_assertive > div") }
+      switch_to_window(here)
+      missed = fire
+      page.execute_script("window.check()")
+
+      expect(page).to have_css(row_of(missed))
+    ensure
+      answer&.close
+    end
+
+    # Свіжих імен перечитування, що впало, не принесло, а старі вже чужі: піднятий сокет ніс би на екран попередню організацію.
+    it "не слухає старої організації, поки перечитати себе не вдалося, — а тоді чує нову" do
+      open_live "/alerts"
+      hurry
+      allow(Alerts::Index).to receive(:new).and_raise("база не відповідає")
+      forester.update!(organization: create(:organization))
+
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i, wait: 10)
+      sleep 1 # піднятий сокет за цей час уже підписався б
+      expect(page).to have_no_css("turbo-cable-stream-source[connected]", visible: :all)
+
+      allow(Alerts::Index).to receive(:new).and_call_original
+      address = Turbo::StreamsChannel.signed_stream_name(TurboStreams::Name.org(:alerts, forester.organization))
+      expect(page).to have_css("turbo-cable-stream-source[signed-stream-name='#{address}'][connected]", visible: :all, wait: 10)
     end
 
     # Поки телефон спить, сервер його сокета не рве: рвати нічого. Прокинувшись, той сам дістає відмову — уже без
@@ -463,6 +550,23 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       missed = fire
       signal
       expect(page).to have_css(row_of(missed))
+    end
+
+    # Наступного сигналу може й не бути: пожежа, якої бракує на екрані, вже сталася.
+    it "пробує знову сама, і після «Назад» теж" do
+      read = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{read.id}']").click
+      settle_on("/alerts/#{read.id}")
+      hurry
+      missed = fire
+      allow(Alerts::Index).to receive(:new).and_raise("база не відповідає")
+      page.go_back
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+
+      allow(Alerts::Index).to receive(:new).and_call_original
+
+      expect(page).to have_css(row_of(missed), wait: 5)
     end
 
     # Сторінку, яку людина вже відкривала, Turbo на початку перечитування знімає в кеш, кадром пізніше, і прибирає з неї
