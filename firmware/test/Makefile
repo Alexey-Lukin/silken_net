@@ -210,11 +210,18 @@ soldier: $(BINDIR)/test_soldier
 	        exit bad }' ../soldier/main.c
 # [FW.46] Регенерація .ioc зберігає лише свої мітки USER CODE, решту main.c пише наново — тож кожна мітка парна й відома
 # генераторові, а поза ними стоїть лише те, що він відтворить сам: дескриптори, прототипи й виклики MX_*_Init, кістяк
-# main(), Error_Handler. Тіла, які він додасть за main(), пропускаємо цілком. Стеля: форма імені — рукописний
-# MX_<ПЕРИФЕРІЯ>_Init пройде.
-	@awk 'BEGIN { G = "(SystemClock_Config|PeriphCommonClock_Config|MX_[A-Z0-9]+(_UART)?_Init)"; \
-	              K = "^(Header|Includes|PTD|PD|PM|PV|PFP|Init|SysInit|WHILE|[0-4]|6|Error_Handler_Debug|[A-Za-z0-9_]+_Init[ _][0-2])$$" } \
-	  FNR == 1 { u = ""; b = m = 0 } \
+# main(), Error_Handler. Тіла, які він додасть за main(), пропускаємо цілком, але мітки в них судимо: наш код ляже й туди.
+# Останнім (-) — таке тіло, яким його пише CubeMX для RTC модуля LoRa-E5: на ньому сторож мовчить. Стеля: форма імені —
+# рукописний MX_<ПЕРИФЕРІЯ>_Init пройде.
+	@printf '%s\n' 'static void MX_RTC_Init(void)' '{' '  /* USER CODE BEGIN RTC_Init 0 */' '  /* USER CODE END RTC_Init 0 */' \
+	    '  /* USER CODE BEGIN RTC_Init 1 */' '  /* USER CODE END RTC_Init 1 */' '  hrtc.Instance = RTC;' \
+	    '  if (HAL_RTC_Init(&hrtc) != HAL_OK)' '  {' '    Error_Handler();' '  }' \
+	    '  /* USER CODE BEGIN Check_RTC_BKUP */' '  /* USER CODE END Check_RTC_BKUP */' \
+	    '  /* USER CODE BEGIN RTC_Init 2 */' '  /* USER CODE END RTC_Init 2 */' '}' \
+	| awk 'BEGIN { G = "(SystemClock_Config|PeriphCommonClock_Config|MX_[A-Z0-9]+(_UART)?_Init)"; \
+	              K = "^(Header|Includes|PTD|PD|PM|PV|PFP|Init|SysInit|WHILE|[0-4]|6|Error_Handler_Debug|[A-Za-z0-9_]+_Init[ _][0-2]|Check_RTC_BKUP)$$" } \
+	  function shut() { if (u != "") { print "FAIL [FW.46]: мітка USER CODE без END, " f ": " u; bad = 1 } u = "" } \
+	  FNR == 1 { shut(); f = FILENAME; b = m = 0 } \
 	  /USER CODE (BEGIN|END) / { n = $$0; sub(/.*USER CODE (BEGIN|END) /, "", n); sub("[ \t]*[*]/.*", "", n); e = $$0 ~ /USER CODE END /; \
 	    if (e ? n != u : (u != "" || n !~ K)) { print "FAIL [FW.46]: мітка USER CODE без пари або невідома генераторові, " FILENAME ":" FNR ": " n; bad = 1 } \
 	    u = e ? "" : n; next } \
@@ -227,7 +234,7 @@ soldier: $(BINDIR)/test_soldier
 	  c == "int main(void)" || c == "void Error_Handler(void)" || c == "HAL_Init();" || c ~ "^" G "[(][)];$$" { next } \
 	  c ~ /^[A-Z0-9]+_HandleTypeDef h[a-z0-9_]+;$$/ || c ~ "^(static )?void " G "[(]void[)];$$" { next } \
 	  { print "FAIL [FW.46]: код поза мітками USER CODE — регенерація .ioc його зітре, " FILENAME ":" FNR ": " c; bad = 1 } \
-	  END { exit bad }' ../soldier/main.c ../queen/main.c
+	  END { shut(); exit bad }' ../soldier/main.c ../queen/main.c -
 
 ota_seal: $(BINDIR)/test_ota_seal
 	@./$(BINDIR)/test_ota_seal
