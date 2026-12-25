@@ -844,6 +844,22 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(second.pending_firmware_id).to be_nil
     end
 
+    # 🔴 [SEC.20] Залиплу кампанію людина заміняє новою, а прохід читає флот пачкою: зняття без перечитування стирало б
+    # щойно виданий наказ — і тривога казала б про кампанію, якої вже немає.
+    it "не знімає кампанії, яку людина замінила, доки прохід ішов флотом" do
+      first  = updating_gateway(started_ago: 30.hours)
+      second = updating_gateway(started_ago: 30.hours, firmware_id: 78)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to).and_call_original
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to).with(TurboStreams::Name.gateway_ota(first), any_args) do
+        Gateway.where(id: second.id).update_all(pending_firmware_id: 79, ota_started_at: Time.current)
+      end
+
+      sweep
+
+      expect(second.reload).to have_attributes(state: "updating", pending_firmware_id: 79, ota_started_at: be_present)
+      expect(EwsAlert.where(message_key: "queen_ota_stuck").count).to eq(1)
+    end
+
     # 🔴 Негативна половина, і без неї пін вище був би небезпечним: watchdog, що
     # не розрізняє живу кампанію, убивав би КОЖЕН OTA-деплой. Вікно виведене з
     # каденсу (4 чанки/флаш, флаш ≈ година), тож 2 години — нормальна кампанія.

@@ -154,11 +154,10 @@ RSpec.describe Ota::DeploymentDispatcherService do
   end
 
   describe "eligibility filter" do
-    it "skips gateways without ip_address, in maintenance/faulty/updating" do
+    it "skips gateways without ip_address, in maintenance/faulty" do
       queen(cluster: cluster, ip_address: nil)
       queen(cluster: cluster, state: :maintenance)
       queen(cluster: cluster, state: :faulty)
-      queen(cluster: cluster, state: :updating)
       eligible = queen(cluster: cluster, state: :idle)
 
       result = call_service
@@ -175,8 +174,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
         queen(cluster: cluster)
         unfit = { "no_address" => queen(cluster: cluster, ip_address: nil),
                   "maintenance" => queen(cluster: cluster, state: :maintenance),
-                  "faulty" => queen(cluster: cluster, state: :faulty, ip_address: nil),
-                  "updating" => queen(cluster: cluster, state: :updating) }
+                  "faulty" => queen(cluster: cluster, state: :faulty, ip_address: nil) }
         bare = create(:cluster, organization: organization)
         queen(cluster: bare, state: :faulty) # кластер без наказу: його версію не спалено
 
@@ -186,10 +184,10 @@ RSpec.describe Ota::DeploymentDispatcherService do
         expect(left.map(&:cluster_id)).to all(eq(cluster.id))
       end
 
-      # Королева тягне попередню кампанію: її poll переводить стан уже після відбору когорти.
-      it "never names a gateway that got the order, even if a poll has moved it to updating meanwhile" do
+      # Свіп тиші оголосив її мовчазною вже після відбору когорти.
+      it "never names a gateway that got the order, even if the sweep has declared it faulty meanwhile" do
         gateway = queen(cluster: cluster)
-        allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :updating) }
+        allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :faulty) }
 
         result = call_service
 
@@ -197,18 +195,18 @@ RSpec.describe Ota::DeploymentDispatcherService do
         expect(result.skipped_gateways).to eq([])
       end
 
-      # Дзеркало: Королева дотягла попередню кампанію, доки ця пакувалась. У когорту вона вже не потрапила, тож мовчати
-      # про неї не можна, хоч зараз вона й справна.
+      # Дзеркало: Королева озвалась, доки кампанія пакувалась. У когорту вона вже не потрапила, тож мовчати про неї не
+      # можна, хоч зараз вона й справна.
       it "names a gateway that returned to service while the campaign was being packaged" do
         queen(cluster: cluster)
-        returned = queen(cluster: cluster, state: :updating)
+        returned = queen(cluster: cluster, state: :faulty)
         allow(Ota::PackageStore).to receive(:warm!) { returned.update_columns(state: :idle) }
 
         result = call_service
 
         expect(result.dispatched_gateways).to eq(1)
         expect(result.skipped_gateways.map(&:to_h))
-          .to eq([ { uid: returned.uid, cluster_id: cluster.id, reason: "updating" } ])
+          .to eq([ { uid: returned.uid, cluster_id: cluster.id, reason: "faulty" } ])
       end
 
       it "never names the healthy rest of a canary" do
@@ -227,6 +225,51 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(result.skipped_clusters.map(&:reason)).to eq([ "no_gateways" ])
       expect(cluster.reload.ota_version_hiwater).to eq(0)
       expect(firmware.reload.is_active).to be(false)
+    end
+  end
+
+  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Королева, що ще тягне старішу версію, переходить на новішу разом із вільними: версію
+  # кластера спалює сам наказ, тож, оминувши її, він лишав би її дерева зі старою, доки ту саму не випустять новим номером.
+  describe "a Queen still fetching an older version" do
+    let!(:older) { create(:bio_contract_firmware) } # до лінивого `firmware`, тож його id менший
+
+    def busy(state: :updating)
+      queen(cluster: cluster, state: state, pending_firmware_id: older.id, ota_started_at: 2.hours.ago)
+    end
+
+    it "is switched to the newer one, with the watchdog's clock started anew" do
+      gateway = busy
+
+      result = call_service
+
+      expect(result).to have_attributes(dispatched_gateways: 1, skipped_clusters: [], skipped_gateways: [])
+      expect(gateway.reload).to have_attributes(pending_firmware_id: firmware.id,
+                                                ota_started_at: be_within(1.minute).of(Time.current))
+    end
+
+    # Частку назвала людина: ні зайнята поза нею, ні вільна замість зайнятої її не зсувають.
+    it "counts in the canary share and never widens it" do
+      busy
+      Array.new(2) { queen(cluster: cluster) }
+      busy
+
+      expect(call_service(canary_percentage: 50).dispatched_gateways).to eq(2)
+      expect(cluster.gateways.order(:id).pluck(:pending_firmware_id)).to eq([ firmware.id, firmware.id, nil, older.id ])
+    end
+
+    it "answers for its wire era like the rest of the cohort" do
+      queen(cluster: cluster)
+      create(:gateway, cluster: cluster, state: :updating, pending_firmware_id: older.id) # пульсу ще не слала
+
+      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
+      expect(cluster.reload.ota_version_hiwater).to eq(0)
+    end
+
+    it "is named apart from those who had nothing to leave, whether or not its older campaign was announced" do
+      leaving = [ busy, busy(state: :idle) ]
+      queen(cluster: cluster)
+
+      expect(call_service.retargeted_gateways).to eq(leaving.map(&:uid))
     end
   end
 

@@ -18,8 +18,8 @@ module Api
       DEPLOY_TARGET_TYPES = %w[Tree Gateway].freeze
 
       # Flash їде в cookie-сесії (межа 4 КБ, понад — `CookieOverflow` замість сторінки), а назва
-      # кластера довжини не має, тож кожен перелік пропущених стискається по обох осях.
-      MAX_SKIPPED_IN_FLASH = 5
+      # кластера довжини не має, тож кожен перелік стискається по обох осях.
+      MAX_LISTED_IN_FLASH = 4
       MAX_CLUSTER_NAME_IN_FLASH = 40
 
       # --- РЕЄСТР ЕВОЛЮЦІЙ (The Evolution Hub) ---
@@ -216,6 +216,7 @@ module Api
                 target: cluster_id ? I18n.t("flash.firmwares.target_cluster", id: cluster_id) : I18n.t("flash.firmwares.target_all"),
                 canary_percentage: canary_percentage,
                 dispatched_gateways: result.dispatched_gateways,
+                retargeted_gateways: result.retargeted_gateways,
                 skipped_clusters: skipped_clusters_json(result),
                 skipped_gateways: result.skipped_gateways.map(&:to_h)
               }, status: :accepted
@@ -299,22 +300,23 @@ module Api
       # штатний випадок: без переліку пропущених кластерів і Королев кампанія, що минула пів лісу, читалась повною.
       def deployment_notice(result)
         dispatched = I18n.t("flash.firmwares.deployment_dispatched", version: @firmware.version)
-        clusters = skipped_sentence("deployment_skipped", result.skipped_clusters) do |sc|
+        retargeted = listing_sentence("deployment_retargeted", result.retargeted_gateways, &:itself)
+        clusters = listing_sentence("deployment_skipped", result.skipped_clusters) do |sc|
           "#{sc.name.truncate(MAX_CLUSTER_NAME_IN_FLASH)} (#{I18n.t("flash.firmwares.skip_reasons.#{sc.reason}")})"
         end
-        gateways = skipped_sentence("deployment_left_out", result.skipped_gateways) do |gateway|
+        gateways = listing_sentence("deployment_left_out", result.skipped_gateways) do |gateway|
           "#{gateway.uid} (#{gateway_reason_label(gateway.reason)})"
         end
-        return dispatched unless clusters || gateways
+        return dispatched unless retargeted || clusters || gateways
 
         reached = I18n.t("flash.firmwares.deployment_reached", gateways: result.dispatched_gateways)
-        [ dispatched, reached, clusters, gateways ].compact.join(" ")
+        [ dispatched, reached, retargeted, clusters, gateways ].compact.join(" ")
       end
 
-      def skipped_sentence(key, items, &)
+      def listing_sentence(key, items, &)
         return if items.empty?
 
-        list = items.first(MAX_SKIPPED_IN_FLASH).map(&)
+        list = items.first(MAX_LISTED_IN_FLASH).map(&)
         rest = items.size - list.size
         list << I18n.t("flash.firmwares.deployment_skipped_more", number: rest) if rest.positive?
         I18n.t("flash.firmwares.#{key}", skipped: items.size, list: list.join(", "))

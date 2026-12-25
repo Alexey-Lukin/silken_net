@@ -34,8 +34,9 @@ module Ota
     SkippedCluster = Struct.new(:id, :name, :reason)
     SkippedGateway = Struct.new(:uid, :cluster_id, :reason)
     # `skipped_gateways` — лише непридатні шлюзи кластерів, що ОТРИМАЛИ наказ; решта канарки сюди не входить:
-    # її лишено свідомо, а не через ваду.
-    Result = Struct.new(:dispatched_gateways, :skipped_clusters, :skipped_gateways, keyword_init: true) do
+    # її лишено свідомо, а не через ваду. `retargeted_gateways` — UID тих із когорти, хто не дотягнув старішої версії:
+    # дерева, що вже почали збирати її, можуть лишитись без обох (03_02 §5.1.3, ризик 4).
+    Result = Struct.new(:dispatched_gateways, :retargeted_gateways, :skipped_clusters, :skipped_gateways, keyword_init: true) do
       def dispatched? = dispatched_gateways.positive?
     end
 
@@ -79,16 +80,17 @@ module Ota
     def call
       if (reason = self.class.firmware_rejection(@firmware))
         skipped = target_clusters.map { |c| SkippedCluster.new(c.id, c.name, reason) }
-        return Result.new(dispatched_gateways: 0, skipped_clusters: skipped, skipped_gateways: [])
+        return Result.new(dispatched_gateways: 0, retargeted_gateways: [], skipped_clusters: skipped, skipped_gateways: [])
       end
 
-      cohort_uids, skipped, unfit = plan_and_burn_hiwater!
+      cohort, skipped, unfit = plan_and_burn_hiwater!
 
       # Оживлення read-live шва: TelemetryUnpackerService#latest_tree_firmware_id
       # читає .active — без активації check_firmware_mismatch! лишається no-op.
-      @firmware.deploy_globally!(percentage: @canary_percentage) if cohort_uids.any?
+      @firmware.deploy_globally!(percentage: @canary_percentage) if cohort.any?
 
-      Result.new(dispatched_gateways: cohort_uids.size, skipped_clusters: skipped, skipped_gateways: unfit)
+      Result.new(dispatched_gateways: cohort.size, retargeted_gateways: cohort.select(&:pending_firmware_id).map(&:uid),
+                 skipped_clusters: skipped, skipped_gateways: unfit)
     end
 
     private
@@ -98,7 +100,7 @@ module Ota
     # ЛИШЕ кластерам з реальним диспатчем (атомарно: обірваний dispatch не
     # лишає когорту без таргета при спаленому hiwater).
     def plan_and_burn_hiwater!
-      cohort_uids = []
+      ordered = []
       burned_ids = []
       skipped = []
       unfit = []
@@ -114,7 +116,8 @@ module Ota
           end
 
           deployable, left_out = fleet.fetch(cluster.id, []).partition(&:deployable)
-          uids = canary_cohort(deployable.map(&:uid))
+          cohort = canary_cohort(deployable)
+          uids = cohort.map(&:uid)
           if uids.empty?
             skipped << SkippedCluster.new(cluster.id, cluster.name, "no_gateways")
             next
@@ -148,15 +151,15 @@ module Ota
           # його НЕ перезаписує (`Downlink::PendingQueueService#ota_hint_payload`).
           cluster.gateways.where(uid: uids)
                  .update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
-          cohort_uids.concat(uids)
+          ordered.concat(cohort)
           burned_ids << cluster.id
           unfit.concat(left_out) # версію кластера спалено, тож саме її вони вже не дістануть
         end
 
-        record_order!(burned_ids, cohort_uids.size) if burned_ids.any?
+        record_order!(burned_ids, ordered.size) if burned_ids.any?
       end
 
-      [ cohort_uids, skipped, unfit.map { |gateway| skipped_gateway(gateway) } ]
+      [ ordered, skipped, unfit.map { |gateway| skipped_gateway(gateway) } ]
     end
 
     # Шлюзи всього лісу ОДНИМ запитом — і придатні, і ні. Доки кампанія пакується, стан шлюзу рухають poll і пульс:
@@ -164,12 +167,14 @@ module Ota
     def fleet_snapshot(cluster_ids)
       deployable = Gateway.arel_table[:id].in(Gateway.ota_deployable.select(:id).arel).as("deployable")
 
-      Gateway.where(cluster_id: cluster_ids).order(:id).select(:cluster_id, :uid, :state, deployable).group_by(&:cluster_id)
+      Gateway.where(cluster_id: cluster_ids).order(:id)
+             .select(:cluster_id, :uid, :state, :pending_firmware_id, deployable).group_by(&:cluster_id)
     end
 
     # У робочому стані відсіяти могла лише адреса.
     def skipped_gateway(gateway)
-      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "no_address" : gateway.state)
+      reason = gateway.state.in?(Gateway::COMMAND_REFUSING_STATES) ? gateway.state : "no_address"
+      SkippedGateway.new(gateway.uid, gateway.cluster_id, reason)
     end
 
     # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,
@@ -217,10 +222,10 @@ module Ota
 
     # Canary = стабільна когорта: перші N% ota_deployable-шлюзів кластера за id,
     # ceil (мінімум 1 шлюз на непорожній кластер).
-    def canary_cohort(uids)
-      return uids if @canary_percentage == 100
+    def canary_cohort(gateways)
+      return gateways if @canary_percentage == 100
 
-      uids.first((uids.size * @canary_percentage / 100.0).ceil)
+      gateways.first((gateways.size * @canary_percentage / 100.0).ceil)
     end
   end
 end

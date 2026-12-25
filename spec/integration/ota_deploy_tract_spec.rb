@@ -163,8 +163,28 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect(gateway.firmware_version).not_to eq(firmware.version)
   end
 
+  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Виправлена версія застала Королеву посеред старішої. На дроті це 4.04 на чанк старої —
+  # докачка гасне (`Coap_Reply_Client_Error`), — а далі hint із новим `fw`, з якого прошивка починає з чистого буфера
+  # (`Ota_Hint_Starts_Campaign`). Луна старої, яку вона таки зібрала, нової не закриває.
+  it "a newer version takes over a Queen halfway through an older one" do
+    newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64)
+    deploy!
+    poll(fw: 0, mid: 0x1001)
+    expect(fetch_chunk(0).getbyte(1)).to eq(0x45)
+
+    post "/firmwares/#{newer.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
+    expect(response.parsed_body).to include("dispatched_gateways" => 1, "retargeted_gateways" => [ gateway.uid ])
+
+    expect(fetch_chunk(1).getbyte(1)).to eq(0x84)
+    expect(unwrap(poll(fw: firmware.id, mid: 0x1002)).unpack("CN")).to eq([ 0x9F, newer.id ])
+    expect(gateway.reload).to have_attributes(pending_firmware_id: newer.id, state: "updating")
+
+    poll(fw: newer.id, mid: 0x1003)
+    expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: newer.version)
+  end
+
   # 🔴 [FW.68 · SEC.38] MAC свіжості не несе: перехоплений справжній poll можна слати знову байт у байт, скільки завгодно.
-  # Доставлена кампанія від цього не сміє відкриватись — інакше Королева стоїть у `updating`, і нові кампанії її оминають.
+  # Доставлена кампанія від цього не сміє відкриватись — інакше Королева тягла б її знову й знову.
   it "a replayed genuine fw=0 datagram does not reopen a delivered campaign" do
     deploy!
     captured = coap_get([ "poll", gateway.uid ], query: "fw=0", mid: 0x1001)

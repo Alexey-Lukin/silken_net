@@ -72,7 +72,7 @@ module Downlink
     # ціллю. Нової чи старішої не починаємо, а чужої ери не вертаємо: перешивка під неї — теж ребут (⚖️ FW.66 S4: жодного
     # OTA посеред cutover'а).
     # 🔴 Пускач — підписаний пульс, а не `fw=0`: poll свіжості не несе (`Downlink::PullMac`), і повтор перехопленого щоразу
-    # відкривав би доставлену кампанію, а Королеву в `updating` нові кампанії оминають.
+    # відкривав би доставлену кампанію.
     # Версію знімаємо: байтів у Королеви вже немає, а кампанію, яку зняв сторож ARCH.59, інакше вернув би наступний ребут —
     # повторну видає людина. Умова на NULL — у самому записі: диспетчер — інший процес, і його новіша кампанія перемагає.
     def self.recall_delivered_firmware!(gateway)
@@ -302,13 +302,19 @@ module Downlink
       # його не чистив ніхто (нуль call-sites). Без цього поле пережило б власну
       # кампанію й показувало б час давно закритої OTA, а watchdog у
       # `GatewayStalenessSweepWorker` читає саме пару «стан + якір».
-      @gateway.update!(
-        pending_firmware_id: nil,
-        ota_started_at: nil,
-        firmware_version: firmware&.version || @gateway.firmware_version,
-        state: @gateway.updating? ? :idle : @gateway.state
-      )
-      broadcast_ota_progress(0, 0, "COMPLETE")
+      # [SEC.20] Рядок перечитуємо під замком: диспетчер — інший процес, і новішу кампанію, яку він видав після нашого
+      # читання, закриття старої стерло б мовчки. Її hint поїде вже цим poll-ом.
+      closed = @gateway.with_lock do
+        next unless @gateway.pending_firmware_id == pending_id
+
+        @gateway.update!(
+          pending_firmware_id: nil,
+          ota_started_at: nil,
+          firmware_version: firmware&.version || @gateway.firmware_version,
+          state: @gateway.updating? ? :idle : @gateway.state
+        )
+      end
+      broadcast_ota_progress(0, 0, "COMPLETE") if closed
     end
 
     # [FW.63] Спостережене підтвердження CMD — дзеркало observe_delivered_firmware!

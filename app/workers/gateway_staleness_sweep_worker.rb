@@ -210,18 +210,16 @@ class GatewayStalenessSweepWorker
   # ЖИВИЙ poll-тракт (`Downlink::PendingQueueService`) на цей стан не дивиться
   # взагалі — CMD видається як звичайно. Тож сирена й полив сьогодні НЕ страждають.
   #
-  # Реальний наслідок тихіший і не самолікується: `Gateway.ota_deployable`
-  # виключає `updating`, а вийти зі стану можна лише через `observe_delivered_firmware!`
-  # — тобто через звіт Королеви, який уже не прийде. Замкнена петля: шлюз назавжди
-  # випадає з МАЙБУТНІХ OTA-кампаній, і ніхто не дізнається, бо він online, а
+  # Реальний наслідок тихіший і не самолікується: зі стану виводить лише звіт Королеви
+  # (`observe_delivered_firmware!`), який уже не прийде, тож кампанія «передається» без
+  # кінця, а дерева лишаються без контракту — і ніхто не дізнається, бо шлюз online, а
   # `flag_silent_gateways` вимагає `Gateway.offline`.
   #
-  # ⚠️ Тому НЕ `report_fault!`, як приписував пункт: `faulty` стоїть у тому ж
-  # списку виключень `ota_deployable`, тобто міняв би одну блокуючу причину на
-  # іншу. Вихід — `finish_update!` (стан не стверджує успіху: `firmware_version`
-  # тут не чіпають), а кампанія знімається, бо «не автоматизувати мовчки» —
-  # ратифікований дефолт сусіднього ⚖️ цього ж пункту: повторний деплой ухвалює
-  # людина, побачивши алерт.
+  # ⚠️ Тому НЕ `report_fault!`, як приписував пункт: Королеву чути, а `faulty` відмовляв
+  # би їй у наказах і в наступній кампанії. Вихід — `finish_update!` (стан не стверджує
+  # успіху: `firmware_version` тут не чіпають), а кампанія знімається, бо «не
+  # автоматизувати мовчки» — ратифікований дефолт сусіднього ⚖️ цього ж пункту: повторний
+  # деплой ухвалює людина, побачивши алерт.
   def release_stuck_ota_gateways
     count = 0
 
@@ -229,7 +227,11 @@ class GatewayStalenessSweepWorker
       abandoned_firmware_id = gateway.pending_firmware_id
       started_at = gateway.ota_started_at
 
-      ActiveRecord::Base.transaction do
+      # [SEC.20] Залиплу кампанію людина могла замінити новою, доки прохід ішов флотом, — тож перечитуємо, і під замком
+      # кластера, як диспетчер: у зворотному порядку (шлюз, тоді FK тривоги на кластер) вони заблокували б один одного.
+      released = gateway.cluster.with_lock do
+        next unless stuck_ota_scope.exists?(gateway.id)
+
         # ⚠️ Умова несуча: нога (3) ловить шлюз, якому стан НЕ виставляли, і
         # `finish_update!` там кинув би `AASM::InvalidTransition` — rescue нижче
         # проковтнув би його, кампанія лишилась би висіти, а прохід рахувався б
@@ -237,7 +239,10 @@ class GatewayStalenessSweepWorker
         gateway.finish_update! if gateway.updating?
         gateway.update!(ota_started_at: nil, pending_firmware_id: nil)
         create_ota_stuck_alert(gateway, abandoned_firmware_id, started_at)
+        true
       end
+      next unless released
+
       count += 1
       broadcast_ota_failed(gateway)
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e

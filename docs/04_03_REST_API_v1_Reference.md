@@ -1014,7 +1014,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 **Доступ:** Роль `admin`.
 
-Контролер валідує params + tenancy і делегує в `Ota::DeploymentDispatcherService` ([`04_02`](04_02_Business_Logic_and_Services)): anti-rollback guard `firmware.id > clusters.ota_version_hiwater` (строго `>`, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) → canary-когорта per-cluster → таргет `gateways.pending_firmware_id` **per gateway** [FW.60] (eligible: є `ip_address` — проксі «шлюз виходив у мережу», НЕ доставочна адреса ([`04_01`](04_01_Data_Models_and_Entities) CGNAT-нотатка); state ∉ maintenance/faulty/updating); доставку тягне Королева poll'ом + oversized-гейт ДО burn — стеля збирання 72 LoRa-чанки ≈ 0.8 КБ: її задає бітмапа перезапиту `0x55`, а буфери Солдата (93 чанки) й Королеви (2 × 512 Б) ширші (FW.67).
+Контролер валідує params + tenancy і делегує в `Ota::DeploymentDispatcherService` ([`04_02`](04_02_Business_Logic_and_Services)): anti-rollback guard `firmware.id > clusters.ota_version_hiwater` (строго `>`, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning)) → canary-когорта per-cluster → таргет `gateways.pending_firmware_id` **per gateway** [FW.60] (eligible: є `ip_address` — проксі «шлюз виходив у мережу», НЕ доставочна адреса ([`04_01`](04_01_Data_Models_and_Entities) CGNAT-нотатка); state ∉ maintenance/faulty; Королеву, що ще тягне старішу версію, нова забирає — ⚖️ нижче); доставку тягне Королева poll'ом + oversized-гейт ДО burn — стеля збирання 72 LoRa-чанки ≈ 0.8 КБ: її задає бітмапа перезапиту `0x55`, а буфери Солдата (93 чанки) й Королеви (2 × 512 Б) ширші (FW.67).
 
 **Request Body:**
 
@@ -1031,7 +1031,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `cluster_id` | Integer | ID кластера (якщо відсутній — оновлення для всього лісу = усі кластери організації). **MUST належати організації caller-а** — інакше `404 Not Found` (запобігає cross-tenant OTA-розгортанню). |
 | `target_type` | String | `"Tree"` або `"Gateway"` **тільки** (allow-list `DEPLOY_TARGET_TYPES`). Інші значення → `400 Bad Request` з `flash.firmwares.invalid_target_type`. Суперечність із `firmware.target_hardware_type` → `400` з `flash.firmwares.target_type_mismatch` (human-error guard). |
 | `organization_id` | Integer | Організація сторінки, з якої наказано (шле кнопка `/firmwares`). Розійшлась із контекстом запиту → `409` `code: "context_changed"` (§3.1); без поля — контекст запиту |
-| `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Інше — слово, дріб, масив, число поза межами — `400 Bad Request` з `flash.firmwares.invalid_canary_percentage`: частки, якої не зрозуміли, не розгортаємо. Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта |
+| `canary_percentage` | Integer | 1–100. За замовчуванням 100 (всі пристрої). Інше — слово, дріб, масив, число поза межами — `400 Bad Request` з `flash.firmwares.invalid_canary_percentage`: частки, якої не зрозуміли, не розгортаємо. Canary: перші `ceil(N × pct / 100)` шлюзів **кожного** кластера за `id` — стабільна когорта; N — усі придатні, і ті, що ще тягнуть старішу версію |
 
 **Success Response `202 Accepted`:**
 
@@ -1041,14 +1041,17 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
   "target": "Кластер #7",
   "canary_percentage": 10,
   "dispatched_gateways": 3,
+  "retargeted_gateways": ["SNET-Q-0000000C"],
   "skipped_clusters": [],
   "skipped_gateways": [{ "uid": "SNET-Q-0000000B", "cluster_id": 7, "reason": "faulty" }]
 }
 ```
 
-`skipped_gateways` — шлюзи кластерів, що отримали наказ, непридатні на мить самого наказу (`reason`: `maintenance` · `faulty` · `updating` · `no_address` — ще не виходив у мережу). Версію для кластера вже спалено, тож саме її вони не дістануть ніколи — потрібен новий запис прошивки, а кладе його лише `super_admin` (§5.8). Решта канарки сюди не входить: її лишено свідомо (`canary_percentage`).
+`retargeted_gateways` — ті з отримувачів, хто ще не дотягнув старішої версії (⚖️ нижче). `skipped_gateways` — шлюзи кластерів, що отримали наказ, непридатні на мить самого наказу (`reason`: `maintenance` · `faulty` · `no_address` — ще не виходив у мережу). Версію для кластера вже спалено, тож саме її вони не дістануть ніколи — потрібен новий запис прошивки, а кладе його лише `super_admin` (§5.8). Решта канарки сюди не входить: її лишено свідомо (`canary_percentage`).
 
-HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає пропущені кластери з причиною кожного (`flash.firmwares.skip_reasons.*`) і Королев, що лишились без наказу: у кожному переліку не більше пʼяти назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+HTML-відповідь (кнопка на `/firmwares`, завжди весь ліс) — редирект із flash `pending`, який теж називає перемкнених зі старішої версії, пропущені кластери з причиною кожного (`flash.firmwares.skip_reasons.*`) і Королев, що лишились без наказу: у кожному переліку не більше чотирьох назв, далі «і ще N», бо flash їде в cookie-сесії з межею 4 КБ.
+
+> ⚖️ **Королеву, що ще тягне старішу версію, нова забирає одразу — у межах частки, яку назвала людина. Делеговано founder-ом 2026-12-25 («вирішуй»; [`00_07`](00_07_Action_Plan_Tracker) SEC.20).** **Рішення:** частка рахується з усіх придатних шлюзів, зайнятих теж; зайнята в ній переходить на нову, зайнята поза нею далі роздає стару; гард ери судить усю частку; перемкнених відповідь називає окремо (`retargeted_gateways`). **Підстава:** доти нова їх оминала, а версію кластера спалювала, тож їхні дерева лишались на старій, доки ту саму прошивку не випустять новим номером. Образу виключення не берегло: чанк старої дістає 4.04, а hint нової починає збирання з чистого буфера ([`03_02 §4а`](03_02_Queen_Gateway_Firmware)). **Ціна:** під час проби решта кластера далі роздає стару. ⊕ Картка додавала «коли пускаємо всім — ціни немає»; модель при застосуванні показала, що є: дерево, яке вже почало збирати стару, може лишитись без обох, а за однакового числа чанків лишається майже завжди. Так само діє й наказ вільній Королеві, а дочекатись, доки зайнята звільниться, не краще — числа в [`03_02 §5.1.3`](03_02_Queen_Gateway_Firmware), ризик 4. **Найслабше:** усе це — код і модель, живих роздач ще не було.
 
 **Rejected Response `422 Unprocessable Content`** — жодного шлюзу не відправлено: прошивка не для кожного Солдата кластера (`reason: "not_for_every_soldier"` — тип не `Tree`, не названий, або контракт однієї породи: іншого OTA-шляху, ніж бродкаст Солдатам, немає), або плати кластера прошито під іншим майстер-ключем, ніж у сервера (`reason: "foreign_master_key"` [SEC.3] — печатку відкинув би кожен вузол; версія лишається вільною, і той самий запис розгортають після звірки ключа), або всі цільові кластери відсіяні anti-rollback guard'ом (`reason: "rollback"` — версія ≤ high-water, слот спалений при попередньому dispatch: «фікс завжди НОВИЙ запис»), не мають eligible-шлюзів (`reason: "no_gateways"` — hiwater такому кластеру НЕ палиться) та/або не пройшли гард ери [FW.66 S4] (`reason: "wire_era_mismatch"` — ера контракту ≠ ера Королев когорти з їхнього останнього пульсу; `"no_era_pulse"` — Королева когорти ще не надіслала свіжого пульсу; hiwater не палиться). Текст `error` — за першою причиною в порядку `not_for_every_soldier` → `oversized_firmware` → `foreign_master_key` → `rollback` → ери (`flash.firmwares.deployment_era_mismatch`) → `deployment_no_targets`; повний перелік — `skipped_clusters`:
 

@@ -27,6 +27,7 @@ en:
       deployment_oversized: 'OTA rejected: firmware exceeds the assembly ceiling — 72 LoRa chunks, about 0.8 KB.'
       deployment_reached: 'Gateways ordered: %{gateways}.'
       deployment_rejected_stale: 'OTA rejected: version does not exceed the cluster high-water mark (anti-rollback). It takes a new firmware record, uploaded by the platform administrator.'
+      deployment_retargeted: 'Queens moving to this one from an older version they had not finished downloading: %{list}.'
       deployment_skipped: 'Clusters skipped: %{skipped} — %{list}.'
       deployment_skipped_more: and %{number} more
       file_too_large: File size exceeds the %{limit} KB limit.

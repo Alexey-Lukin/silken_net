@@ -230,14 +230,11 @@ class Gateway < ApplicationRecord
   # тоді чекають, доки повтори тривають, а `queen_offline` горить (ціна й межі — `04_01`, рядок `polling?`).
   scope :polling, -> { where(last_poll_at: LIVENESS_WINDOW_S.seconds.ago..) }
 
-  # [SEC.20] Придатний для OTA-кампанії: є куди слати (ip) + не в сервісних станах + НЕ у своїй кампанії (`updating`).
-  # ⚠️ Останнє — вибір, а не захист образу: нову кампанію Королева починає з чистого буфера (`Queen_Ota_Campaign_Dawn`).
-  # Чи перецілювати ту, що тягне стару, — відкрите ⚖️ (00_07 SEC.20); доти нова її оминає, і екран її називає. Такою вона
-  # буває й без наказу людини — кілька флашів після ребуту (`PendingQueueService.recall_delivered_firmware!`).
-  # Межа одиночних наказів — `COMMAND_REFUSING_STATES`; кампанія виключає ще й
-  # :updating (одиночна дейтаграма кампанії не боїться).
+  # [SEC.20] Придатний для OTA-кампанії: є куди слати (ip) + не в сервісних станах (`COMMAND_REFUSING_STATES`). Власна
+  # кампанія (`updating`) не заважає: Королеву, що тягне старішу версію, нова забирає (⚖️ 04_03 §5.7), і починає вона з
+  # чистого буфера (`Queen_Ota_Campaign_Dawn`). Що нова справді новіша, тримає приплив кластера — у диспетчера.
   scope :ota_deployable, -> {
-    where.not(ip_address: [ nil, "" ]).where.not(state: COMMAND_REFUSING_STATES + %w[updating])
+    where.not(ip_address: [ nil, "" ]).where.not(state: COMMAND_REFUSING_STATES)
   }
 
   # [ARCH.75, ⚖️ founder 2026-10-24] Межа ОДИНОЧНИХ наказів — один дім на обидва тракти
