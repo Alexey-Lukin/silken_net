@@ -151,8 +151,10 @@ module Ota
           # keyless-таргет, Королева, що не поллить, і видалена прошивка.
           # `ota_started_at` = «відколи шлюз відповідає за цю кампанію»; poll
           # його НЕ перезаписує (`Downlink::PendingQueueService#ota_hint_payload`).
-          cluster.gateways.where(uid: uids)
-                 .update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
+          targets = cluster.gateways.where(uid: uids)
+          targets.update_all(pending_firmware_id: @firmware.id, ota_started_at: Time.current)
+          # Нової ще не анонсовано, тож `updating` від старої гасне: поверне його перший hint нової, разом із 0 % на барі.
+          targets.updating.update_all(state: :idle)
           ordered.concat(cohort)
           burned_ids << cluster.id
           unfit.concat(left_out) # версію кластера спалено, тож саме її вони вже не дістануть

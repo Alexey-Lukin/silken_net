@@ -193,6 +193,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
         expect(result.dispatched_gateways).to eq(1)
         expect(result.skipped_gateways).to eq([])
+        expect(gateway.reload.state).to eq("faulty") # втрачений звʼязок наказ не скасовує
       end
 
       # Дзеркало: Королева озвалась, доки кампанія пакувалась. У когорту вона вже не потрапила, тож мовчати про неї не
@@ -237,13 +238,15 @@ RSpec.describe Ota::DeploymentDispatcherService do
       queen(cluster: cluster, state: state, pending_firmware_id: older.id, ota_started_at: 2.hours.ago)
     end
 
-    it "is switched to the newer one, with the watchdog's clock started anew" do
+    # Нової їй ще не анонсовано, тож `updating` від старої тримав би на сторінці TRANSMITTING, а перший hint нової
+    # промовчав би свої 0 %.
+    it "is switched to the newer one and waits for its hint, with the watchdog's clock started anew" do
       gateway = busy
 
       result = call_service
 
       expect(result).to have_attributes(dispatched_gateways: 1, skipped_clusters: [], skipped_gateways: [])
-      expect(gateway.reload).to have_attributes(pending_firmware_id: firmware.id,
+      expect(gateway.reload).to have_attributes(pending_firmware_id: firmware.id, state: "idle",
                                                 ota_started_at: be_within(1.minute).of(Time.current))
     end
 

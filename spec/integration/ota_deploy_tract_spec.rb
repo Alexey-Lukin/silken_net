@@ -178,6 +178,9 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect(fetch_chunk(1).getbyte(1)).to eq(0x84)
     expect(unwrap(poll(fw: firmware.id, mid: 0x1002)).unpack("CN")).to eq([ 0x9F, newer.id ])
     expect(gateway.reload).to have_attributes(pending_firmware_id: newer.id, state: "updating")
+    # Кожна кампанія починає бар зі своїх 0 %: інакше на відкритій сторінці висів би лічильник чанків старої.
+    expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to)
+      .with(anything, hash_including(html: include("width: 0%"))).twice
 
     poll(fw: newer.id, mid: 0x1003)
     expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: newer.version)
