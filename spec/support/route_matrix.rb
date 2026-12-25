@@ -26,9 +26,11 @@ module RouteMatrix
     def uid(copy = 0) = "SNET-Q-#{hex}#{copy}"
   end
 
-  # `shown` — усе, що дістав глядач; `comparable` — те саме без законно випадкового; `touched` — що запит лишив по собі
-  # про чужу організацію.
-  Answer = Data.define(:status, :shown, :comparable, :touched)
+  # `shown` — усе, що дістав глядач; `comparable` — те саме без законно випадкового; `rows` — уся база одразу після запиту;
+  # `aired` — джоби й ефір, які він поставив.
+  Answer = Data.define(:status, :shown, :comparable, :rows, :aired) do
+    def touched(world) = (rows + aired).grep(world.traces)
+  end
 
   # Номери — в межах `int4`: ним тримають замок ланцюга журналу (`AuditLog.lock_chain!`).
   OWN     = World.new(number: 1_410_000_001, name: "Homewood", hex: "A1B2C3D", latitude: 49.424242, longitude: 32.062424,
@@ -176,21 +178,15 @@ module RouteMatrix
     answer = nil
     ActiveRecord::Base.transaction(requires_new: true, joinable: false) do
       process(route.verb.downcase.to_sym, route.fill(numbers), params:, headers: { "Accept" => FORMATS.fetch(format), **as.fetch(:headers, {}) })
-      answer = Answer.new(status: response.status, shown:, comparable:, touched: traces_left(FOREIGN))
+      answer = Answer.new(status: response.status, shown:, comparable:, rows:, aired:)
       raise ActiveRecord::Rollback
     end
     answer
   end
 
-  # Рядки, джоби й ефір, що згадують організацію, — без різниці, у якій колонці чи аргументі.
-  def traces_left(world)
-    jobs = Sidekiq::Job.jobs + ActiveJob::Base.queue_adapter.enqueued_jobs + ActionCable.server.pubsub.send(:channels_data).to_a
-    rows_about(world) + jobs.map(&:to_s).grep(world.traces)
-  end
-
-  def rows_about(world)
-    rows = tables.map { |table| "SELECT '#{table} ' || t::text AS row FROM #{table} t" }.join(" UNION ALL ")
-    ActiveRecord::Base.connection.select_values("SELECT row FROM (#{rows}) all_rows WHERE row ~* '#{world.traces.source}' ORDER BY row")
+  # Уся база рядками тексту: слід шукають у рядку цілком, без різниці, у якій він колонці.
+  def rows
+    ActiveRecord::Base.connection.select_values(tables.map { |table| "SELECT '#{table} ' || t::text AS row FROM #{table} t" }.join(" UNION ALL ") + " ORDER BY row")
   end
 
   # Партиції — частини своїх таблиць, `spatial_ref_sys` наповнює PostGIS.
@@ -203,6 +199,10 @@ module RouteMatrix
   private
 
   def session_cookie = Rails.application.config.session_options[:key]
+
+  def aired
+    (Sidekiq::Job.jobs + ActiveJob::Base.queue_adapter.enqueued_jobs + ActionCable.server.pubsub.send(:channels_data).to_a).map(&:to_s)
+  end
 
   def forget_side_effects
     Sidekiq::Job.clear_all

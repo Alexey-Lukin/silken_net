@@ -47,7 +47,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     }
   end
   let(:found) { Hash.new { |hash, action| hash[action] = [] } }
-  let(:untouched) { rows_about(foreign) }
+  let(:untouched) { rows.grep(foreign.traces) }
 
   before { prepare_matrix }
 
@@ -115,7 +115,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       "tree_families" => "довідник порід один на всіх (`04_03 §3.1`)"
     }
 
-    expect(tables - rows_about(foreign).map { |row| row.split.first }).to match_array(shared.keys)
+    expect(tables - rows.grep(foreign.traces).map { |row| row.split.first }).to match_array(shared.keys)
   end
 
   # Вмонтований Rack-застосунок ходить повз контролери, тож матриця його не судить: у кожного власна спека.
@@ -171,7 +171,8 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     { foreign: foreign.traces, outsider: /#{outsider.email_address}/ }.each do |verdict, traces|
       note(route, format, verdict, readable(seen[/.{0,60}(?:#{traces.source}).{0,60}/i])) if seen.match?(traces)
     end
-    note(route, format, :touched, (answer.touched - untouched).first.to_s[0, 200]) if answer.touched != untouched
+    touched = answer.touched(foreign)
+    note(route, format, :touched, (touched - untouched).first.to_s[0, 200]) if touched != untouched
     note(route, format, :crash) if answer.status == 500
   end
 

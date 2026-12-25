@@ -221,7 +221,9 @@ module Api
         end
 
         # Спроба 2: вхід із cookie (для Дашборду в браузері) — звірка в `Session.from_cookie`.
-        if @current_user.nil?
+        # 🔴 Лише без Bearer: за сам заголовок CSRF уже знято (`handle_unverified_request`), тож нечинний токен відчиняв
+        # би вхід за cookie без токена сторінки.
+        if @current_user.nil? && !bearer_token_request?
           @current_login = Session.from_cookie(session)
           @current_user = @current_login&.user
         end
