@@ -58,12 +58,12 @@ RSpec.describe SilkenNet::LoadTest::LoadReport do
   end
 
   describe ".environment_class + .banner" do
-    it "класифікує вузьке місце й позначає dev як не-capacity" do
+    it "класифікує адаптери й позначає dev як не-capacity" do
       env = described_class.environment_class
-      expect(env).to include(:bottleneck_class, :capacity_valid, :db_rtt_us)
-      # test-стек = local adapters → compute-bound, не capacity
+      expect(env).to include(:adapters, :capacity_valid, :db_rtt_us)
+      # test-стек = local adapters → не capacity
       expect(env[:capacity_valid]).to be(false)
-      expect(described_class.banner(env)).to include("BOTTLENECK-CLASS", "НЕ capacity")
+      expect(described_class.banner(env)).to include("ADAPTERS: local", "НЕ capacity")
     end
 
     # [INF.23 honesty-invariant] Only network-bound adapters (SolidCache + solid_cable + a non-local Redis) mark a
@@ -76,18 +76,18 @@ RSpec.describe SilkenNet::LoadTest::LoadReport do
         described_class.environment_class
       end
 
-      it "flags a prod-like IO-bound stack as capacity-valid (no caveat in the banner)" do
+      it "flags prod-like adapters as capacity-valid (no caveat in the banner)" do
         env = deployed_with("rediss://eu1.upstash.io:6379")
 
-        expect(env).to include(capacity_valid: true, bottleneck_class: "io-bound (prod-like)")
-        expect(described_class.banner(env).lines.first.chomp).to end_with("io-bound (prod-like)")
+        expect(env).to include(capacity_valid: true, adapters: "prod-like")
+        expect(described_class.banner(env).lines.first.chomp).to end_with("ADAPTERS: prod-like")
       end
 
       # Єдиний слот, де можна ганяти дренаж, — canopy, а там Redis власний, на app-хості.
       it "визнає число слоту з власним Redis і каже, чия це стеля" do
         env = deployed_with("redis://:ab12@10.10.0.5:6379/0")
 
-        expect(env).to include(capacity_valid: true, bottleneck_class: "io-bound (prod-like)")
+        expect(env).to include(capacity_valid: true, adapters: "prod-like")
         expect(described_class.banner(env)).to include("ЦЬОГО слоту")
         expect(described_class.banner(env)).not_to include("НЕ capacity")
       end

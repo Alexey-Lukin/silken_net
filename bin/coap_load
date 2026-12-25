@@ -4,7 +4,7 @@
 
 # [INF.23] Load-harness CLI. Boot Rails (drain/provision потребують DB+Sidekiq;
 # flood/microbench теж бутають для Zeitwerk-autoload SilkenNet::LoadTest).
-# Кожен режим друкує СПЕРШУ bottleneck-class банер (dev ≠ capacity, red-team #1),
+# Кожен режим друкує СПЕРШУ банер адаптерів (dev ≠ capacity, red-team #1),
 # тоді JSON-звіт. Проти живого стека: --drain/--arrival потребують РЕАЛЬНОГО
 # Sidekiq-процесу, що дренажить (без нього прогін скаже, що не ліг жоден рядок).
 # ⚠️ Гард Web3 класифікує цей скрипт як **web** (не Sidekiq, не coap_listener), тож він

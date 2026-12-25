@@ -7,18 +7,21 @@
 
 ## ⚠️ Найважливіше: dev-число — НЕ стеля потужності
 
-**Bottleneck-class inversion.** На dev пайплайн **compute/GVL-bound** (local PG
-~30µs + localhost Redis + `async`-cable + memory-cache). На prod він
-**network-IO-bound**: Cloud SQL через auth-proxy (~0.5-1ms) + **Upstash** Redis
-(мережа) + **`solid_cable`** (Postgres INSERT) + **`solid_cache`** (Cloud SQL).
+**Адаптери різні.** На dev — local PG (~30µs), localhost Redis, `async`-cable,
+memory-cache. На prod — Cloud SQL через auth-proxy (~0.5-1ms), **Upstash** Redis
+(мережа), **`solid_cable`** (Postgres INSERT), **`solid_cache`** (Cloud SQL).
 Один пакет = кілька DB-RTT; Redis бачить лише джобу батча — кадр гомеостазу далі по
-чергах нічого не ставить. dev-число **завищує prod у 10-50×** і **не переноситься
-множником**.
+чергах нічого не ставить. Тож dev-число **не переноситься множником**.
+
+⊕ 2026-12-25 — гіпотезу «на prod-адаптерах пайплайн упреться в мережу, і dev завищує
+у 10-50×» перший вимір на canopy **не підтвердив**: на двох останніх прогонах дренажу з
+пʼяти (решту не міряно) job-процес тримав 92–95 % одного ядра, тобто впирався в процесор. Половини Upstash той слот не міряє (Redis там на
+app-хості). Числа — `00_07` INF.23.
 
 Тому dev-прогін = **(а) regression-детектор** (чи діф сповільнив) + **(б)
 structural-детектор** (де lock / serialization / GVL). Абсолютна стеля
 народжується **лише на staging з prod-адаптерами**. `LoadReport.banner` друкує
-клас над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like: кеш і
+адаптери над кожним числом; `capacity_valid` = `true` тільки коли адаптери prod-like: кеш і
 кабель — Solid, Redis не локальний.
 
 ## Компоненти
@@ -30,7 +33,7 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 | `provisioning.rb` | realistic кластер (M дерев + партиції + warm cross-partition історія) |
 | `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; кінець — останній рядок прогону в базі, не лічильники Sidekiq |
 | `lorenz_microbench.rb` | ізольований pure-compute GVL-knee |
-| `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + bottleneck-банер |
+| `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + банер адаптерів |
 
 ## Модель навантаження (звірено з firmware + canon)
 
@@ -103,7 +106,10 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
    кожен тред тримає зʼєднання. Черги (`silkennet_db_pool_waiting`) не суди: тредів менше,
    ніж зʼєднань, тож вона нуль за будь-якого навантаження. Сам гарнес їх не друкує:
    дренажить інший процес.
-6. **CoV ≤ 0.05** (`LoadReport.coefficient_of_variation`) перед екстраполяцією;
+6. **Де впирається** — банер цього не міряє. Під час дренажу на app-хості:
+   `sudo docker stats --no-stream`. Job-процес біля 100 % одного ядра — упор у процесор
+   (чи підіймає стелю другий процес, ще не міряно); помітно нижче — шукай, на що він чекає.
+7. **CoV ≤ 0.05** (`LoadReport.coefficient_of_variation`) перед екстраполяцією;
    decompose-by-stage (compute масштабується clock-ratio, DB/Redis — network-topology).
 
 ## Емпіричні знахідки (dev, structural)

@@ -8,12 +8,13 @@ module SilkenNet
     # = ===================================================================
     # Sorted-array перцентилі (research: досить на десятки тисяч семплів;
     # HdrHistogram = YAGNI, потрібен лише для CO-корекції або млн-soak).
-    # Головне — #environment_class: детектор КЛАСУ вузького місця (red-team #1).
-    # dev (local PG + localhost Redis + async-cable + memory-cache) робить
-    # пайплайн compute/GVL-bound; prod (Cloud SQL + Upstash + solid_cable +
-    # solid_cache) — network-IO-bound. Число з першого ЗАВИЩУЄ друге у 10-50×
-    # і НЕ переноситься множником → dev-прогін = regression + structural
+    # Головне — #environment_class: які АДАПТЕРИ під числом (red-team #1).
+    # dev (local PG + localhost Redis + async-cable + memory-cache) і prod
+    # (Cloud SQL + Upstash + solid_cable + solid_cache) — різні світи, і число
+    # з першого множником не переноситься → dev-прогін = regression + structural
     # detector, абсолютна стеля народжується лише на staging з prod-адаптерами.
+    # ⚠️ Де саме впирається пайплайн, банер НЕ знає: до 2026-12-25 він писав тут
+    # «io-bound», а перший вимір на canopy дав 92–95 % одного ядра (README, крок 6).
     module LoadReport
       module_function
 
@@ -45,20 +46,20 @@ module SilkenNet
         (Math.sqrt(variance) / mean).round(4)
       end
 
-      # Клас вузького місця + чи dev-число можна вважати capacity.
+      # Клас адаптерів + чи число можна вважати capacity.
       def environment_class
         cache = Rails.cache.class.name
         cable = detect_cable_adapter
         redis = classify_redis(ENV["REDIS_URL"].to_s)
         # Redis класу не вирішує: дренаж бере з нього одну джобу на батч, а з бази — кілька RTT на
         # КАДР. Досить, щоб він не був локальним; чим він різниться від production, каже банер.
-        io_prod = cache.include?("SolidCache") && cable.to_s.include?("solid") && redis != "local"
+        prod_like = cache.include?("SolidCache") && cable.to_s.include?("solid") && redis != "local"
 
         {
           db_rtt_us: measure_db_rtt_us,
           cache_store: cache, cable_adapter: cable, redis: redis,
-          bottleneck_class: io_prod ? "io-bound (prod-like)" : "compute-bound (dev proxy)",
-          capacity_valid: io_prod
+          adapters: prod_like ? "prod-like" : "local (dev proxy)",
+          capacity_valid: prod_like
         }
       end
 
@@ -71,7 +72,7 @@ module SilkenNet
             " — стеля ЦЬОГО слоту: Redis тут власний, а не Upstash, як на production"
           end
         [
-          "⚠️  BOTTLENECK-CLASS: #{env[:bottleneck_class]}#{caveat}",
+          "⚠️  ADAPTERS: #{env[:adapters]}#{caveat}",
           "    db_rtt=#{env[:db_rtt_us]}µs  cache=#{env[:cache_store]}  " \
           "cable=#{env[:cable_adapter]}  redis=#{env[:redis]}"
         ].join("\n")

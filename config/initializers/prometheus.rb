@@ -439,7 +439,7 @@ module SilkenNet
     LORENZ_COMPUTATION_DURATION = REGISTRY.histogram(
       :silkennet_lorenz_computation_duration_seconds,
       docstring: "Lorenz attractor server-side computation time (Float IEEE-754, 250 iterations) " \
-                 "[INF.23; diagnostic tier: no alert until a real load profile exists — dev numbers are not capacity (bottleneck-class inversion, 06_08 §2.4)]",
+                 "[INF.23; diagnostic tier: no alert until a real load profile exists — dev numbers are not capacity, 06_08 §2.4]",
       buckets: [ 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5 ]
     )
 

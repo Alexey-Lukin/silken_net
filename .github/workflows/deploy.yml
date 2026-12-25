@@ -360,7 +360,7 @@ jobs:
       # import (oslogin), the IAP tunnel `kamal` rides (tunnel.cloudproxy.app) and the Artifact
       # Registry push/pull (europe-west1-docker.pkg.dev). A NEW endpoint fails the step that
       # needed it — LOUD by design; the fix is a line here, never a fallback to `audit`.
-      # ⊕ 2026-12-24: `release-assets.githubusercontent.com` is the one name NOT from the baseline. Ruby is
+      # ⊕ 2026-12-24: `release-assets.githubusercontent.com` is the first of two names NOT from the baseline. Ruby is
       # now pinned to `.ruby-version`; runner images keep only the newest patch of a series, and once ours
       # is not there setup-ruby downloads it — a github.com release that redirects to this host (curl).
       # ⊕ 2026-12-25: `docker-images-prod.s3…` — Docker Hub now redirects blobs there too (measured: run
@@ -418,7 +418,7 @@ jobs:
       # The settings land in `.bundle/` (gitignored), so the pre-build hook still sees a clean checkout.
       # ⛔ No secret belongs in this step: it runs third-party install code. (The job's own GCP login is
       # within its reach regardless — what guards that is the lock.) Pinned by
-      # spec/deploy/kamal_config_validity_spec.rb. ⚠️ Measured locally only — no deploy has run it yet.
+      # spec/deploy/kamal_config_validity_spec.rb. First live run: canopy, 2026-12-25.
       - name: Install Kamal
         run: |
           bundle config set --local only deploy
