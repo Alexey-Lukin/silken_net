@@ -29,6 +29,7 @@ lv:
       filtered: Filtrēts skats
     flash_messages:
       refresh_lost: Lapu neizdevās atjaunināt — redzamie dati var būt novecojuši.
+      submission_held: Šī darbība netika pieņemta — iepriekšējā vēl nebija pabeigta. Nosūtiet to vēlreiz pēc brīža.
       submission_lost: Savienojums pārtrūka — nav zināms, vai pieprasījums sasniedza serveri. Pārbaudiet rezultātu un, ja tā nav, nosūtiet vēlreiz.
       submission_refused: No šejienes nāca pārāk daudz pieprasījumu — šis netika pieņemts. Nosūtiet to vēlreiz vēlāk.
     measurement:

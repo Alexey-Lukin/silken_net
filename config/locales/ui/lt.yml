@@ -29,6 +29,7 @@ lt:
       filtered: Filtruotas rodinys
     flash_messages:
       refresh_lost: Nepavyko atnaujinti puslapio — matomi duomenys gali būti pasenę.
+      submission_held: Šis veiksmas nepriimtas — ankstesnis dar nebuvo baigtas. Išsiųskite jį dar kartą po akimirkos.
       submission_lost: Ryšys nutrūko — nežinoma, ar užklausa pasiekė serverį. Patikrinkite rezultatą ir, jei jo nėra, išsiųskite dar kartą.
       submission_refused: Iš čia atėjo per daug užklausų — ši nepriimta. Išsiųskite ją dar kartą vėliau.
     measurement:

@@ -81,6 +81,35 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
+  # Лісник закриває тривоги одну за одною, а канал повільний. Turbo тримає одну форму на сторінку, тож друге натискання
+  # скасовувало запит першого: та тривога лишалась активною — без жодного слова.
+  it "не дає другій дії скасувати першу, що ще летить, і каже про це", :aggregate_failures do
+    first, second = create_list(:ews_alert, 2, cluster: create(:cluster, organization: organization), tree: nil)
+    row, next_row = [ first, second ].map { |alert| "#ews_alert_#{alert.id}" }
+    sign_in_as(admin, password: password)
+    visit_ok "/alerts"
+    page.execute_script("window.confirm = () => true")
+    hold_next_form
+
+    [ row, next_row, next_row ].each { |alert| within(alert) { click_button(type: "submit") } }
+    expect(page).to have_css("#flash_assertive > div", text: /not accepted/i, count: 1)
+
+    release_form
+    expect(page).to have_no_css("#{row} button")
+    expect([ first, second ].map { |alert| alert.reload.status }).to eq(%w[resolved active])
+
+    # Перша завершилась, і жива сторінка перечитала себе, а слово про другу лишається, доки її не повторять.
+    page.execute_script(<<~JS)
+      document.addEventListener("turbo:load", () => { window.reread = true }, { once: true })
+      Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
+    JS
+    Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script("window.reread") }
+    expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+    within(next_row) { click_button(type: "submit") }
+    expect(page).to have_no_css("#{next_row} button")
+    expect(page).to have_no_css("#flash_assertive > div")
+  end
+
   # Дія вже відбулась, а відповідь обірвалась посеред тіла. Turbo судить за заголовками й рахував таку форму успішною:
   # сторінка не ворухнулась, і слова не було жодного.
   it "каже й про відповідь, що обірвалась посередині" do

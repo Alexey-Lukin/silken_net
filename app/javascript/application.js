@@ -21,12 +21,30 @@ document.addEventListener("change", ({ target }) => {
 
 // Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
 // Не тимчасовий: таке Turbo прибирає ще й на початку перечитування, тож слово про те, що одразу впало, зникло б за кадр.
+// Слово про натискання перечитування не змиває зовсім (`lasts`): відповіді на нього в перечитаній сторінці немає.
 let notice
-function say(template) {
+function say(template, lasts = false) {
+  notice?.remove()
   notice = document.getElementById(template).content.firstElementChild.cloneNode(true)
   notice.removeAttribute("data-turbo-temporary")
+  if (lasts) notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
   document.getElementById("flash_assertive").append(notice)
 }
+
+// Turbo тримає одну форму на сторінку чи фрейм: друга скасовує запит першої, і та дія пропадає без слова. Тож доки перша
+// летить, другої не пускаємо — разом із її запитанням «точно?», бо скасовує вже саме натискання. «Стоп» актуатора не чекає
+// нікого [ARCH.58], крім іншого «Стопа»: той пропав би так само.
+const STOP = "[action*='action_payload=STOP']"
+let held = false // слово про спинену дію мусить пережити відповідь першої — і на сторінці, яку та принесе
+
+document.addEventListener("submit", (event) => {
+  const flying = submitting && document.querySelector("form[aria-busy=true]") // самої мітки мало: знімок («Назад») буває несе стару
+  if (!flying || (event.target.matches(STOP) && !flying.matches(STOP))) return
+
+  event.preventDefault()
+  held = true
+  say("submission_held", true)
+}, true)
 
 // Відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів чи бан адреси просить
 // повторити згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
@@ -44,17 +62,15 @@ document.addEventListener("turbo:before-fetch-response", (event) => {
 const brokenOff = (response) => response?.responseHTML.then(() => false, ({ name }) => name !== "AbortError")
 
 // Запит форми не дійшов або відповідь обірвалась: Turbo щонайбільше пише в консоль і знову вмикає кнопку, тож людина
-// йшла, вважаючи дію виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на
-// натискання в ній немає; знімає її наступна форма або відхід зі сторінки.
+// йшла, вважаючи дію виконаною, або тиснула наосліп. Знімає цю плашку наступна форма або відхід зі сторінки.
 // ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchResponse } }) => {
+document.addEventListener("turbo:submit-end", async ({ target, detail: { error, fetchResponse } }) => {
   submitting = false
-  notice?.remove()
+  if (!held) notice?.remove()
+  held &&= fetchResponse?.redirected && !target.closest("turbo-frame") // відповідь фрейму сторінки не міняє
   const unanswered = error || await brokenOff(fetchResponse) ? "submission_lost" : edgeAnswer(fetchResponse)
-  if (unanswered) {
-    say(unanswered)
-    notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
-  } else if (behind) catchUp()
+  if (unanswered) say(unanswered, true)
+  else if (behind) catchUp()
 })
 
 // На дію у фреймі сервер буває відповідає сторінкою без нього — протухла сесія, застаріла форма, 500.
@@ -109,6 +125,8 @@ document.addEventListener("turbo:visit", () => {
 
 document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   visiting = false
+  if (held) say("submission_held", true)
+  held = false
   // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
   behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
   if (behind) catchUp()
@@ -118,6 +136,7 @@ document.addEventListener("turbo:load", ({ detail: { timing } }) => {
 // відбулась. Форма важливіша, перечитування чекає її кінця; обірване — нею чи її відповіддю — доганяємо.
 document.addEventListener("turbo:submit-start", () => {
   submitting = true
+  held = false
   behind ||= visiting
 })
 

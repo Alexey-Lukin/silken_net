@@ -131,6 +131,24 @@ module FeatureHelper
     end
   end
 
+  # Запит наступної форми застряг у браузері: `release_form` його пускає, скасований — уже ні.
+  def hold_next_form
+    page.execute_script(<<~JS)
+      const fetch = window.fetch
+      window.fetch = (url, options) => {
+        if (options.method.toUpperCase() === "GET") return fetch(url, options)
+
+        window.fetch = fetch
+        return new Promise((resolve, reject) => {
+          window.releaseForm = () => fetch(url, options).then(resolve, reject)
+          options.signal.addEventListener("abort", () => reject(options.signal.reason))
+        })
+      }
+    JS
+  end
+
+  def release_form = page.execute_script("window.releaseForm()")
+
   # [UI.3] Візит із перевіркою, що сторінка справді відкрилась. Прямий `visit` цього
   # не каже: гейтована сторінка від негейтованого актора віддає 403 на СВОЄМУ шляху,
   # тож `have_current_path` після неї зелений — саме так probe приладу контрасту

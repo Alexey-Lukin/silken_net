@@ -40,4 +40,52 @@ RSpec.describe "Аварійна зупинка у справжньому бра
     expect(page).to have_current_path("/actuators/#{actuator.id}")
     expect(page).to have_css("tbody #command_status_frame_#{command.id}")
   end
+
+  # Два пристрої зупиняють один за одним, а канал повільний: другий «Стоп» мовчки скасовував перший. Перший веде на свою
+  # сторінку, тож слово про другий мусить дійти й туди.
+  it "не дає другому «Стопу» скасувати перший", :aggregate_failures do
+    siren = create(:actuator, :fire_siren, gateway: actuator.gateway)
+    visit_ok "/clusters/#{actuator.gateway.cluster_id}/actuators"
+    hold_next_form
+
+    [ siren, actuator ].each { |device| stop(device) }
+    release_form
+
+    expect(page).to have_current_path("/actuators/#{siren.id}")
+    expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+    expect([ siren, actuator ].map { |device| device.commands.count }).to eq([ 1, 0 ])
+  end
+
+  # Перший уже відповів, а його сторінка ще їде: повтор прийнято, тож слова про відмову він за собою не везе.
+  it "забуває про відмову, щойно «Стоп» повторено" do
+    siren = create(:actuator, :fire_siren, gateway: actuator.gateway)
+    visit_ok "/clusters/#{actuator.gateway.cluster_id}/actuators"
+    page.execute_script("document.addEventListener('turbo:submit-end', () => { window.answered = true })")
+    hold_next_form
+    rest = Queue.new
+    next_answer_in_pieces(%r{\A/actuators/#{siren.id}\z}) { rest.pop }
+
+    [ siren, actuator ].each { |device| stop(device) }
+    release_form
+    Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script("window.answered") }
+    stop(actuator)
+
+    settle_on("/actuators/#{actuator.id}")
+    expect(page).to have_no_css("#flash_assertive > div")
+    expect([ siren, actuator ].map { |device| device.commands.count }).to eq([ 1, 1 ])
+  ensure
+    rest&.close
+  end
+
+  def stop(device) = within("#actuator_#{device.id}") { click_button(type: "submit") }
+
+  # А решти дій «Стоп» не чекає: спинити його заради мови інтерфейсу — заборонити рівно тоді, коли він потрібен.
+  it "не чекає, поки долетить інша форма" do
+    visit_ok "/actuators/#{actuator.id}"
+    hold_next_form
+    select "UA · Українська", from: "locale"
+    expect(page).to have_css("form[aria-busy=true]")
+
+    press_stop
+  end
 end
