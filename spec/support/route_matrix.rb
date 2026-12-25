@@ -24,20 +24,23 @@ module RouteMatrix
 
     def did(copy = 0) = "SNET-#{hex}#{copy}"
     def uid(copy = 0) = "SNET-Q-#{hex}#{copy}"
+
+    # Чим клієнт може назвати запис організації.
+    def names = [ number.to_s, did, uid ]
   end
 
   # `shown` — усе, що дістав глядач; `comparable` — те саме без законно випадкового; `rows` — уся база одразу після запиту;
-  # `aired` — джоби й ефір, які він поставив.
-  Answer = Data.define(:status, :shown, :comparable, :rows, :aired) do
-    def touched(world) = (rows + aired).grep(world.traces)
-  end
+  # `aired` — джоби й ефір, які він поставив. Транзакцію, яку зірвала база, вже не прочитати: `rows` тоді `nil`, а про відмову
+  # каже статус.
+  Answer = Data.define(:status, :shown, :comparable, :rows, :aired)
 
   # Номери — в межах `int4`: ним тримають замок ланцюга журналу (`AuditLog.lock_chain!`).
   OWN     = World.new(number: 1_410_000_001, name: "Homewood", hex: "A1B2C3D", latitude: 49.424242, longitude: 32.062424,
                       clusters: 1, voltage_mv: 3111, health: 0.77)
   FOREIGN = World.new(number: 1_730_000_001, name: "Farwood", hex: "F0E1D2C", latitude: 57.424242, longitude: 27.242424,
                       clusters: 2, voltage_mv: 3666, health: 0.33)
-  NOBODY  = 1_990_000_001
+  # Те саме, чого немає ні в кого.
+  NOBODY  = OWN.with(number: 1_990_000_001, name: "Nowhere", hex: "E0F1C2D")
 
   PASSWORD = "password12345"
 
@@ -77,7 +80,8 @@ module RouteMatrix
   # меж організацій не знає, а super_admin їх законно переходить, — саме цими двома стежками чуже опиняється у своєму.
   def build_world(world, heard_by:, person: nil)
     organization = create(:organization, id: world.number, name: "#{world.name} org", billing_email: "#{world.name}@billing.example")
-    people = User.roles.keys.each_with_index.to_h { |role, index|
+    # Перший номер має лісник: записи й журнал ведуть від нього, тож фільтр за людиною мусить когось знайти.
+    people = User.roles.keys.partition { |role| role == "forester" }.flatten.each_with_index.to_h { |role, index|
       [ role, create(:user, id: world.number + index, role:, organization:, first_name: world.name,
                             email_address: "#{world.name}-#{role}@example.com") ]
     }
@@ -129,10 +133,12 @@ module RouteMatrix
       "actuators#execute" => { action_payload: "OPEN", duration_seconds: 60 },
       "firmwares#create" => { firmware: { version: "9.9.9", bytecode_payload: "AABB", target_hardware_type: "Tree", wire_era: "ecb" } },
       "helium_sos#create" => { dev_eui: "AABBCCDDEEFF0011", payload: "AAAA" },
+      "locales#update" => { locale: "lt" },
       "maintenance_records#attest" => { content_version: 1.day.ago.utc.iso8601(6) },
       "maintenance_records#create" => { maintenance_record: { maintainable_type: "Tree", maintainable_id: OWN.number, action_type: "inspection",
                                                               performed_at: 1.hour.ago.iso8601, notes: "routine visit" } },
       "maintenance_records#update" => { maintenance_record: { notes: "routine visit, corrected" } },
+      "passwords#create" => { email: "#{OWN.name}-forester@example.com" },
       "provisioning#register" => { provisioning: { device_type: "tree", hardware_uid: "0123456789ABCDEF01234567", cluster_id: OWN.number,
                                                    family_id: OWN.number, latitude: OWN.latitude, longitude: OWN.longitude } },
       "sessions#create" => { email: "#{OWN.name}-forester@example.com", password: PASSWORD },
@@ -171,7 +177,8 @@ module RouteMatrix
   def ask(route, numbers, format:, as: {}, params: {}, warm: false)
     aside(as:, warm:) do
       process(route.verb.downcase.to_sym, route.fill(numbers), params:, headers: { "Accept" => FORMATS.fetch(format), **as.fetch(:headers, {}) })
-      Answer.new(status: response.status, shown:, comparable:, rows:, aired:)
+      torn = ActiveRecord::Base.connection.raw_connection.transaction_status == PG::PQTRANS_INERROR
+      Answer.new(status: response.status, shown:, comparable:, rows: (rows unless torn), aired:)
     end
   end
 
@@ -192,7 +199,7 @@ module RouteMatrix
 
   # Уся база рядками тексту: слід шукають у рядку цілком, без різниці, у якій він колонці.
   def rows
-    ActiveRecord::Base.connection.select_values(tables.map { |table| "SELECT '#{table} ' || t::text AS row FROM #{table} t" }.join(" UNION ALL ") + " ORDER BY row")
+    ActiveRecord::Base.connection.select_values(tables.map { |table| "SELECT '#{table} ' || to_jsonb(t)::text AS row FROM #{table} t" }.join(" UNION ALL ") + " ORDER BY row")
   end
 
   # Партиції — частини своїх таблиць, `spatial_ref_sys` наповнює PostGIS.
@@ -200,6 +207,19 @@ module RouteMatrix
     @tables ||= ActiveRecord::Base.connection.select_values(<<~SQL.squish) - %w[schema_migrations ar_internal_metadata spatial_ref_sys]
       SELECT relname FROM pg_class WHERE relkind IN ('r', 'p') AND NOT relispartition AND relnamespace = 'public'::regnamespace ORDER BY relname
     SQL
+  end
+
+  # Які параметри дія справді читає, каже сам застосунок, — тож новий ключ входить у матрицю без нас.
+  def keys_read
+    keys = []
+    traces = %i[[] permit expect fetch dig slice].map { |reader|
+      TracePoint.new(:call) { |call| keys << call.parameters.map { |_, name| call.binding.local_variable_get(name) } }
+                .tap { |trace| trace.enable(target: ActionController::Parameters.instance_method(reader)) }
+    }
+    yield
+    keys.to_s.scan(/\w+/).uniq.map(&:to_sym)
+  ensure
+    traces.each(&:disable)
   end
 
   private
@@ -226,10 +246,10 @@ module RouteMatrix
   # Підписане імʼя стріму — ключ до подій організації, а лежить воно в base64 (для запису — двічі).
   def unwrap(text) = text.scan(%r{[A-Za-z0-9+/]{16,}}).map { it.unpack1("m") }.join("\n")
 
-  # Без nonce політики, одноразового ключа форми й номера, який ми самі поклали в адресу (його друкують крихти).
+  # Без nonce політики, одноразового ключа форми й імені, яке ми самі поклали в запит (його друкують крихти й форми).
   def comparable
     [ response.status, response.location, response.body ].map { it.to_s.b }.join("\n")
       .gsub(/(?:nonce|content)="[A-Za-z0-9+\/]{22}=="/, "").gsub(/\h{8}(?:-\h{4}){3}-\h{12}/, "UUID")
-      .gsub(/#{FOREIGN.number}|#{NOBODY}/, "N")
+      .gsub(/#{(FOREIGN.names + NOBODY.names).join("|")}/i, "N")
   end
 end

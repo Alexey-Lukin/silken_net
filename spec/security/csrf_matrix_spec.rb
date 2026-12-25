@@ -62,8 +62,7 @@ RSpec.describe "Матриця: жодна дія не спрацьовує за
   end
 
   it "чинному Bearer токен сторінки не потрібен" do
-    admin = User.find(own.number + User.roles["admin"])
-    bearer = { headers: { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}", "Idempotency-Key" => "matrix" } }
+    bearer = { headers: { "Authorization" => "Bearer #{User.role_admin.sole.generate_token_for(:api_access)}", "Idempotency-Key" => "matrix" } }
     guarded, unguarded = [ true, false ].map { |protection|
       protect(protection)
       writes.to_h { |route, format| [ "#{route.action} [#{format}]", act(route, format, as: bearer).status ] }
