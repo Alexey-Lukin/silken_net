@@ -28,19 +28,38 @@ RSpec.describe Web3::FeePolicy do
   end
 
   describe ".apply!" do
-    it "ставить ратифіковані L1-числа для Ethereum (поведінка якоря незмінна)" do
+    # Дефолти коду, а не числа машини: локальний `.env` несе обидві змінні.
+    before do
+      allow(ENV).to receive(:fetch).and_call_original
+      %w[ETHEREUM_MAX_FEE_GWEI ETHEREUM_PRIORITY_FEE_GWEI].each do |name|
+        allow(ENV).to receive(:fetch).with(name, anything) { |_key, default| default }
+      end
+    end
+
+    it "ставить ратифіковані L1-числа для Ethereum" do
       described_class.apply!(client, "ALCHEMY_ETHEREUM_RPC_URL")
 
       aggregate_failures do
-        expect(client).to have_received(:max_fee_per_gas=).with(100 * (10**9))
+        expect(client).to have_received(:max_fee_per_gas=).with(10 * (10**9))
         expect(client).to have_received(:max_priority_fee_per_gas=).with(2 * (10**9))
       end
     end
 
+    # [ARCH.66] Стеля замикає на гаманці резерв `ліміт × стеля`. Вищий за поріг, з якого говорить алерт балансу,
+    # він спинив би якір при зеленому алерті — на слоті, якому стелі не задали. Самі слоти судить
+    # `web3_env_loudness_spec`.
+    it "дефолтом тримає резерв якоря під порогом алерту балансу" do
+      cap = nil
+      allow(client).to receive(:max_fee_per_gas=) { |value| cap = value }
+      described_class.apply!(client, "ALCHEMY_ETHEREUM_RPC_URL")
+
+      anchor = Ethereum::StateAnchorService
+      expect(anchor::DEFAULT_GAS_LIMIT * cap).to be_between(1, anchor::DEFAULT_MIN_ANCHOR_BALANCE_ETH * 10**18)
+    end
+
     it "ENV-пін оператора бʼє дефолт" do
-      allow(ENV).to receive(:fetch).and_call_original
-      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 100).and_return("500")
-      allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", 2).and_return("40")
+      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", anything).and_return("500")
+      allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", anything).and_return("40")
 
       described_class.apply!(client, "ALCHEMY_ETHEREUM_RPC_URL")
 

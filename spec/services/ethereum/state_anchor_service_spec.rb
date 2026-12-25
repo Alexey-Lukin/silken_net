@@ -299,7 +299,7 @@ RSpec.describe Ethereum::StateAnchorService do
     # Стара форма пінила `opts[:max_fee_per_gas]` — тобто засвідчувала, що ми ПЕРЕДАЛИ
     # значення, і не мала чим помітити, що `#transact` його не читає взагалі. Тобто
     # спека цементувала дефект як норму: на дроті стояли gem-дефолти 42.69/1.01 Gwei,
-    # НИЖЧІ за наші 100/2, і `ETHEREUM_MAX_FEE_GWEI` не робив нічого.
+    # НИЖЧІ за тодішні наші 100/2, і `ETHEREUM_MAX_FEE_GWEI` не робив нічого.
     it "puts the ENV fee-cap on the client attributes the gem actually reads (BLOCKER-3)" do
       allow(mock_client).to receive(:transact).and_return("0x" + "aa" * 32)
 
@@ -311,7 +311,7 @@ RSpec.describe Ethereum::StateAnchorService do
       # `RpcConnectionPool#refresh_fee!`); Ethereum запінений ENV-дефолтами, тож
       # обидва рази приходить ТЕ САМЕ ратифіковане число, а виміру не відбувається
       # взагалі. Ослабити до `at_least(:once)` не можна: тоді пін лишився б зеленим
-      # і в тому разі, якби друге накладання перетерло 100/2 Gwei чимось міряним.
+      # і в тому разі, якби друге накладання перетерло ці числа чимось міряним.
       aggregate_failures do
         expect(mock_client).to have_received(:max_fee_per_gas=).with(100 * (10**9)).twice
         expect(mock_client).to have_received(:max_priority_fee_per_gas=).with(2 * (10**9)).twice

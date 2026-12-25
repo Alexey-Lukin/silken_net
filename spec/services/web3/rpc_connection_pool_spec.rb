@@ -146,7 +146,7 @@ RSpec.describe Web3::RpcConnectionPool do
 
     # Половина політики гірша за її відсутність: cap без tip лишає gem-дефолт 1.01 Gwei.
     it "перенакладає ОБИДВА fee-атрибути, не половину" do
-      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 100).and_return("500")
+      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 10).and_return("500")
       allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", 2).and_return("40")
       client = described_class.client_for("ALCHEMY_ETHEREUM_RPC_URL")
 

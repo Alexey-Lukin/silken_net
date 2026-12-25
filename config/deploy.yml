@@ -358,6 +358,12 @@ env:
     # Fail-loud on use until provisioned. Canon docs/06_04 §2.1. (The SCC and DAO-treasury
     # addresses left with W1, DOC-T.131.)
     ETHEREUM_ANCHOR_CONTRACT: REQUIRED_SECRET_NOT_SET
+    # ⚖️ [ARCH.66, делеговано founder-ом 2026-12-25] Найвища ціна газу, яку згодні платити за тижневу печатку.
+    # Платимо ціну мережі, а стеля лише замикає на гаманці резерв `ліміт × стеля` (`Web3::KeySigner#assert_gas_reserve!`):
+    # поки він менший за поріг, з якого говорить алерт балансу, алерт випереджає зупинку якоря (пін —
+    # `web3_env_loudness_spec`). Мережа дорожча за стелю — печатки немає; підіймаючи стелю, долий гаманець.
+    # Підстава, ціна й найслабше — docs/05_04 §4.
+    ETHEREUM_MAX_FEE_GWEI: "10"
 
     # Log everything from Rails
     # RAILS_LOG_LEVEL: debug

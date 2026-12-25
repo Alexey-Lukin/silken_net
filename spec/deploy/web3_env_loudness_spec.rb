@@ -15,7 +15,7 @@ require "kamal"
 #   every web3-family ENV on the deploy surface ∈ exactly one of
 #     GUARD — a Web3NetworkGuard boot-set member (boot-refuse in prod/strict);
 #     LOUD  — unset raises past every rescue on its real read-site;
-#     SOFT  — nil-safe skip by design, documented in 06_04.
+#     SOFT  — nil-safe by design (a skip or the code default), documented in 06_04.
 #
 # A new web3-looking var landing in config/deploy.yml stays RED until classified here
 # deliberately — the silent-class (a rescue umbrella masking a misconfig as an
@@ -50,9 +50,11 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
   # (DOC-T.131); клас лишається для наступної змінної з гучним сайтом читання.
   let(:loud) { {} }
 
-  # Nil-safe skip by design — documented in 06_04 §2.1.
+  # Nil-safe by design (a skip or the code default) — documented in 06_04 §2.1.
   let(:soft) do
     {
+      "ETHEREUM_MAX_FEE_GWEI" => "unset → the same ratified cap, the default of Web3::FeePolicy; zero or a non-number " \
+                                 "refuses before signing (NonPositiveFeeCap)",
       "WEB3_STRICT_MODE" => "boolean mode flag; prod enforces the gates regardless (belt-and-suspenders, INF.11)"
     }
   end
@@ -188,12 +190,16 @@ RSpec.describe "Web3 ENV loudness classification (INF.12 behavior-half)" do # ru
     # [ARCH.66] The anchor transaction needs `gas limit × fee cap` sitting on the wallet
     # (`Web3::KeySigner#assert_gas_reserve!`). While that reserve fits under the operator
     # threshold, `ratio ≥ 1` also means "the anchor will go"; above it the dashboard says OK and
-    # the anchor does not. ⚠️ Canopy only: production still inherits the 100 Gwei default (0.09 ETH).
-    it "keeps canopy's anchor reserve under the wallet threshold that pages" do
-      cap_wei = role_clear("canopy", "job").fetch("ETHEREUM_MAX_FEE_GWEI").to_i * Web3::FeePolicy::GWEI
-      service = Ethereum::StateAnchorService
+    # the anchor does not. The code default is judged by `fee_policy_spec`.
+    { "production" => nil, "canopy" => "canopy" }.each do |slot, destination|
+      it "keeps #{slot}'s anchor reserve under the wallet threshold that pages" do
+        clear   = role_clear(destination, "job")
+        service = Ethereum::StateAnchorService
+        reserve = clear.fetch("ETHEREUM_GAS_LIMIT", service::DEFAULT_GAS_LIMIT).to_i *
+                  clear.fetch("ETHEREUM_MAX_FEE_GWEI").to_i * Web3::FeePolicy::GWEI
 
-      expect(service::DEFAULT_GAS_LIMIT * cap_wei).to be_between(1, service::DEFAULT_MIN_ANCHOR_BALANCE_ETH * 10**18)
+        expect(reserve).to be_between(1, service::DEFAULT_MIN_ANCHOR_BALANCE_ETH * 10**18)
+      end
     end
 
     it "resolves non-empty role envs (the parser is not judging an empty hash)" do

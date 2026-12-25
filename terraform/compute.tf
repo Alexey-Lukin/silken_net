@@ -595,14 +595,11 @@ resource "google_compute_instance" "app" {
 
   service_account {
     email = google_service_account.deploy.email
-    # Same two scopes as the Anchor by default. Artifact Registry pulls authenticate with
+    # Same two scopes as the Anchor. Artifact Registry pulls authenticate with
     # the registry password in config/deploy.yml (a short-lived WIF token), not with
     # instance scopes, so `storage-ro` earns nothing here.
-    # [SEC.17] Under `enable_oracle_signing_keys` THIS host (the job role signs here) needs
-    # `cloud-platform`: Cloud KMS answers 403 to a metadata token without it, IAM or not
-    # (kms.tf). Flag-gated so `plan` without the flag stays a no-op; the flip is a stop/start
-    # of this VM (`allow_stopping_for_update`). The Anchor never signs and keeps the narrow pair.
-    scopes = var.enable_oracle_signing_keys ? ["cloud-platform"] : ["logging-write", "monitoring-write"]
+    # ⚠️ [SEC.22] Секрету в Cloud KMS цієї пари не вистачить, хай яка роль IAM, — docs/06_04 §5.6.
+    scopes = ["logging-write", "monitoring-write"]
   }
 
   allow_stopping_for_update = true

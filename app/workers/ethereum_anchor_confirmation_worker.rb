@@ -20,7 +20,7 @@
 # у :manual_review назавжди). RPC-глюк на фінальному re-check → rescue → escalate (не :sent-limbo).
 #
 # [L1 ≠ Polygon/Celo]:
-#   • Фіксований polling-інтервал + ~3год горизонт (100-Gwei cap стопорить включення на години —
+#   • Фіксований polling-інтервал + ~3год горизонт (стеля fee стопорить включення на години —
 #     money-path 15-20хв дав би хибну ескалацію).
 #   • Reorg-depth gate (finality, не перший receipt) — І на фінальному re-check: «фінальна
 #     печатка» не запечатується на sub-finality блоці навіть коли retries вичерпано (slow-inclusion

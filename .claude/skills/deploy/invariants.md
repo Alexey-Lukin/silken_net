@@ -321,9 +321,9 @@
   інакше фотодокази `MaintenanceRecord` — ЄДИНА людська доказова поверхня — тихо мертві, і після
   першого блоба крок незворотний для вже завантажених.
 26. **Secrets-at-rest = ISOLATED KMS-keyring'и з key-level IAM, НЕ generic keyring (merge-trap); які живі, а які лише спроєктовані — таблиця `06_04 §5.6`, не число тут.**
-  Живі — `silken-disk-ew1` (boot-disk CMEK) і `silken-tfstate-ew1` (bootstrap-owned); спроєктовані —
-  `silken-sign-ew1` (money-signing SEC.17 — ключі мінтера й слешера, обидві ролі зняті зрізами W2/W1; у `terraform/kms.tf` — `count` за `enable_oracle_signing_keys`,
-  дефолт `false`, HCL доживає до кінця кампанії 👤) і `silken-mac-ew1` (`provisioning-mac` для crown-jewel `PROVISIONING`: SEC.22, тір 2 у `03_06 §5`). ⚠️ Ключ підпису (з W1 — лише якоря) лежить plaintext у deploy-ENV: KMS-сейм підписанта (`Web3::KmsSigner`/`KmsKey`) знято зрізом W1, бо ніс рівно одну роль — мінтера, і `SEC.17` (його активація) пішов в архів «тіло — тег» (`00_07` §🗄️); KMS-custody ключа якоря, якщо знадобиться, — новий предмет, не оживлення. Grantee/purpose/boot-dep → `06_04 §5.6`.
+  Живі — `silken-disk-ew1` (boot-disk CMEK) і `silken-tfstate-ew1` (bootstrap-owned); спроєктований —
+  `silken-mac-ew1` (`provisioning-mac` для crown-jewel `PROVISIONING`: SEC.22, тір 2 у `03_06 §5`), і йому мало IAM: без скоупу `cloudkms` чи `cloud-platform` на VM
+  KMS відповідає 403. Заготовку `silken-sign-ew1` (ключі мінтера й слешера) знято 2026-12-25 (⚖️ `06_04 §5.6`). ⚠️ Ключ підпису (з W1 — лише якоря) лежить plaintext у deploy-ENV: KMS-сейм підписанта (`Web3::KmsSigner`/`KmsKey`) знято зрізом W1, бо ніс рівно одну роль — мінтера, і `SEC.17` (його активація) пішов в архів «тіло — тег» (`00_07` §🗄️); KMS-custody ключа якоря, якщо знадобиться, — новий предмет, не оживлення. Grantee/purpose/boot-dep → `06_04 §5.6`.
 27. **Deploy/release ланцюг: Canopy = continuous push у `main` після CI; Production = GitHub Release**
   (release-please: semver+CHANGELOG); GHCR-mirror пушить SLSA provenance+SBOM. `main` branch-protected
   (required-контексти — `:required` у `scripts/workflow_gate_perimeter.rb`; прямий push власника їх обходить). Діаграма/гейти → `06_07 §1`/`§2`.

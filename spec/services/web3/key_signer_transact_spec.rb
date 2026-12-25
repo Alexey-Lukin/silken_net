@@ -155,7 +155,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
   describe "освіження fee перед підписом" do
     let(:stale_cap)     { 1_000_000 }              # число, що встигло змінитись на клієнті
     let(:fresh_tip)     { 2 * (10**9) }            # ETHEREUM_PRIORITY_FEE_GWEI дефолт
-    let(:fresh_cap)     { 100 * (10**9) }          # ETHEREUM_MAX_FEE_GWEI дефолт
+    let(:fresh_cap)     { 10 * (10**9) }           # ETHEREUM_MAX_FEE_GWEI дефолт
     let(:stale_reserve) { gas_limit * stale_cap }
 
     # Клієнт, народжений ПУЛОМ, — саме це робить його впізнаваним для освіження.
@@ -169,7 +169,7 @@ RSpec.describe Web3::KeySigner, "#transact" do
       allow(ENV).to receive(:fetch).and_call_original
       allow(ENV).to receive(:[]).and_call_original
       # ⛔ Не покладатись на оточення машини: експортований ENV-пін змінив би «свіже» число.
-      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 100).and_return(100)
+      allow(ENV).to receive(:fetch).with("ETHEREUM_MAX_FEE_GWEI", 10).and_return(10)
       allow(ENV).to receive(:fetch).with("ETHEREUM_PRIORITY_FEE_GWEI", 2).and_return(2)
       allow(ENV).to receive(:fetch).with("ALCHEMY_ETHEREUM_RPC_URL").and_return("http://127.0.0.1:8545")
       allow(Eth::Client).to receive(:create).and_return(pooled_client)
