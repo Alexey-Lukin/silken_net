@@ -92,22 +92,31 @@ RSpec.describe SilkenNet::LoadTest::FrameLedger do
     expect(verdict).to have_attributes(proven?: true, judged: 1, in_flight: 1)
   end
 
-  # Приймач підтверджує батч до розпакування, а Sidekiq після відмови бази повторює його ще 16 годин.
+  # Приймач підтверджує батч до розпакування, а Sidekiq після відмови бази повторює його до 17,6 години.
   it "про свіжий незнайдений кадр каже, що батч ще може бути в повторах, але зеленим його не робить" do
     send_frames(frame)
 
     expect(verdict).to have_attributes(proven?: false, missing: 1, may_still_land: 1)
-    expect(verdict.to_s).to include("1 з них молодші за 16 год")
-    expect(verdict(now: start + 17.hours).to_s).to start_with("⛔ із 1 підтверджених кадрів немає в базі 1\n")
+    expect(verdict(now: start + 17.hours).to_s).to include("1 з них молодші за 18 год")
+    expect(verdict(now: start + 19.hours).to_s).to start_with("⛔ із 1 підтверджених кадрів немає в базі 1\n")
   end
 
-  it "обірваного запису не склеює з наступним і лічить окремо" do
+  it "обірваного запису не склеює з наступним, але й зеленим через нього не стає" do
     File.write(file.path, "2026-12-25T11:59:00.000000Z,true,SNET-Q-00000001,SNET-00")
     send_frames(frame)
     land(frame, at: start + 1)
 
-    expect(verdict).to have_attributes(proven?: true, judged: 1, torn: 1)
-    expect(verdict.to_s).to include("обірваних записів у переліку, пропущено: 1")
+    expect(verdict).to have_attributes(proven?: false, judged: 1, missing: 0, torn: 1)
+    expect(verdict.to_s).to start_with("⛔ кадри, що читаються, є в базі всі (1), але обірваних записів у переліку — 1")
+  end
+
+  it "дерево, що озвалося раз, не ховається за рештою: найтихіше названо поіменно" do
+    once = create(:tree)
+    send_frames(frame(did: once.did))
+    [ 0, 1, 2 ].each { |hour| send_frames(frame, at: start + hour.hours) }
+
+    expect(verdict(now: start + 1.day).silences.last)
+      .to eq(voice: "найтихіше дерево #{once.did}", since: start, upto: start + 2.hours)
   end
 
   it "порожній перелік і самі непідтверджені кадри — не доказ" do
@@ -135,7 +144,8 @@ RSpec.describe SilkenNet::LoadTest::FrameLedger do
     expect(report.silences).to contain_exactly(
       { voice: returned, since: start, upto: start + 12.hours },
       { voice: gone, since: start + 1.hour, upto: start + 24.hours },
-      { voice: "увесь ліс", since: start + 12.hours, upto: start + 24.hours }
+      { voice: "увесь ліс", since: start + 12.hours, upto: start + 24.hours },
+      { voice: "найтихіше дерево #{tree.did}", since: start + 12.hours, upto: start + 24.hours }
     )
     expect(report.to_s).to include("найдовша тиша, #{gone}: 23 hours (від 2026-12-25 13:00:00)")
   end

@@ -13,8 +13,8 @@ module SilkenNet
       Frame = Data.define(:queen_uid, :did, :rssi, :voltage_mv, :temperature_c, :metabolism_s, :mesh_ttl, :bio_status)
       Report = Data.define(:judged, :missing, :may_still_land, :examples, :in_flight, :unacknowledged, :torn, :since, :upto,
                            :trees, :slowest_landing_s, :silences) do
-        # Порожній перелік нічого не довів, хоч і жодного кадру не загубив.
-        def proven? = judged.positive? && missing.zero?
+        # Порожній перелік нічого не довів, а в обірваному записі міг бути підтверджений кадр, якого вже не звірити.
+        def proven? = judged.positive? && missing.zero? && torn.zero?
 
         def to_s
           [
@@ -22,7 +22,6 @@ module SilkenNet
             "прогін: #{moment(since)} — #{moment(upto)}, дерев у переліку #{trees}",
             "не підтверджено сервером: #{unacknowledged} · ще в дорозі, не суджено: #{in_flight} · " \
             "найповільніший рядок: #{slowest_landing_s&.round(1) || '—'} с",
-            *("обірваних записів у переліку, пропущено: #{torn}" if torn.positive?),
             *silences.map { |gap| "найдовша тиша, #{gap[:voice]}: #{duration(gap)} (від #{moment(gap[:since])})" },
             *examples.map { |frame| "⛔ немає в базі: #{moment(frame[:sent_at])} #{frame.except(:sent_at).values.join(' ')}" }
           ].join("\n")
@@ -34,6 +33,7 @@ module SilkenNet
           return "✅ кожен із #{judged} підтверджених кадрів є в базі" if proven?
 
           return "⛔ судити нічого: жодного підтвердженого кадру" if judged.zero?
+          return "⛔ кадри, що читаються, є в базі всі (#{judged}), але обірваних записів у переліку — #{torn}: звір їх руками" if missing.zero?
 
           "⛔ із #{judged} підтверджених кадрів немає в базі #{missing}#{second_chance}"
         end
@@ -41,7 +41,7 @@ module SilkenNet
         def second_chance
           return if may_still_land.zero?
 
-          "; #{may_still_land} з них молодші за #{UplinkRetryPolicy::RETRY_WINDOW.in_hours.to_i} год — батч ще може бути в повторах, звір пізніше"
+          "; #{may_still_land} з них молодші за #{LAST_RETRY.in_hours.to_i} год — батч ще може бути в повторах, звір пізніше"
         end
 
         def moment(time) = time ? time.strftime("%F %T") : "—"
@@ -51,9 +51,10 @@ module SilkenNet
       IDENTITY = Frame.members.join(", ").freeze
       # Підтверджений батч ще чекає воркера: свіжіших кадрів не судимо, а називаємо, скільки їх.
       SETTLE = 10.minutes
+      # Остання спроба лягає за край вікна повторів — не пізніше 17,6 год (`UplinkRetryPolicy`).
+      LAST_RETRY = UplinkRetryPolicy::RETRY_WINDOW + 2.hours
       EXAMPLES = 20
       ROW = /\A[^,\n]+(?:,[^,\n]+){#{Frame.members.size + 1}}\n?\z/
-      FOREST = "увесь ліс"
 
       def initialize(path)
         @path = path.to_s
@@ -70,7 +71,7 @@ module SilkenNet
         ApplicationRecord.transaction do
           torn = load_frames
           match(before: now - SETTLE)
-          report(torn: torn, retries_since: now - UplinkRetryPolicy::RETRY_WINDOW)
+          report(torn: torn, retries_since: now - LAST_RETRY)
         end
       end
 
@@ -130,7 +131,8 @@ module SilkenNet
                  max(extract(epoch FROM landed_at - sent_at))::float AS slowest_landing_s FROM ledger_landings
         SQL
 
-        Report.new(**totals.except(:acknowledged), **landings, examples: examples, silences: silences, torn: torn,
+        Report.new(**totals.except(:acknowledged), **landings, examples: examples, torn: torn,
+                   silences: [ *silences("queen_uid"), *silences("'увесь ліс'"), *quietest_tree ],
                    in_flight: totals[:acknowledged] - landings[:judged])
       end
 
@@ -138,14 +140,12 @@ module SilkenNet
         select("SELECT sent_at, #{IDENTITY} FROM ledger_landings WHERE landed_at IS NULL ORDER BY sent_at LIMIT #{EXAMPLES}")
       end
 
-      # Найдовша тиша кожної Королеви й усього лісу разом; краї прогону теж лічаться. Сервер, що не відповідав, кадрів
-      # не губить — їх просто не підтверджено, і без цих чисел три дні мовчання читались би як успіх.
-      def silences
+      # Найдовша тиша кожного голосу; краї прогону теж лічаться. Сервер, що не відповідав, кадрів не губить — їх просто
+      # не підтверджено, і без цих чисел три дні мовчання читались би як успіх. Дерево, що озвалося раз, — теж.
+      def silences(voice)
         select(<<~SQL)
-          WITH calls AS (
-            SELECT queen_uid AS voice, sent_at, acknowledged FROM ledger_frames
-            UNION ALL SELECT '#{FOREST}', sent_at, acknowledged FROM ledger_frames
-          ), run AS (SELECT min(sent_at) AS since, max(sent_at) AS upto FROM ledger_frames),
+          WITH calls AS (SELECT #{voice} AS voice, sent_at, acknowledged FROM ledger_frames),
+          run AS (SELECT min(sent_at) AS since, max(sent_at) AS upto FROM ledger_frames),
           beats AS (
             SELECT voice, sent_at FROM calls WHERE acknowledged
             UNION SELECT voice, since FROM calls, run
@@ -156,6 +156,11 @@ module SilkenNet
           SELECT DISTINCT ON (voice) voice, since, upto FROM gaps WHERE since IS NOT NULL
           ORDER BY voice, upto - since DESC
         SQL
+      end
+
+      def quietest_tree
+        gap = silences("did").max_by { |candidate| candidate[:upto] - candidate[:since] }
+        [ gap&.merge(voice: "найтихіше дерево #{gap[:voice]}") ].compact
       end
 
       def select(sql) = ApplicationRecord.connection.select_all(sql).map(&:symbolize_keys)
