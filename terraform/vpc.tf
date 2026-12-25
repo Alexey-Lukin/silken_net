@@ -16,9 +16,14 @@ resource "google_compute_subnetwork" "web" {
 
   private_ip_google_access = true
 
+  # ⚖️ [S2.4, делеговано founder-ом 2026-12-25] Журнал потоків рідший за дефолт Google (запис на зʼєднання щопʼять секунд
+  # і половина записів): кожен GiB коштує грошей, а без самого блока червоний `iac_scan` (GCP-0029, GCP-0076).
+  # Цим втрачено: коротке зʼєднання лишає слід упʼятеро рідше, а обсяг довгого видно з точністю до десяти хвилин.
+  # Хто стукав ДО нас, пише без вибірки журнал фаєрвола нижче; вихідні зʼєднання наших машин бачить лише цей.
+  # Підстава, ціна й найслабше — docs/06_03 §3.2.
   log_config {
-    aggregation_interval = "INTERVAL_5_SEC"
-    flow_sampling        = 0.5
+    aggregation_interval = "INTERVAL_10_MIN"
+    flow_sampling        = 0.1
     metadata             = "INCLUDE_ALL_METADATA"
   }
 }

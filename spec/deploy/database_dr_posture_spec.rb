@@ -98,4 +98,19 @@ RSpec.describe "Cloud SQL DR posture (terraform/database.tf ↔ 06_06)" do # rub
     expect(database_tf).to match(/name\s*=\s*"log_lock_waits"\n\s*value\s*=\s*"on"/)
     expect(filter.delete("\\").split(" AND ")).to contain_exactly('resource.type="gce_instance"', "severity < WARNING")
   end
+
+  # [S2.4, ⚖️ 2026-12-25] Журнал потоків рідший, але живий. Сканер IaC (GCP-0029, GCP-0076) бачить лише наявність блока, тож
+  # для нього зелені й нульова частка — порожній журнал, — і дефолти провайдера, тобто густий і дорожчий. Нижня межа — та,
+  # від якої журнал визнає сам Google (політика `requireVpcFlowLogs`, рівень ESSENTIAL).
+  it "keeps the subnet flow log sparse, yet alive" do
+    block    = File.read(REPO_ROOT.join("terraform/vpc.tf"))[/^resource "google_compute_subnetwork" "web" \{.*?^  log_config \{\n(.*?)^  \}/m, 1]
+    settings = block.scan(/^\s*(\w+)\s*=\s*"?([\w.]+)"?$/).to_h
+    kept     = settings["flow_sampling"].to_f
+
+    aggregate_failures do
+      expect(settings["aggregation_interval"]).to match(/\AINTERVAL_\d+_MIN\z/)
+      expect(kept).to be >= 0.1
+      expect(kept).to be < 0.5
+    end
+  end
 end
