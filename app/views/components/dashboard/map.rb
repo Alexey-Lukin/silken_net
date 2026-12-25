@@ -52,9 +52,7 @@ module Dashboard
             div(class: "w-2 h-2 rounded-full bg-gaia-primary-strong animate-pulse")
             plain t(".heading")
           end
-          # `.size`, а не `.count`: колекція вже завантажена рендером вузлів
-          # вище, тож `.count` слав би ДРУГИЙ SQL (обгорнутий COUNT) на кожен
-          # показ дашборду. ⚠️ Підпис каже «на мапі», а не «живих активних»: набір — усі
+          # ⚠️ Підпис каже «на мапі», а не «живих активних»: набір — усі
           # геолоковані дерева, і мапа навмисно показує й загиблі, й зняті.
           p(class: "text-mini text-gaia-text-subtle font-mono") { t(".nodes_on_map", count: @trees.size) }
           # 🔴 [UI.4] Стеля `MAP_NODE_LIMIT` доти була видима ЛИШЕ тому, хто читав

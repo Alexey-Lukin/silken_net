@@ -66,10 +66,7 @@ module Api
         respond_to do |format|
           format.json { render json: @stats }
           format.html do
-            # [UI.4] Вантажимо ЯВНО: компонент нижче рахує `.size` уже завантаженої
-            # колекції, а знати ціле треба ТУТ — інакше `map_node_total` слав би
-            # COUNT ще й на визначення `shown.size`.
-            @map_trees = map_trees(org).to_a
+            @map_trees = map_trees(org)
             render_dashboard(
               title: I18n.t("dashboard.index_title"),
               component: Dashboard::Home.new(
@@ -94,14 +91,18 @@ module Api
       MAP_NODE_LIMIT = 500
 
       # Лише геолоковані дерева організації — і лише для html-гілки: JSON-споживач
-      # мапи не рендерить, тож не платить за цей SELECT. `Dashboard::MapNode` читає
-      # колонки `trees` і одну асоціацію — незакриті тривоги, тому прелоад.
+      # мапи не рендерить, тож не платить за ці запити. Значеннями, не записами: сотні
+      # повних дерев із тривогами були більшою частиною ціни панелі, і `select` її не
+      # збиває — коштує сам запис, а не ширина рядка.
       # Порядок не косметика: без нього `limit` віддає НЕДЕТЕРМІНОВАНУ
       # підмножину — понад стелею глядач бачив би різні дерева між
       # перезавантаженнями, а це виглядає як зникання вузлів, не як ліміт.
       # Спершу — вузли під загрозою: за самим id стеля щоразу ховала б ту саму.
       def map_trees(org)
-        org.trees.geolocated.includes(:unresolved_ews_alerts).threatened_first.order(:id).limit(MAP_NODE_LIMIT)
+        rows = org.trees.geolocated.threatened_first.order(:id).limit(MAP_NODE_LIMIT)
+                  .pluck(:id, :did, :latitude, :longitude, :latest_stress_index, :status)
+        alerts = EwsAlert.critical.where(tree_id: rows.map(&:first)).order(:id).pluck(:tree_id, :alert_type).group_by(&:first)
+        rows.map { |row| Dashboard::MapNode::TreeRow.new(*row, alerts.fetch(row.first, []).map(&:last)) }
       end
 
       # 🔴 [UI.4] Скільки геолокованих вузлів організації Є НАСПРАВДІ — підстава під
@@ -110,8 +111,7 @@ module Api
       # оголошував ніде, тобто підмножина подавалась як вимір цілого — той самий клас,
       # що [`ARCH.84`] закрив на кластерному середньому.
       # ⚡ COUNT платимо ЛИШЕ впершись у стелю: нижче неї показане й ціле рівні ЗА
-      # ПОБУДОВОЮ, тож зайвий запит там купив би нуль інформації. Це та сама
-      # арифметика, якою сусідній коментар боронив `.size` замість `.count`.
+      # ПОБУДОВОЮ, тож зайвий запит там купив би нуль інформації.
       def map_node_total(org, shown)
         shown.size < MAP_NODE_LIMIT ? shown.size : org.trees.geolocated.count
       end
