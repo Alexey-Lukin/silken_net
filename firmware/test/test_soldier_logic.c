@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * test_soldier_logic.c — Comprehensive host-based unit tests for Soldier firmware.
+ * test_soldier_logic.c — host-тести логіки Солдата.
  *
- * Extracts pure-logic functions from firmware/soldier/main.c and tests on x86.
- * Covers: payload packing, DID generation, mesh dedup (anti-pingpong),
- * OTA chunk assembly with CRC32, bio-contract byte parsing, TTL handling,
- * and all edge cases from the firmware audit (35 bugs found).
+ * Приклади кличуть ті самі заголовки, що й soldier/main.c. Самого main.c хост не компілює: послідовності
+ * викликів, які приклад мусить повторити, тримають дослівні піни цілі soldier (Makefile), решту — збірка
+ * під чип і стенд. Копіями лишились — і доводять вони копію, а не прошивку (гоча firmware #19): ECB-кадр
+ * (Pack/Unpack_Soldier_Payload) і ECB-mesh (Mesh_*) — підуть із фліпом FW.2; кадр паніки
+ * (Build_Panic_Payload*) — без викликача з HW.30; байт статусу (Pack/Unpack_BioContract) і цикл Лоренца
+ * (test_lorenz_c_mirror_*) — дзеркала Ruby-контракту. Вибір FW.5 — не копія: delta_t-половина кличе
+ * справжню функцію в обох ерах, vcap-половина повторює вираз ECB-збірки, а рядки обох у main.c — за піном.
+ * Перш ніж оживити котрусь із копій, витягни справжню.
  *
  * Build: make -C firmware/test
  */
@@ -14,178 +18,25 @@
 #include <string.h>
 #include <stdint.h>
 
-#include "hal_mock.h"
 #include "../common/ttl_byte.h" /* [FW.18b] байт 11: [thr_invalid:5|TTL:3] */
 #include "../common/stack_canary.h" /* [SEC.21] guard-сів (I-CG: ніколи не нуль) */
 #include "../common/fw_report.h" /* [SEC.20] wire-звіт contract-стану [sem:1|rev:1|id14] */
 #include "../common/mpu_regions.h" /* [SEC.21] MPU region-math (draft, pure-half) */
 #include "../common/device_event.h" /* [SEC.21] uplink 0x57 device-event пакувальник */
+#include "../common/flash_keys.h" /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
+#include "../common/lorenz_seed.h" /* [FW.30] доба й деривація холодного старту; parity з OpenSSL — test_seed_derivation.c */
+#include "../soldier/ota_assembly.h" /* збирання OTA разом зі станом — той самий код, що в main.c */
 
 /* ════════════════════════════════════════════════════════════════════
  * CONSTANTS (from soldier/main.c)
  * ════════════════════════════════════════════════════════════════════ */
 #define MRUBY_CONTRACT_FLASH_ADDR  0x0803F000
 #define MESH_DID_CACHE_SIZE        3  /* [FW.21] 3 slots; DR8/DR9/DR11 mesh, DR10/DR12 EMA */
-#define OTA_BUFFER_SIZE            1024
-#define OTA_CHUNK_MAP_SIZE         256
 #define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
 
-/* [FW.1] Flash-based AES key provisioning constants */
-#define FLASH_KEY_ADDR             ((uintptr_t)_mock_flash_key_region)
-#define FLASH_KEY_WORDS            4  /* ARCH.42 Variant B: 16 bytes = AES-128 LoRa */
-#define FLASH_KEY_MAGIC            0x4B45594CUL  /* "KEYL" — LoRa key (post-ARCH.42; was "SKEY" / 0x534B4559) */
-
-/* [SEC.11 / FW.30] Flash-based Lorenz K_seed provisioning constants */
-#define FLASH_SEED_ADDR            ((uintptr_t)_mock_flash_seed_region)
-#define FLASH_SEED_WORDS           8
-#define FLASH_SEED_MAGIC           0x4C534544UL  /* "LSED" */
-#define EPOCH_SECONDS              86400UL
-
-/* [FW.2 (в)] Flash-based cluster broadcast key (KEYB) provisioning constants */
-#define FLASH_BCAST_KEY_ADDR       ((uintptr_t)_mock_flash_bcast_region)
-#define FLASH_BCAST_KEY_WORDS      4
-#define FLASH_BCAST_KEY_MAGIC      0x4B455942UL  /* "KEYB" */
-
-/* [FW.1] Error_Handler mock for Load_AES_Key tests */
-static void Error_Handler(void) { _mock_error_handler_called++; }
-
-/* [FW.1] AES key array (same as in soldier/main.c) */
-static uint32_t aes_key[4] = {0};  /* AES-128 LoRa (ARCH.42 Variant B) */
-
-/* [FW.2 (в)] Cluster control-plane key mirror (same as in soldier/main.c) */
-static uint32_t bcast_key[4] = {0};
-static uint8_t  bcast_key_is_fallback = 0xFF; /* = main.c: 0xFF — Load_Broadcast_Key не бігла */
-
-/* [SEC.11 / FW.30] K_seed + validity flag (same as in soldier/main.c) */
-static uint8_t lorenz_seed[32] = {0};
-static uint8_t lorenz_seed_valid = 0;
-
-/* Lorenz state persistence */
-#define LORENZ_STATE_MAGIC 0x4C5A5354UL  /* "LZST" */
-static RTC_HandleTypeDef hrtc;
-
 /* ════════════════════════════════════════════════════════════════════
- * EXTRACTED PURE-LOGIC FUNCTIONS
+ * КОПІЇ, що лишились (котрі й чому — шапка файла)
  * ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- [FW.1] Load AES Key from Flash ---------- */
-static void Load_AES_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        Error_Handler();
-        return;
-    }
-
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        Error_Handler();
-        return;
-    }
-
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
-}
-
-/* ---------- [FW.2 (в)] Load cluster broadcast key (KEYB) from Flash ----------
- * Mirror of soldier/main.c Load_Broadcast_Key: fail-open (НЕ Error_Handler) —
- * порожній KEYB = bench-плата до KEYB-ери → fallback на session (KEYL). */
-static void Load_Broadcast_Key(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_BCAST_KEY_ADDR;
-    uint32_t key_or = 0;
-
-    if (flash_ptr[0] == FLASH_BCAST_KEY_MAGIC) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            key_or |= flash_ptr[1 + i];
-        }
-    }
-
-    if (key_or != 0) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            bcast_key[i] = flash_ptr[1 + i];
-        }
-        bcast_key_is_fallback = 0;
-        return;
-    }
-
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        bcast_key[i] = aes_key[i];
-    }
-    bcast_key_is_fallback = 1;
-}
-
-/* ---------- [SEC.11 / FW.30] Load Lorenz Seed from Flash ---------- */
-static void Load_Lorenz_Seed(void)
-{
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_SEED_ADDR;
-
-    if (flash_ptr[0] != FLASH_SEED_MAGIC) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        seed_or |= flash_ptr[1 + i];
-    }
-    if (seed_or == 0) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        lorenz_seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        lorenz_seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        lorenz_seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        lorenz_seed[i * 4 + 3] = (uint8_t)(word & 0xFF);
-    }
-    lorenz_seed_valid = 1;
-}
-
-/* ---------- [SEC.11 / FW.30] Derive Cold-Start Lorenz State ----------
- * [FW.30] Knuth-плейсхолдер замінено shared-header контрактом
- * (HMAC-SHA256 + signed-unit-float + civil days) — той самий код, що й у
- * production main.c. Parity vs OpenSSL — у test_seed_derivation.c. */
-#include "../common/lorenz_seed.h"
-
-/* [FW.20] Дзеркала RAM-глобалів main.c: UTC від Queen-маяка + tick синхронізації. */
-static volatile uint32_t soldier_unix_ts            = 0;
-static volatile uint32_t soldier_unix_ts_local_tick = 0;
-
-static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
-{
-    uint64_t epoch_day;
-
-    if (soldier_unix_ts != 0u) {
-        uint32_t now_ts = soldier_unix_ts +
-            ((HAL_GetTick() - soldier_unix_ts_local_tick) / 1000u);
-        epoch_day = Silken_Epoch_Day_From_Unix(now_ts);
-    } else {
-        RTC_TimeTypeDef sTime = {0};
-        RTC_DateTypeDef sDate = {0};
-        HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);
-        HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);
-
-        int32_t days = Silken_Days_From_Civil((int32_t)sDate.Year + 2000,
-                                              (uint32_t)sDate.Month,
-                                              (uint32_t)sDate.Date);
-        epoch_day = (days > 0) ? (uint64_t)days : 0u;
-    }
-
-    double dx = 0.0, dy = 0.0, dz = 0.0;
-    Silken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);
-
-    *x0 = (float)dx;
-    *y0 = (float)dy;
-    *z0 = (float)dz;
-}
 
 /* ---------- Payload packing (Phase 2) ---------- */
 static void Pack_Soldier_Payload(
@@ -318,119 +169,6 @@ static MeshRelayResult Mesh_Relay_Decision(
     if (incoming_did == own_did) return MESH_RELAY_OWN_ECHO;
     if (Mesh_DID_Is_Known(incoming_did)) return MESH_RELAY_KNOWN;
     return MESH_RELAY_OK;
-}
-
-/* ---------- OTA assembly with CRC32 verification ---------- */
-static uint8_t  ota_buffer[OTA_BUFFER_SIZE];
-static uint16_t ota_bytes_received = 0;
-static uint16_t ota_total_chunks = 0;
-static uint16_t ota_chunks_received = 0;
-static uint8_t  ota_chunk_received[OTA_CHUNK_MAP_SIZE];
-
-/* [FW.53] Campaign-change deadlock guard (mirrors soldier/main.c):
- * a dead half-assembled campaign must not block a live one forever. */
-#define OTA_MISMATCH_RESET_THRESHOLD 3
-static uint8_t ota_total_mismatch_streak = 0;
-
-static void OTA_Init(void)
-{
-    memset(ota_buffer, 0, sizeof(ota_buffer));
-    memset(ota_chunk_received, 0, sizeof(ota_chunk_received));
-    ota_bytes_received = 0;
-    ota_total_chunks = 0;
-    ota_chunks_received = 0;
-    ota_total_mismatch_streak = 0;
-}
-
-/* CRC32 (ISO 3309 / ITU-T V.42) — software implementation for OTA integrity.
- * [FIX: Risk 2] This must be checked before Write_OTA_Contract_To_Flash. */
-static uint32_t CRC32_Calculate(const uint8_t* data, uint16_t length)
-{
-    uint32_t crc = 0xFFFFFFFF;
-    for (uint16_t i = 0; i < length; i++) {
-        crc ^= data[i];
-        for (uint8_t bit = 0; bit < 8; bit++) {
-            if (crc & 1)
-                crc = (crc >> 1) ^ 0xEDB88320;
-            else
-                crc >>= 1;
-        }
-    }
-    return ~crc;
-}
-
-/* Process a single OTA chunk. Returns:
- *  0 = chunk stored successfully
- *  1 = duplicate chunk (ignored)
- *  2 = out-of-bounds (buffer overflow protection)
- *  3 = all chunks complete (ready for flash)
- *  4 = campaign change detected — stale assembly state wiped [FW.53]
- *
- * [FIX: AUDIT] Added bounds checks for chunk_idx, offset, and chunk_size. */
-static uint8_t OTA_Process_Chunk(const uint8_t* decrypted, uint16_t payload_size)
-{
-    if (payload_size < 6) return 2; /* [FIX] minimum: 5-byte header + 1 byte data */
-
-    uint16_t chunk_idx    = ((uint16_t)decrypted[1] << 8) | decrypted[2];
-    uint16_t total_chunks = ((uint16_t)decrypted[3] << 8) | decrypted[4];
-    uint8_t  chunk_size   = (uint8_t)(payload_size - 5);
-
-    /* [FIX: AUDIT] Validate chunk_size won't underflow (payload_size >= 5 checked above) */
-    if (chunk_size == 0) return 2;
-
-    /* [FIX: AUDIT] Bounds: chunk_idx must fit in dedup bitmap */
-    if (chunk_idx >= OTA_CHUNK_MAP_SIZE) return 2;
-
-    /* [FIX: AUDIT] Prevent ota_total_chunks from being set to wildly different values.
-     * [FW.53] ...but a dead campaign must not block a live one:
-     * N consecutive foreign totals → wipe the stale half-assembly (mirrors main.c). */
-    if (ota_total_chunks != 0 && total_chunks != ota_total_chunks) {
-        if (++ota_total_mismatch_streak >= OTA_MISMATCH_RESET_THRESHOLD) {
-            memset(ota_buffer, 0, sizeof(ota_buffer));
-            memset(ota_chunk_received, 0, sizeof(ota_chunk_received));
-            ota_bytes_received = 0;
-            ota_total_chunks = 0;
-            ota_chunks_received = 0;
-            ota_total_mismatch_streak = 0;
-            return 4;
-        }
-        return 2;
-    }
-    ota_total_mismatch_streak = 0;
-    ota_total_chunks = total_chunks;
-
-    /* [FIX: AUDIT] Duplicate detection */
-    if (ota_chunk_received[chunk_idx]) return 1;
-
-    /* [FIX: AUDIT CRITICAL] Buffer overflow protection:
-     * offset = chunk_idx * chunk_size can exceed OTA_BUFFER_SIZE */
-    uint32_t offset = (uint32_t)chunk_idx * (uint32_t)chunk_size;
-    if (offset + chunk_size > OTA_BUFFER_SIZE) return 2;
-
-    memcpy(&ota_buffer[offset], &decrypted[5], chunk_size);
-    ota_chunk_received[chunk_idx] = 1;
-    ota_chunks_received++;
-    ota_bytes_received += chunk_size;
-
-    if (ota_chunks_received >= ota_total_chunks) return 3; /* Complete */
-    return 0;
-}
-
-/* Verify OTA integrity before flash write.
- * Expected CRC32 is appended as last 4 bytes of the OTA payload.
- * [FIX: Risk 2 — OTA Integrity Gap] */
-static uint8_t OTA_Verify_CRC(uint16_t total_size)
-{
-    if (total_size < 5) return 0; /* Too small to contain CRC + data */
-
-    uint16_t data_size = total_size - 4;
-    uint32_t expected_crc = ((uint32_t)ota_buffer[data_size] << 24) |
-                            ((uint32_t)ota_buffer[data_size + 1] << 16) |
-                            ((uint32_t)ota_buffer[data_size + 2] << 8)  |
-                            (uint32_t)ota_buffer[data_size + 3];
-
-    uint32_t actual_crc = CRC32_Calculate(ota_buffer, data_size);
-    return (actual_crc == expected_crc) ? 1 : 0;
 }
 
 /* ---------- Bio-contract byte packing/unpacking ---------- */
@@ -729,110 +467,16 @@ TEST(test_mesh_relay_ttl_decrement) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 4. OTA ASSEMBLY TESTS
+ * 5. CRC32 (збирання OTA — розділ 16, поруч із печаткою)
  * ════════════════════════════════════════════════════════════════════ */
 
-TEST(test_ota_single_chunk) {
-    OTA_Init();
-    /* Fake OTA packet: marker + idx(0) + total(1) + 6 bytes data */
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x01,
-                       0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0, 0, 0, 0, 0};
-    uint8_t r = OTA_Process_Chunk(pkt, 11); /* 5 header + 6 data */
-    ASSERT_EQ(r, 3); /* Complete */
-    ASSERT_EQ(ota_bytes_received, 6);
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-}
-
-TEST(test_ota_multi_chunk_assembly) {
-    OTA_Init();
-    /* 2 chunks of 5 bytes each */
-    uint8_t pkt1[16] = {0x99, 0x00, 0x00, 0x00, 0x02,  1, 2, 3, 4, 5, 0,0,0,0,0,0};
-    uint8_t pkt2[16] = {0x99, 0x00, 0x01, 0x00, 0x02,  6, 7, 8, 9, 10, 0,0,0,0,0,0};
-
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 10), 0); /* Stored */
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 10), 3); /* Complete */
-
-    ASSERT_EQ(ota_buffer[0], 1);
-    ASSERT_EQ(ota_buffer[4], 5);
-    ASSERT_EQ(ota_buffer[5], 6);
-    ASSERT_EQ(ota_buffer[9], 10);
-}
-
-TEST(test_ota_duplicate_ignored) {
-    OTA_Init();
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 1); /* Duplicate */
-    ASSERT_EQ(ota_chunks_received, 1);        /* Counter NOT inflated */
-}
-
-TEST(test_ota_buffer_overflow_protection) {
-    OTA_Init();
-    /* chunk_idx=200, chunk_size=11 → offset=2200 > 1024 → reject */
-    uint8_t pkt[16] = {0x99, 0x00, 200, 0x01, 0x00,
-                       1,2,3,4,5,6,7,8,9,10,11};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 16), 2); /* Out of bounds */
-}
-
-TEST(test_ota_chunk_idx_exceeds_bitmap) {
-    OTA_Init();
-    /* chunk_idx=256 (== OTA_CHUNK_MAP_SIZE) → should be rejected */
-    uint8_t pkt[16] = {0x99, 0x01, 0x00, 0x02, 0x00, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 6), 2);
-}
-
-TEST(test_ota_too_small_packet) {
-    OTA_Init();
-    /* Only 5 bytes = header only, no data */
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x01};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 5), 2);
-}
-
-TEST(test_ota_total_chunks_mismatch) {
-    OTA_Init();
-    /* First chunk says total=2, second says total=5 → reject second */
-    uint8_t pkt1[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t pkt2[16] = {0x99, 0x00, 0x01, 0x00, 0x05, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 6), 2); /* Mismatch */
-}
-
-/* [FW.53] Campaign-change deadlock: стара недозібрана кампанія
- * (total=2) не сміє блокувати нову (total=5) довіку. N поспіль чужих total →
- * жертовний reset; наступні чанки нової кампанії приймаються з чистого стану. */
-TEST(test_ota_campaign_change_resets_after_streak) {
-    OTA_Init();
-    uint8_t old_pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(old_pkt, 6), 0);       /* Стара кампанія, чанк 0 з 2 */
-
-    uint8_t new_pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x05, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 2);       /* mismatch #1 — ще терпимо */
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 2);       /* mismatch #2 */
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 4);       /* mismatch #3 → wipe */
-    ASSERT_EQ(ota_total_chunks, 0);                    /* Стан стерто */
-    ASSERT_EQ(ota_chunks_received, 0);
-
-    ASSERT_EQ(OTA_Process_Chunk(new_pkt, 6), 0);       /* Нова кампанія прийнята */
-    ASSERT_EQ(ota_total_chunks, 5);
-    ASSERT_EQ(ota_buffer[0], 0xBB);
-}
-
-/* [FW.53] Накопичений streak гаситься валідним чанком своєї
- * кампанії — поодинокі чужі пакети (sусідній кластер, ефірне сміття) не
- * повинні зрештою стерти живу збірку. */
-TEST(test_ota_mismatch_streak_clears_on_valid_chunk) {
-    OTA_Init();
-    uint8_t own0[16]    = {0x99, 0x00, 0x00, 0x00, 0x03, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t own1[16]    = {0x99, 0x00, 0x01, 0x00, 0x03, 0xCC, 0,0,0,0,0,0,0,0,0,0};
-    uint8_t foreign[16] = {0x99, 0x00, 0x00, 0x00, 0x07, 0xBB, 0,0,0,0,0,0,0,0,0,0};
-
-    ASSERT_EQ(OTA_Process_Chunk(own0, 6), 0);
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* streak = 1 */
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* streak = 2 */
-    ASSERT_EQ(OTA_Process_Chunk(own1, 6), 0);      /* свій чанк → streak = 0 */
-    ASSERT_EQ(OTA_Process_Chunk(foreign, 6), 2);   /* знову 1, НЕ 3 → без wipe */
-    ASSERT_EQ(ota_total_chunks, 3);                /* Жива кампанія неторкана */
-    ASSERT_EQ(ota_chunks_received, 2);
+TEST(test_crc32_known_value) {
+    /* Крок, яким рахують і хвіст OTA, і сторінку контракту: ISO 3309, CRC32("123456789") = 0xCBF43926. */
+    static const uint8_t data[] = "123456789";
+    uint32_t crc = SILKEN_CRC32_INIT;
+    ASSERT_EQ((uint32_t)~crc, 0x00000000u);                       /* порожній потік */
+    for (int i = 0; i < 9; i++) crc = Silken_Crc32_Step(crc, data[i]);
+    ASSERT_EQ((uint32_t)~crc, 0xCBF43926u);
 }
 
 /* [FW.29] VM_ERROR wire-контракт: 0x60 = [panic:0|status:tamper|gp:0].
@@ -847,168 +491,6 @@ TEST(test_vm_error_wire_byte_is_tamper_with_zero_growth) {
     Unpack_BioContract(masked, &status_out, &gp_out);
     ASSERT_EQ(status_out, 3);                      /* tamper_detected */
     ASSERT_EQ(gp_out, 0);                          /* Жодної емісії за помилку VM */
-}
-
-/* ─── [FW.27 follow-up edge cases, 2026-05-03] ─────────────────────────
- * Сторожовий пес OTA-збірки повинен витримати реальні шуми ефіру:
- *   (a) Дублікат з ІНШИМ payload — anti-tamper guard. Зловмисник
- *       може спробувати переписати уже отриманий чанк іншим вмістом,
- *       сподіваючись що Солдат «оновиться». Production guard
- *       `!ota_chunk_received[chunk_idx]` (main.c — за символом, не за номером
- *       рядка: попереднє посилання вже вказувало не туди) це блокує —
- *       але донині не було тесту, який би перевіряв БАЙТНУ
- *       незмінність попередньо записаного payload'у.
- *   (b) STOP2 між OTA-чанками: bitmap-стан ota_chunk_received[]
- *       живе в SRAM і перетривати STOP2 (RAM зберігається). Тест
- *       симулює: chunk 0 → "сон" (no-op call sequence) → chunk 2 →
- *       "сон" → chunk 1; перевіряємо що counter та offsets коректні.
- *   (c) Bitmap full @ 72 chunks з ЧАСТКОВИМ паттерном missing —
- *       у `test_rereq_*` уже є full-missing і edge cases, але не
- *       partial pattern (e.g. missing chunks 17, 35, 71 з 72) — типова
- *       реальна картина після RF dead zone.
- * Cross-ref: docs/03_02 §5.1.3 (FW.27-B Magic Re-Request).
- * ─────────────────────────────────────────────────────────────────── */
-TEST(test_ota_duplicate_with_different_payload_preserves_original) {
-    OTA_Init();
-    /* First arrival: chunk_idx=0, total=2, data byte = 0xAA */
-    uint8_t pkt_orig[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt_orig, 6), 0);
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-
-    /* Second arrival: same chunk_idx=0 BUT different data byte = 0x55 (anti-tamper).
-     * Production guard !ota_chunk_received[chunk_idx] rejects → return code 1 (duplicate),
-     * AND original payload byte 0xAA must remain in ota_buffer[0]. */
-    uint8_t pkt_attack[16] = {0x99, 0x00, 0x00, 0x00, 0x02, 0x55, 0,0,0,0,0,0,0,0,0,0};
-    ASSERT_EQ(OTA_Process_Chunk(pkt_attack, 6), 1);  /* Duplicate flag */
-    ASSERT_EQ(ota_buffer[0], 0xAA);                  /* Original NOT overwritten */
-    ASSERT_EQ(ota_chunks_received, 1);               /* Counter NOT inflated */
-}
-
-TEST(test_ota_stop2_simulation_chunks_arrive_out_of_order) {
-    OTA_Init();
-    /* Soldier wakes, processes chunk 0; sleeps STOP2; wakes, processes chunk 2;
-     * sleeps STOP2; wakes, processes chunk 1 (last missing). Test simulates
-     * the dedup bitmap stability across discrete Process invocations.
-     * Each chunk has chunk_size=6 (so offsets are 0, 6, 12). */
-    uint8_t pkt0[11] = {0x99, 0x00, 0x00, 0x00, 0x03, 0x10,0x11,0x12,0x13,0x14,0x15};
-    uint8_t pkt2[11] = {0x99, 0x00, 0x02, 0x00, 0x03, 0x30,0x31,0x32,0x33,0x34,0x35};
-    uint8_t pkt1[11] = {0x99, 0x00, 0x01, 0x00, 0x03, 0x20,0x21,0x22,0x23,0x24,0x25};
-
-    ASSERT_EQ(OTA_Process_Chunk(pkt0, 11), 0); /* stored, !complete */
-    ASSERT_EQ(ota_chunks_received, 1);
-    /* simulated STOP2 — no state mutation expected */
-    ASSERT_EQ(OTA_Process_Chunk(pkt2, 11), 0); /* stored at offset 12 */
-    ASSERT_EQ(ota_chunks_received, 2);
-    /* simulated STOP2 again */
-    ASSERT_EQ(OTA_Process_Chunk(pkt1, 11), 3); /* stored at offset 6, COMPLETE */
-    ASSERT_EQ(ota_chunks_received, 3);
-
-    /* Verify byte-level integrity of all three chunks at correct offsets */
-    ASSERT_EQ(ota_buffer[0],  0x10);
-    ASSERT_EQ(ota_buffer[5],  0x15);
-    ASSERT_EQ(ota_buffer[6],  0x20);  /* chunk 1 at offset 6 */
-    ASSERT_EQ(ota_buffer[11], 0x25);
-    ASSERT_EQ(ota_buffer[12], 0x30);  /* chunk 2 at offset 12 */
-    ASSERT_EQ(ota_buffer[17], 0x35);
-}
-
-TEST(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected) {
-    /* Дедуп через сон (у межах одного збирання — не транспортний анти-повтор,
-     * якого OTA-кадри не мають): chunk прийшов, sleep, той самий chunk прийшов
-     * знов (наприклад, Queen reflex shot повторив бо ми не ACK'нули). */
-    OTA_Init();
-    uint8_t pkt[11] = {0x99, 0x00, 0x00, 0x00, 0x02, 0xAA,0xBB,0xCC,0xDD,0xEE,0xFF};
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 11), 0);
-    ASSERT_EQ(ota_chunks_received, 1);
-    /* sleep cycle simulated */
-    ASSERT_EQ(OTA_Process_Chunk(pkt, 11), 1);  /* Still detected as dup */
-    ASSERT_EQ(ota_chunks_received, 1);          /* No double-count */
-    /* All bytes from original arrival intact */
-    ASSERT_EQ(ota_buffer[0], 0xAA);
-    ASSERT_EQ(ota_buffer[5], 0xFF);
-}
-
-TEST(test_ota_total_chunks_zero_rejected) {
-    /* Edge case: malformed packet declaring total_chunks=0. The dedup
-     * `!ota_chunk_received[0]` would pass, but completion check
-     * `>= ota_total_chunks=0` fires immediately → return 3 (complete)
-     * with zero data — which is wrong. Test pins the current behaviour
-     * for regression detection. Production code path: such a packet
-     * would never pass the seal dual-gate (FW.23) since OTA total
-     * chunks are part of the Ed25519-signed message — defence-in-depth. */
-    OTA_Init();
-    uint8_t pkt[16] = {0x99, 0x00, 0x00, 0x00, 0x00, 0xAA, 0,0,0,0,0,0,0,0,0,0};
-    /* Production OTA_Process_Chunk sets ota_total_chunks=0, increments
-     * received to 1, then checks `received(1) >= total(0)` → true → returns 3.
-     * This is benign: completion handler verifies CRC32 over actual bytes,
-     * which would fail on zero-length data → no flash write. */
-    uint8_t rc = OTA_Process_Chunk(pkt, 6);
-    ASSERT_TRUE(rc == 3 || rc == 2);  /* either complete-degenerate or rejected */
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 5. CRC32 TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_crc32_empty) {
-    uint32_t crc = CRC32_Calculate(NULL, 0);
-    /* CRC32 of empty data = 0x00000000 */
-    ASSERT_EQ(crc, (long long)0x00000000);
-}
-
-TEST(test_crc32_known_value) {
-    /* CRC32("123456789") = 0xCBF43926 */
-    const uint8_t data[] = "123456789";
-    uint32_t crc = CRC32_Calculate(data, 9);
-    ASSERT_EQ(crc, (long long)0xCBF43926);
-}
-
-TEST(test_crc32_deterministic) {
-    uint8_t data[] = {0x52, 0x49, 0x54, 0x45};
-    uint32_t a = CRC32_Calculate(data, 4);
-    uint32_t b = CRC32_Calculate(data, 4);
-    ASSERT_EQ(a, b);
-}
-
-TEST(test_crc32_single_bit_flip) {
-    uint8_t data1[] = {0x52, 0x49, 0x54, 0x45};
-    uint8_t data2[] = {0x52, 0x49, 0x54, 0x44}; /* Last bit flipped */
-    ASSERT_NE(CRC32_Calculate(data1, 4), CRC32_Calculate(data2, 4));
-}
-
-TEST(test_ota_crc_verify_valid) {
-    OTA_Init();
-    /* Write test data to ota_buffer */
-    uint8_t test_data[] = {0x52, 0x49, 0x54, 0x45, 0x30}; /* 5 bytes */
-    memcpy(ota_buffer, test_data, 5);
-    /* Append CRC32 */
-    uint32_t crc = CRC32_Calculate(test_data, 5);
-    ota_buffer[5] = (uint8_t)(crc >> 24);
-    ota_buffer[6] = (uint8_t)(crc >> 16);
-    ota_buffer[7] = (uint8_t)(crc >> 8);
-    ota_buffer[8] = (uint8_t)(crc & 0xFF);
-
-    ASSERT_TRUE(OTA_Verify_CRC(9));
-}
-
-TEST(test_ota_crc_verify_corrupted) {
-    OTA_Init();
-    uint8_t test_data[] = {0x52, 0x49, 0x54, 0x45, 0x30};
-    memcpy(ota_buffer, test_data, 5);
-    uint32_t crc = CRC32_Calculate(test_data, 5);
-    ota_buffer[5] = (uint8_t)(crc >> 24);
-    ota_buffer[6] = (uint8_t)(crc >> 16);
-    ota_buffer[7] = (uint8_t)(crc >> 8);
-    ota_buffer[8] = (uint8_t)(crc & 0xFF);
-
-    /* Corrupt one byte */
-    ota_buffer[2] = 0x00;
-    ASSERT_FALSE(OTA_Verify_CRC(9));
-}
-
-TEST(test_ota_crc_too_small) {
-    OTA_Init();
-    ASSERT_FALSE(OTA_Verify_CRC(4)); /* Less than 5 bytes */
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1148,380 +630,6 @@ TEST(test_did_sweep_never_zero_and_deterministic) {
         ASSERT_NE(a, (long long)0);
         ASSERT_EQ(a, Did_Derive_From_Uid(w0, w1, w2));
     }
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 8. OnRxDone BOUNDARY TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Extracted OnRxDone size validation logic (from soldier/main.c).
- * [FIX: AUDIT] Old code: size < 255 (off-by-one, rejected valid 255-byte packets).
- * Fixed: size > 0 && size <= BUFFER_SIZE. */
-#define RX_BUFFER_SIZE 256
-static uint8_t  test_rx_buffer[RX_BUFFER_SIZE];
-static uint16_t test_rx_size = 0;
-static uint8_t  test_rx_flag = 0;
-
-static void Test_OnRxDone(uint8_t *payload, uint16_t size)
-{
-    if (size > 0 && size <= RX_BUFFER_SIZE) {
-        memcpy(test_rx_buffer, payload, size);
-        test_rx_size = size;
-        test_rx_flag = 1;
-    }
-}
-
-static void reset_rx(void)
-{
-    memset(test_rx_buffer, 0, sizeof(test_rx_buffer));
-    test_rx_size = 0;
-    test_rx_flag = 0;
-}
-
-TEST(test_onrxdone_normal_16) {
-    reset_rx();
-    uint8_t pkt[16];
-    memset(pkt, 0xAA, 16);
-    Test_OnRxDone(pkt, 16);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 16);
-    ASSERT_EQ(test_rx_buffer[0], 0xAA);
-}
-
-TEST(test_onrxdone_size_255_accepted) {
-    /* [FIX: AUDIT] Old code rejected size=255 (off-by-one: size < 255). */
-    reset_rx();
-    uint8_t pkt[256];
-    memset(pkt, 0xBB, 256);
-    Test_OnRxDone(pkt, 255);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 255);
-}
-
-TEST(test_onrxdone_size_256_accepted) {
-    /* Size 256 = buffer maximum, should be accepted. */
-    reset_rx();
-    uint8_t pkt[256];
-    memset(pkt, 0xCC, 256);
-    Test_OnRxDone(pkt, 256);
-    ASSERT_EQ(test_rx_flag, 1);
-    ASSERT_EQ(test_rx_size, 256);
-}
-
-TEST(test_onrxdone_size_257_rejected) {
-    /* Size > buffer → must be rejected to prevent overflow. */
-    reset_rx();
-    uint8_t pkt[260];
-    memset(pkt, 0xDD, 260);
-    Test_OnRxDone(pkt, 257);
-    ASSERT_EQ(test_rx_flag, 0);
-    ASSERT_EQ(test_rx_size, 0);
-}
-
-TEST(test_onrxdone_size_zero_rejected) {
-    /* Size 0 = empty packet, should be rejected. */
-    reset_rx();
-    uint8_t pkt[1] = {0xFF};
-    Test_OnRxDone(pkt, 0);
-    ASSERT_EQ(test_rx_flag, 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * FW.6: LORENZ STATE PERSISTENCE (RTC Backup DR16-DR19)
- * ════════════════════════════════════════════════════════════════════ */
-
-#include <math.h>
-
-/* LORENZ_STATE_MAGIC = 0x4C5A5354 ("LZST") */
-#define LORENZ_STATE_MAGIC_TEST 0x4C5A5354
-
-/* IEEE 754 float ↔ uint32_t bit-exact conversion (identical to main.c) */
-static uint32_t test_float_to_uint32(float f) {
-    uint32_t u;
-    memcpy(&u, &f, sizeof(u));
-    return u;
-}
-
-static float test_uint32_to_float(uint32_t u) {
-    float f;
-    memcpy(&f, &u, sizeof(f));
-    return f;
-}
-
-/* Float comparison with epsilon */
-#define ASSERT_FLOAT_EQ(a, b, eps) do { \
-    float _a = (float)(a), _b = (float)(b); \
-    if (fabsf(_a - _b) > (eps)) { \
-        printf(" ❌ FAIL (line %d: got %f, expected %f, diff %f > eps %f)\n", \
-               __LINE__, (double)_a, (double)_b, (double)fabsf(_a-_b), (double)(eps)); \
-        tests_failed++; return; \
-    } \
-} while(0)
-
-/* --- Float pack/unpack roundtrip --- */
-
-TEST(test_float_pack_positive) {
-    float val = 29.12345f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_negative) {
-    float val = -15.789f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_zero) {
-    float val = 0.0f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-    ASSERT_EQ(packed, 0); /* IEEE 754: +0.0 = 0x00000000 */
-}
-
-TEST(test_float_pack_small) {
-    float val = 0.001234f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_typical_lorenz_x) {
-    /* Typical Lorenz attractor x-coordinate */
-    float val = -7.3456f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_typical_lorenz_z) {
-    /* Typical Lorenz attractor z-coordinate (homeostasis zone) */
-    float val = 28.567f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-/* --- RTC Backup Register mock functional tests --- */
-
-TEST(test_rtc_mock_write_read_roundtrip) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 0xDEADBEEF);
-    uint32_t val = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16);
-    ASSERT_EQ(val, 0xDEADBEEF);
-}
-
-TEST(test_rtc_mock_dr16_dr19_independent) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 111);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, 222);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, 333);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, 444);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16), 111);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17), 222);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18), 333);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), 444);
-}
-
-TEST(test_rtc_mock_uninitialized_returns_zero) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16), 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), 0);
-}
-
-/* --- Lorenz state save/restore simulation --- */
-
-TEST(test_lorenz_state_save_restore_roundtrip) {
-    /* Simulate Phase 5 save → Phase 1 restore cycle */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Phase 5: Save state before STOP2 */
-    float x_save = -7.345f, y_save = 12.891f, z_save = 28.456f;
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(x_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(y_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(z_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Phase 1: Restore state after wakeup */
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_EQ(magic, LORENZ_STATE_MAGIC_TEST);
-
-    float x_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16));
-    float y_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17));
-    float z_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18));
-
-    ASSERT_FLOAT_EQ(x_load, x_save, 0.0f);
-    ASSERT_FLOAT_EQ(y_load, y_save, 0.0f);
-    ASSERT_FLOAT_EQ(z_load, z_save, 0.0f);
-}
-
-TEST(test_lorenz_first_boot_no_magic) {
-    /* First boot: DR19 is 0 (not LORENZ_STATE_MAGIC) → state_valid = 0 */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_NE(magic, LORENZ_STATE_MAGIC_TEST);
-    /* Далі — cold-start із K_seed (HKDF/HMAC) */
-}
-
-TEST(test_lorenz_state_nan_rejected) {
-    /* If RTC contains NaN due to corruption, state must be rejected */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* NaN in IEEE 754: 0x7FC00000 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 0x7FC00000); /* NaN */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(10.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(20.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    float x_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16));
-    uint8_t valid = isfinite(x_load) ? 1 : 0;
-    ASSERT_EQ(valid, 0); /* NaN is not finite → rejected */
-}
-
-TEST(test_lorenz_state_inf_rejected) {
-    /* If RTC contains Inf due to corruption, state must be rejected */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* +Inf in IEEE 754: 0x7F800000 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, 0x7F800000); /* Inf */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(30.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    float y_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17));
-    uint8_t valid = isfinite(y_load) ? 1 : 0;
-    ASSERT_EQ(valid, 0); /* Inf is not finite → rejected */
-}
-
-TEST(test_lorenz_state_magic_wrong_value) {
-    /* If DR19 has a random value (not LORENZ_STATE_MAGIC), state is invalid */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(2.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(3.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, 0xBADC0FFE); /* wrong magic */
-
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_NE(magic, LORENZ_STATE_MAGIC_TEST);
-}
-
-TEST(test_lorenz_state_does_not_clobber_existing_registers) {
-    /* Writing DR16-DR19 must not affect DR0-DR15 (existing data) */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Simulate existing data in DR0-DR15 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR0, 0x11111111);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR7, 0x77777777);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR15, 0xFFFFFFFF);
-
-    /* Write Lorenz state to DR16-DR19 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(5.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(6.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(7.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Verify existing data is unchanged */
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR0), 0x11111111);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR7), 0x77777777);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR15), 0xFFFFFFFF);
-}
-
-TEST(test_lorenz_multi_cycle_state_overwrites) {
-    /* Simulate 3 consecutive STOP2 cycles, each overwriting state */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Cycle 1 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(2.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(3.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Cycle 2 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(10.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(20.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(30.0f));
-
-    /* Cycle 3 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(-5.5f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(8.8f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(27.3f));
-
-    /* Only the last values should survive */
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16)), -5.5f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17)), 8.8f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18)), 27.3f, 0.0f);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC_TEST);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * FW.22 — ACOUSTIC EVENTS SATURATING INCREMENT (uint8_t)
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Extracted logic: saturating increment for uint8_t acoustic_events */
-static uint8_t Saturating_Increment_U8(uint8_t val) {
-    if (val < 255) val++;
-    return val;
-}
-
-TEST(test_acoustic_sat_inc_zero) {
-    ASSERT_EQ(Saturating_Increment_U8(0), 1);
-}
-
-TEST(test_acoustic_sat_inc_normal) {
-    ASSERT_EQ(Saturating_Increment_U8(100), 101);
-}
-
-TEST(test_acoustic_sat_inc_254_to_255) {
-    ASSERT_EQ(Saturating_Increment_U8(254), 255);
-}
-
-TEST(test_acoustic_sat_inc_255_stays_255) {
-    /* Must NOT overflow to 0 — this is the core bug FW.22 fixes */
-    ASSERT_EQ(Saturating_Increment_U8(255), 255);
-}
-
-TEST(test_acoustic_sat_inc_repeated_at_max) {
-    uint8_t val = 255;
-    for (int i = 0; i < 1000; i++) {
-        val = Saturating_Increment_U8(val);
-    }
-    ASSERT_EQ(val, 255);
-}
-
-TEST(test_acoustic_sat_inc_ramp_to_max) {
-    uint8_t val = 0;
-    for (int i = 0; i < 300; i++) {
-        val = Saturating_Increment_U8(val);
-    }
-    ASSERT_EQ(val, 255); /* Should saturate at 255, not wrap */
-}
-
-TEST(test_acoustic_packing_uint8_direct) {
-    /* With uint8_t type, packing is a direct assignment — no clamping needed */
-    uint8_t acoustic = 200;
-    uint8_t packed = (uint8_t)acoustic;
-    ASSERT_EQ(packed, 200);
-}
-
-TEST(test_acoustic_packing_uint8_max) {
-    uint8_t acoustic = 255;
-    uint8_t packed = (uint8_t)acoustic;
-    ASSERT_EQ(packed, 255);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1771,35 +879,16 @@ TEST(test_ema_no_overflow_at_max_inputs) {
     ASSERT_TRUE(vc >= 5440  && vc <= 5500);
 }
 
-/* ---------- RTC DR10+DR12: the two-line HAL glue main.c wraps around the header's pack/restore ----------
- * The glue below mirrors main.c by hand (two reads / two writes); the packing itself is the header's.
- * NOTE: DR11 is owned by the 3rd anti-pingpong slot (mesh DID cache 8→3).
- * EMA vcap_x10 (≤39000 ≤ 2^16) is packed into the LOW 16 bits of DR12.
- * DR12 layout: [valid:8 | count:8 | vcap_x10:16] — EMA_Pack_Dr12 / EMA_Restore.
- */
-
-static void Fw21_EMA_Save_To_RTC(const SilkenEma *ema, RTC_HandleTypeDef *h) {
-    HAL_RTCEx_BKUPWrite(h, RTC_BKP_DR10, ema->delta_t_x100);
-    HAL_RTCEx_BKUPWrite(h, RTC_BKP_DR12, EMA_Pack_Dr12(ema));
-}
-
-static void Fw21_EMA_Load_From_RTC(SilkenEma *ema, RTC_HandleTypeDef *h) {
-    uint32_t meta = HAL_RTCEx_BKUPRead(h, RTC_BKP_DR12);
-    EMA_Restore(ema, HAL_RTCEx_BKUPRead(h, RTC_BKP_DR10), meta);
-}
+/* ---------- RTC DR10+DR12: слова, які main.c кладе перед сном і читає на старті (місця — пін цілі soldier) ----------
+ * DR12 layout: [valid:8 | count:8 | vcap_x10:16] — EMA_Pack_Dr12 / EMA_Restore. */
 
 TEST(test_ema_rtc_save_load_roundtrip) {
-    /* Save EMA state → wipe RAM → load back → values match. Mirrors the
-       cycle of "STOP2 wakeup → RAM lost → restore from RTC backup". */
-    _rtc_bkp_reset_all();
-    RTC_HandleTypeDef hrtc_mock = {0};
-
+    /* Save EMA state → wipe RAM → load back → values match. */
     SilkenEma ema = {0};
     for (int i = 0; i < 5; i++) EMA_Update(&ema, 3600u, 4500);
-    Fw21_EMA_Save_To_RTC(&ema, &hrtc_mock);
 
     SilkenEma restored = {0};
-    Fw21_EMA_Load_From_RTC(&restored, &hrtc_mock);
+    EMA_Restore(&restored, ema.delta_t_x100, EMA_Pack_Dr12(&ema));
 
     ASSERT_EQ(restored.delta_t_x100, ema.delta_t_x100);
     ASSERT_EQ(restored.vcap_x10,     ema.vcap_x10);
@@ -1810,11 +899,8 @@ TEST(test_ema_rtc_save_load_roundtrip) {
 
 TEST(test_ema_rtc_first_boot_no_magic) {
     /* Empty RTC (DR12 magic missing) → load yields cold state. */
-    _rtc_bkp_reset_all();
-    RTC_HandleTypeDef hrtc_mock = {0};
-
     SilkenEma restored = {0xDEADBEEFu, 0xCAFE, 0xFFu, 0xFFu};
-    Fw21_EMA_Load_From_RTC(&restored, &hrtc_mock);
+    EMA_Restore(&restored, 0u, 0u);
 
     ASSERT_EQ(restored.valid, 0);
     ASSERT_EQ(restored.count, 0);
@@ -1902,7 +988,8 @@ TEST(test_ema_warm_step_pins) {
 #define FW5_DEFAULT_VCAP_MV   3300u  /* NOMINAL_VCAP_MV     in bio_contract.rb */
 
 /* The delta_t half is the real selector main.c calls (Silken_Wake_Lorenz_Delta_T, wall_time.h);
- * the vcap half mirrors an inline expression of the ECB build only (vcap is reserved). */
+ * the vcap half mirrors an inline expression of the ECB build only (vcap is reserved). That main.c
+ * passes these very arguments is held by the text pin of the `soldier` target. */
 static void Fw5_Select_Lorenz_Inputs(const SilkenEma *ema,
                                      uint32_t *out_dt_s,
                                      uint16_t *out_vcap_mv) {
@@ -2002,348 +1089,126 @@ TEST(test_fw5_zero_inputs_after_warmup_still_forwarded) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 12. [FW.1] FLASH-BASED AES KEY LOADING TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Helper: standard provisioned test key */
-static const uint32_t _test_provisioned_key[8] = {
-    0xAABBCCDD, 0x11223344, 0x55667788, 0x99AABBCC,
-    0xDDEEFF00, 0x12345678, 0x9ABCDEF0, 0xFEDCBA98
+ * 12. [FW.1 · FW.2 (в) · SEC.11] СЛОТИ КЛЮЧІВ У PROTECTED FLASH (flash_keys.h)
+ * ════════════════════════════════════════════════════════════════════
+ * Сторінки 124 і 125 — рівно тими словами, які пише конвеєр: golden-транскрипт дерева Гілки A у
+ * spec/services/factory_flashing/command_builder_spec.rb. Міняєш тут → міняй там. Слот дістаємо
+ * за адресою з flash_keys.h, тож тест судить і магію, і зсув, і порядок байтів, а не лише читача.
+ */
+static const uint32_t factory_page_124[14] = {
+    0x4B45594C, 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF,
+    0x4C534544, 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF, 0xFFEEDDCC, 0xBBAA9988, 0x77665544, 0x33221100
 };
+static const uint32_t factory_page_125[16] = {
+    0x4B505542, 0xA1B2C3D4, 0xE5F60718, 0x293A4B5C, 0x6D7E8F90, 0x0F1E2D3C, 0x4B5A6978, 0x8796A5B4, 0xC3D2E1F0, 0xFFFFFFFF,
+    0x4B455942, 0xB0B1B2B3, 0xC0C1C2C3, 0xD0D1D2D3, 0xE0E1E2E3, 0xFFFFFFFF
+};
+#define SLOT_124(addr) (&factory_page_124[((addr) - FLASH_KEY_ADDR) / 4u])
+#define SLOT_125(addr) (&factory_page_125[((addr) - FLASH_OTA_KEY_ADDR) / 4u])
+static const uint32_t erased_slot[9] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+                                         0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
 
 TEST(test_load_key_provisioned_success) {
-    /* Flash has magic + valid key → aes_key loaded, no error */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    /* Post-ARCH.42: FLASH_KEY_WORDS=4 (AES-128 LoRa, 16 bytes) */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], _test_provisioned_key[i]);
-    }
+    ASSERT_EQ(FLASH_KEY_ADDR, 0x0803E000u);                      /* транскрипт: `-w32 0x0803E000 …` */
+    uint32_t key[FLASH_KEY_WORDS + 1];
+    memset(key, 0xAA, sizeof(key));
+    ASSERT_EQ(Flash_Key_Read(SLOT_124(FLASH_KEY_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 1);
+    ASSERT_EQ(key[0], 0x01234567);
+    ASSERT_EQ(key[1], 0x89ABCDEF);
+    ASSERT_EQ(key[2], 0x01234567);
+    ASSERT_EQ(key[3], 0x89ABCDEF);
+    ASSERT_EQ(key[4], 0xAAAAAAAA);                               /* сусіда ключа не зачеплено */
 }
 
+/* Порожній слот усіх трьох родів: читач каже 0 і ключа не чіпає, а Load_AES_Key обох main.c на цьому
+ * кличе Error_Handler (пін цілей soldier і queen). */
 TEST(test_load_key_unprovisioned_flash_error) {
-    /* Flash is 0xFFFFFFFF (unprogrammed) → Error_Handler called */
-    _mock_flash_key_reset();  /* fills with 0xFF */
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    /* aes_key should remain zeros (unchanged) */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(erased_slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);
+    for (int i = 0; i < FLASH_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
 }
 
 TEST(test_load_key_magic_present_key_all_zeros_error) {
-    /* Magic is correct but key is all zeros → Error_Handler */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    uint32_t zero_key[8] = {0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, zero_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
+    const uint32_t slot[5] = { FLASH_KEY_MAGIC, 0, 0, 0, 0 };
+    uint32_t key[FLASH_KEY_WORDS] = { 1, 1, 1, 1 };
+    ASSERT_EQ(Flash_Key_Read(slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);
+    ASSERT_EQ(key[0], 1);
 }
 
 TEST(test_load_key_wrong_magic_error) {
-    /* Wrong magic marker → Error_Handler */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    _mock_flash_key_provision(0xDEADBEEF, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_TRUE(_mock_error_handler_called > 0);
-    /* Key should NOT be loaded */
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        ASSERT_EQ(aes_key[i], 0);
-    }
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(SLOT_124(FLASH_SEED_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);  /* сусідній слот */
+    for (int i = 0; i < FLASH_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
 }
 
 TEST(test_load_key_partial_key_accepted) {
-    /* Post-ARCH.42: AES-128 LoRa key — будь-який non-zero серед 4 слів = valid (key_or != 0). */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0, sizeof(aes_key));
-
-    uint32_t partial_key[8] = {0, 0, 0, 0x00000001, 0, 0, 0, 0};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, partial_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(aes_key[3], 0x00000001);
+    /* Досить одного ненульового слова, і перевірка доходить до ОСТАННЬОГО. */
+    const uint32_t slot[5] = { FLASH_KEY_MAGIC, 0, 0, 0, 0x00000001 };
+    uint32_t key[FLASH_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read(slot, FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 1);
+    ASSERT_EQ(key[3], 0x00000001);
 }
 
-TEST(test_load_key_preserves_all_4_words) {
-    /* Post-ARCH.42: AES-128 LoRa key = перші 4 words копіюються коректно */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    memset(aes_key, 0xAA, sizeof(aes_key));
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-    ASSERT_EQ(aes_key[1], 0x11223344);
-    ASSERT_EQ(aes_key[2], 0x55667788);
-    ASSERT_EQ(aes_key[3], 0x99AABBCC);
-}
-
-TEST(test_load_key_magic_value_correct) {
-    /* Verify FLASH_KEY_MAGIC = "KEYL" = 0x4B45594CUL (post-ARCH.42; was "SKEY"). */
-    ASSERT_EQ(FLASH_KEY_MAGIC, 0x4B45594CUL);
-}
-
-TEST(test_load_key_second_load_overwrites) {
-    /* Loading a new key overwrites the previous one */
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-
-    /* Load a different key */
-    uint32_t key2[8] = {0x11111111, 0x22222222, 0x33333333, 0x44444444,
-                        0x55555555, 0x66666666, 0x77777777, 0x88888888};
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, key2);
-    Load_AES_Key();
-    ASSERT_EQ(aes_key[0], 0x11111111);
-    ASSERT_EQ(aes_key[3], 0x44444444);  /* Останнє слово AES-128 LoRa (post-ARCH.42) */
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.2 (в)] CLUSTER BROADCAST KEY (KEYB) LOADING TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-static const uint32_t _test_bcast_key[4] = {
-    0xB0B1B2B3, 0xC0C1C2C3, 0xD0D1D2D3, 0xE0E1E2E3
-};
-
-/* Спільна підготовка: session-ключ уже в RAM (Load_Broadcast_Key
-   викликається ПІСЛЯ Load_AES_Key — порядок несучий, main.c). */
-static void _bcast_test_arrange_session(void) {
-    _mock_flash_key_reset();
-    _mock_error_handler_reset();
-    _mock_flash_key_provision(FLASH_KEY_MAGIC, _test_provisioned_key);
-    Load_AES_Key();
-    memset(bcast_key, 0, sizeof(bcast_key));
-    bcast_key_is_fallback = 0xFF; /* мітка «ще не виставлено» */
-}
+/* ── KEYB: порожній слот — законна bench-плата, вона живе на ключі сесії й каже про це ── */
+static const uint32_t session_key[4] = { 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF };
 
 TEST(test_load_bcast_provisioned_success) {
-    /* KEYB прошито → bcast_key = KEYB-значення, НЕ fallback */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    _mock_flash_bcast_provision(FLASH_BCAST_KEY_MAGIC, _test_bcast_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 0);
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        ASSERT_EQ(bcast_key[i], _test_bcast_key[i]);
-    }
-    /* Session недоторканий — двоключовість реальна */
-    ASSERT_EQ(aes_key[0], 0xAABBCCDD);
-    ASSERT_NE(bcast_key[0], aes_key[0]);
+    ASSERT_EQ(FLASH_OTA_KEY_ADDR, 0x0803E800u);                  /* транскрипт: `-w32 0x0803E800 …` */
+    uint32_t key[FLASH_BCAST_KEY_WORDS] = {0};
+    ASSERT_EQ(Flash_Key_Read_Or(SLOT_125(FLASH_BCAST_KEY_ADDR), FLASH_BCAST_KEY_MAGIC, session_key,
+                                key, FLASH_BCAST_KEY_WORDS), 0);
+    ASSERT_EQ(key[0], 0xB0B1B2B3);
+    ASSERT_EQ(key[1], 0xC0C1C2C3);
+    ASSERT_EQ(key[2], 0xD0D1D2D3);
+    ASSERT_EQ(key[3], 0xE0E1E2E3);
 }
 
-TEST(test_load_bcast_unprovisioned_falls_back_to_session) {
-    /* KEYB відсутній (0xFF-стертий Flash) → fail-open: bcast = KEYL,
-       прапорець піднято, Error_Handler НЕ кликано (bench-плата живе) */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        ASSERT_EQ(bcast_key[i], aes_key[i]);
+TEST(test_load_bcast_empty_slot_falls_back_to_session) {
+    /* Стертий · чужа магія · магія без ключа: нульовий амбієнт зробив би downlink тихо-нечитним. */
+    const uint32_t zero_key[5] = { FLASH_BCAST_KEY_MAGIC, 0, 0, 0, 0 };
+    const uint32_t *empty[3] = { erased_slot, SLOT_125(FLASH_OTA_KEY_ADDR), zero_key };
+    for (int k = 0; k < 3; k++) {
+        uint32_t key[FLASH_BCAST_KEY_WORDS] = {0};
+        ASSERT_EQ(Flash_Key_Read_Or(empty[k], FLASH_BCAST_KEY_MAGIC, session_key, key, FLASH_BCAST_KEY_WORDS), 1);
+        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) ASSERT_EQ(key[i], session_key[i]);
     }
 }
 
-TEST(test_load_bcast_wrong_magic_falls_back) {
-    /* Чужий magic → та сама fail-open деградація */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    _mock_flash_bcast_provision(0xDEADBEEF, _test_bcast_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    ASSERT_EQ(bcast_key[0], aes_key[0]);
+TEST(test_factory_page_125_opens_with_the_seal_key) {
+    /* Золотий ключ печатки звіряє test_ota_seal.c; тут — що слот стоїть там, де його пише завод. */
+    uint8_t pub[32] = {0};
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_125(FLASH_OTA_KEY_ADDR), FLASH_OTA_PUBKEY_MAGIC, pub, FLASH_OTA_PUBKEY_WORDS), 1);
+    ASSERT_EQ(pub[0], 0xA1);
+    ASSERT_EQ(pub[31], 0xF0);
 }
 
-TEST(test_load_bcast_zero_key_falls_back) {
-    /* Magic є, ключ нульовий (битий provisioning) → fallback, не нулі:
-       нульовий амбієнт-ключ зробив би downlink тихо-нечитним */
-    _bcast_test_arrange_session();
-    _mock_flash_bcast_reset();
-    const uint32_t zero_key[4] = {0, 0, 0, 0};
-    _mock_flash_bcast_provision(FLASH_BCAST_KEY_MAGIC, zero_key);
-
-    Load_Broadcast_Key();
-
-    ASSERT_EQ(bcast_key_is_fallback, 1);
-    ASSERT_EQ(bcast_key[0], aes_key[0]);
-    ASSERT_NE(bcast_key[0], 0);
+/* ── K_seed ── */
+TEST(test_load_seed_provisioned_success) {
+    /* Слово 0x00112233 → байти 00 11 22 33: hex-рядок бекенда, а не памʼять LE-ядра. */
+    static const uint8_t want[32] = {
+        0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,
+        0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x00 };
+    uint8_t seed[33];
+    memset(seed, 0xAA, sizeof(seed));
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 1);
+    ASSERT_EQ(memcmp(seed, want, 32), 0);
+    ASSERT_EQ(seed[32], 0xAA);
 }
 
-TEST(test_load_bcast_magic_value_correct) {
-    /* "KEYB" = 0x4B455942 — дзеркало FLASH_BCAST_KEY_MAGIC у main.c */
-    ASSERT_EQ(FLASH_BCAST_KEY_MAGIC, 0x4B455942UL);
+TEST(test_load_seed_empty_slot_leaves_the_seed_alone) {
+    const uint32_t zero_seed[9] = { FLASH_SEED_MAGIC };
+    const uint32_t *empty[3] = { erased_slot, SLOT_124(FLASH_KEY_ADDR), zero_seed };
+    for (int k = 0; k < 3; k++) {
+        uint8_t seed[32];
+        memset(seed, 0xAA, sizeof(seed));
+        ASSERT_EQ(Flash_Key_Read_Bytes(empty[k], FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 0);
+        for (int i = 0; i < 32; i++) ASSERT_EQ(seed[i], 0xAA);
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [SEC.11 / FW.30] LORENZ SEED LOADING + COLD-START DERIVATION TESTS
+ * [SEC.11 / FW.30] COLD-START DERIVATION TESTS
  * ════════════════════════════════════════════════════════════════════ */
-
-static const uint32_t _test_provisioned_seed[8] = {
-    0x01020304, 0x05060708, 0x090A0B0C, 0x0D0E0F10,
-    0x11121314, 0x15161718, 0x191A1B1C, 0x1D1E1F20
-};
-
-TEST(test_load_seed_provisioned_success) {
-    _mock_flash_seed_reset();
-    lorenz_seed_valid = 0;
-    memset(lorenz_seed, 0, sizeof(lorenz_seed));
-
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-
-    ASSERT_EQ(lorenz_seed_valid, 1);
-    /* Verify first byte: word 0x01020304 → bytes [0x01, 0x02, 0x03, 0x04] */
-    ASSERT_EQ(lorenz_seed[0], 0x01);
-    ASSERT_EQ(lorenz_seed[1], 0x02);
-    ASSERT_EQ(lorenz_seed[2], 0x03);
-    ASSERT_EQ(lorenz_seed[3], 0x04);
-    /* Verify last byte: word 0x1D1E1F20 → bytes [..., 0x1D, 0x1E, 0x1F, 0x20] */
-    ASSERT_EQ(lorenz_seed[31], 0x20);
-}
-
-TEST(test_load_seed_unprovisioned_flash) {
-    _mock_flash_seed_reset();  /* all 0xFF */
-    lorenz_seed_valid = 1;  /* pre-set to verify it gets cleared */
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_wrong_magic) {
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(0xDEADBEEF, _test_provisioned_seed);
-    lorenz_seed_valid = 1;
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_magic_present_but_all_zeros) {
-    _mock_flash_seed_reset();
-    uint32_t zero_seed[8] = {0};
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, zero_seed);
-    lorenz_seed_valid = 1;
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_load_seed_magic_value_correct) {
-    /* Verify FLASH_SEED_MAGIC = "LSED" = 0x4C534544 */
-    ASSERT_EQ(FLASH_SEED_MAGIC, 0x4C534544UL);
-}
-
-TEST(test_load_seed_does_not_call_error_handler) {
-    /* Unlike AES key, missing seed is non-fatal */
-    _mock_flash_seed_reset();
-    _mock_error_handler_reset();
-
-    Load_Lorenz_Seed();
-    ASSERT_EQ(_mock_error_handler_called, 0);
-    ASSERT_EQ(lorenz_seed_valid, 0);
-}
-
-TEST(test_cold_start_state_in_unit_band) {
-    /* With a valid seed, cold-start produces (x,y,z) ∈ [-1, +1] */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-    ASSERT_EQ(lorenz_seed_valid, 1);
-
-    float x0 = 0.0f, y0 = 0.0f, z0 = 0.0f;
-    Derive_Cold_Start_State(&x0, &y0, &z0);
-
-    ASSERT_TRUE(x0 >= -1.0f && x0 <= 1.0f);
-    ASSERT_TRUE(y0 >= -1.0f && y0 <= 1.0f);
-    ASSERT_TRUE(z0 >= -1.0f && z0 <= 1.0f);
-}
-
-TEST(test_cold_start_state_deterministic) {
-    /* Same seed + same date → identical output */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-
-    float x1, y1, z1, x2, y2, z2;
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    ASSERT_TRUE(x1 == x2 && y1 == y2 && z1 == z2);
-}
-
-TEST(test_cold_start_state_changes_with_date) {
-    /* Different dates → different coordinates */
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-
-    _mock_rtc_date = 2;  /* May 2 */
-    _mock_rtc_month = 5;
-    float x1, y1, z1;
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-
-    _mock_rtc_date = 15;  /* May 15 — 13 days difference */
-    float x2, y2, z2;
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    /* Reset to default */
-    _mock_rtc_date = 2;
-    _mock_rtc_month = 5;
-
-    ASSERT_TRUE(x1 != x2 || y1 != y2 || z1 != z2);
-}
-
-TEST(test_cold_start_state_changes_with_seed) {
-    /* Different seeds → different coordinates */
-    float x1, y1, z1, x2, y2, z2;
-
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
-    Derive_Cold_Start_State(&x1, &y1, &z1);
-
-    uint32_t other_seed[8] = {0xFF112233, 0xEE445566, 0xDD778899, 0xCCAABBCC,
-                              0xBBDDEEFF, 0xAA001122, 0x99334455, 0x88667788};
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, other_seed);
-    Load_Lorenz_Seed();
-    Derive_Cold_Start_State(&x2, &y2, &z2);
-
-    ASSERT_TRUE(x1 != x2 || y1 != y2 || z1 != z2);
-}
 
 /* [FW.30] Civil-days KAT: точна громадянська арифметика
  * (з високосними) замість старого approx_days (Y*365+M*30). RTC-default
@@ -2362,33 +1227,26 @@ TEST(test_epoch_day_from_unix_boundaries) {
     ASSERT_EQ(Silken_Epoch_Day_From_Unix(946771200u), 10958u);  /* Північ наступного дня */
 }
 
-/* [FW.20 × FW.30] Beacon-пріоритет: коли Солдат чув Королеву, epoch_day
- * походить з UTC (точний збіг з backend-кандидатами today/yesterday), а не
- * з RTC-календаря. Старий код обіцяв це коментарем, але ігнорував unix_ts. */
-TEST(test_cold_start_prefers_beacon_unix_ts_over_rtc) {
-    _mock_flash_seed_reset();
-    _mock_flash_seed_provision(FLASH_SEED_MAGIC, _test_provisioned_seed);
-    Load_Lorenz_Seed();
+/* [FW.20 × FW.30 × FW.49] Котру добу бере холодний старт. Сама деривація з неї — test_seed_derivation.c
+ * (межі, ротація за добою, parity з OpenSSL); що main.c дає сюди саме календар, синк і вік синку — пін
+ * цілі soldier. */
+TEST(test_cold_start_day_comes_from_the_calendar_first) {
+    const uint32_t sync = 20610u * 86400u;                        /* маяк опівночі 2026-06-06 */
+    /* Календар несе UTC і йде крізь сон, а тік у сні стоїть: по чотирьох добах сну правий календар. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(sync + 4u * 86400u, sync, 0u), 20614u);
+    /* Маяка ще не чули — лік від 2000-01-01, кандидат бекенду 10957 і далі. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, 0u, 0u), 10957u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 3u * 86400u, 0u, 5000u), 10960u);
+}
 
-    /* RTC-фолбек (unix_ts = 0): мок-дата 2026-05-02 */
-    soldier_unix_ts = 0;
-    float xr, yr, zr;
-    Derive_Cold_Start_State(&xr, &yr, &zr);
-
-    /* Beacon-шлях: UTC-секунди (epoch_day 20610) — інша епоха ніж RTC-fallback */
-    soldier_unix_ts            = 1780747200u;
-    soldier_unix_ts_local_tick = 0;
-    float xb, yb, zb;
-    Derive_Cold_Start_State(&xb, &yb, &zb);
-
-    ASSERT_TRUE(xb != xr || yb != yr || zb != zr);
-
-    /* Beacon-шлях має дорівнювати прямій деривації з epoch_day = ts/86400 */
-    double dx, dy, dz;
-    Silken_Derive_Initial_State(lorenz_seed, 1780747200u / 86400u, &dx, &dy, &dz);
-    ASSERT_TRUE(xb == (float)dx && yb == (float)dy && zb == (float)dz);
-
-    soldier_unix_ts = 0;  /* Не отруюємо наступні тести */
+TEST(test_cold_start_day_falls_back_to_the_last_sync) {
+    const uint32_t sync = 20610u * 86400u;                        /* північ 2026-06-06 */
+    /* Календар утратив UTC (скид backup-домену), а синк у RAM живий: доба синку плюс його вік. */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 0u), 20610u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86399999u), 20610u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86400000u), 20611u);
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, sync, 0u), 20610u);  /* календаря не прочитано */
+    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, 0u, 0u), 10957u);    /* нічого не знаємо — RTC-default */
 }
 
 TEST(test_lorenz_c_mirror_stays_finite) {
@@ -2496,6 +1354,26 @@ TEST(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts) {
     ASSERT_EQ(test_wall_now, ts);                       /* ts = 0 — розібрано, не застосовано */
 }
 
+TEST(test_queen_beacon_is_read_by_the_soldier_byte_for_byte) {
+    /* Маяк складає Королева, читає Солдат — обидві половини справжні. Байти — ще й золотом: помилка,
+     * однакова з обох боків, лишила б пару зеленою, а вузли зі старим образом — без часу. */
+    static const uint8_t gold[16] = { 0x9C, 0x65, 0x53, 0xF1, 0x00, 0,0,0,0, 0x82, 'B', 0,0,0,0,0 };
+    uint8_t plain[SILKEN_BEACON_PLAINTEXT_SIZE];
+    memset(plain, 0xEE, sizeof plain);
+    Silken_Beacon_Build(plain, 1700000000u);
+    ASSERT_EQ(memcmp(plain, gold, sizeof gold), 0);
+
+    test_wall_now = 1700000000u - 7u; test_soldier_unix_ts = 0u; test_wake_base = 0u;
+    const SilkenBeaconRx rx = Silken_Beacon_Receive(&test_calendar_ops, plain, sizeof plain, &test_soldier_unix_ts,
+                                                    &test_wake_base, &test_beacon_wakeups);
+    ASSERT_EQ(rx.is_beacon, 1);
+    ASSERT_EQ(rx.authoritative, 1);
+    ASSERT_EQ(rx.beacon_ts, 1700000000u);
+    ASSERT_EQ(rx.committed, 1);
+    ASSERT_EQ(test_wall_now, 1700000000u);
+    test_wall_now = 946684800u + 100u; test_soldier_unix_ts = 0;
+}
+
 TEST(test_beacon_rx_replay_is_clamped_through_shared_commit) {
     /* [SEC.42] Синк щойно, повтор маяка 30-секундної давності: годинник назад лише на 2 с,
      * а база delta_t — разом із ним. */
@@ -2589,23 +1467,8 @@ TEST(test_beacon_rx_does_not_collide_with_ota) {
  * OTA_REREQUEST_SILENT_WAKEUPS тихих пробуджень поспіль (≈5 хв wall —
  * tick-різниця мертва у STOP2, лічимо пробудження з відкритим вухом).
  * ════════════════════════════════════════════════════════════════════ */
-/* Справжні будівник і рішення про тишу — ті самі, що кличе soldier/main.c і читає
- * Королева (../common/ota_rerequest_wire.h), не копія (скіл firmware #19). */
-#include "../common/ota_rerequest_wire.h"
-
-/* Епілог Фази 4.5 так, як його пише main.c: рішення — Ota_Req_Silence_Due, а
- * лічильник у нуль скидає викликач, коли зойк відлетів. Печатка тут повна, тож
- * «збирання відкрите» = бракує тіла; печатку пінять окремі тести нижче. */
-static uint8_t Test_OTA_Silent_Wakeup_Tick(uint16_t total, uint16_t received,
-                                           uint32_t last_rx_tick,
-                                           uint8_t *silent_wakeups)
-{
-    OtaReqKind kind = Ota_Req_Kind(total, received, OTA_SEAL_ALL_RECEIVED);
-    if (!Ota_Req_Silence_Due(kind, (uint8_t)(last_rx_tick != 0), silent_wakeups, 0u)) return 0;
-    *silent_wakeups = 0;
-    return 1;
-}
-
+/* Справжні будівник і рішення про тишу — ті самі, що кличе збирання Солдата й читає
+ * Королева (../common/ota_rerequest_wire.h); епілог Фази 4.5 цілком — розділ 16. */
 TEST(test_rereq_full_bitmap_when_no_chunks) {
     uint32_t did = 0xDEADBEEFu;
     uint16_t total = 16;
@@ -2667,27 +1530,6 @@ TEST(test_rereq_did_endian_consistent) {
     ASSERT_EQ(out[3], 0xBA); ASSERT_EQ(out[4], 0xBE);
 }
 
-/* ════════════════════════════════════════════════════════════════════
- * [FW.2] RX size-guard — freeze-contract воріт ДО декрипту
- * ════════════════════════════════════════════════════════════════════
- * Дзеркало ungated-гейта Фази 4.5 (main.c): усі легальні кадри Солдата =
- * рівно 16B ECB; 30B CCM-кадр сусіда, прогнаний ECB'ом, мав ~1/256 шанс
- * хибно зійтися на 0x99/0x9B і отруїти ota_buffer/печатку. Guard стоїть
- * ПЕРЕД HAL_CRYP_Decrypt — сюди й дзеркалимо принцип: не-16 → нуль дії. */
-static uint8_t Test_Soldier_Rx_Size_Accepted(uint16_t size)
-{
-    return (size == 16u) ? 1u : 0u;
-}
-
-TEST(test_fw2_rx_guard_accepts_only_16) {
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(16), 1);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(30), 0);  /* CCM-кадр сусіда (rev2.1) */
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(0), 0);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(6), 0);   /* MIN_OTA-край */
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(32), 0);
-    ASSERT_EQ(Test_Soldier_Rx_Size_Accepted(255), 0);
-}
-
 TEST(test_rereq_bitmap_capped_at_72_chunks) {
     /* 100 chunks → only first 72 covered by 9-byte bitmap. Beyond cap stays 0. */
     uint16_t total = 100;
@@ -2710,46 +1552,11 @@ TEST(test_rereq_chunk_71_set_72_unset) {
     ASSERT_EQ(out[15], 0xFF);
 }
 
-TEST(test_rereq_fires_on_10th_silent_wakeup_and_resets) {
-    /* total=10, received=3: 9 тихих пробуджень мовчимо, 10-те — зойк,
-     * лічильник у нуль (Королеві — таке ж вікно на ретрансляцію). */
+TEST(test_rereq_silence_needs_an_open_assembly_and_a_heard_queen) {
     uint8_t silent = 0;
-    for (int w = 1; w <= 9; w++)
-        ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent), 0);
-    ASSERT_EQ(silent, 9);
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent), 1);
-    ASSERT_EQ(silent, 0);
-}
-
-TEST(test_rereq_chunk_rx_reset_restarts_silence_window) {
-    /* 7 тихих → чанк прийшов (епілог RX скидає лічильник) → знову повних
-     * 10 тихих до зойку. */
-    uint8_t silent = 0;
-    for (int w = 0; w < 7; w++) Test_OTA_Silent_Wakeup_Tick(10, 3, 1000, &silent);
-    silent = 0; /* дзеркало RX-гілки: ota_silent_wakeups = 0 при новому чанку */
-    for (int w = 1; w <= 9; w++)
-        ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 4, 1000, &silent), 0);
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 4, 1000, &silent), 1);
-}
-
-TEST(test_rereq_should_NOT_tick_when_complete) {
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 10, 1000, &silent), 0);
-    ASSERT_EQ(silent, 0); /* закрите вікно не накопичує тиші */
-}
-
-TEST(test_rereq_should_NOT_tick_when_window_inactive) {
-    /* total=0 ⇒ no OTA window */
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(0, 0, 1000, &silent), 0);
-    ASSERT_EQ(silent, 0);
-}
-
-TEST(test_rereq_should_NOT_tick_when_last_tick_zero) {
-    /* last_rx_tick == 0 ⇒ ще не чули жодного чанку — нічого перепитувати */
-    uint8_t silent = 0;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(10, 0, 0, &silent), 0);
-    ASSERT_EQ(silent, 0);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_NONE, 1, &silent, 0u), 0);  /* збирання немає або воно повне */
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 0, &silent, 0u), 0);  /* Королеви ще не чули */
+    ASSERT_EQ(silent, 0);                                             /* і тиші таке пробудження не накопичує */
 }
 
 TEST(test_rereq_silent_counter_saturates_no_wrap) {
@@ -2757,9 +1564,10 @@ TEST(test_rereq_silent_counter_saturates_no_wrap) {
      * >72-чанкових кампаній) — лічильник не повинен обернутись через 255 у
      * тишу. Сатурація тримає поведінку «час подавати голос». */
     uint8_t silent = 254;
-    (void)Test_OTA_Silent_Wakeup_Tick(100, 80, 1000, &silent); /* 255 → fire */
-    silent = 255;
-    ASSERT_EQ(Test_OTA_Silent_Wakeup_Tick(100, 80, 1000, &silent), 1);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 1, &silent, 0u), 1);
+    ASSERT_EQ(silent, 255);
+    ASSERT_EQ(Ota_Req_Silence_Due(OTA_REQ_BODY, 1, &silent, 0u), 1);
+    ASSERT_EQ(silent, 255);
 }
 
 /* ── [FW.68] Перезапит печатки: сентинел total = 0xFFFF + маска відсутніх блоків ── */
@@ -2838,10 +1646,9 @@ TEST(test_seal_block_belongs_only_to_active_assembly) {
  * ════════════════════════════════════════════════════════════════════
  * Справжній спільний код, не дзеркало (скіл firmware #19): Ota_Seal_Parse_Chunk
  * (ota_seal_wire.h) і Ota_Seal_Verify / Ota_Seal_Try_Finalize (ota_seal.h) — ті самі
- * функції, що кличе soldier/main.c. Підпис у тестах — crypto_ed25519_sign Monocypher'а
+ * функції, що кличе збирання Солдата. Підпис у тестах — crypto_ed25519_sign Monocypher'а
  * (RFC 8032, детермінований); паритет із Ruby-пакувальником і OpenSSL — test_ota_seal.c.
  */
-#include "../common/ota_seal.h"
 
 /* CRC32 (ISO 3309 / zlib) — незалежний від прошивки розрахунок, щоб кувати валідні
  * CRC-хвости OTA-потоку для тестів фіналізації (печатку ловить окрема брама). */
@@ -2887,7 +1694,7 @@ static void compose_seal_chunk(uint16_t seg, uint16_t total, const uint8_t sig[O
 static void seal_body(const uint8_t sk[64], const uint8_t *body, uint16_t body_len,
                       uint32_t version, uint16_t total, uint8_t sig[OTA_SEAL_SIG_BYTES])
 {
-    uint8_t msg[OTA_BUFFER_SIZE + OTA_SEAL_SUFFIX_BYTES];
+    uint8_t msg[sizeof(ota_buffer) + OTA_SEAL_SUFFIX_BYTES];
     memcpy(msg, body, body_len);
     msg[body_len + 0] = (uint8_t)(version >> 24); msg[body_len + 1] = (uint8_t)(version >> 16);
     msg[body_len + 2] = (uint8_t)(version >> 8);  msg[body_len + 3] = (uint8_t)version;
@@ -3011,7 +1818,7 @@ TEST(test_hmac_concat_equals_oneshot) {
 
 /* Спільна обвʼязка: справжній образ, справжня печатка ключем кластера, повний трейлер. */
 typedef struct {
-    uint8_t  buf[OTA_BUFFER_SIZE];
+    uint8_t  buf[sizeof(ota_buffer)];
     uint16_t bytes;
     uint8_t  sk[64], pk[32], sig[64], recv[64];
     uint32_t ver;
@@ -3091,6 +1898,9 @@ TEST(test_ota_finalize_rejects_without_pubkey_bad_magic_or_bad_crc) {
     SealFixture f;
     seal_fixture(&f, 42, 7);
     ASSERT_EQ(finalize(&f, 7, 0), OTA_FINALIZE_REJECT);       /* KPUB не прошито — fail-closed */
+    uint16_t data_len = 0;
+    ASSERT_EQ(Ota_Seal_Try_Finalize(f.buf, 4, 1, 1, f.segs, f.pk, 1, f.ver, f.recv, &data_len),
+              OTA_FINALIZE_REJECT);                             /* коротше за хвіст CRC — не прошивка */
     seal_fixture(&f, 42, 7);
     f.buf[f.bytes - 1] ^= 0xFF;
     ASSERT_EQ(finalize(&f, 7, 1), OTA_FINALIZE_REJECT);       /* CRC */
@@ -3124,14 +1934,328 @@ TEST(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
+ * 16. ЗБИРАННЯ OTA НАСКРІЗЬ (soldier/ota_assembly.h — код і стан main.c)
+ * ════════════════════════════════════════════════════════════════════
+ * Кампанія — справжній образ із печаткою ключем кластера, порізаний на LoRa-кадри, як ріже Королева:
+ * чанки 0x99 по 11 байт і сім блоків 0x9B. Приплив версії живе у справжньому Flash-KV на RAM-сторінках.
+ * Що main.c на APPLY пише сторінку, підіймає приплив і скидається — пін цілі soldier. */
+#define OTA_KV_PAGE_DWS 256u
+static uint64_t ota_kv_mem[2][OTA_KV_PAGE_DWS];
+static uint64_t ota_kv_read(void *io, uint32_t off) { (void)io; return ota_kv_mem[off / 8u / OTA_KV_PAGE_DWS][off / 8u % OTA_KV_PAGE_DWS]; }
+static int ota_kv_program(void *io, uint32_t off, uint64_t v) {
+    uint64_t *dw = &ota_kv_mem[off / 8u / OTA_KV_PAGE_DWS][off / 8u % OTA_KV_PAGE_DWS];
+    (void)io;
+    if (*dw != 0xFFFFFFFFFFFFFFFFull) return 0;
+    *dw = v;
+    return 1;
+}
+static int ota_kv_erase(void *io, uint8_t page) { (void)io; memset(ota_kv_mem[page], 0xFF, sizeof(ota_kv_mem[page])); return 1; }
+static const FlashKvOps ota_kv_ops = { ota_kv_read, ota_kv_program, ota_kv_erase };
+static FlashKv ota_kv;
+static int     ota_kv_mounted;
+
+typedef struct {
+    uint8_t  stream[sizeof(ota_buffer)];
+    uint8_t  sig[OTA_SEAL_SIG_BYTES];
+    uint16_t total;
+    uint32_t version;
+} Campaign;
+
+/* Чистий вузол: порожній журнал, ключ кластера на місці, збирання не почато. */
+static void ota_node_boot(void) {
+    uint8_t sk[64];
+    memset(ota_kv_mem, 0xFF, sizeof(ota_kv_mem));
+    ota_kv_mounted = FlashKv_Mount(&ota_kv, &ota_kv_ops, NULL, OTA_KV_PAGE_DWS);
+    seal_test_keypair(0x21, sk, ota_seal_pubkey);
+    ota_seal_pubkey_valid = 1;
+    memset(ota_buffer, 0xEE, sizeof(ota_buffer));
+    Reset_Ota_Assembly();
+    ota_silent_wakeups = 0;
+}
+
+static void campaign_make(Campaign *c, uint16_t total, uint32_t version, uint8_t fill) {
+    uint8_t sk[64], pk[32];
+    memset(c, 0, sizeof(*c));
+    c->total = total; c->version = version;
+    seal_test_keypair(0x21, sk, pk);
+    (void)build_ota_image(c->stream, (uint16_t)(total * 11u - 4u), fill);
+    seal_body(sk, c->stream, (uint16_t)(total * 11u - 4u), version, total, c->sig);
+}
+
+static uint16_t ota_heard_len;                                    /* data_len останнього APPLY */
+static OtaFinalizeVerdict hear_frame(const uint8_t *frame, uint16_t size) {
+    return Soldier_Ota_Accept(frame, size, 1000u, &ota_kv, ota_kv_mounted, &ota_heard_len);
+}
+static OtaFinalizeVerdict hear_chunk(const Campaign *c, uint16_t idx) {
+    uint8_t f[16] = { OTA_MARKER, (uint8_t)(idx >> 8), (uint8_t)idx, (uint8_t)(c->total >> 8), (uint8_t)c->total };
+    memcpy(&f[5], &c->stream[idx * 11u], 11);
+    return hear_frame(f, 16);
+}
+static OtaFinalizeVerdict hear_seal(const Campaign *c, uint16_t seg) {
+    uint8_t f[16];
+    compose_seal_chunk(seg, c->total, c->sig, c->version, f);
+    return hear_frame(f, 16);
+}
+/* Уся кампанія; останнім приходить тіло або печатка. Вердикт — за останнім кадром, доти мусить бути WAIT. */
+static int hear_campaign(const Campaign *c, int body_last) {
+    const uint16_t held = (uint16_t)(c->total - 1u);
+    for (uint16_t i = 0; i < c->total; i++)
+        if (!(body_last && i == held) && hear_chunk(c, i) != OTA_FINALIZE_WAIT) return -1;
+    for (uint16_t seg = 1; seg <= OTA_SEAL_TRAILER_CHUNKS; seg++) {
+        OtaFinalizeVerdict v = hear_seal(c, seg);
+        if (!body_last && seg == OTA_SEAL_TRAILER_CHUNKS) return (int)v;
+        if (v != OTA_FINALIZE_WAIT) return -1;
+    }
+    return (int)hear_chunk(c, held);
+}
+
+/* [FW.27-B · FW.68] Епілог вуха: скільки тихих пробуджень до зойку (0 — не дочекались за max). */
+static int silent_wakeups_until_cry(uint8_t req[OTA_REQ_PACKET_SIZE], int max) {
+    for (int w = 1; w <= max; w++)
+        if (Soldier_Ota_Silent_Wakeup(0xDEADBEEFu, req)) return w;
+    return 0;
+}
+
+TEST(test_ota_campaign_applies_whichever_half_arrives_last) {
+    for (int body_last = 0; body_last <= 1; body_last++) {
+        Campaign c;
+        campaign_make(&c, 7, 42, 0x30);
+        ota_node_boot();
+        ASSERT_EQ(ota_kv_mounted, 1);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_APPLY);
+        ASSERT_EQ(ota_heard_len, 73);                             /* 7 × 11 без хвоста CRC */
+        ASSERT_EQ(memcmp(ota_buffer, c.stream, 77), 0);
+        ASSERT_EQ(ota_buffer[77], 0xEE);                          /* за тілом нічого не писано */
+        ASSERT_EQ(received_ota_version, 42u);                     /* її main.c пише у сторінку й приплив */
+    }
+}
+
+TEST(test_ota_stop2_simulation_chunks_arrive_out_of_order) {
+    /* Один кадр за пробудження, порядок довільний: стан живе в SRAM, STOP2 його не чіпає. */
+    static const uint16_t order[5] = { 3, 0, 4, 1, 2 };
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    for (int i = 0; i < 5; i++) ASSERT_EQ(hear_chunk(&c, order[i]), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 5);
+    ASSERT_EQ(ota_bytes_received, 55);
+    ASSERT_EQ(memcmp(ota_buffer, c.stream, 55), 0);
+    for (uint16_t seg = 7; seg > 1; seg--) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_seal(&c, 1), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected) {
+    /* Дедуп у межах одного збирання, не транспортний анти-повтор: рефлекс Королеви приносить той
+     * самий чанк удруге, і лічильник не сміє зарахувати його за той, якого ще бракує. */
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    for (int again = 0; again < 5; again++) ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_bytes_received, 11);
+    for (uint16_t seg = 1; seg <= 7; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    for (uint16_t i = 1; i < 4; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_chunk(&c, 4), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_ota_duplicate_with_different_payload_preserves_original) {
+    Campaign c;
+    campaign_make(&c, 5, 42, 0x41);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    uint8_t forged[16] = { OTA_MARKER, 0, 0, 0, 5, 'X','X','X','X','X','X','X','X','X','X','X' };
+    ASSERT_EQ(hear_frame(forged, 16), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(memcmp(ota_buffer, c.stream, 11), 0);
+    ASSERT_EQ(ota_chunks_received, 1);
+}
+
+TEST(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise) {
+    uint8_t f[16] = { OTA_MARKER, 0, 93, 1, 0, 1,2,3,4,5,6,7,8,9,10,11 };
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    ota_node_boot();
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 93 × 11 + 11 > 1024 */
+    ASSERT_EQ(ota_chunks_received, 0);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);             /* жодного слова не чули — нема й чого просити */
+    f[2] = 92;
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 92 × 11 + 11 = 1023 — останній, що влазить */
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_buffer[1022], 11);
+    f[2] = 93;
+    ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);
+    f[1] = 1; f[2] = 0;                                           /* 256 по одному байту: у буфер влазить, у мапу — ні */
+    ASSERT_EQ(hear_frame(f, 6), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_chunks_received, 1);
+    ASSERT_EQ(ota_buffer[1023], 0xEE);
+    f[1] = 0; f[2] = 0;
+    ASSERT_EQ(hear_frame(f, 5), OTA_FINALIZE_WAIT);               /* сам заголовок, без даних */
+    ASSERT_EQ(ota_chunks_received, 1);
+}
+
+/* [SEC.20] Печатка справжня, а версія не вища за приплив: replay і відкат гинуть там, де й підробка. */
+TEST(test_ota_replayed_or_older_version_never_applies) {
+    for (int body_last = 0; body_last <= 1; body_last++) {
+        Campaign c;
+        ota_node_boot();
+        Ota_Version_Commit(&ota_kv, ota_kv_mounted, 42);          /* main.c підіймає приплив після запису */
+        campaign_make(&c, 7, 42, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_REJECT);
+        campaign_make(&c, 7, 41, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_REJECT);
+        campaign_make(&c, 7, 43, 0x30);
+        ASSERT_EQ(hear_campaign(&c, body_last), OTA_FINALIZE_APPLY);
+    }
+    /* Журнал не змонтовано — припливу немає: оновлення дорожче (ota_antirollback.h). */
+    Campaign c;
+    campaign_make(&c, 7, 1, 0x30);
+    ota_node_boot();
+    Ota_Version_Commit(&ota_kv, ota_kv_mounted, 42);
+    ota_kv_mounted = 0;
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+}
+
+/* Відмова прибирає все: ту саму кампанію, почуту вдруге чисто, вузол застосовує. */
+TEST(test_ota_reject_leaves_a_clean_assembly) {
+    Campaign c, bad;
+    campaign_make(&c, 7, 42, 0x30);
+    bad = c;
+    bad.stream[20] ^= 0x01;
+    ota_node_boot();
+    ASSERT_EQ(hear_campaign(&bad, 0), OTA_FINALIZE_REJECT);
+    ASSERT_EQ(ota_buffer[0] | ota_buffer[1] | ota_buffer[2] | ota_buffer[3], 0);  /* лжемагії немає */
+    ASSERT_EQ(ota_total_chunks, 0);
+    ASSERT_EQ(ota_chunks_received, 0);
+    ASSERT_EQ(ota_bytes_received, 0);
+    ASSERT_EQ(ota_seal_segments_received, 0);
+    ASSERT_EQ(received_ota_version, 0u);
+    ASSERT_EQ(ota_last_chunk_rx_tick, 0u);
+    for (int i = 0; i < 64; i++) ASSERT_EQ(received_ota_seal[i], 0);
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+
+    ota_node_boot();
+    ota_seal_pubkey_valid = 0;                                    /* KPUB не прошито */
+    ASSERT_EQ(hear_campaign(&c, 1), OTA_FINALIZE_REJECT);
+}
+
+/* [FW.53] Недозібрана стара кампанія не блокує нову довіку — і тіло, і печатка нової ведуть той самий лік. */
+TEST(test_ota_campaign_change_resets_after_streak) {
+    Campaign old, now;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&old, 5, 42, 0x41);
+    campaign_make(&now, 7, 43, 0x30);
+    for (int by_seal = 0; by_seal <= 1; by_seal++) {
+        ota_node_boot();
+        for (uint16_t i = 0; i < 5; i++) ASSERT_EQ(hear_chunk(&old, i), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 3; seg++) ASSERT_EQ(hear_seal(&old, seg), OTA_FINALIZE_WAIT);  /* печатку проспали */
+        ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);        /* …і даремно про неї просили */
+        for (int k = 1; k <= 3; k++) {
+            ASSERT_EQ(ota_total_chunks, 5);
+            ASSERT_EQ(by_seal ? hear_seal(&now, 4) : hear_chunk(&now, 0), OTA_FINALIZE_WAIT);
+        }
+        ASSERT_EQ(ota_total_chunks, 0);                           /* третій поспіль відпустив мертву */
+        ASSERT_EQ(ota_total_mismatch_streak, 0);
+        ASSERT_EQ(ota_rereq_backoff, 0);
+        /* …і нічого від неї не лишив: три її блоки печатки за блоки нової не лічаться. */
+        for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&now, i), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 4; seg <= 7; seg++) ASSERT_EQ(hear_seal(&now, seg), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 2; seg++) ASSERT_EQ(hear_seal(&now, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&now, 3), OTA_FINALIZE_APPLY);
+    }
+}
+
+/* Поодинокі чужі кадри живої збірки не стирають і печатки не псують: свій кадр гасить лік. */
+TEST(test_ota_mismatch_streak_clears_on_own_frame) {
+    Campaign own, alien;
+    campaign_make(&own, 7, 42, 0x30);
+    campaign_make(&alien, 9, 42, 0x55);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&own, 0), OTA_FINALIZE_WAIT);
+    for (uint16_t i = 1; i < 7; i++) {
+        ASSERT_EQ(hear_chunk(&alien, i), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&alien, i), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_chunk(&own, i), OTA_FINALIZE_WAIT);
+    }
+    for (uint16_t seg = 1; seg <= 7; seg++) {
+        ASSERT_EQ(hear_seal(&alien, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_chunk(&alien, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&own, seg), seg == 7 ? OTA_FINALIZE_APPLY : OTA_FINALIZE_WAIT);
+    }
+}
+
+TEST(test_ota_seal_without_an_assembly_is_nobodys) {
+    Campaign c;
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    for (int k = 0; k < 4; k++) ASSERT_EQ(hear_seal(&c, 1), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(ota_seal_segments_received, 0);
+    ASSERT_EQ(ota_total_mismatch_streak, 0);                      /* і наступній кампанії ліку не вкорочує */
+}
+
+/* Кадр, що заявляє нуль чанків, до Flash не веде, але лягає на місце чужого: кампанія, яку він
+ * отруїв, дістає REJECT і збирається з другого разу. Захист від такого — печатка, не розбір. */
+TEST(test_ota_total_chunks_zero_never_reaches_flash) {
+    Campaign c;
+    uint8_t zero[16] = { OTA_MARKER, 0, 0, 0, 0, 'R','I','T','E',1,2,3,4,5,6,7 };
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(hear_frame(zero, 16), OTA_FINALIZE_WAIT);
+    for (int w = 0; w < 200; w++) ASSERT_EQ(Soldier_Ota_Silent_Wakeup(1u, req), 0);  /* і зойку не будить */
+    for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_REJECT);
+    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+}
+
+TEST(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause) {
+    Campaign c;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);             /* збирання не почато — мовчить */
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(hear_chunk(&c, 3), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+    ASSERT_EQ(req[0], OTA_REQ_MARKER);
+    ASSERT_EQ(Ota_Req_Did(req), 0xDEADBEEFu);
+    ASSERT_EQ(Ota_Req_Total(req), 7);
+    ASSERT_EQ(req[7], 0x76);                                      /* бракує 1, 2, 4, 5, 6 */
+    static const int pauses[6] = { 20, 40, 80, 160, 160, 160 };   /* без відповіді — удвічі, до стелі */
+    for (int i = 0; i < 6; i++) ASSERT_EQ(silent_wakeups_until_cry(req, 300), pauses[i]);
+}
+
+TEST(test_rereq_new_word_restarts_silence_and_backoff) {
+    Campaign c;
+    uint8_t req[OTA_REQ_PACKET_SIZE];
+    campaign_make(&c, 7, 42, 0x30);
+    ota_node_boot();
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);               /* сім тихих у подвоєну паузу… */
+    ASSERT_EQ(hear_chunk(&c, 0), OTA_FINALIZE_WAIT);              /* …повтор — не нове слово… */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 13);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_chunk(&c, 1), OTA_FINALIZE_WAIT);              /* …а новий чанк — так: лік і відступ спочатку */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 10);
+
+    for (uint16_t i = 2; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_seal(&c, 4), OTA_FINALIZE_WAIT);               /* блок печатки — теж нове слово */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 7), 0);
+    ASSERT_EQ(hear_seal(&c, 4), OTA_FINALIZE_WAIT);               /* а його повтор — ні */
+    ASSERT_EQ(silent_wakeups_until_cry(req, 300), 3);
+    ASSERT_EQ(Ota_Req_Total(req), OTA_REQ_SEAL_SENTINEL);         /* тіло повне — просить печатку */
+    ASSERT_EQ(req[7], 0x77);                                      /* бракує всіх, крім четвертого */
+    ASSERT_EQ(Ota_Req_Seal_Total(req), 7);
+}
+
+/* ════════════════════════════════════════════════════════════════════
  * [SEC.10] Frame Counter anti-replay для panic packets
  * ════════════════════════════════════════════════════════════════════
  * Розкладка DR0 — справжній пакувальник прошивки (common/soldier_dr0.h, ним
  * пишуть усі писачі DR0 у main.c); помічники нижче лише звужують
  * його до полів, про які питає кожен тест. Доти тут жили три наскладені
  * копії ВИРАЗУ слова DR0 з main.c — і доводили копію, не прошивку (гоча
- * firmware #19). Послідовність записів PVD (Simulate_PVD_Brownout_Save нижче)
- * лишається дзеркалом main.c — слово DR0 вона вже пакує справжнім пакувальником.
+ * firmware #19). Хто й коли пише DR0 — піни цілі soldier.
  * Counter=0 cold-boot → reseed (HRNG); transmit BE у panic_payload[14..15].
  */
 #include "../common/soldier_dr0.h"
@@ -3178,16 +2302,6 @@ static void Build_Panic_Payload_With_Counter(uint8_t* payload, uint32_t did,
     payload[11] = 5;
     payload[PANIC_COUNTER_PAD_HI] = (uint8_t)(*counter_inout >> 8);
     payload[PANIC_COUNTER_PAD_LO] = (uint8_t)(*counter_inout & 0xFFu);
-}
-
-/* Mirror of Phase 0 cold-boot reseed logic. */
-static uint16_t Restore_Panic_Counter(uint32_t dr0_raw, uint32_t hrng_value) {
-    uint16_t c = Unpack_DR0_Counter(dr0_raw);
-    if (c == 0) {
-        /* HRNG reseed: ensure non-zero result */
-        c = (uint16_t)((hrng_value & PANIC_COUNTER_MASK) | 0x0001u);
-    }
-    return c;
 }
 
 TEST(test_sec10_dr0_pack_roundtrip) {
@@ -3385,27 +2499,6 @@ TEST(test_sec10_counter_just_below_max_increments_once) {
     uint16_t counter = PANIC_COUNTER_MAX - 1;
     Build_Panic_Payload_With_Counter(p, 1, &counter);
     ASSERT_EQ(counter, PANIC_COUNTER_MAX);
-}
-
-TEST(test_sec10_cold_boot_reseed_from_hrng) {
-    /* DR0 == 0 → cold-boot, лічильник пересіюється з HRNG → не нуль. */
-    uint16_t c = Restore_Panic_Counter(0x00000000, 0xDEADBEEF);
-    ASSERT_NE(c, 0);
-    /* Lower 16 bits of HRNG are 0xBEEF; OR'd with 1 stays 0xBEEF. */
-    ASSERT_EQ(c, 0xBEEF);
-}
-
-TEST(test_sec10_cold_boot_reseed_zero_hrng_not_zero) {
-    /* Навіть якщо HRNG поверне нуль (вкрай малоймовірно) — fallback OR з 0x0001. */
-    uint16_t c = Restore_Panic_Counter(0x00000000, 0x00000000);
-    ASSERT_EQ(c, 0x0001);
-}
-
-TEST(test_sec10_warm_boot_preserves_counter) {
-    /* DR0 ненульовий → warm-boot, counter відновлюється напряму без HRNG. */
-    uint32_t dr0 = Pack_DR0(0x1234, 0x42);
-    uint16_t c = Restore_Panic_Counter(dr0, 0xDEADBEEF);
-    ASSERT_EQ(c, 0x1234);
 }
 
 TEST(test_sec10_panic_counter_does_not_overlap_did) {
@@ -3869,573 +2962,174 @@ TEST(test_fw70_mpu_writable_pages_are_exactly_each_layouts_data) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [ARCH.21] Brownout PVD save Lorenz state
- * ════════════════════════════════════════════════════════════════════
- * Симуляція HAL_PWR_PVDCallback: рятує DR0 (packed) + DR1 + DR16-DR19
- * перед STOP2. Ключова інваріанта: на наступному boot Lorenz state
- * валідний (magic == LORENZ_STATE_MAGIC) і всі координати збереглись.
- */
-
-/* Mirror of HAL_PWR_PVDCallback save sequence — ECB-збірки: у CCM-збірці (FW.66 (Б) · S5) запису
- * DR16-DR19 немає, і це дзеркало його не моделює (main.c host не компілює — гоча firmware #19). */
-static void Simulate_PVD_Brownout_Save(uint16_t panic_counter, uint8_t acoustic,
-                                        uint32_t last_wakeup_ts,
-                                        float lx, float ly, float lz,
-                                        int lorenz_valid) {
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0,
-        Pack_DR0(panic_counter, acoustic));
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, last_wakeup_ts);
-    if (lorenz_valid) {
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR16, test_float_to_uint32(lx));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, test_float_to_uint32(ly));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR18, test_float_to_uint32(lz));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC);
-    }
-}
-
-TEST(test_arch21_pvd_saves_lorenz_state) {
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(123, 5, 99999, -5.5f, 8.8f, 27.3f, 1);
-
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR16)), -5.5f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR17)), 8.8f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18)), 27.3f, 0.0f);
-}
-
-TEST(test_arch21_pvd_preserves_packed_dr0) {
-    /* Брауноут має зберегти і panic_frame_counter, і acoustic_events
-     * у спільному 32-бітному слові — без цього SEC.10 anti-replay
-     * прорветься після кожного просідання живлення. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(0xABCD, 0x42, 0, 0, 0, 0, 0);
-
-    uint32_t dr0 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0);
-    ASSERT_EQ(Unpack_DR0_Counter(dr0), 0xABCD);
-    ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 0x42);
-}
-
-TEST(test_arch21_pvd_preserves_last_wakeup_for_delta_t) {
-    /* Без DR1 rescue delta_t стрибне на астрономічне значення після boot. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(1, 0, 0xCAFEBABEu, 0, 0, 0, 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1), 0xCAFEBABEu);
-}
-
-TEST(test_arch21_pvd_skips_lorenz_when_invalid) {
-    /* lorenz_state_valid==0 → не пишемо magic, щоб наступний boot пішов
-     * через cold-start HKDF-деривацію (SEC.11), а не зловив corrupted state. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(1, 0, 0, 1.0f, 2.0f, 3.0f, 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), 0);
-}
-
-TEST(test_arch21_pvd_save_then_restore_roundtrip) {
-    /* End-to-end: brownout зберіг → reboot читає → state неперервний. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(7, 12, 1000, -2.5f, 3.5f, 25.0f, 1);
-
-    /* Симуляція boot-restore (Phase 0). */
-    uint32_t dr0 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0);
-    uint16_t restored_counter = Unpack_DR0_Counter(dr0);
-    uint8_t restored_acoustic = Unpack_DR0_Acoustic(dr0);
-    uint32_t magic = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19);
-
-    ASSERT_EQ(restored_counter, 7);
-    ASSERT_EQ(restored_acoustic, 12);
-    ASSERT_EQ(magic, LORENZ_STATE_MAGIC);
-
-    float restored_z = test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18));
-    ASSERT_FLOAT_EQ(restored_z, 25.0f, 0.0f);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.29-PACK × ARCH.21 cross-feature regression] StatusByte mask survives brownout
- * ════════════════════════════════════════════════════════════════════
- * Регресійний guard: між обчисленням `payload[10] = (status<<5)|gp` (BioContract
- * pack) і LoRa TX може спрацювати PVD IRQ. ARCH.21 рятує Lorenz state у
- * DR16-DR19, але payload-байт лежить у RAM — він просто губиться (TX скасовано).
- * Критично: НА НАСТУПНОМУ boot'і, коли Lorenz state продовжується з DR16-DR19,
- * новий payload має знову правильно укладатися у [PanicFlag:1|Status:2|GP:5] —
- * НЕ у legacy [Status:2|GP:6], інакше bit 7 status'у конфліктує з PANIC_FLAG_BIT
- * mask'ом і backend читає anomaly як homeostasis (розкладка й пак — 03_04 §4.3).
- */
-
-#define FW29P_PANIC_FLAG_BIT  0x80
-#define FW29P_STATUS_HOMEO    0
-#define FW29P_STATUS_STRESS   1
-#define FW29P_STATUS_ANOMALY  2
-#define FW29P_STATUS_TAMPER   3
-
-static uint8_t Test_FW29P_Pack(uint8_t status, uint8_t gp) {
-    if (status > 3) status = 3;
-    if (gp > 31) gp = 31;
-    return (uint8_t)((status << 5) | gp);
-}
-
-TEST(test_fw29pack_arch21_post_brownout_anomaly_pack_survives_panic_mask) {
-    /* Симуляція: brownout зберіг anomaly Z (e.g. z=46.0) у DR16-DR19.
-     * На наступному boot Lorenz продовжується, BioContract пакує
-     * status=2 (anomaly) — байт МАЄ бути 0x40, не 0x80. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(0, 0, 1000, -2.0f, 3.0f, 46.5f, 1);
-
-    /* Boot-restore читає Lorenz tail. */
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC);
-
-    /* Ре-pack після reboot: anomaly тригерить gp=0. */
-    uint8_t b = Test_FW29P_Pack(FW29P_STATUS_ANOMALY, 0);
-
-    /* FW.29-PACK guarantee: bit 7 == 0 (без колізії з PANIC_FLAG_BIT). */
-    ASSERT_FALSE(b & FW29P_PANIC_FLAG_BIT);
-    /* Backend `lora_payload[10] &= ~PANIC_FLAG_BIT` mask = no-op. */
-    uint8_t masked = b & 0x7F;
-    ASSERT_EQ(masked, b);
-    /* Backend decode зберігає anomaly семантику. */
-    ASSERT_EQ((masked >> 5) & 0x03, FW29P_STATUS_ANOMALY);
-}
-
-TEST(test_fw29pack_arch21_tamper_after_brownout_decodes_correctly) {
-    /* Якщо mruby VM крашнеться відразу після cold-restore (Lorenz state
-     * валідний, але VM init failed), BIO_STATUS_VM_ERROR=0xFF піде у
-     * payload[10]. Firmware mask `&= ~PANIC_FLAG_BIT` зробить 0x7F.
-     * Backend має декодувати як tamper, не як stress (legacy-bug). */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(5, 12, 2000, 1.0f, 2.0f, 25.0f, 1);
-
-    uint8_t vm_error = 0xFF;
-    uint8_t firmware_masked = vm_error & 0x7F;  /* ~PANIC_FLAG_BIT */
-    ASSERT_EQ(firmware_masked, 0x7F);
-
-    uint8_t status = (firmware_masked >> 5) & 0x03;
-    uint8_t gp     = firmware_masked & 0x1F;
-    ASSERT_EQ(status, FW29P_STATUS_TAMPER);  /* НЕ stress(1) як до FW.29-PACK */
-    ASSERT_EQ(gp, 31);                        /* max 5-bit, ×2 backend → stored 62 */
-}
-
-
-/* ════════════════════════════════════════════════════════════════════
  * [ARCH.27] Node Role Differentiation у Flash
  * ════════════════════════════════════════════════════════════════════
  */
-#define ARCH27_FLASH_ROLE_ADDR     ((uintptr_t)_mock_flash_role_region)
-#define ROLE_SOLDIER_MAGIC         0x534F4C44UL  /* "SOLD" */
-#define ROLE_PROVISIONER_MAGIC     0x50524F56UL  /* "PROV" */
-#define ROLE_SOLDIER               0
-#define ROLE_PROVISIONER           1
-
-static uint32_t _mock_flash_role_region[1] = {0xFFFFFFFFu};
-static volatile uint8_t test_g_node_role = ROLE_SOLDIER;
-
-/* Mirror of Load_Node_Role from soldier/main.c. */
-static void Test_Load_Node_Role(void) {
-    const uint32_t *flash_ptr = (const uint32_t *)ARCH27_FLASH_ROLE_ADDR;
-    uint32_t role_word = flash_ptr[0];
-    if (role_word == ROLE_PROVISIONER_MAGIC) {
-        test_g_node_role = ROLE_PROVISIONER;
-    } else if (role_word == ROLE_SOLDIER_MAGIC) {
-        test_g_node_role = ROLE_SOLDIER;
-    } else {
-        test_g_node_role = ROLE_SOLDIER;  /* Безпечний дефолт */
-    }
-}
-
+/* Flash_Node_Role — справжній вирок (flash_keys.h); слова — ті, що стоять у слоті. */
 TEST(test_arch27_role_soldier_magic_loads_soldier) {
-    _mock_flash_role_region[0] = ROLE_SOLDIER_MAGIC;
-    test_g_node_role = 0xFF;  /* sentinel */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(ROLE_SOLDIER_MAGIC, 0x534F4C44u);                  /* "SOLD" */
+    ASSERT_EQ(Flash_Node_Role(0x534F4C44u), ROLE_SOLDIER);
 }
 
 TEST(test_arch27_role_provisioner_magic_loads_provisioner) {
-    _mock_flash_role_region[0] = ROLE_PROVISIONER_MAGIC;
-    test_g_node_role = 0xFF;
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_PROVISIONER);
+    ASSERT_EQ(Flash_Node_Role(0x50524F56u), ROLE_PROVISIONER);   /* "PROV" */
 }
 
 TEST(test_arch27_role_unprovisioned_falls_back_to_soldier) {
-    /* Flash erased state = 0xFFFFFFFF; вузол повинен працювати як Солдат. */
-    _mock_flash_role_region[0] = 0xFFFFFFFFu;
-    test_g_node_role = ROLE_PROVISIONER;  /* поплутати */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0xFFFFFFFFu), ROLE_SOLDIER);       /* стертий слот */
 }
 
 TEST(test_arch27_role_zero_flash_falls_back_to_soldier) {
-    /* Програмний erase часто дає 0x00000000 — теж невалідне magic. */
-    _mock_flash_role_region[0] = 0x00000000u;
-    test_g_node_role = ROLE_PROVISIONER;
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0x00000000u), ROLE_SOLDIER);
 }
 
 TEST(test_arch27_role_corrupted_magic_falls_back_to_soldier) {
-    /* Бітові помилки в Flash — теж не повинні підняти Provisioner-роль. */
-    _mock_flash_role_region[0] = 0x534F4C45u;  /* "SOLE" замість "SOLD" */
-    Test_Load_Node_Role();
-    ASSERT_EQ(test_g_node_role, ROLE_SOLDIER);
+    ASSERT_EQ(Flash_Node_Role(0x534F4C45u), ROLE_SOLDIER);       /* "SOLE" замість "SOLD" */
+    for (int bit = 0; bit < 32; bit++)
+        ASSERT_EQ(Flash_Node_Role(ROLE_PROVISIONER_MAGIC ^ (1u << bit)), ROLE_SOLDIER);
+}
+
+/* Слот ролі — одразу за K_seed; завод його не пише, тож у транскрипті там кінчаються слова. */
+TEST(test_arch27_role_slot_follows_the_seed) {
+    ASSERT_EQ((FLASH_ROLE_ADDR - FLASH_KEY_ADDR) / 4u, sizeof(factory_page_124) / 4u);
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Authoritativeness flag у beacon байті 9
+ * [FW.20-S2 · ARCH.41-C] Зойк 0x56: hello холодного старту й сторож тиші (wall_time.h)
  * ════════════════════════════════════════════════════════════════════
- * Soldier RX зчитує бит 7 байту 9 → time_source_authoritative.
- */
-#define FW20S2_BEACON_AUTH_FLAG  0x80
-#define FW20S2_BEACON_TTL_MASK   0x7F
+ * Що main.c рахує пробудження, шле hello ЗАМІСТЬ телеметрії, а зойк — ПОВЕРХ неї, — піни цілі
+ * soldier; що Королева впізнає кадр за маркером і магією — пін цілі queen. */
 
-static volatile uint8_t test_time_source_authoritative = 0;
-
-/* Mirror of Recv_Time_Beacon (FW.20-S2 extension). */
-static int Recv_Time_Beacon_With_Auth(const uint8_t* p, uint16_t size) {
-    if (size != 16) return 0;
-    if (p[0] != 0x9C) return 0;
-    if (p[10] != 'B') return 0;
-    uint32_t ts = ((uint32_t)p[1] << 24) | ((uint32_t)p[2] << 16) |
-                  ((uint32_t)p[3] << 8) | (uint32_t)p[4];
-    if (ts == 0) return 1;
-    /* [FW.20-S2] зчитуємо authoritativeness прапорець */
-    test_time_source_authoritative = (p[9] & FW20S2_BEACON_AUTH_FLAG) ? 1 : 0;
-    return 1;
+/* Вузол, який щопробудження робить те саме, що main.c: рахує, тоді шле hello або питає сторожа. */
+typedef struct {
+    uint32_t sync_ts;
+    uint16_t since_boot, since_sync, since_request;
+    uint8_t  requested_ever;
+} SyncNode;
+typedef enum { SYNC_NODE_QUIET, SYNC_NODE_HELLO, SYNC_NODE_REQUEST } SyncNodeVoice;
+static SyncNodeVoice sync_node_wake(SyncNode *n) {
+    n->since_boot++; n->since_sync++; n->since_request++;
+    if (Soldier_Grace_Hello(n->sync_ts, n->since_boot)) return SYNC_NODE_HELLO;
+    if (!Soldier_Should_Request_Time_Sync(n->sync_ts, n->since_boot, n->since_sync,
+                                          n->requested_ever, n->since_request)) return SYNC_NODE_QUIET;
+    n->since_request = 0; n->requested_ever = 1;
+    return SYNC_NODE_REQUEST;
 }
 
-TEST(test_fw20s2_authoritative_beacon_sets_flag) {
-    test_time_source_authoritative = 0;
-    /* Byte 9 = 0x81 (auth=1 | ttl=1) — як Queen транслює пост-FW.20-S2. */
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x81, 'B', 0,0,0,0,0 };
-    int consumed = Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(consumed, 1);
-    ASSERT_EQ(test_time_source_authoritative, 1);
-}
-
-TEST(test_fw20s2_relay_beacon_clears_flag) {
-    test_time_source_authoritative = 1;
-    /* Byte 9 = 0x02 (auth=0 | ttl=2) — relay від Провідника (deferred). */
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x02, 'B', 0,0,0,0,0 };
-    int consumed = Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(consumed, 1);
-    ASSERT_EQ(test_time_source_authoritative, 0);
-}
-
-TEST(test_fw20s2_legacy_beacon_byte9_zero_clears_flag) {
-    /* Легасі-формат не існує у польових прошивках (beacon з'явився після FW.20),
-     * але якщо хтось підкинув маяк з byte9=0 — він має бути НЕ-authoritative. */
-    test_time_source_authoritative = 1;
-    uint8_t b[16] = { 0x9C, 0,0,0x10,0, 0,0,0,0, 0x00, 'B', 0,0,0,0,0 };
-    Recv_Time_Beacon_With_Auth(b, 16);
-    ASSERT_EQ(test_time_source_authoritative, 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Drift-monitor + Panic Time-Sync Request
- * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   - Soldier_Should_Request_Time_Sync() — wall-кванти = пробудження
- *   - Soldier_Seconds_Since_Last_Sync()
- *   - Build_Time_Sync_Request_Payload(out, did, secs_since_sync, vcap_mv)
- * Кенозис тесту: відтворюємо «Солдат не чув Королеви 13 годин» і перевіряємо,
- * що сторожовий пес часу подає голос (з cooldown'ом проти спаму ефіру).
- */
-#define FW20S2_SYNC_REQ_MARKER            0x56
-#define FW20S2_SYNC_REQ_MAGIC_BYTE        0x53  /* 'S' */
-#define FW20S2_SYNC_REQ_PACKET_SIZE       16
-/* Wall-кванти = ПРОБУДЖЕННЯ (tick мертвий у STOP2 — дзеркало main.c). */
-#define FW20S2_DRIFT_THRESHOLD_WAKEUPS    1440u  /* ≈12 год при циклі 26-32 с */
-#define FW20S2_REQUEST_COOLDOWN_WAKEUPS   120u   /* ≈1 год */
-#define FW20S2_COLD_BOOT_GRACE_WAKEUPS    20u    /* ≈10 хв */
-#define FW20S2_NOMINAL_CYCLE_S            30u
-#define FW20S2_PANIC_TTL                  5
-
-/* Test-local mirrors of firmware globals (Soldier-side).
- * Reuse existing test_soldier_unix_ts defined earlier (FW.20-S1 beacon RX). */
-static uint16_t test_wakeups_since_boot         = 0;
-static uint16_t test_wakeups_since_sync         = 0;
-static uint16_t test_wakeups_since_sync_request = 0;
-static uint8_t  test_sync_request_ever          = 0;
-
-static uint8_t Test_Should_Request_Time_Sync(void) {
-    if (test_sync_request_ever &&
-        test_wakeups_since_sync_request < FW20S2_REQUEST_COOLDOWN_WAKEUPS) return 0;
-    if (test_soldier_unix_ts == 0) {
-        return (test_wakeups_since_boot >= FW20S2_COLD_BOOT_GRACE_WAKEUPS) ? 1 : 0;
+TEST(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown) {
+    /* Маяка не чути від народження: hello 19 пробуджень, на 20-му — перший зойк (без cooldown'а),
+     * далі зойк раз на 120 пробуджень, а між ними телеметрія йде сама. */
+    SyncNode n = {0};
+    for (int w = 1; w < 20; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_HELLO);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    for (int round = 0; round < 3; round++) {
+        for (int w = 1; w < 120; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+        ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
     }
-    return (test_wakeups_since_sync >= FW20S2_DRIFT_THRESHOLD_WAKEUPS) ? 1 : 0;
 }
 
-static uint32_t Test_Seconds_Since_Last_Sync(void) {
-    if (test_soldier_unix_ts == 0) return 0;
-    return (uint32_t)test_wakeups_since_sync * FW20S2_NOMINAL_CYCLE_S;
+TEST(test_fw20s2_silence_past_threshold_wakes_the_watchdog) {
+    /* Маяк чули — hello більше не буде; сторож гавкає рівно на порозі тиші, тоді тримає cooldown. */
+    SyncNode n = { .sync_ts = 1714000000u, .since_boot = 3 };
+    for (int w = 1; w < 1440; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    for (int w = 1; w < 120; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
+    ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_REQUEST);
+    n.since_sync = 0;                                             /* маяк почуто (Silken_Beacon_Commit) */
+    for (int w = 1; w < 1440; w++) ASSERT_EQ(sync_node_wake(&n), SYNC_NODE_QUIET);
 }
 
-static void Test_Build_Time_Sync_Request_Payload(uint8_t* out, uint32_t did,
-                                                   uint32_t secs_since_sync,
-                                                   uint16_t vcap_mv) {
-    out[0]  = FW20S2_SYNC_REQ_MARKER;
-    out[1]  = (uint8_t)(did >> 24);
-    out[2]  = (uint8_t)(did >> 16);
-    out[3]  = (uint8_t)(did >> 8);
-    out[4]  = (uint8_t)(did & 0xFFu);
-    out[5]  = (uint8_t)(secs_since_sync >> 24);
-    out[6]  = (uint8_t)(secs_since_sync >> 16);
-    out[7]  = (uint8_t)(secs_since_sync >> 8);
-    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
-    out[9]  = FW20S2_PANIC_TTL;
-    out[10] = FW20S2_SYNC_REQ_MAGIC_BYTE;
-    out[11] = (uint8_t)(vcap_mv >> 8);   /* [ARCH.41-C] мВ VDDA у hello */
-    out[12] = (uint8_t)(vcap_mv & 0xFFu);
-    for (uint8_t i = 13; i < FW20S2_SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
-}
-
-static void Test_FW20S2_Reset(void) {
-    test_soldier_unix_ts            = 0;
-    test_soldier_unix_ts_local_tick = 0;
-    test_wakeups_since_boot         = 0;
-    test_wakeups_since_sync         = 0;
-    test_wakeups_since_sync_request = 0;
-    test_sync_request_ever          = 0;
-}
-
-TEST(test_fw20s2_drift_cold_boot_grace_no_request) {
-    /* Cold-boot, 2 пробудження (≈1 хв) — ще у grace (20 пробуджень ≈10 хв). */
-    Test_FW20S2_Reset();
-    test_wakeups_since_boot = 2;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-}
-
-TEST(test_fw20s2_drift_cold_boot_after_grace_requests) {
-    /* Cold-boot, 22 пробудження (≈11 хв) — grace вийшов, beacon не прилетів. */
-    Test_FW20S2_Reset();
-    test_wakeups_since_boot = 22;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_drift_recently_synced_no_request) {
-    /* Beacon ≈1 год тому (120 пробуджень) — далеко від ≈12-год порогу (1440). */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 120;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-}
-
-TEST(test_fw20s2_drift_past_threshold_triggers_request) {
-    /* Тиша ≈13 год (1560 пробуджень) — поза порогом. Сторожовий пес гавкає. */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 1560;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_drift_cooldown_suppresses_repeat_request) {
-    /* Уже просили ≈30 хв тому (60 пробуджень), дрейф досі великий — мовчимо
-     * до ≈1 год (120). */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts            = 1714000000u;
-    test_wakeups_since_sync         = 1560;
-    test_sync_request_ever          = 1;
-    test_wakeups_since_sync_request = 60;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 0);
-
-    /* 130 пробуджень від попереднього зойку — понад cooldown, знову можна. */
-    test_wakeups_since_sync_request = 130;
-    ASSERT_EQ(Test_Should_Request_Time_Sync(), 1);
-}
-
-TEST(test_fw20s2_seconds_since_sync_zero_when_never_synced) {
-    Test_FW20S2_Reset();
-    test_wakeups_since_sync = 999;
-    ASSERT_EQ(Test_Seconds_Since_Last_Sync(), 0u);
-}
-
-TEST(test_fw20s2_seconds_since_sync_computed_warm) {
-    /* 1560 пробуджень × 30 с номіналу = 46 800 с (≈13 год) — масштаб для
-     * Grafana-алерту, точність ±20% за циклом 26-32 с. */
-    Test_FW20S2_Reset();
-    test_soldier_unix_ts    = 1714000000u;
-    test_wakeups_since_sync = 1560;
-    ASSERT_EQ(Test_Seconds_Since_Last_Sync(), 46800u);
+TEST(test_fw20s2_seconds_since_sync_on_the_wire) {
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(0u, 999u), 0u);     /* ніколи не чули — нуль, не тиша від старту */
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(1714000000u, 1560u), 46800u);
+    ASSERT_EQ(Soldier_Seconds_Since_Last_Sync(1714000000u, 0xFFFFu), 1966050u);  /* сатурований лічильник, не wrap */
 }
 
 TEST(test_fw20s2_sync_req_payload_layout) {
-    uint8_t p[FW20S2_SYNC_REQ_PACKET_SIZE];
-    Test_Build_Time_Sync_Request_Payload(p, 0xCAFEBABEu, 47000u, 4321u);
-    ASSERT_EQ(p[0], FW20S2_SYNC_REQ_MARKER);
-    /* DID big-endian */
-    ASSERT_EQ(p[1], 0xCAu);
-    ASSERT_EQ(p[2], 0xFEu);
-    ASSERT_EQ(p[3], 0xBAu);
-    ASSERT_EQ(p[4], 0xBEu);
-    /* secs_since_sync big-endian: 47000 = 0x0000B798 */
-    ASSERT_EQ(p[5], 0x00u);
-    ASSERT_EQ(p[6], 0x00u);
-    ASSERT_EQ(p[7], 0xB7u);
-    ASSERT_EQ(p[8], 0x98u);
-    ASSERT_EQ(p[9], FW20S2_PANIC_TTL);
-    ASSERT_EQ(p[10], FW20S2_SYNC_REQ_MAGIC_BYTE);
-    /* [ARCH.41-C] vcap_mv big-endian: 4321 = 0x10E1 */
-    ASSERT_EQ(p[11], 0x10u);
-    ASSERT_EQ(p[12], 0xE1u);
-    /* PAD bytes 13..15 must be zeroed */
-    for (int i = 13; i < FW20S2_SYNC_REQ_PACKET_SIZE; i++) ASSERT_EQ(p[i], 0u);
-}
-
-TEST(test_fw20s2_sync_req_marker_disambiguation_from_ota_req) {
-    /* OTA_REQ використовує 0x55 + magic 'R' (FW.27-B); SYNC_REQ — 0x56 + 'S'.
-     * Жоден байт-у-байт overlap'у — маркер І магія різні. */
-    uint8_t p[FW20S2_SYNC_REQ_PACKET_SIZE];
-    Test_Build_Time_Sync_Request_Payload(p, 0xDEADBEEFu, 0u, 3300u);
-    ASSERT_TRUE(p[0] != 0x55u);              /* НЕ OTA_REQ_MARKER */
-    ASSERT_TRUE(p[10] != 'R');               /* НЕ FW.27-B magic */
-    ASSERT_EQ(p[0], 0x56u);
-    ASSERT_EQ(p[10], 'S');
+    static const uint8_t want[16] = { 0x56, 0xCA,0xFE,0xBA,0xBE, 0x00,0x00,0xB7,0x98, 5, 'S', 0x10,0xE1, 0,0,0 };
+    uint8_t p[SYNC_REQ_PACKET_SIZE];
+    memset(p, 0xEE, sizeof(p));                                   /* буфер main.c — сирий стек */
+    Build_Time_Sync_Request_Payload(p, 0xCAFEBABEu, 47000u, 5u, 4321u);
+    ASSERT_EQ(memcmp(p, want, sizeof(want)), 0);
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
- * ════════════════════════════════════════════════════════════════════
- * Дзеркало Soldier_Acoustic_Wire_Value (firmware/soldier/main.c):
- * time_uncertain ⇒ 0xFE на дроті (Лоренц на обох сторонах рахується з 0 —
- * бекенд нейтралізує 0xFE→0 до DCI); реальні 0xFE → 0xFD (ніколи не
- * імітувати sentinel); 0xFF лишається легальною FW.22-сатурацією.
- */
-#define ARCH41_ACOUSTIC_SENTINEL 0xFEu
-
-static uint8_t Test_Acoustic_Wire_Value(uint8_t snapshot, uint8_t time_uncertain) {
-    if (time_uncertain) return ARCH41_ACOUSTIC_SENTINEL;
-    if (snapshot == ARCH41_ACOUSTIC_SENTINEL) return 0xFDu;
-    return snapshot;
-}
-
+ * [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті ECB-кадру (acoustic_ledger.h)
+ * ════════════════════════════════════════════════════════════════════ */
 TEST(test_arch41_sentinel_replaces_acoustic_when_time_uncertain) {
     /* Час невідомий — реальний лічильник жертвується, летить sentinel. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0u, 1u),    ARCH41_ACOUSTIC_SENTINEL);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(42u, 1u),   ARCH41_ACOUSTIC_SENTINEL);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFFu, 1u), ARCH41_ACOUSTIC_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 1u),    ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 1u),   ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 1u), ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
 }
 
 TEST(test_arch41_real_0xfe_clamped_never_impersonates_sentinel) {
     /* 254 справжні події → 253 на дроті: sentinel однозначний назавжди. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(ARCH41_ACOUSTIC_SENTINEL, 0u), 0xFDu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(ACOUSTIC_TIME_UNCERTAIN_SENTINEL, 0u), 0xFDu);
 }
 
 TEST(test_arch41_normal_acoustic_passthrough_incl_saturation) {
     /* Час відомий — лічильник іде як є; 0xFF (FW.22 saturation) легальний. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0u, 0u),    0u);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(42u, 0u),   42u);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFDu, 0u), 0xFDu);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFFu, 0u), 0xFFu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 0u),    0u);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 0u),   42u);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFDu, 0u), 0xFDu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 0u), 0xFFu);
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2] Mesh-Relay: per-hop drift compensation (freeze-contract)
+ * [FW.20-S2] Mesh-Relay: рішення Провідника — справжній beacon_dedup.h
  * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   Soldier_Try_Relay_Time_Beacon(in_plain, role, in_rx_tick, now_tick,
- *                                 dedup, out_plain)
- *     → BeaconRelayResult enum (OK / 7 reasons of drop)
- * Кенозис тесту: відтворюємо «Провідник почув Королеву, потримав маяк 5 секунд,
- * передав далі з компенсованим часом» — і всі причини дропу. Журнал поколінь
- * (anti-storm, FW.20-S2 4/5) — РЕАЛЬНИЙ beacon_dedup.h: тут ганяються лише
- * його чисті функції (Gen/Seen/Mark), persistence-банк — test_flash_kv.c.
+ * «Провідник почув Королеву, потримав маяк 5 секунд, передав далі з компенсованим часом» — і всі
+ * причини дропу. Persistence журналу поколінь — test_flash_kv.c; місце виклику (передати, тоді
+ * мітити) — пін цілі soldier.
  */
 #include "../common/beacon_dedup.h"
-
-#define FW20S2_MESH_BEACON_MARKER       0x9C
-#define FW20S2_MESH_BEACON_MAGIC        'B'
-#define FW20S2_MESH_AUTH_FLAG           0x80
-#define FW20S2_MESH_TTL_MASK            0x7F
-#define FW20S2_MESH_MIN_TTL             2u
-#define FW20S2_MESH_MAX_HOP_DELAY_SEC   3600UL
-#define FW20S2_MESH_FRAME_SIZE          16u
-#define FW20S2_MESH_ROLE_SOLDIER        0
-#define FW20S2_MESH_ROLE_PROVISIONER    1
-
-typedef enum {
-    FW20S2_RELAY_OK = 0,
-    FW20S2_RELAY_NOT_PROVISIONER,
-    FW20S2_RELAY_BAD_FRAME,
-    FW20S2_RELAY_NULL_TS,
-    FW20S2_RELAY_NOT_AUTHORITATIVE,
-    FW20S2_RELAY_TTL_EXHAUSTED,
-    FW20S2_RELAY_HOP_TOO_LONG,
-    FW20S2_RELAY_DUPLICATE
-} TestBeaconRelayResult;
-
-static TestBeaconRelayResult Test_Try_Relay_Time_Beacon(
-    const uint8_t* in_plain, uint8_t role,
-    uint32_t in_rx_tick, uint32_t now_tick,
-    const BeaconDedup* dedup, uint8_t* out_plain)
-{
-    if (role != FW20S2_MESH_ROLE_PROVISIONER) return FW20S2_RELAY_NOT_PROVISIONER;
-    if (in_plain[0]  != FW20S2_MESH_BEACON_MARKER) return FW20S2_RELAY_BAD_FRAME;
-    if (in_plain[10] != FW20S2_MESH_BEACON_MAGIC)  return FW20S2_RELAY_BAD_FRAME;
-    uint32_t orig_ts = ((uint32_t)in_plain[1] << 24) | ((uint32_t)in_plain[2] << 16) |
-                       ((uint32_t)in_plain[3] << 8)  | (uint32_t)in_plain[4];
-    if (orig_ts == 0) return FW20S2_RELAY_NULL_TS;
-    uint8_t in_byte9 = in_plain[9];
-    if (dedup == NULL && !(in_byte9 & FW20S2_MESH_AUTH_FLAG))
-        return FW20S2_RELAY_NOT_AUTHORITATIVE;
-    uint8_t in_ttl = in_byte9 & FW20S2_MESH_TTL_MASK;
-    if (in_ttl < FW20S2_MESH_MIN_TTL) return FW20S2_RELAY_TTL_EXHAUSTED;
-    uint32_t hold_sec = (now_tick - in_rx_tick) / 1000u;
-    if (hold_sec > FW20S2_MESH_MAX_HOP_DELAY_SEC) return FW20S2_RELAY_HOP_TOO_LONG;
-    if (dedup != NULL && Beacon_Dedup_Seen(dedup, Beacon_Dedup_Gen(orig_ts)))
-        return FW20S2_RELAY_DUPLICATE;
-    for (uint8_t i = 0; i < FW20S2_MESH_FRAME_SIZE; i++) out_plain[i] = in_plain[i];
-    uint32_t relayed_ts = orig_ts + hold_sec;
-    out_plain[1] = (uint8_t)(relayed_ts >> 24);
-    out_plain[2] = (uint8_t)(relayed_ts >> 16);
-    out_plain[3] = (uint8_t)(relayed_ts >> 8);
-    out_plain[4] = (uint8_t)(relayed_ts & 0xFFu);
-    out_plain[9] = (uint8_t)((in_ttl - 1u) & FW20S2_MESH_TTL_MASK);
-    return FW20S2_RELAY_OK;
-}
 
 /* Helper: збираємо authoritative beacon з заданими ts і TTL для тестів. */
 static void Test_Build_Mesh_Beacon(uint8_t* out, uint32_t ts, uint8_t ttl,
                                      uint8_t auth) {
     for (uint8_t i = 0; i < 16; i++) out[i] = 0;
-    out[0]  = FW20S2_MESH_BEACON_MARKER;
+    out[0]  = SILKEN_BEACON_MARKER;
     out[1]  = (uint8_t)(ts >> 24);
     out[2]  = (uint8_t)(ts >> 16);
     out[3]  = (uint8_t)(ts >> 8);
     out[4]  = (uint8_t)(ts & 0xFFu);
-    out[9]  = (auth ? FW20S2_MESH_AUTH_FLAG : 0) | (ttl & FW20S2_MESH_TTL_MASK);
-    out[10] = FW20S2_MESH_BEACON_MAGIC;
+    out[9]  = (auth ? SILKEN_BEACON_AUTH_FLAG : 0) | (ttl & SILKEN_BEACON_TTL_MASK);
+    out[10] = SILKEN_BEACON_MAGIC_BYTE;
 }
 
 TEST(test_fw20s2_relay_happy_path_with_drift_compensation) {
     /* Провідник, authoritative beacon, TTL=2, hold=5 секунд → relay з ts+5. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER,
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER,
         /*rx_tick*/ 100u, /*now_tick*/ 100u + 5000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     /* Wire decode перевіряє per-hop drift compensation */
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000005u);
     /* Auth-біт явно скинуто (expected — relay-маяки не authoritative,
      * це anti-storm інваріант freeze-contract'у), TTL декрементовано до 1 */
-    ASSERT_FALSE(out[9] & FW20S2_MESH_AUTH_FLAG);
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 1u);
+    ASSERT_FALSE(out[9] & SILKEN_BEACON_AUTH_FLAG);
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 1u);
     /* Marker + magic збережені — дзеркало Queen wire-формату */
-    ASSERT_EQ(out[0], FW20S2_MESH_BEACON_MARKER);
-    ASSERT_EQ(out[10], FW20S2_MESH_BEACON_MAGIC);
+    ASSERT_EQ(out[0], SILKEN_BEACON_MARKER);
+    ASSERT_EQ(out[10], SILKEN_BEACON_MAGIC_BYTE);
 }
 
 TEST(test_fw20s2_relay_zero_hold_keeps_ts_unchanged) {
     /* Hold = 0 (мікросекунди між RX і TX) → relayed_ts == orig_ts. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 3, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 500u, 500u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 500u, 500u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000000u);
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 2u);  /* 3-1=2 */
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 2u);  /* 3-1=2 */
 }
 
 TEST(test_fw20s2_relay_preserves_tdma_reserve_and_padding) {
@@ -4445,9 +3139,9 @@ TEST(test_fw20s2_relay_preserves_tdma_reserve_and_padding) {
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[5] = 0xAA; in[6] = 0xBB; in[7] = 0xCC; in[8] = 0xDD;
     in[11] = 0x11; in[12] = 0x22; in[13] = 0x33; in[14] = 0x44; in[15] = 0x55;
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     ASSERT_EQ(out[5], 0xAA); ASSERT_EQ(out[6], 0xBB);
     ASSERT_EQ(out[7], 0xCC); ASSERT_EQ(out[8], 0xDD);
     ASSERT_EQ(out[11], 0x11); ASSERT_EQ(out[12], 0x22);
@@ -4459,9 +3153,9 @@ TEST(test_fw20s2_relay_drop_when_role_is_soldier) {
     /* Звичайний Солдат не транслює — енергобюджет. */
     uint8_t in[16], out[16] = {0xFF};  /* sentinel — out не повинен мутуватися */
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_SOLDIER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NOT_PROVISIONER);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_SOLDIER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NOT_PROVISIONER);
     ASSERT_EQ(out[0], 0xFF);  /* out недоторкнутий */
 }
 
@@ -4470,9 +3164,9 @@ TEST(test_fw20s2_relay_drop_when_marker_wrong) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[0] = 0x99;
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_BAD_FRAME);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_BAD_FRAME);
 }
 
 TEST(test_fw20s2_relay_drop_when_magic_wrong) {
@@ -4480,36 +3174,36 @@ TEST(test_fw20s2_relay_drop_when_magic_wrong) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     in[10] = 'X';
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_BAD_FRAME);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_BAD_FRAME);
 }
 
 TEST(test_fw20s2_relay_drop_when_ts_zero) {
     /* Беззмістовна епоха (Королева ще не отримала першого CoAP-роздтрипа). */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 0u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NULL_TS);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NULL_TS);
 }
 
 TEST(test_fw20s2_relay_drop_when_not_authoritative) {
     /* Anti-storm: маяк з auth=0 уже relay'ний — не ретранслюємо повторно. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, /*auth=*/0);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_NOT_AUTHORITATIVE);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_NOT_AUTHORITATIVE);
 }
 
 TEST(test_fw20s2_relay_drop_when_ttl_exhausted) {
     /* TTL=1 (як зараз транслює Королева) → decrement дав би 0 → дроп. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/1, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_TTL_EXHAUSTED);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_TTL_EXHAUSTED);
 }
 
 TEST(test_fw20s2_relay_drop_when_hold_exceeds_max) {
@@ -4517,18 +3211,18 @@ TEST(test_fw20s2_relay_drop_when_hold_exceeds_max) {
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
     /* 3601 секунд = 3601000 мс — на 1 секунду понад MAX_HOP_DELAY_SEC */
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0u, 3601u * 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_HOP_TOO_LONG);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0u, 3601u * 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_HOP_TOO_LONG);
 }
 
 TEST(test_fw20s2_relay_hold_exactly_at_max_passes) {
     /* Boundary: hold == MAX_HOP_DELAY_SEC рівно (3600 сек) — пропускаємо. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0u, 3600u * 1000u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0u, 3600u * 1000u, NULL, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
     ASSERT_EQ(out_ts, 1714000000u + 3600u);
@@ -4539,10 +3233,10 @@ TEST(test_fw20s2_relay_tick_wrap_safe) {
      * rx=0xFFFFFF00, now=0x00000064 → hold = 0x164 мс ≈ 0 сек. */
     uint8_t in[16], out[16];
     Test_Build_Mesh_Beacon(in, 1714000000u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER,
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER,
         /*rx_tick=*/ 0xFFFFFF00u, /*now_tick=*/ 0x00000064u, NULL, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
     /* hold = 0x164 = 356 мс → 0 секунд → ts unchanged */
     uint32_t out_ts = ((uint32_t)out[1] << 24) | ((uint32_t)out[2] << 16) |
                       ((uint32_t)out[3] << 8)  | (uint32_t)out[4];
@@ -4555,18 +3249,18 @@ TEST(test_fw20s2_relay_two_hop_chain_kills_authoritativeness) {
      * БЕЗ журналу поколінь (dedup=NULL — KV не змонтовано / гейт off). */
     uint8_t in1[16], out1[16], out2[16];
     Test_Build_Mesh_Beacon(in1, 1714000000u, 3, 1);  /* TTL=3 (достатньо для relay), але auth=0 після першого hop'а запобігає повторному relay'у */
-    TestBeaconRelayResult r1 = Test_Try_Relay_Time_Beacon(
-        in1, FW20S2_MESH_ROLE_PROVISIONER, 0, 2000u, NULL, out1);
-    ASSERT_EQ(r1, FW20S2_RELAY_OK);
+    BeaconRelayResult r1 = Soldier_Try_Relay_Time_Beacon(
+        in1, ROLE_PROVISIONER, 0, 2000u, NULL, out1);
+    ASSERT_EQ(r1, BEACON_RELAY_OK);
     /* Другий Провідник пробує ретранслювати out1 — має відмовити */
-    TestBeaconRelayResult r2 = Test_Try_Relay_Time_Beacon(
-        out1, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, NULL, out2);
-    ASSERT_EQ(r2, FW20S2_RELAY_NOT_AUTHORITATIVE);
+    BeaconRelayResult r2 = Soldier_Try_Relay_Time_Beacon(
+        out1, ROLE_PROVISIONER, 0, 1000u, NULL, out2);
+    ASSERT_EQ(r2, BEACON_RELAY_NOT_AUTHORITATIVE);
 }
 
 /* ──────────────────────────────────────────────────────────────────────
  * [FW.20-S2 4/5] Повний mesh-relay: журнал поколінь (anti-storm dedup)
- * Журнал — РЕАЛЬНИЙ ../common/beacon_dedup.h (чисті Gen/Seen/Mark);
+ * Журнал — той самий ../common/beacon_dedup.h (чисті Gen/Seen/Mark);
  * persistence (Flash-KV 0x20, power-cut) — банк у test_flash_kv.c.
  * ────────────────────────────────────────────────────────────────────── */
 
@@ -4576,11 +3270,11 @@ TEST(test_fw20s2_mesh_dedup_unlocks_auth0_relay) {
     uint8_t in[16], out[16];
     BeaconDedup dd = {0, 0, 0};
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/2, /*auth=*/0);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 1000u, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
-    ASSERT_FALSE(out[9] & FW20S2_MESH_AUTH_FLAG);       /* auth лишився 0 */
-    ASSERT_EQ(out[9] & FW20S2_MESH_TTL_MASK, 1u);       /* TTL 2→1 */
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 1000u, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
+    ASSERT_FALSE(out[9] & SILKEN_BEACON_AUTH_FLAG);       /* auth лишився 0 */
+    ASSERT_EQ(out[9] & SILKEN_BEACON_TTL_MASK, 1u);       /* TTL 2→1 */
 }
 
 TEST(test_fw20s2_mesh_dedup_queen_double_broadcast_suppressed) {
@@ -4591,15 +3285,15 @@ TEST(test_fw20s2_mesh_dedup_queen_double_broadcast_suppressed) {
     uint8_t in1[16], in2[16], out[16];
     BeaconDedup dd = {0, 0, 0};
     Test_Build_Mesh_Beacon(in1, 1714000000u, 2, 1);
-    TestBeaconRelayResult r1 = Test_Try_Relay_Time_Beacon(
-        in1, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r1, FW20S2_RELAY_OK);
+    BeaconRelayResult r1 = Soldier_Try_Relay_Time_Beacon(
+        in1, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r1, BEACON_RELAY_OK);
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u)); /* після TX */
     /* +30 секунд — той самий 900-с bucket */
     Test_Build_Mesh_Beacon(in2, 1714000030u, 2, 1);
-    TestBeaconRelayResult r2 = Test_Try_Relay_Time_Beacon(
-        in2, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r2, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult r2 = Soldier_Try_Relay_Time_Beacon(
+        in2, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r2, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_pingpong_storm_killed) {
@@ -4610,21 +3304,21 @@ TEST(test_fw20s2_mesh_dedup_pingpong_storm_killed) {
     BeaconDedup ddA = {0, 0, 0}, ddB = {0, 0, 0};
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/4, /*auth=*/1);
 
-    TestBeaconRelayResult rA = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddA, outA);
-    ASSERT_EQ(rA, FW20S2_RELAY_OK);                     /* A: TTL 4→3 */
+    BeaconRelayResult rA = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &ddA, outA);
+    ASSERT_EQ(rA, BEACON_RELAY_OK);                     /* A: TTL 4→3 */
     Beacon_Dedup_Mark(&ddA, Beacon_Dedup_Gen(1714000000u));
 
-    TestBeaconRelayResult rB = Test_Try_Relay_Time_Beacon(
-        outA, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddB, outB);
-    ASSERT_EQ(rB, FW20S2_RELAY_OK);                     /* B: TTL 3→2 */
+    BeaconRelayResult rB = Soldier_Try_Relay_Time_Beacon(
+        outA, ROLE_PROVISIONER, 0, 0, &ddB, outB);
+    ASSERT_EQ(rB, BEACON_RELAY_OK);                     /* B: TTL 3→2 */
     Beacon_Dedup_Mark(&ddB, Beacon_Dedup_Gen(1714000000u));
 
     /* Луна B повертається до A: TTL=2 ще relay-able, auth=0 relay-able
      * з журналом — лише DUPLICATE зупиняє шторм. */
-    TestBeaconRelayResult rA2 = Test_Try_Relay_Time_Beacon(
-        outB, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &ddA, outA2);
-    ASSERT_EQ(rA2, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult rA2 = Soldier_Try_Relay_Time_Beacon(
+        outB, ROLE_PROVISIONER, 0, 0, &ddA, outA2);
+    ASSERT_EQ(rA2, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_fresh_generation_relays_again) {
@@ -4633,9 +3327,9 @@ TEST(test_fw20s2_mesh_dedup_fresh_generation_relays_again) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u + 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
 }
 
 TEST(test_fw20s2_mesh_dedup_stale_generation_refused) {
@@ -4645,9 +3339,9 @@ TEST(test_fw20s2_mesh_dedup_stale_generation_refused) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u - 8u * 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_DUPLICATE);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_DUPLICATE);
 }
 
 TEST(test_fw20s2_mesh_dedup_out_of_order_within_window_relays) {
@@ -4658,9 +3352,9 @@ TEST(test_fw20s2_mesh_dedup_out_of_order_within_window_relays) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u - 2u * 900u, 2, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_OK);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_OK);
 }
 
 TEST(test_fw20s2_mesh_dedup_duplicate_checked_last) {
@@ -4670,9 +3364,9 @@ TEST(test_fw20s2_mesh_dedup_duplicate_checked_last) {
     BeaconDedup dd = {0, 0, 0};
     Beacon_Dedup_Mark(&dd, Beacon_Dedup_Gen(1714000000u));
     Test_Build_Mesh_Beacon(in, 1714000000u, /*ttl=*/1, 1);
-    TestBeaconRelayResult r = Test_Try_Relay_Time_Beacon(
-        in, FW20S2_MESH_ROLE_PROVISIONER, 0, 0, &dd, out);
-    ASSERT_EQ(r, FW20S2_RELAY_TTL_EXHAUSTED);
+    BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(
+        in, ROLE_PROVISIONER, 0, 0, &dd, out);
+    ASSERT_EQ(r, BEACON_RELAY_TTL_EXHAUSTED);
 }
 
 TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
@@ -4685,112 +3379,36 @@ TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2 #5] Gossip-Piggyback (freeze-contract, host-mirror)
+ * [FW.20-S2 #5] Gossip-Piggyback (wall_time.h)
  * ════════════════════════════════════════════════════════════════════
- * Дзеркало логіки з firmware/soldier/main.c:
- *   Soldier_Pack_Gossip_Ts_Byte(unix_ts) → uint8 (= unix_ts & 0xFF)
- *   Soldier_Try_Apply_Gossip_Ts(local_ts, gossip_lsb) → refined_ts
- *
- * Кенозис байта: один октет у normal-telemetry payload byte 14 несе LSB
- * серверного UTC, що дозволяє сусідам уточнити свій local_ts на ±128 сек
- * без участі Королеви. Активація потребує hot-path вшивання у Phase 2 +
- * RX-гілки для нормальних telemetry-кадрів — це freeze-contract тестів.
- */
-#define FW20S2_GOSSIP_MAX_DRIFT_SEC  127u
-
-static inline uint8_t Test_Pack_Gossip_Ts_Byte(uint32_t unix_ts) {
-    return (uint8_t)(unix_ts & 0xFFu);
-}
-
-static uint32_t Test_Apply_Gossip_Ts(uint32_t local_ts, uint8_t gossip_lsb) {
-    if (local_ts == 0) return 0;
-    uint32_t base       = local_ts & ~((uint32_t)0xFFu);
-    uint32_t candidate  = base | (uint32_t)gossip_lsb;
-    uint32_t cand_prev  = candidate - 256u;
-    uint32_t cand_next  = candidate + 256u;
-    int32_t  diff_curr  = (int32_t)(candidate - local_ts);
-    int32_t  diff_prev  = (int32_t)(cand_prev - local_ts);
-    int32_t  diff_next  = (int32_t)(cand_next - local_ts);
-    int32_t  abs_curr   = (diff_curr < 0) ? -diff_curr : diff_curr;
-    int32_t  abs_prev   = (diff_prev < 0) ? -diff_prev : diff_prev;
-    int32_t  abs_next   = (diff_next < 0) ? -diff_next : diff_next;
-    uint32_t refined    = candidate;
-    int32_t  best_abs   = abs_curr;
-    if (abs_prev < best_abs) { refined = cand_prev; best_abs = abs_prev; }
-    if (abs_next < best_abs) { refined = cand_next; best_abs = abs_next; }
-    if ((uint32_t)best_abs > FW20S2_GOSSIP_MAX_DRIFT_SEC) return local_ts;
-    return refined;
-}
-
+ * Pack кладе байт у CCM-кадр; Apply — freeze-contract, викликача ще не має. */
 TEST(test_fw20s2_gossip_pack_zero_ts_returns_zero) {
     /* Cold-boot Solider не знає часу → пакує 0 → бекенд інтерпретує як
      * «no fresh gossip». */
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(0u), 0);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0u), 0);
 }
 
 TEST(test_fw20s2_gossip_pack_extracts_low_byte) {
     /* unix_ts = 1714000000 → 0x66225180 → low byte = 0x80 */
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
-    ASSERT_EQ(Test_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
+    ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
 }
 
 TEST(test_fw20s2_gossip_apply_cold_boot_returns_zero) {
     /* local_ts == 0 → freeze-contract: gossip недостатньо для cold-start */
-    ASSERT_EQ(Test_Apply_Gossip_Ts(0, 0x42), 0);
+    ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(0, 0x42), 0);
 }
 
-TEST(test_fw20s2_gossip_apply_within_window_refines_ts) {
-    /* local = 1714000200 (low byte 0x48 = 72), gossip says 0x80 = 128
-     * Розрив всередині того ж 256-вікна: local 200, gossip 128 → 1714000128
-     * (different by 72 sec backward). Within ±127 — застосовуємо. */
-    uint32_t local  = 1714000200u;
-    uint8_t  gossip = (uint8_t)(1714000128u & 0xFFu);  /* = 0x80 */
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip);
-    ASSERT_EQ(refined, 1714000128u);
-}
-
-TEST(test_fw20s2_gossip_apply_picks_next_window) {
-    /* Mathematica на гойдалці LSB-windows: коли local близький до межі
-     * 256-сек блоку і gossip має маленький LSB, кандидат `base | lsb`
-     * може бути занадто далеко (>127) у попередньому блоці — тоді solver
-     * має обрати `cand_next = candidate + 256` як справжню «свіжу» позицію.
-     *
-     * local = 1714000250 (LSB = 250 - 128 = 122 → wait: 1714000250 & 0xFF
-     *         = 1714000250 - 1714000128 = 122 → 0x7A)
-     * gossip_lsb = 5  (як, наприклад, від neighbour'а у наступному вікні)
-     * base_aligned = 1714000128
-     * candidate    = 1714000128 | 5 = 1714000133  → diff = -117, abs=117 ✓
-     * cand_next    = 1714000389                   → diff = +139, abs=139
-     * cand_prev    = 1713999877                   → diff = -373, abs=373
-     * best = candidate (closest at 117 ≤127) → refined = 1714000133. */
-    uint32_t local = 1714000250u;
-    uint8_t  gossip_lsb = 5u;
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    ASSERT_EQ(refined, 1714000133u);
-}
-
-TEST(test_fw20s2_gossip_apply_picks_prev_window_when_clock_jumped) {
-    /* Симулюємо: local дрейфонув ВПЕРЕД відносно мережі (наприклад RTC бігло
-     * швидше за Queen). local = base + 50 + 256 (= 306 sec ahead of base).
-     * Gossip несе LSB що відповідає base+50 (правильному часу).
-     * Distance: |306 - 50| = 256 → сапер обере cand_prev = candidate-256 →
-     * delta = |50 - 306| = 256 теж outside cap. → refined = local. */
-    uint32_t base = 0x10000u;
-    uint32_t local = base + 50u + 256u;  /* clock ran 256 sec fast */
-    uint8_t  gossip_lsb = (uint8_t)((base + 50u) & 0xFFu);
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    /* Outside ±127 — fall back to local */
-    ASSERT_EQ(refined, local);
-}
-
-TEST(test_fw20s2_gossip_apply_drift_within_cap_corrects) {
-    /* Solider drifted backward by 60 sec; gossip from neighbour gives true LSB.
-     * local = 1714000000 - 60 = 1713999940; gossip = (1714000000 & 0xFF) = 0x80
-     * Real expected refined = 1714000000. Distance 60 < 127 → застосувати. */
-    uint32_t local = 1713999940u;
-    uint8_t  gossip_lsb = 0x80u;  /* = (1714000000 & 0xFF) */
-    uint32_t refined = Test_Apply_Gossip_Ts(local, gossip_lsb);
-    ASSERT_EQ(refined, 1714000000u);
+TEST(test_fw20s2_gossip_recovers_any_drift_inside_the_window) {
+    /* Байт сусіда повертає його час за будь-якого дрейфу до ±127 с, зокрема через межу 256-секундного
+     * вікна в обидва боки; рівно 128 с двозначні (назад чи вперед), тож лишається свій час. */
+    for (uint32_t local = 1714000000u; local < 1714000000u + 256u; local++) {
+        for (int32_t drift = -127; drift <= 127; drift++) {
+            const uint32_t theirs = local + (uint32_t)drift;
+            ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(theirs)), theirs);
+        }
+        ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(local + 128u)), local);
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4911,7 +3529,7 @@ TEST(test_adc_temp_wire_measured_never_hits_sentinel) {
  * V30 = 0.76 V and 2.5 mV/°C give TS_CAL1/2 = 943/1253 at 3.3 V; each raw is what the
  * silicon would read at the stated real T and VDDA. The pinned-3300 reading is in the
  * comment — the defect this replaces. These pin the FUNCTIONS; the main.c call site is not
- * host-compiled and is unguarded — the ARM compile only proves it builds (skill firmware #19). */
+ * host-compiled — the text pin of the `soldier` target holds it (skill firmware #19). */
 #define TS_CAL1_TYP 943u
 #define TS_CAL2_TYP 1253u
 
@@ -5386,32 +4004,11 @@ int main(void)
     RUN(test_mesh_relay_ok);
     RUN(test_mesh_relay_ttl_decrement);
 
-    printf("\n  OTA Assembly:\n");
-    RUN(test_ota_single_chunk);
-    RUN(test_ota_multi_chunk_assembly);
-    RUN(test_ota_duplicate_ignored);
-    RUN(test_ota_buffer_overflow_protection);
-    RUN(test_ota_chunk_idx_exceeds_bitmap);
-    RUN(test_ota_too_small_packet);
-    RUN(test_ota_total_chunks_mismatch);
-    RUN(test_ota_campaign_change_resets_after_streak);
-    RUN(test_ota_mismatch_streak_clears_on_valid_chunk);
-    RUN(test_vm_error_wire_byte_is_tamper_with_zero_growth);
-    RUN(test_ota_duplicate_with_different_payload_preserves_original);
-    RUN(test_ota_stop2_simulation_chunks_arrive_out_of_order);
-    RUN(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected);
-    RUN(test_ota_total_chunks_zero_rejected);
-
     printf("\n  CRC32:\n");
-    RUN(test_crc32_empty);
     RUN(test_crc32_known_value);
-    RUN(test_crc32_deterministic);
-    RUN(test_crc32_single_bit_flip);
-    RUN(test_ota_crc_verify_valid);
-    RUN(test_ota_crc_verify_corrupted);
-    RUN(test_ota_crc_too_small);
 
     printf("\n  Bio-Contract Byte:\n");
+    RUN(test_vm_error_wire_byte_is_tamper_with_zero_growth);
     RUN(test_bio_pack_homeostasis);
     RUN(test_bio_pack_stress);
     RUN(test_bio_pack_anomaly);
@@ -5429,40 +4026,7 @@ int main(void)
     RUN(test_panic_flag_set_in_emergency_payload);
     RUN(test_normal_payload_panic_flag_clear);
 
-    printf("\n  OnRxDone Boundary:\n");
-    RUN(test_onrxdone_normal_16);
-    RUN(test_onrxdone_size_255_accepted);
-    RUN(test_onrxdone_size_256_accepted);
-    RUN(test_onrxdone_size_257_rejected);
-    RUN(test_onrxdone_size_zero_rejected);
 
-    printf("\n  Lorenz State Persistence (FW.6):\n");
-    RUN(test_float_pack_positive);
-    RUN(test_float_pack_negative);
-    RUN(test_float_pack_zero);
-    RUN(test_float_pack_small);
-    RUN(test_float_pack_typical_lorenz_x);
-    RUN(test_float_pack_typical_lorenz_z);
-    RUN(test_rtc_mock_write_read_roundtrip);
-    RUN(test_rtc_mock_dr16_dr19_independent);
-    RUN(test_rtc_mock_uninitialized_returns_zero);
-    RUN(test_lorenz_state_save_restore_roundtrip);
-    RUN(test_lorenz_first_boot_no_magic);
-    RUN(test_lorenz_state_nan_rejected);
-    RUN(test_lorenz_state_inf_rejected);
-    RUN(test_lorenz_state_magic_wrong_value);
-    RUN(test_lorenz_state_does_not_clobber_existing_registers);
-    RUN(test_lorenz_multi_cycle_state_overwrites);
-
-    printf("\n  Acoustic Events Saturation — uint8_t (FW.22):\n");
-    RUN(test_acoustic_sat_inc_zero);
-    RUN(test_acoustic_sat_inc_normal);
-    RUN(test_acoustic_sat_inc_254_to_255);
-    RUN(test_acoustic_sat_inc_255_stays_255);
-    RUN(test_acoustic_sat_inc_repeated_at_max);
-    RUN(test_acoustic_sat_inc_ramp_to_max);
-    RUN(test_acoustic_packing_uint8_direct);
-    RUN(test_acoustic_packing_uint8_max);
 
     printf("\n  Acoustic event ledger (ARCH.102):\n");
     RUN(test_acoustic_ledger_consumes_only_delivered);
@@ -5514,33 +4078,21 @@ int main(void)
     RUN(test_load_key_magic_present_key_all_zeros_error);
     RUN(test_load_key_wrong_magic_error);
     RUN(test_load_key_partial_key_accepted);
-    RUN(test_load_key_preserves_all_4_words);  /* post-ARCH.42: AES-128 LoRa = 4 words */
-    RUN(test_load_key_magic_value_correct);
-    RUN(test_load_key_second_load_overwrites);
 
     printf("\n  [FW.2 (в)] Cluster Broadcast Key (KEYB) Loading:\n");
     RUN(test_load_bcast_provisioned_success);
-    RUN(test_load_bcast_unprovisioned_falls_back_to_session);
-    RUN(test_load_bcast_wrong_magic_falls_back);
-    RUN(test_load_bcast_zero_key_falls_back);
-    RUN(test_load_bcast_magic_value_correct);
+    RUN(test_load_bcast_empty_slot_falls_back_to_session);
+    RUN(test_factory_page_125_opens_with_the_seal_key);
 
     printf("\n  Flash-Based Lorenz Seed Loading (SEC.11 / FW.30):\n");
     RUN(test_load_seed_provisioned_success);
-    RUN(test_load_seed_unprovisioned_flash);
-    RUN(test_load_seed_wrong_magic);
-    RUN(test_load_seed_magic_present_but_all_zeros);
-    RUN(test_load_seed_magic_value_correct);
-    RUN(test_load_seed_does_not_call_error_handler);
+    RUN(test_load_seed_empty_slot_leaves_the_seed_alone);
 
     printf("\n  Cold-Start Lorenz Derivation (SEC.11 / FW.30):\n");
-    RUN(test_cold_start_state_in_unit_band);
-    RUN(test_cold_start_state_deterministic);
-    RUN(test_cold_start_state_changes_with_date);
-    RUN(test_cold_start_state_changes_with_seed);
     RUN(test_days_from_civil_known_dates);
     RUN(test_epoch_day_from_unix_boundaries);
-    RUN(test_cold_start_prefers_beacon_unix_ts_over_rtc);
+    RUN(test_cold_start_day_comes_from_the_calendar_first);
+    RUN(test_cold_start_day_falls_back_to_the_last_sync);
 
     printf("\n  C-Bridge 7-Arg Signature (FW.30):\n");
     RUN(test_lorenz_c_mirror_stays_finite);
@@ -5548,6 +4100,7 @@ int main(void)
     printf("\n  Time-Sync Beacon RX (FW.20-S1):\n");
     RUN(test_beacon_rx_sets_unix_ts);
     RUN(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts);
+    RUN(test_queen_beacon_is_read_by_the_soldier_byte_for_byte);
     RUN(test_beacon_rx_replay_is_clamped_through_shared_commit);
     RUN(test_beacon_rx_rejects_wrong_marker);
     RUN(test_beacon_rx_rejects_wrong_magic_byte);
@@ -5561,17 +4114,10 @@ int main(void)
     RUN(test_rereq_no_missing_returns_zero);
     RUN(test_rereq_total_zero_skipped);
     RUN(test_rereq_did_endian_consistent);
-
-    printf("\n  FW.2 RX size-guard (до декрипту):\n");
-    RUN(test_fw2_rx_guard_accepts_only_16);
     RUN(test_rereq_bitmap_capped_at_72_chunks);
     RUN(test_rereq_chunk_71_set_72_unset);
-    RUN(test_rereq_fires_on_10th_silent_wakeup_and_resets);
-    RUN(test_rereq_chunk_rx_reset_restarts_silence_window);
-    RUN(test_rereq_should_NOT_tick_when_complete);
-    RUN(test_rereq_should_NOT_tick_when_window_inactive);
+    RUN(test_rereq_silence_needs_an_open_assembly_and_a_heard_queen);
     RUN(test_rereq_silent_counter_saturates_no_wrap);
-    RUN(test_rereq_should_NOT_tick_when_last_tick_zero);
     RUN(test_rereq_seal_sentinel_and_missing_mask);
     RUN(test_rereq_seal_none_when_trailer_complete);
     RUN(test_rereq_body_builder_refuses_sentinel_total);
@@ -5596,6 +4142,21 @@ int main(void)
     RUN(test_ota_finalize_rejects_without_pubkey_bad_magic_or_bad_crc);
     RUN(test_ota_finalize_rejects_a_trailer_stitched_from_two_seals);
 
+    printf("\n  Збирання OTA наскрізь (ota_assembly.h):\n");
+    RUN(test_ota_campaign_applies_whichever_half_arrives_last);
+    RUN(test_ota_stop2_simulation_chunks_arrive_out_of_order);
+    RUN(test_ota_stop2_simulation_duplicate_after_sleep_still_rejected);
+    RUN(test_ota_duplicate_with_different_payload_preserves_original);
+    RUN(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise);
+    RUN(test_ota_replayed_or_older_version_never_applies);
+    RUN(test_ota_reject_leaves_a_clean_assembly);
+    RUN(test_ota_campaign_change_resets_after_streak);
+    RUN(test_ota_mismatch_streak_clears_on_own_frame);
+    RUN(test_ota_seal_without_an_assembly_is_nobodys);
+    RUN(test_ota_total_chunks_zero_never_reaches_flash);
+    RUN(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause);
+    RUN(test_rereq_new_word_restarts_silence_and_backoff);
+
     printf("\n  Panic Frame Counter Anti-Replay (SEC.10):\n");
     RUN(test_sec10_dr0_pack_roundtrip);
     RUN(test_sec10_dr0_pack_independence);
@@ -5613,9 +4174,6 @@ int main(void)
     RUN(test_sec10_counter_big_endian_in_pad);
     RUN(test_sec10_counter_saturates_at_max);
     RUN(test_sec10_counter_just_below_max_increments_once);
-    RUN(test_sec10_cold_boot_reseed_from_hrng);
-    RUN(test_sec10_cold_boot_reseed_zero_hrng_not_zero);
-    RUN(test_sec10_warm_boot_preserves_counter);
     RUN(test_sec10_panic_counter_does_not_overlap_did);
     RUN(test_sec10_panic_counter_does_not_overlap_panic_flag);
     RUN(test_sec10_dr0_acoustic_preserved_through_panic_writeback);
@@ -5657,16 +4215,7 @@ int main(void)
     RUN(test_sec21_devenv_record_golden);
     RUN(test_sec21_devenv_body_len);
 
-    printf("\n  Brownout PVD Lorenz Save (ARCH.21):\n");
-    RUN(test_arch21_pvd_saves_lorenz_state);
-    RUN(test_arch21_pvd_preserves_packed_dr0);
-    RUN(test_arch21_pvd_preserves_last_wakeup_for_delta_t);
-    RUN(test_arch21_pvd_skips_lorenz_when_invalid);
-    RUN(test_arch21_pvd_save_then_restore_roundtrip);
 
-    printf("\n  [FW.29-PACK × ARCH.21] StatusByte semantics survive brownout:\n");
-    RUN(test_fw29pack_arch21_post_brownout_anomaly_pack_survives_panic_mask);
-    RUN(test_fw29pack_arch21_tamper_after_brownout_decodes_correctly);
 
     printf("\n  Node Role Differentiation (ARCH.27):\n");
     RUN(test_arch27_role_soldier_magic_loads_soldier);
@@ -5674,22 +4223,13 @@ int main(void)
     RUN(test_arch27_role_unprovisioned_falls_back_to_soldier);
     RUN(test_arch27_role_zero_flash_falls_back_to_soldier);
     RUN(test_arch27_role_corrupted_magic_falls_back_to_soldier);
-
-    printf("\n  Beacon Authoritativeness Flag (FW.20-S2):\n");
-    RUN(test_fw20s2_authoritative_beacon_sets_flag);
-    RUN(test_fw20s2_relay_beacon_clears_flag);
-    RUN(test_fw20s2_legacy_beacon_byte9_zero_clears_flag);
+    RUN(test_arch27_role_slot_follows_the_seed);
 
     printf("\n  Drift-Monitor + Panic Sync Request (FW.20-S2):\n");
-    RUN(test_fw20s2_drift_cold_boot_grace_no_request);
-    RUN(test_fw20s2_drift_cold_boot_after_grace_requests);
-    RUN(test_fw20s2_drift_recently_synced_no_request);
-    RUN(test_fw20s2_drift_past_threshold_triggers_request);
-    RUN(test_fw20s2_drift_cooldown_suppresses_repeat_request);
-    RUN(test_fw20s2_seconds_since_sync_zero_when_never_synced);
-    RUN(test_fw20s2_seconds_since_sync_computed_warm);
+    RUN(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown);
+    RUN(test_fw20s2_silence_past_threshold_wakes_the_watchdog);
+    RUN(test_fw20s2_seconds_since_sync_on_the_wire);
     RUN(test_fw20s2_sync_req_payload_layout);
-    RUN(test_fw20s2_sync_req_marker_disambiguation_from_ota_req);
 
     printf("\n  Mesh-Relay Per-Hop Drift Compensation (FW.20-S2):\n");
     RUN(test_fw20s2_relay_happy_path_with_drift_compensation);
@@ -5725,10 +4265,7 @@ int main(void)
     RUN(test_fw20s2_gossip_pack_zero_ts_returns_zero);
     RUN(test_fw20s2_gossip_pack_extracts_low_byte);
     RUN(test_fw20s2_gossip_apply_cold_boot_returns_zero);
-    RUN(test_fw20s2_gossip_apply_within_window_refines_ts);
-    RUN(test_fw20s2_gossip_apply_picks_next_window);
-    RUN(test_fw20s2_gossip_apply_picks_prev_window_when_clock_jumped);
-    RUN(test_fw20s2_gossip_apply_drift_within_cap_corrects);
+    RUN(test_fw20s2_gossip_recovers_any_drift_inside_the_window);
 
     printf("\n  FW.29 Follow-ups (StatusByte + panic boundary):\n");
     RUN(test_fw29_status_byte_panic_with_max_growth_points);

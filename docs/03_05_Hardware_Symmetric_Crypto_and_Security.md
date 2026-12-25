@@ -107,13 +107,9 @@ uint32_t aes_key[8] = {0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX, 0xXXXXXXXX,
 **Файли:** `firmware/soldier/main.c` (MX_CRYP_Init), `firmware/queen/main.c` (MX_CRYP_Init)
 
 ```c
-// Soldier MX_CRYP_Init() — поточний стан (ARCH.42 transitional):
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // ARCH.42 — AES-128 LoRa (вибір; SE = SE050 — §3.7)
-hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM після FW.2
-
-// Queen MX_CRYP_Init() — поточний стан:
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;     // LoRa-канал з Soldiers (128-бітний ключ кластера, один на всі вузли)
-hcryp.Init.Algorithm = CRYP_AES_ECB;          // ECB transitional — TARGET: CRYP_AES_CCM
+// MX_CRYP_Init() обох вузлів — поточний стан (ARCH.42 transitional), одна Silken_Ecb128_Init (common/cryp_hal.h):
+hcryp->Init.KeySize   = CRYP_KEYSIZE_128B;    // ARCH.42 — AES-128 LoRa (вибір; SE = SE050 — §3.7); ключ кластера, один на всі вузли
+hcryp->Init.Algorithm = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2
 
 // CoAP до Rails — Queen залишається на AES-256-CBC, окремий init context (HardwareKey Gateway-row).
 ```
@@ -354,13 +350,11 @@ if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
-  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 (2026-05-23): AES-128 LoRa (SE = SE050 — §3.7)
-  hcryp.Init.pKey        = bcast_key;            // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
-  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM після FW.2 30B-packet rollout (wire-rev2.2)
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, bcast_key);   // KEYB — амбієнт обох ер (§3.1); session aes_key живе лише всередині CCM-проходу
 }
 ```
+
+`Silken_Ecb128_Init` (`firmware/common/cryp_hal.h`) — одна базова лінія LoRa на обидва вузли: режим, розмір ключа, тип даних, ключ і порожній IV. Її ж кличуть `Restore_ECB_Mode()` Королеви й ECB-вектор самотесту, тож на платі й на host-і судять саме її.
 
 ### 1.2 Queen — `firmware/queen/main.c` (MX_CRYP_Init для LoRa) + динамічне переключення на CBC AES-256 для CoAP
 
@@ -368,12 +362,8 @@ static void MX_CRYP_Init(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType    = SILKEN_CRYP_DATATYPE; // = 8B: байтопотік, як в OpenSSL на сервері (common/cryp_hal.h)
-  hcryp.Init.KeySize     = CRYP_KEYSIZE_128B;    // ARCH.42 — LoRa-сесія за замовчуванням AES-128
-  hcryp.Init.pKey        = aes_key;              // Ключ кластера (значення KEYB), один на всі вузли; на час CoAP flush — coap_key[8] (AES-256)
-  hcryp.Init.Algorithm   = CRYP_AES_ECB;         // ECB transitional — TARGET: CRYP_AES_CCM
+  (void)Silken_Ecb128_Init(&hcryp, aes_key);     // Ключ кластера (значення KEYB), один на всі вузли; на час CoAP flush — coap_key[8] (AES-256)
   // Примітка: для CoAP batch flush та downlink Queen ДИНАМІЧНО переключається на CRYP_KEYSIZE_256B + CRYP_AES_CBC + coap_key[8] + HRNG IV; після CoAP операції — restore назад до CRYP_KEYSIZE_128B/ECB/LoRa-key (SEC.8 ECB Restoration з force-reset RCC).
-  HAL_CRYP_Init(&hcryp);
 }
 ```
 
@@ -752,7 +742,7 @@ CMD:<ACTION>:<DURATION>:<ACTUATOR_ID>:<IDEMPOTENCY_TOKEN>
 >
 > ⊕ **Структурний лік застосовано 2026-10-24 (тріаж [`DOC-T.125`](00_07_Action_Plan_Tracker)) — і вікно PVD закрито прапорцем, але не тим, що названо вище.** RX-гілка маяка цілком — розбір і застосування — `Silken_Beacon_Receive` (`firmware/common/wall_time.h`), спільна для `main.c` і host-тестів; ручну копію розбору в тесті знято (`firmware` #19), а носій про саму гілку пінить один виклик одразу після розшифрування RX — із тим самим кадром, станом і прапорцем — і нуль прямих викликів `Silken_Beacon_Commit`. ⚠️ **«Рятівник DR1 не пише» гірше за вікно, яке лікує:** DR1 протягом циклу пишуть лише Фаза 5 і рятівник, тож між ними там база ПОПЕРЕДНЬОГО пробудження, і пропуск запису поклав би після скиду базу старшу на цілий, уже зарахований інтервал. Тому під прапорцем `soldier_beacon_applying` рятівник пише в DR1 **нуль** (⊕ 2026-11-03: нуль тепер безумовний, прапорець знято — [FW.49] у [`03_01 §6.1`](03_01_Firmware_Lifecycle_and_DMA)) — наявний сентинел «не виміряно» (ARCH.102): кадр після скиду чесно не зараховується (⊕ 2026-11-03: у нинішній STOP2-збірці на тому пробудженні кадру немає зовсім — `soldier_unix_ts` живе в SRAM, тож після скиду летить hello `0x56`, grace ARCH.41-C; у цілі Standby, де `soldier_unix_ts` у живому наборі RTC, кадр летить і несе сентинел; висновок «переплати немає» стоїть в обох), переплати немає, а DR0 і стан Лоренца рятуються як завжди. Відкинуто й маску IRQ рятівника на час коміту (перша редакція цього ліку, знята адверсарним рев'ю до коміту): вікно — увесь init-режим RTC, тобто мілісекунди, а на збої RTCCLK — до таймаутів HAL, і падіння VDD до BOR у ньому лишило б без рятунку все, а не лише базу. Стеля: брауноут посеред коміту коштує балів одного кадру. Мутаційно: рятівник, що пише базу чи пропускає запис, виклик, відірваний від розшифрування чи з чужим буфером, і зайвий писач прапорця червонять носій; прапорець, що не ставиться чи не знімається, і застосування нульового `ts` — host-тест.
 >
-> ⊕ **Друга вісь (б) застосована 2026-11-03 — узгодженість EMA з потоком сирих, тим самим спостережним присудом (застосування, не новий присуд).** Фільтр EMA винесено в один дім `firmware/common/ema_filter.h` (поведінково нейтрально: його кличуть `main.c` і host-тести; арифметики й пакування DR12 тест більше не копіює, лишився дворядковий HAL-клей — `firmware` #19); сервер дзеркалить теплу гілку ×100 у `Telemetry::EmaRecurrence` — паритет пінить спек, що читає α із заголовка й golden-таблиці з host-тесту, — і на парах кадрів дерева із суміжним FC пише гістограму `silkennet_telemetry_ema_recurrence_deviation_seconds`: модуль відхилення з міткою боку (`short` — EMA коротша за дозволену, тобто в бік більших балів), а вузол на ненульовому відхиленні називає лог [⊕ 2026-12-24: рівня info — у проді за замовчуванням його немає, вузол знаходять запитом по рядках; картка в [`04_02`](04_02_Business_Logic_and_Services)]; допуск — зрізання дроту до секунди. Як і частка, без алерту й без грошової дії: дію й поріг строгості обирає окремий присуд за польовим розподілом ([`00_07`](00_07_Action_Plan_Tracker) SEC.42). ⚠️ Стеля, оголошена, як того вимагала нога (і доповнена адверсарним рев'ю застосування): суміжність FC виключає втрату й паніку, але не все, що рухає EMA повз кадри — пробудження без кадру (морозне відкладення TX, grace-hello ARCH.41-C, невдала збірка кадру) дають ≈ 0.16·(r − EMA) на кожне, будь-якого знака, при стабільному каденсі — близько нуля [⊕ 2026-12-19: зі зсувом періоду WUT щоциклу (⚖️ 2026-12-19, [`03_01 §1.10`](03_01_Firmware_Lifecycle_and_DMA)) — σ ≈ 17 с, до ≈ ±58 с за J = 180 с; умова для присуду строгості — нога [`00_07`](00_07_Action_Plan_Tracker) SEC.42 (б)]; а скид після PVD-коми давав ЧЕСНОМУ вузлу знак фальсифікатора — рятівник лишав у DR1 базу перерваного пробудження, і фільтр годувала тривалість коми (⊕ закрито того ж дня в джерелі: рятівник пише сентинел, ⚖️ [FW.49] у [`03_01 §6.1`](03_01_Firmware_Lifecycle_and_DMA); лишається крок EMA, загублений скидом до Фази 5, ≈ 0.16·(EMA − r)). Фальсифікатор, що тримає EMA коротшою за сирий, читається мінусом на кожній СУДЖЕНІЙ парі, але суміжність обирає відправник: хто з KEYL крокує FC через один, пар не дає зовсім (вікно повтору приймає будь-який FC вище за top) — тож мовчання цієї осі виправданням вузла не є, і присуд строгості мусить це врахувати. Пари з сентинелом чи сатурацією не судяться (сатурований сирий дав би хибне відхилення: фільтр бере до 7 діб, дріт — u16), як і пари через тишу — попередній кадр шукають лише в межах `Tree::SILENCE_THRESHOLD`. Механізм і повна стеля — картка `TelemetryUnpackerService` у [`04_02`](04_02_Business_Logic_and_Services) і шапка `Telemetry::EmaRecurrence`.
+> ⊕ **Друга вісь (б) застосована 2026-11-03 — узгодженість EMA з потоком сирих, тим самим спостережним присудом (застосування, не новий присуд).** Фільтр EMA винесено в один дім `firmware/common/ema_filter.h` (поведінково нейтрально: його кличуть `main.c` і host-тести; арифметики й пакування DR12 тест більше не копіює, лишився дворядковий HAL-клей — `firmware` #19 [⊕ 2026-12-25: клею немає й у тесті — регістри DR10 і DR12, виклик `EMA_Feed` і вибір входу балів тримають піни цілі `soldier`]); сервер дзеркалить теплу гілку ×100 у `Telemetry::EmaRecurrence` — паритет пінить спек, що читає α із заголовка й golden-таблиці з host-тесту, — і на парах кадрів дерева із суміжним FC пише гістограму `silkennet_telemetry_ema_recurrence_deviation_seconds`: модуль відхилення з міткою боку (`short` — EMA коротша за дозволену, тобто в бік більших балів), а вузол на ненульовому відхиленні називає лог [⊕ 2026-12-24: рівня info — у проді за замовчуванням його немає, вузол знаходять запитом по рядках; картка в [`04_02`](04_02_Business_Logic_and_Services)]; допуск — зрізання дроту до секунди. Як і частка, без алерту й без грошової дії: дію й поріг строгості обирає окремий присуд за польовим розподілом ([`00_07`](00_07_Action_Plan_Tracker) SEC.42). ⚠️ Стеля, оголошена, як того вимагала нога (і доповнена адверсарним рев'ю застосування): суміжність FC виключає втрату й паніку, але не все, що рухає EMA повз кадри — пробудження без кадру (морозне відкладення TX, grace-hello ARCH.41-C, невдала збірка кадру) дають ≈ 0.16·(r − EMA) на кожне, будь-якого знака, при стабільному каденсі — близько нуля [⊕ 2026-12-19: зі зсувом періоду WUT щоциклу (⚖️ 2026-12-19, [`03_01 §1.10`](03_01_Firmware_Lifecycle_and_DMA)) — σ ≈ 17 с, до ≈ ±58 с за J = 180 с; умова для присуду строгості — нога [`00_07`](00_07_Action_Plan_Tracker) SEC.42 (б)]; а скид після PVD-коми давав ЧЕСНОМУ вузлу знак фальсифікатора — рятівник лишав у DR1 базу перерваного пробудження, і фільтр годувала тривалість коми (⊕ закрито того ж дня в джерелі: рятівник пише сентинел, ⚖️ [FW.49] у [`03_01 §6.1`](03_01_Firmware_Lifecycle_and_DMA); лишається крок EMA, загублений скидом до Фази 5, ≈ 0.16·(EMA − r)). Фальсифікатор, що тримає EMA коротшою за сирий, читається мінусом на кожній СУДЖЕНІЙ парі, але суміжність обирає відправник: хто з KEYL крокує FC через один, пар не дає зовсім (вікно повтору приймає будь-який FC вище за top) — тож мовчання цієї осі виправданням вузла не є, і присуд строгості мусить це врахувати. Пари з сентинелом чи сатурацією не судяться (сатурований сирий дав би хибне відхилення: фільтр бере до 7 діб, дріт — u16), як і пари через тишу — попередній кадр шукають лише в межах `Tree::SILENCE_THRESHOLD`. Механізм і повна стеля — картка `TelemetryUnpackerService` у [`04_02`](04_02_Business_Logic_and_Services) і шапка `Telemetry::EmaRecurrence`.
 
 ---
 
@@ -818,12 +808,11 @@ uint32_t coap_key[8] = {0};   // 32 bytes — CoAP AES-256 (тільки Queen)
 #endif
 
 // У main() перед MX_CRYP_Init():
-Load_AES_Key();  // reads from FLASH_KEY_ADDR, validates magic "KEYL",
-                 // populates aes_key[4] in RAM
+Load_AES_Key();  // слот KEYL → aes_key[4]; порожній — Error_Handler (читач — common/flash_keys.h)
 // Queen додатково: Load_CoAP_Key() ("KEYC" → coap_key[8]; м'який fallback — нулі)
 // та Load_Ed25519_Seed() ("EDSK" → сім'я голосу L1 QATT, §2.2; відсутня → legacy-батчі).
-// Word→BE-байти за FW.30-конвенцією (дзеркало Load_Lorenz_Seed) — наївний memcpy
-// на LE Cortex-M4 перевернув би слова, і pubkey не зійшовся б із зареєстрованим.
+// Сім'ю розгортає в байти той самий читач, що й K_seed, — старший уперед (FW.30): наївний
+// memcpy на LE Cortex-M4 перевернув би слова, і pubkey не зійшовся б із зареєстрованим.
 ```
 
 > 🚫 **Архітектурний baseline:** "ідентичний на ВСІХ вузлах" — **історична форма §Hardcoded AES Key**, закрита FW.1. Цей блок документа явно зберігає згадку як warning для аудиторів, що інспектують стару прошивку до FW.1. При відсутності magic `"KEYL"` у Flash (raw чіп з фабрики) — `Load_AES_Key()` відмовляє у boot і enter'ить infinite reset loop (захист від випуску партії без provisioning). Цей invariant перевіряється у `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error`.
@@ -1456,12 +1445,12 @@ Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · 
 |------|------|---------|
 | AES-128-ECB (LoRa) і AES-256-CBC (CoAP) — NIST SP 800-38A [ARCH.42] | `firmware/test/test_sym_selftest.c` (мок блока AES за RM0461; той самий код — самотест на платі) | ✅ host / 🟡 bench silicon-confirm |
 | IV у конверті батча, перед шифротекстом [Queen only] | `firmware/test/test_queen_attest.c` (зсуви й збірка → backend-розбір); сам CBC — рядок вище | ✅ |
-| Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` | ✅ |
-| Emergency TX format | `firmware/test/test_soldier_logic.c` (`test_panic_*`) | ✅ |
+| Load_AES_Key() Flash magic guard | `firmware/test/test_soldier_logic.c::test_load_key_unprovisioned_flash_error` (читач слота) + піни `Error_Handler` і порядку старту (цілі `soldier` · `queen`) | ✅ |
+| Emergency TX format | CCM-кадр — `firmware/test/test_ccm.c::test_panic_marshalling_ccm` (справжній пакувальник); ECB-кадр — копія в `test_soldier_logic.c` (`test_panic_*`): прошивки не доводить, викликача в неї немає з HW.30 | ✅ CCM |
 | HRNG fallback behavior | `firmware/test/test_encryption.c` (`test_coap_fallback_iv_*` — parity з OpenSSL) + піни його викликів у `main.c` Королеви (ціль `queen`) | ✅ |
 | Key hardcoding detection | `app/services/security/weak_key_detector.rb` + boot guard | ✅ Backend |
-| **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (польовий прохід `Silken_Ccm_Run` на моку блока AES за RM0461 + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
-| **Queen RX-роутинг + 31B CoAP-запис (air+1) [FW.2]** | `firmware/test/test_queen_rx_route.c` (класифікація 16/30/шум, cleartext-DID, golden-звірка запису проти backend-контракту) + fmt-aware CIFO у `test_queen_logic.c` + RX size-guard у `test_soldier_logic.c` | ✅ host |
+| **AES-128-CCM encrypt + MIC verify [FW.2 target]** | `firmware/test/test_ccm.c` (польовий прохід `Silken_Ccm_Run` на моку блока AES за RM0461 + tamper-bank + Phase-4/panic маршалінг e2e) + `test_ccm_selftest.c` (POST) + піни цілі `soldier` (котре живе значення в котрому байті plaintext; новий лічильник у nonce, збереження його лише після шифру, межа `0x14` на старті й у КЕНОЗИСІ) + `spec/services/cryptography/lora_ccm_spec.rb` — KAT-parity з OpenSSL | ✅ host / 🟡 bench silicon-confirm |
+| **Queen RX-роутинг + 31B CoAP-запис (air+1) [FW.2]** | `firmware/test/test_queen_rx_route.c` (класифікація 16/30/шум, cleartext-DID, golden-звірка запису проти backend-контракту) + fmt-aware CIFO у `test_queen_logic.c` + ворота Солдата «16 Б до розшифрування» — пін тексту `main.c` у цілі `soldier` | ✅ host |
 | **Двоключова модель [FW.2 (в)]: KEYB-load + key-scoping** | `test_soldier_logic.c` (KEYB provisioned/fallback/wrong-magic/zero-key/magic-value) + `test_ccm.c::test_two_key_scoping_contract` (session у CCM-проході ≡ golden-KAT, «липкий ключ» ловиться, Init лишається без висячих вказівників) + `spec/services/hardware_key_service_spec.rb` (derive_broadcast_key: детермінізм, per-cluster ізоляція, domain-sep від KEYL/ключа печатки OTA) + `command_builder_spec.rb` (KEYB-блок Tree, KEYL-broadcast Gateway) | ✅ host |
 
 **Загальний статус:** host-based тести проходять (`make -C firmware/test`). HRNG fallback, panic-кадр і CCM-флоу покриті host-тестами (рядки вище); відкритою лишається кремнієва звірка всіх трьох режимів — ECB, CBC і CCM (RUNBOOK 2.1).

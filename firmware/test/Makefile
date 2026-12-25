@@ -56,13 +56,21 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # перевірки підпису, Королева звільняє слоти, і записи зникають ·
 # мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
-# вуха після маяка вертає сам маяк, а не кожен оберт із простроченим тактом · час — лише через Queen_Time_Now ·
+# маяк мовчить без часу, летить лише зашифрованим, а вуха після нього вертає він сам, а не кожен оберт із простроченим
+# тактом (сам кадр — wall_time.h, судить test_soldier) · час — лише через Queen_Time_Now, а мітка — з конверта сервера, і
+# порожній конверт спиняє дренаж черги (розбір — queen_time.h, судить тест) ·
 # дедуп наказу перед луною й виконанням · зібране тіло OTA відкриває вікно й лишає свій SHA-256 ·
 # блок печатки OTA лягає в трейлер, а вікно воскрешає лише той, що його довершив ·
 # тишу до SOS і паузу між криками лічать хвилинами аптайму, і він же їде в пульсі конверта ·
 # відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
-# після CBC блок AES вертають у LoRa: режим, розмір і ключ, в обох спробах (що це стається одразу — пін цілі ccm).
-# Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
+# блок AES стоїть у LoRa з ключем кластера — на старті й після CBC, в обох спробах (саму конфігурацію судить
+# sym_selftest, що вертають її одразу — пін цілі ccm) ·
+# на старті канарка — до вух модема, ключі — до CRYP, і тіло кожного завантажувача (сам читач слота — flash_keys.h, його судить тест).
+# [FW.3 · FW.68] телеметрія лягає в кеш, а зойк 0x55 — лише в борг, і лише за допуском (cifo_cache.h · ota_rerequest_table.h, судить тест) ·
+# [FW.60 · SEC.21] вхід ззовні: відповідь сервера виконують лише за своїм MID і тегом, звіреним до розшифрування (coap_pdu.h ·
+# pull_mac.h, судить тест), команда вміщається в буфер, а збій CBC не виконує нічого; канарку сіє HRNG, а його відмова — нуль.
+# Окремо: перед КОЖНОЮ розмовою з мережею годують пса, рефлекс кличуть рівно з двох місць, а кожен кадр в ефір списано на лімітер
+# рядком вище, і питають його пʼять разів ([FW.61] tx_duty.h, судить test_tx_duty; без списання стеля 1 % була б лише в тесті).
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
 # Стеля: текст, і вимкнений цілком блок разом із крайніми рядками послідовності він не бачить. Поведінку
@@ -70,7 +78,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 queen: $(BINDIR)/test_queen
 	@./$(BINDIR)/test_queen
 	@awk 'function need(s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.56 · FW.68]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != 1) { print "FAIL [HW.31 · HW.41 · FW.1 · FW.3 · FW.20 · FW.56 · FW.68]: у queen/main.c " k " (очікувано 1) входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -78,17 +86,26 @@ queen: $(BINDIR)/test_queen
 	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_NET\(HAL_GetTick\(\)\);$$/ { net++; if (prev != "HAL_IWDG_Refresh(&hiwdg);") { print "FAIL [FW.3]: queen/main.c:" NR " — розмова з мережею, а пса перед нею не погодовано"; bad = 1 } } \
 	  c ~ /^UartAtIo [a-z_]+ = AT_LIMITS_LOCAL\(HAL_GetTick\(\), [13]u\);$$/ { loc++ } \
 	  c ~ /^Queen_Reflex_Shots\(/ { shots++ } \
+	  c ~ /Tx_Duty_Allows\(/ { asked++ } \
+	  c ~ /Lora_Phy_Send\(/ && prev !~ /^Tx_Duty_Charge\(&g_tx_duty, HAL_GetTick\(\), [a-z_]+\);$$/ { print "FAIL [FW.61]: queen/main.c:" NR " — кадр не списано на лімітер ефіру рядком вище"; bad = 1 } \
 	  { prev = c } \
 	  END { if (shots != 2) { print "FAIL [FW.68]: викликів рефлексу " shots + 0 " — має бути 2 (30-Б телеметрія CCM-ери · 16-Б телеметрія ECB-ери)"; bad = 1 } \
+	        if (asked != 5) { print "FAIL [FW.61]: питань до лімітера ефіру " asked + 0 " — має бути 5 (маяк · команда · борг · чанк чи печатка OTA · детур Helium)"; bad = 1 } \
 	        need("LoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());"); \
 	        need("while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr, &rx_ms))\n{\nHAL_IWDG_Refresh(&hiwdg);"); \
 	        need("Queen_Reflex_Shots(ccm_did, 1u, rx_ms);\nProcess_And_Cache_Data(ccm_did, &rx_payload[4],"); \
+	        need("if (decrypted_payload[0] == OTA_REQ_MARKER) {\nuint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);\nuint8_t same_buffer = Ota_Rr_Body_Buffer_Same(&queen_ota_sha_ops, NULL,\npending_ota_bytecode,\npending_ota_size, ota_is_active);\nuint16_t seal_total_held = (seal_segments_received == OTA_SEAL_ALL_RECEIVED)\n? (uint16_t)(((uint16_t)pending_ota_seal_chunks[0][3] << 8) | pending_ota_seal_chunks[0][4])\n: 0u;\nif (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, same_buffer,\nseal_total_held)) {\n(void)Ota_Rr_Record(&g_ota_rr, (const uint8_t*)decrypted_payload);\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}"); \
 	        need("if (decrypted_payload[0] == SYNC_REQ_MARKER &&\ndecrypted_payload[10] == SYNC_REQ_MAGIC_BYTE) {\nif (Queen_Reflex_In_Time(rx_ms, HAL_GetTick())) {\nlast_beacon_time = HAL_GetTick() - TIME_BEACON_INTERVAL_MS - 1u;\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Device_Event_Is(decrypted_payload)) {"); \
 	        need("queen_evt_count++;\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nif (Queen_Rx_Is_Downlink(decrypted_payload)) {\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}\nuint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |"); \
 	        need("#if FW2_CCM_ENABLED\n(void)sender_id;\nif (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {\nccm_legacy_telemetry_drops++;\n}\n#else\nQueen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);\nProcess_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,\nEDGE_FMT_ECB16);\n#endif"); \
-	        need("static uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
+	        need("void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,\nuint8_t fmt)\n{\n(void)Cifo_Upsert(forest_cache, &cache_count, uid, payload, rssi, snr, fmt, CIFO_SPILL_HOOK);\n}"); \
+	        need("static void Apply_Server_Time(uint32_t server_unix_ts)\n{\nqueen_unix_ts = server_unix_ts;\nqueen_unix_ts_local_tick = HAL_GetTick();\n}\nstatic uint32_t Get_Current_Unix_Ts(void)\n{\nreturn Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());\n}"); \
+	        need("if (!Coap_Reply_Extract_Payload(poll_reply, reply_len, coap_mid,\n&envelope, &env_len)) return;\nif (env_len == 0u) return;\nif (!Pull_Mac_Reply_Verify(coap_key, qm, envelope, &env_len)) {\nQueen_Count_Reply_Tag_Reject();\nreturn;\n}\nif (!Handle_CoAP_Command((uint8_t *)(uintptr_t)envelope, env_len)) break;"); \
+	        need("if (env_len == 0u) return;\nif (!Pull_Mac_Reply_Verify(coap_key, qm, envelope, &env_len)) {\nQueen_Count_Reply_Tag_Reject();\nreturn;\n}\n(void)Handle_CoAP_Command((uint8_t *)(uintptr_t)envelope, env_len);\ng_ota_fetch_next_ch++;"); \
+	        need("int Handle_CoAP_Command(uint8_t* payload, uint16_t len)\n{\nif (len < 32 || len > (CMD_DECRYPT_BUF_SIZE + 16)) return 0;\nuint16_t ciphertext_len = len - 16;\nuint16_t aligned = ((ciphertext_len + 15) / 16) * 16;\nif (aligned > CMD_DECRYPT_BUF_SIZE) return 0;\nHAL_StatusTypeDef cbc_status = Silken_Cbc256_Run(&hcryp, coap_key, 0, payload,\n(uint32_t*)(payload + 16),\n(uint32_t*)cmd_decrypt_buf, aligned / 4);\nRestore_ECB_Mode();\nif (cbc_status != HAL_OK) return 0;\ncmd_decrypt_buf[CMD_DECRYPT_BUF_SIZE - 1] = \047\\0\047;\nuint8_t* inner_payload = cmd_decrypt_buf;"); \
+	        need("uint8_t* inner_payload = cmd_decrypt_buf;\nuint16_t inner_aligned = aligned;\nuint32_t server_unix_ts = 0u;\nconst uint16_t envelope_len = Queen_Time_Envelope(cmd_decrypt_buf, aligned, &server_unix_ts);\nif (envelope_len != 0u) {\nApply_Server_Time(server_unix_ts);\ninner_payload = cmd_decrypt_buf + envelope_len;\ninner_aligned = (uint16_t)(aligned - envelope_len);\nif (inner_aligned == 0 || inner_payload[0] == 0x00u) return 0;\n}"); \
 	        need("if ((HAL_GetTick() - last_beacon_time) > TIME_BEACON_INTERVAL_MS) {\nif (Broadcast_Time_Beacon()) {\nlast_beacon_time = HAL_GetTick();\n}\n}\n}\n}"); \
-	        need("HAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
+	        need("uint32_t now = Get_Current_Unix_Ts();\nif (now == 0) return 1u;\nconst uint32_t air = Lora_Phy_Time_On_Air_Ms(LORA_PHY_PREAMBLE_SYMBOLS, 16u);\nif (!Tx_Duty_Allows(&g_tx_duty, HAL_GetTick(), air, TX_DUTY_BEACON)) return 0u;\nuint8_t plaintext[SILKEN_BEACON_PLAINTEXT_SIZE];\nuint8_t ciphertext[16] = {0};\nSilken_Beacon_Build(plaintext, now);\n#if ARCH26_TDMA_ENABLED\nTdma_Pack_Beacon_Bytes(TDMA_PERIOD_MIN, TDMA_WINDOW_100MS,\nTDMA_SLOT_COUNT, TDMA_PHASE_4S, &plaintext[5]);\n#endif\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)plaintext, 4, (uint32_t*)ciphertext, 1000);\nTx_Duty_Charge(&g_tx_duty, HAL_GetTick(), air);\nHAL_Delay(Lora_Phy_Send(ciphertext, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nLora_Phy_Listen(LORA_RX_INFINITE);\nreturn 1u;"); \
 	        need("static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)\n{\nif (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;"); \
 	        if (net != 5 || loc != 2) { print "FAIL [FW.56]: розмов із мережевими межами " net + 0 ", із локальними " loc + 0 " — має бути 5 (мережа · батч · подія · poll · OTA) і 2 (CSQ · ворота)"; bad = 1 } \
 	        need("const uint32_t quiet_since = HAL_GetTick();\nwhile (At_Keep_Waiting((const UartAtIo *)io, HAL_GetTick(), quiet_since)) {\n(void)Uart_Ring_Sync();\nif (Uart_Ring_Pop(&uart_rx_ring, b)) return 1;\n}\nreturn 0;"); \
@@ -111,8 +128,14 @@ queen: $(BINDIR)/test_queen
 	        need("else if (inner_aligned >= 16 && inner_payload[0] == OTA_SEAL_MARKER) {\nif (Ota_Seal_Accept(inner_payload) &&\nOta_Late_Trailer_Resurrects(seal_segments_received,\nOTA_SEAL_ALL_RECEIVED,\nota_is_active, pending_ota_size,\nota_chunk_bitmap, ota_chunks_received)) {\nseal_broadcast_phase = 1;\ncurrent_seal_seg_idx = 0;\nota_is_active = 1;\n}\n}"); \
 	        need("const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());\nuint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);\nif (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_sos_min,\nfill_pct, 1)) {"); \
 	        need("if (queen_helium_lorawan_uplink(sos)) {\ng_helium_sos_min = uptime_min;\n}"); \
-	        need("static void Restore_ECB_Mode(void)\n{\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nhcryp.Init.Algorithm = CRYP_AES_ECB;\nhcryp.Init.KeySize = CRYP_KEYSIZE_128B;\nhcryp.Init.pKey = aes_key;\nhcryp.Init.pInitVect = NULL;\nif (HAL_CRYP_Init(&hcryp) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
+	        need("static void Restore_ECB_Mode(void)\n{\nif (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {\n__HAL_RCC_AES_FORCE_RESET();\n__HAL_RCC_AES_RELEASE_RESET();\nif (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {\nNVIC_SystemReset();\n}\n}\n}"); \
 	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
+	        need("static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, aes_key);\n}"); \
+	        need("SystemClock_Config();\n{\nuint32_t canary_r = 0;\nhrng.Instance = RNG;\nif (HAL_RNG_Init(&hrng) == HAL_OK) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &canary_r) != HAL_OK) canary_r = 0;\nuint32_t mid_r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &mid_r) == HAL_OK) coap_mid = (uint16_t)mid_r;\nHAL_RNG_DeInit(&hrng);\n}\n__stack_chk_guard = Canary_Guard_Derive(\ncanary_r, HAL_GetTick() ^ (uint32_t)(uintptr_t)&canary_r);\n}"); \
+	        need("MX_SUBGHZ_Init();\nMX_USART1_RX_DMA_Init();\nLoad_AES_Key();\nLoad_CoAP_Key();\nLoad_Ed25519_Seed();\nMX_CRYP_Init();\nMX_IWDG_Init();"); \
+	        need("static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
+	        need("static void Load_CoAP_Key(void)\n{\n(void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);\n}"); \
+	        need("static void Load_Ed25519_Seed(void)\n{\nuint8_t seed[32];\nif (!Flash_Key_Read_Bytes((const uint32_t *)FLASH_ED25519_SEED_ADDR, FLASH_ED25519_SEED_MAGIC,\nseed, FLASH_ED25519_SEED_WORDS)) return;\ncrypto_ed25519_key_pair(ed25519_secret, ed25519_pub, seed);\ned25519_ready = 1;\n}"); \
 	        exit bad }' ../queen/main.c
 
 # [SEC.42] Друга половина — носій ДИСЦИПЛІНИ календаря, якої host-тест не бачить (main.c хост
@@ -124,18 +147,34 @@ soldier: $(BINDIR)/test_soldier
 # [SEC.20] Вікно контракту в main.c (contract_guard.h), якого host не компілює. Дві половини: (1) кожен
 # вхід у байткод — між Soldier_Contract_Window(1u) і (0u), пряма лінія без виходу посередині; (2) Q —
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
-# вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
-# постріл 0x57 одразу за джитером із негайним записом залишку · [FW.2 I-HW] сторожа межі FC одразу
-# перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю). Тож «#if 0», «if (0)» чи
-# перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий рядок
-# свідомо — онови послідовність тим самим комітом.
+# старт контракту: біжить лише придатна сторінка (flash_ota.h, судить тест), вирок зі стиранням, приплив і звіт · байт контракту
+# CCM — за перевіркою · запис біта · межа · застосування OTA · рятівник PVD · [FW.17] відкинута адресна команда стану не
+# міняє · [SEC.21] сів канарки, її слід і постріл 0x57 одразу за джитером із негайним записом залишку · [FW.21 · FW.6 · ARCH.21] пам'ять між пробудженнями: EMA й стан
+# Лоренца — ті самі регістри перед сном, у брауноуті й на старті, сміття стану не стає (карта — 03_01 §2, слова EMA — ema_filter.h,
+# судить тест) · [ARCH.41-B] акустичний байт — через свою функцію · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
+# KEYL, бо відступає на нього; MX_CRYP_Init — після всіх і на KEYB) і тіла завантажувачів, тобто котрий слот і що робить порожній
+# (сам читач — flash_keys.h, його судить тест) · [FW.30] доба холодного старту — з календаря, синку і його віку, стан —
+# float32, як RTC, а кличуть його лише без стану й з K_seed ·
+# [FW.5 · FW.21 · FW.50] вхід балів: Δt із календаря, VDDA й температура — зі своїх каналів АЦП, EMA — повз сентинел, а вибір
+# «EMA чи не виміряно» — одне число і для контракту, і для дроту (wall_time.h · ema_filter.h · adc_convert.h, судить тест) ·
+# [FW.10] морозна відмова веде в сон · [FW.2 · SEC.41] CCM-кадр: котре живе значення в котрому аргументі plaintext, статус контракту
+# в ньому й передача лише зібраного; лічильник кадрів — це nonce: DID і журнал на старті, межа й зерно, новий лічильник у nonce,
+# збереження лише після шифру, межа й ущільнення в КЕНОЗИСІ (fc_hiwater.h · lora_ccm.h, судять цілі flash_kv і ccm) ·
+# [FW.20-S2 · ARCH.41-C] hello замість телеметрії, зойк 0x56 поверх неї і лічильники пробуджень, з яких
+# вони живуть (рішення й кадр — wall_time.h, судить тест) · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
+# а APPLY — запис, приплив, скид саме в цьому порядку; зойк — між кінцем прийому й сном · [FW.2] прийом: колбек радіо
+# кладе лише кадр, що вміщається в буфер, прапорець — останнім, а кадр не на 16 Б до розшифрування не доходить ·
+# [FW.20-S2] ретрансляція маяка за гейтом: журнал мітять після передачі (рішення — beacon_dedup.h, судить тест) · [FW.2 I-HW]
+# сторожа межі FC одразу перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю).
+# Тож «#if 0», «if (0)» чи перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий
+# рядок свідомо — онови послідовність тим самим комітом.
 # [SEC.21] Чого послідовності не бачать, тримають два переліки. tx — УСІ кадри файла за порядком, із мітками перед 0x57
 # і перед вухом: кадр услід за hello чи телеметрією гине під відповіддю Королеви (half-duplex), тож новий чи переставлений
 # червонить. np — рядки, що міняють залишок пострілів: перезарядка будь-де повернула б слід, який не гасне. Стеля tx:
 # виклику функції, яка сама передає (така одна — паніка, без викликача), він не бачить.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.2]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.1 · FW.2 · FW.5 · FW.6 · FW.10 · FW.20 · FW.21 · FW.23 · FW.50]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -154,8 +193,11 @@ soldier: $(BINDIR)/test_soldier
 	        if (nv != 4) { print "FAIL [SEC.20]: входів у байткод " nv + 0 ", очікувано 4 (load · ccm_state · calculate_state · full_gc) — новий мусить стати у вікно"; bad = 1 } \
 	        if (nw != 2) { print "FAIL [SEC.20]: писачів біта вікна чи рухів лічильника повз contract_guard.h — " nw + 0 ", має бути 2 (вікно й рятівник PVD)"; bad = 1 } \
 	        need(1, "static void Soldier_Contract_Window(uint8_t open)\n{\ncontract_window_open = open;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}"); \
+	        need(1, "{\nuint32_t canary_r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &canary_r) != HAL_OK) canary_r = 0;\n__stack_chk_guard = Canary_Guard_Derive(\ncanary_r, HAL_GetTick() ^ (uint32_t)(uintptr_t)&canary_r);\n}"); \
+	        need(1, "mrb_value pt_str = mrb_str_new(mrb, (const char *)ccm_pt, FW2_CCM_PLAINTEXT_LEN);\nmrb_value ruby_result = mrb_funcall_argv(mrb, mrb_top_self(mrb),\nmrb_intern_lit(mrb, \"ccm_state\"), 1, &pt_str);\nif (!mrb->exc && mrb_integer_p(ruby_result) &&\nCcm_Contract_Status_Ok((long long)mrb_integer(ruby_result))) {\nlora_payload[10] = (uint8_t)mrb_integer(ruby_result);\nota_vm_error_streak = 0;\n} else {\nSoldier_Contract_Failed(mrb);\n}"); \
+	        need(1, "static void Soldier_Dl_Cmd_Receive(const uint8_t *frame, uint16_t len)\n{\nif (len == 0u || !Soldier_Dl_Opcode_Live(frame[0])) return;\nuint32_t dlfc = 0;\nDlCcmResult r = Dl_Ccm_Open(&hcryp, aes_key, frame, len, tree_did,\ndl_last_dlfc, dl_cmd_body, &dlfc);\nMX_CRYP_Init();\nif (r != DL_CCM_OK) return;\ndl_cmd_op = frame[0];\ndl_cmd_dlfc = dlfc;\ndl_cmd_pending = 1;\n}"); \
 	        need(1, "{\nconst SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));\nacoustic_events = dr0.acoustic_events;\npanic_frame_counter = dr0.panic_counter;\nota_vm_error_streak = dr0.vm_err_streak;\ncanary_evt_shots = dr0.canary_shots;\nsoldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,\nboot_fault_marker, dr0.reset_cause);\nContract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);\nif (panic_frame_counter == 0) {\nuint32_t r = 0;\nif (HAL_RNG_GenerateRandomNumber(&hrng, &r) == HAL_OK) {\npanic_frame_counter = (uint16_t)((r & PANIC_COUNTER_MASK) | 0x0001u);\n} else {\npanic_frame_counter = (uint16_t)((HAL_GetTick() & PANIC_COUNTER_MASK) | 0x0001u);\n}\n}\n}\nSoldier_Contract_Window(0u);\nlast_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);"); \
-	        need(1, "&live_contract_version);\nif (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {\n(void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\ncontract_live = 0;\nlive_contract_version = 0u;\n}\nif (contract_live) {"); \
+	        need(1, "uint32_t live_contract_version = 0u;\nint contract_live =\nFlash_Contract_Boot_Usable(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,\n&live_contract_version);\nif (Contract_Fail_Verdict((uint8_t)contract_live, &ota_vm_error_streak)) {\n(void)Ota_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\ncontract_live = 0;\nlive_contract_version = 0u;\n}\nif (contract_live) {\nOta_Version_Heal(&soldier_kv, soldier_kv_mounted, live_contract_version);\ncurrent_contract_bytecode = (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR;\n} else {\ncurrent_contract_bytecode = (uint8_t*)SOLDIER_EMBEDDED_CONTRACT;\n}\nfw_contract_report = Fw_Report_Compose(\nsoldier_kv_mounted,\nsoldier_kv_mounted ? Ota_Version_Load(&soldier_kv) : 0u,\ncontract_live,\nlive_contract_version,\nFIRMWARE_VERSION_ID);"); \
 	        need(1, "if (mrb->exc) mrb->exc = NULL;\nContract_Fail_Add(&ota_vm_error_streak);\nif (Contract_Fail_Verdict((uint8_t)(current_contract_bytecode == (uint8_t*)MRUBY_CONTRACT_FLASH_ADDR), &ota_vm_error_streak)) {\nOta_Hal_Erase((void *)0, OTA_CONTRACT_PAGE);\nSoldier_Contract_Window(0u);\nNVIC_SystemReset();"); \
 	        need(1, "void Write_OTA_Contract_To_Flash(const uint8_t *data, uint16_t size, uint32_t version)\n{\nota_vm_error_streak = 0;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n(void)Flash_Contract_Install(&g_ota_flash_ops, (void *)0, FLASH_PAGE_SIZE, &silken_flash_eccd_hits,\ndata, size, version, Ota_Write_May_Try, (void *)0);\n}"); \
 	        need(1, "if (pvd_coma) return;\ncontract_window_open = 0u;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());"); \
@@ -163,15 +205,76 @@ soldier: $(BINDIR)/test_soldier
 	        need(3, "ota_vm_error_streak = 0;"); \
 	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
 	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
-	        need(1, "wakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
+	        need(1, "HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR10, soldier_ema.delta_t_x100);\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR12, EMA_Pack_Dr12(&soldier_ema));"); \
+	        need(1, "uint32_t ema_meta = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR12);\nEMA_Restore(&soldier_ema, HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR10), ema_meta);"); \
+	        need(1, "uint32_t current_time = Wall_Seconds_Now();\ndelta_t_seconds = Silken_Wake_Delta_Seconds(current_time, &last_wakeup_timestamp,\nDELTA_T_UNKNOWN_S,\nDELTA_T_MAX_PLAUSIBLE_S);\nuint16_t internal_temp = 0;\nuint16_t vcap_voltage = 0;\nSoldier_Adc_Power_Up();\nuint8_t temp_read_ok = Soldier_Adc_Read(ADC_CHANNEL_TEMPSENSOR, &internal_temp);\nuint16_t vrefint_raw = 0;\nconst uint8_t vrefint_read_ok = Soldier_Adc_Read(ADC_CHANNEL_VREFINT, &vrefint_raw);\nSoldier_Adc_Power_Down();\nif (vrefint_read_ok) {\nvcap_voltage = Adc_Vdda_Mv(vrefint_raw,\n*(volatile const uint16_t*)ADC_VREFINT_CAL_ADDR);\n}\nEMA_Feed(&soldier_ema, delta_t_seconds, vcap_voltage, DELTA_T_UNKNOWN_S);"); \
+	        need(1, "uint16_t temp_vref_mv = Adc_Temp_Ref_Mv(vcap_voltage);\n#if FW2_CCM_ENABLED\nlora_payload[6] = (uint8_t)Adc_Temp_Wire_C(temp_read_ok,\nAdc_Temp_C(internal_temp, temp_vref_mv, *TEMPSENSOR_CAL1_ADDR, *TEMPSENSOR_CAL2_ADDR));\n#else\n(void)temp_read_ok;\nlora_payload[6] = (int8_t)Adc_Temp_C(internal_temp, temp_vref_mv,\n*TEMPSENSOR_CAL1_ADDR, *TEMPSENSOR_CAL2_ADDR);\n#endif"); \
+	        need(1, "uint32_t dt_wire = (delta_t_seconds > 0xFFFFu) ? 0xFFFFu : delta_t_seconds;\nlora_payload[8] = (uint8_t)(dt_wire >> 8);\nlora_payload[9] = (uint8_t)(dt_wire & 0xFF);"); \
+	        need(2, "#if !FW2_CCM_ENABLED\nif (lorenz_state_valid) {\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR16, float_to_uint32(lorenz_x));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, float_to_uint32(lorenz_y));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR18, float_to_uint32(lorenz_z));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC);\n}\n#endif"); \
+	        need(1, "uint32_t lorenz_magic = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19);\nif (lorenz_magic == LORENZ_STATE_MAGIC) {\nlorenz_x = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR16));\nlorenz_y = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR17));\nlorenz_z = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18));\nif (isfinite(lorenz_x) && isfinite(lorenz_y) && isfinite(lorenz_z)) {\nlorenz_state_valid = 1;\n} else {\nlorenz_state_valid = 0;\nlorenz_x = lorenz_y = lorenz_z = 0.0f;\n}\n}"); \
+	        need(1, "static inline uint32_t float_to_uint32(float f) {\nuint32_t u;\nmemcpy(&u, &f, sizeof(u));\nreturn u;\n}\nstatic inline float uint32_to_float(uint32_t u) {\nfloat f;\nmemcpy(&f, &u, sizeof(f));\nreturn f;\n}"); \
+	        need(1, "lora_payload[7] = Soldier_Acoustic_Wire_Value(acoustic_snapshot, time_uncertain);"); \
+	        need(1, "if (wakeups_since_boot < 0xFFFFu) wakeups_since_boot++;\nif (wakeups_since_sync < 0xFFFFu) wakeups_since_sync++;\nif (wakeups_since_sync_request < 0xFFFFu) wakeups_since_sync_request++;"); \
+	        need(1, "uint8_t time_uncertain = (soldier_unix_ts == 0u) ? 1u : 0u;\nuint8_t grace_hello = Soldier_Grace_Hello(soldier_unix_ts, wakeups_since_boot);\nuint8_t tx_deferred = Should_Defer_TX((int8_t)lora_payload[6], vcap_voltage) ? 1u : 0u;"); \
+	        need(1, "lora_payload[10] &= ~PANIC_FLAG_BIT;\nif (tx_deferred) {\ngoto phase5_kenosis;\n}"); \
+	        need(1, "if (grace_hello) {\nuint8_t hello_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(hello_plain, tree_did,\n0u , PANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)hello_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\n} else {"); \
+	        need(1, "if (Soldier_Should_Request_Time_Sync(soldier_unix_ts, wakeups_since_boot, wakeups_since_sync,\nsync_request_ever, wakeups_since_sync_request)) {\nuint8_t sync_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(sync_plain, tree_did,\nSoldier_Seconds_Since_Last_Sync(soldier_unix_ts, wakeups_since_sync),\nPANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)sync_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nwakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
+	        need(1, "void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (size > 0 && size <= sizeof(incoming_lora_payload)) {\nmemcpy((void*)incoming_lora_payload, payload, size);\nincoming_lora_size = size;\nlora_rx_flag = 1;\n}\n}"); \
+	        need(1, "lora_rx_flag = 0;\nLora_Phy_Listen(LORA_RX_TIMEOUT_MS);\nuint32_t rx_start_time = HAL_GetTick();\nwhile((HAL_GetTick() - rx_start_time) < LORA_RX_LOOP_MS) {\nif(lora_rx_flag == 1) {\nif (incoming_lora_size != 16) {\n#if DL_CCM_RX_ENABLED\nSoldier_Dl_Cmd_Receive((const uint8_t*)incoming_lora_payload,\nincoming_lora_size);\n#endif\nbreak;\n}\nuint16_t blocks = incoming_lora_size / 4;\nHAL_CRYP_Decrypt(&hcryp, (uint32_t*)incoming_lora_payload, blocks, (uint32_t*)decrypted_rx_payload, 1000);"); \
+	        need(1, "#if FW20_MESH_RELAY_ENABLED\nif (beacon.beacon_ts != 0) {\nuint8_t relay_plain[SILKEN_BEACON_PLAINTEXT_SIZE];\nuint32_t relay_now = HAL_GetTick();\nBeaconRelayResult rr = Soldier_Try_Relay_Time_Beacon(\ndecrypted_rx_payload, g_node_role,\nrelay_now, relay_now,\nsoldier_kv_mounted ? &beacon_dedup : NULL,\nrelay_plain);\nif (rr == BEACON_RELAY_OK) {\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)relay_plain, 4,\n(uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, SILKEN_BEACON_PLAINTEXT_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\nBeacon_Dedup_Mark(&beacon_dedup,\nBeacon_Dedup_Gen(beacon.beacon_ts));\n}\n}\n#endif\nbreak;\n}"); \
+	        need(1, "if (decrypted_rx_payload[0] == OTA_MARKER || decrypted_rx_payload[0] == OTA_SEAL_MARKER) {\nuint16_t data_len = 0;\nif (Soldier_Ota_Accept(decrypted_rx_payload, incoming_lora_size, HAL_GetTick(),\n&soldier_kv, soldier_kv_mounted, &data_len) == OTA_FINALIZE_APPLY) {\nWrite_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);\nOta_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);\nNVIC_SystemReset();\n}\n}"); \
+	        need(1, "Radio.Standby();\nuint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};\nif (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {\nuint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,\n(uint32_t*)encrypted_req, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\n}\n}\nphase5_kenosis:"); \
+	        need(1, "Load_AES_Key();\nLoad_Broadcast_Key();\n#if !FW2_CCM_ENABLED\nLoad_Lorenz_Seed();\n#endif\nLoad_Ota_Seal_Pubkey();\nLoad_Node_Role();\nMX_CRYP_Init();"); \
+	        need(1, "static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, bcast_key);\n}"); \
+	        need(1, "static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)\n{\nconst uint32_t epoch_day = Silken_Cold_Start_Epoch_Day(Wall_Seconds_Now(), soldier_unix_ts,\nHAL_GetTick() - soldier_unix_ts_local_tick);\ndouble dx = 0.0, dy = 0.0, dz = 0.0;\nSilken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);\n*x0 = (float)dx;\n*y0 = (float)dy;\n*z0 = (float)dz;\n}"); \
+	        need(1, "if (!lorenz_state_valid) {\nif (lorenz_seed_valid) {\nDerive_Cold_Start_State(&lorenz_x, &lorenz_y, &lorenz_z);\nlorenz_state_valid = 1;\n}\n}\nif (lorenz_state_valid) {\nmrb_value args[9];\nargs[0] = mrb_float_value(mrb, (double)lorenz_x);\nargs[1] = mrb_float_value(mrb, (double)lorenz_y);\nargs[2] = mrb_float_value(mrb, (double)lorenz_z);\nargs[3] = mrb_fixnum_value((int8_t)lora_payload[6]);\nargs[4] = mrb_fixnum_value(time_uncertain ? 0 : lora_payload[7]);\nargs[5] = mrb_fixnum_value((mrb_int)delta_t_for_lorenz);\nargs[6] = mrb_fixnum_value((mrb_int)vcap_for_lorenz);\ndouble band[2];\nLorenz_Band_Args(LORENZ_DEFAULT_Z_MIN_X100, LORENZ_DEFAULT_Z_MAX_X100, band);\nargs[7] = mrb_float_value(mrb, band[0]);\nargs[8] = mrb_float_value(mrb, band[1]);"); \
+	        need(1, "static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
+	        need(1, "static void Load_Broadcast_Key(void)\n{\nbcast_key_is_fallback = Flash_Key_Read_Or((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, aes_key,\nbcast_key, FLASH_BCAST_KEY_WORDS);\n}"); \
+	        need(1, "static void Load_Lorenz_Seed(void)\n{\nlorenz_seed_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_SEED_ADDR, FLASH_SEED_MAGIC,\nlorenz_seed, FLASH_SEED_WORDS);\n}"); \
+	        need(1, "static void Load_Ota_Seal_Pubkey(void)\n{\nota_seal_pubkey_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_OTA_KEY_ADDR, FLASH_OTA_PUBKEY_MAGIC,\nota_seal_pubkey, FLASH_OTA_PUBKEY_WORDS);\n}"); \
+	        need(1, "static void Load_Node_Role(void)\n{\ng_node_role = Flash_Node_Role(*(const uint32_t *)FLASH_ROLE_ADDR);\n}"); \
 	        want = " | 0x57: encrypted_payload mesh_relay_payload encrypted_payload ccm_air encrypted_payload encrypted_payload | вухо: encrypted_payload encrypted_req panic_air encrypted_panic"; \
 	        if (tx != want) { print "FAIL [SEC.21]: кадри Солдата за порядком main.c —" tx "; пін знає —" want ". Між hello чи телеметрією і вухом нового не став: він гине під відповіддю Королеви (гоча firmware #20)"; bad = 1 } \
 	        if (np != 3) { print "FAIL [SEC.21]: залишок пострілів 0x57 міняють рядків " np + 0 ", має бути 3 (оголошення · відновлення з DR0 · сам постріл)"; bad = 1 } \
 	        if (nccm != 4) { print "FAIL [FW.2]: Soldier_Build_CCM_LoRa_Packet у main.c — рядків " nccm + 0 ", пін знає чотири (прототип, телеметрія, паніка, тіло): новий кадр мусить мати Fc_Hiwater_Guard перед пакуванням"; bad = 1 } \
-	        need(1, "uint8_t ccm_pt[FW2_CCM_PLAINTEXT_LEN];\nconst uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u\n: Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],"); \
-	        need(1, "Pack_FW2_Diag(soldier_reset_cause, time_uncertain,\n0u , fc_degraded),"); \
+	        need(1, "uint32_t delta_t_for_lorenz = Silken_Wake_Lorenz_Delta_T(EMA_Is_Warmed_Up(&soldier_ema),\nEMA_Get_DeltaT_Sec(&soldier_ema),\nDELTA_T_UNKNOWN_S);\n#if !FW2_CCM_ENABLED\nuint16_t vcap_for_lorenz = EMA_Is_Warmed_Up(&soldier_ema) ? EMA_Get_Vcap_Mv(&soldier_ema)\n: 3300u;\n#endif\n#if FW2_CCM_ENABLED\nwire_ema_delta_t_s = (uint16_t)delta_t_for_lorenz;\nuint8_t ccm_pt[FW2_CCM_PLAINTEXT_LEN];\nconst uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u\n: Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],\nFw_Report_To_Ccm7(fw_contract_report),\n(uint16_t)dt_wire, 0u ,\n(uint8_t)(((DEFAULT_TTL & FW2_MESH_TTL_MASK) << FW2_MESH_TTL_SHIFT) |\n(FIRMWARE_VERSION_ID & FW2_MESH_FW_NIBBLE_MASK)),\n(uint16_t)FW2_VOC_MV_UNKNOWN,\nPack_FW2_Diag(soldier_reset_cause, time_uncertain,\n0u , fc_degraded),\n(grace_hello || tx_deferred)\n? (uint8_t)FW2_VPD_INDEX_NONE\n: Bme280_Sense_Vpd_Index(&g_bme280_ops, &hi2c_sense,\nBme280_Hal_Power) ,\nwire_ema_delta_t_s ,\nccm_pt);\n#endif"); \
+	        need(1, "Ccm_Pt_Set_Status(ccm_pt, lora_payload[10]);\nif (Soldier_Build_CCM_LoRa_Packet(tree_did, ccm_pt,\nSoldier_Pack_Gossip_Ts_Byte(soldier_unix_ts),\nccm_air) == HAL_OK) {\nHAL_Delay(Lora_Phy_Send(ccm_air, FW2_CCM_AIR_PACKET_LEN, LORA_PHY_PREAMBLE_SYMBOLS));\ntelemetry_sent = 1u;\n}"); \
+	        need(1, "tree_did = Did_Derive_From_Uid(*(uint32_t*)(0x1FFF7590),\n*(uint32_t*)(0x1FFF7594),\n*(uint32_t*)(0x1FFF7598));\n#if FLASH_KV_BASE_ENABLED\nsoldier_kv_mounted = FlashKv_Mount(&soldier_kv, &soldier_kv_ops, NULL,\nFLASH_KV_PAGE_DWS);\n#endif\n#if FW20_MESH_RELAY_ENABLED\nif (soldier_kv_mounted) {\nBeacon_Dedup_Load(&soldier_kv, &beacon_dedup);\n}\n#endif\n#if FW2_CCM_ENABLED\nif (soldier_kv_mounted) {\nfc_hiwater_cache = Fc_Hiwater_Load(&soldier_kv);\n}\n#endif"); \
+	        need(1, "static uint32_t Load_Frame_Counter(void)\n{\nuint32_t packed = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR15);\nuint32_t fc = Unpack_FW2_Frame_Counter(packed);\nif (fc == 0) {\n#if FW2_CCM_ENABLED\nuint32_t floor_fc = fc_hiwater_cache;\nif (floor_fc != 0 && soldier_kv_mounted &&\nFc_Hiwater_Advance(&soldier_kv, Fc_Hiwater_Target(floor_fc),\n&fc_hiwater_cache)) {\nfc = floor_fc;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR15, Pack_FW2_Frame_Counter(fc));\nreturn fc;\n}\n#endif\nuint32_t hrng_word = 0;\nfor (int i = 0; i < 3 && hrng_word == 0; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &hrng_word) != HAL_OK) hrng_word = 0;\n}\nif (hrng_word == 0) hrng_word = tree_did ^ HAL_GetTick();\nfc = Reseed_FW2_Frame_Counter(hrng_word);\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR15, Pack_FW2_Frame_Counter(fc));\n}\nreturn fc;\n}"); \
+	        need(1, "static void Save_Frame_Counter(uint32_t fc_24bit)\n{\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR15, Pack_FW2_Frame_Counter(fc_24bit));\n}\nint Soldier_Build_CCM_LoRa_Packet(\nuint32_t did, const uint8_t pt[FW2_CCM_PLAINTEXT_LEN], uint8_t gossip_ts_lsb,\nuint8_t out_packet[FW2_CCM_AIR_PACKET_LEN])\n{\nuint32_t fc = Load_Frame_Counter();\nuint32_t next_fc;\nif (!Fw2_Next_Frame_Counter(fc, &next_fc)) return HAL_ERROR;\nuint8_t nonce[FW2_CCM_NONCE_LEN];\nBuild_CCM_Nonce(did, next_fc, nonce);\nBuild_CCM_AAD(did, gossip_ts_lsb, next_fc, out_packet);\nHAL_StatusTypeDef status = Silken_Ccm_Run(&hcryp, aes_key, 1, nonce, out_packet, FW2_CCM_AAD_LEN,\npt, &out_packet[FW2_CCM_AAD_LEN], FW2_CCM_PLAINTEXT_LEN,\n&out_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN]);\nMX_CRYP_Init();\nif (status != HAL_OK) {\nreturn HAL_ERROR;\n}\nSave_Frame_Counter(next_fc);\nreturn HAL_OK;\n}"); \
+	        need(1, "#if FW2_CCM_ENABLED\nif (soldier_kv_mounted) {\nuint32_t fc_now = Unpack_FW2_Frame_Counter(\nHAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR15));\nif (fc_now != 0 && Fc_Hiwater_Should_Advance(fc_hiwater_cache, fc_now + 1u)) {\n(void)Fc_Hiwater_Advance(&soldier_kv, Fc_Hiwater_Target(fc_now), &fc_hiwater_cache);\n}\n}\n#endif\n#if FW20_MESH_RELAY_ENABLED\nif (soldier_kv_mounted) {\nBeacon_Dedup_Persist(&soldier_kv, &beacon_dedup);\n}\n#endif\n#if FLASH_KV_BASE_ENABLED\nif (soldier_kv_mounted && FlashKv_NeedsCompact(&soldier_kv, 8)) {\nFlashKv_Compact(&soldier_kv);\n}\n#endif"); \
 	        need(1, "const uint8_t fc_degraded = Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted,\nLoad_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Panic_Payload(Fw_Report_To_Ccm7(fw_contract_report), panic_mesh_ctrl,\nPack_FW2_Diag(soldier_reset_cause,\n(soldier_unix_ts == 0u) ? 1u : 0u,\n0u , fc_degraded),\npanic_pt);\nint panic_built = Soldier_Build_CCM_LoRa_Packet(tree_did, panic_pt,"); \
 	        exit bad }' ../soldier/main.c
+# [FW.46] Регенерація .ioc зберігає лише свої мітки USER CODE, решту main.c пише наново — тож кожна мітка парна й відома
+# генераторові, а поза ними стоїть лише те, що він відтворить сам: дескриптори, прототипи й виклики MX_*_Init, кістяк
+# main(), Error_Handler. Тіла, які він додасть за main(), пропускаємо цілком, але мітки в них судимо: наш код ляже й туди.
+# Функцію, чиє тіло стоїть у нашій мітці, генератор не видасть (дві дефініції не зібрались би), тож її прототип і виклик — теж
+# наші й стоять у мітках. Останнім (-) — таке тіло, яким його пише CubeMX для RTC модуля LoRa-E5: на ньому сторож мовчить.
+# Стеля: форма імені. Дескриптор судимо лише за нею — його втрату назве збірка.
+	@printf '%s\n' 'static void MX_RTC_Init(void)' '{' '  /* USER CODE BEGIN RTC_Init 0 */' '  /* USER CODE END RTC_Init 0 */' \
+	    '  /* USER CODE BEGIN RTC_Init 1 */' '  /* USER CODE END RTC_Init 1 */' '  hrtc.Instance = RTC;' \
+	    '  if (HAL_RTC_Init(&hrtc) != HAL_OK)' '  {' '    Error_Handler();' '  }' \
+	    '  /* USER CODE BEGIN Check_RTC_BKUP */' '  /* USER CODE END Check_RTC_BKUP */' \
+	    '  /* USER CODE BEGIN RTC_Init 2 */' '  /* USER CODE END RTC_Init 2 */' '}' \
+	| awk 'BEGIN { G = "(SystemClock_Config|PeriphCommonClock_Config|MX_[A-Z0-9]+(_UART)?_Init)"; \
+	              K = "^(Header|Includes|PTD|PD|PM|PV|PFP|Init|SysInit|WHILE|[0-4]|6|Error_Handler_Debug|[A-Za-z0-9_]+_Init[ _][0-2]|Check_RTC_BKUP)$$" } \
+	  function shut() { if (u != "") { print "FAIL [FW.46]: мітка USER CODE без END, " f ": " u; bad = 1 } u = "" } \
+	  function fn(s) { sub(/[(].*/, "", s); sub(/.* /, "", s); return FILENAME " " s } \
+	  FNR == 1 { shut(); f = FILENAME; b = m = 0 } \
+	  /USER CODE (BEGIN|END) / { n = $$0; sub(/.*USER CODE (BEGIN|END) /, "", n); sub("[ \t]*[*]/.*", "", n); e = $$0 ~ /USER CODE END /; \
+	    if (e ? n != u : (u != "" || n !~ K)) { print "FAIL [FW.46]: мітка USER CODE без пари або невідома генераторові, " FILENAME ":" FNR ": " n; bad = 1 } \
+	    u = e ? "" : n; next } \
+	  u != "" { if ($$0 ~ "^(static )?void " G "[(]void[)]$$") own[fn($$0)] = 1; next } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
+	  m { if (index(c, "*/")) m = 0; next } substr(c, 1, 2) == "/*" { m = 1; next } \
+	  b { if ($$0 ~ /^}/) b = 0; next } \
+	  c ~ "^(static )?void " G "[(]void[)]$$" || c ~ /^void assert_failed[(]/ { b = 1; next } \
+	  c == "" || c == "{" || c == "}" || c == "#include \"main.h\"" || c == "#ifdef USE_FULL_ASSERT" || c == "#endif" { next } \
+	  c == "int main(void)" || c == "void Error_Handler(void)" || c == "HAL_Init();" || c ~ /^[A-Z0-9]+_HandleTypeDef h[a-z0-9_]+;$$/ { next } \
+	  c ~ "^" G "[(][)];$$" || c ~ "^(static )?void " G "[(]void[)];$$" { gen[fn(c)] = FILENAME ":" FNR ": " c; next } \
+	  { print "FAIL [FW.46]: код поза мітками USER CODE — регенерація .ioc його зітре, " FILENAME ":" FNR ": " c; bad = 1 } \
+	  END { shut(); for (i in gen) if (i in own) { print "FAIL [FW.46]: тіло цієї функції наше, тож генератор її не видасть, а цей рядок поза мітками зітре, " gen[i]; bad = 1 } \
+	        exit bad }' ../soldier/main.c ../queen/main.c -
 
 ota_seal: $(BINDIR)/test_ota_seal
 	@./$(BINDIR)/test_ota_seal
@@ -411,8 +514,8 @@ tx_duty: $(BINDIR)/test_tx_duty
 # регістри календаря застигли — RM0461 §30, RSF); далі у вікні до його `#endif` — безумовно, без
 # розгалужень і радіо до MX_SUBGHZ_Init: RNG,
 # AES-такт ДО HAL_CRYP_Init (з READY MspInit не біжить), CRYP, SUBGHZ (з ручки в READY — SPI радіо
-# без скиду радіо) і шина BME280 під `#if BME280_GLUE_ENABLED`; одразу після MX_RTC_Init на старті —
-# теж Silken_Rtc_Resync, тіло якого пінене дослівно; у PVD-колбеку, що будить і зі STOP2,
+# без скиду радіо) і шина BME280 під `#if BME280_GLUE_ENABLED`; на старті перше за
+# MX_*_Init, що йдуть за MX_RTC_Init, — теж Silken_Rtc_Resync, тіло якого пінене дослівно; у PVD-колбеку, що будить і зі STOP2,
 # рядок одразу перед Radio.Standby — безумовний MX_SUBGHZ_Init. АЦП вертає дужка Фази 1. ⚠️ Стеля: інвентар названо руками —
 # нова периферія в циклі приходить сюди разом зі своїм рядком; читає лише main.c, тож сон циклу
 # логера, якщо він житиме поза ним, цей пін не судить (його обов'язки — нога циклу 00_07 FW.70).
@@ -506,7 +609,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  rb == 1 { if ($$0 ~ /^}/) { if (rs != 3) { print "FAIL [FW.49]: тіло Silken_Rtc_Resync — не рівно WRITEPROTECTION_DISABLE → HAL_RTC_WaitForSynchro → WRITEPROTECTION_ENABLE, рядок " NR; bad = 1 } rb = 2; next } \
 	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
 	            if (rs < 3 && c ~ R[rs]) rs++; else { print "FAIL [FW.49]: зайвий оператор у тілі Silken_Rtc_Resync, рядок " NR ": " $$0; bad = 1 } next } \
-	  bootrtc == 1 && c !~ /^[ \t]*$$/ { if (c !~ /^[ \t]*Silken_Rtc_Resync\(\);/) { print "FAIL [FW.49]: одразу після MX_RTC_Init() немає Silken_Rtc_Resync() — після скиду тіньові регістри календаря скинуті, рядок " NR; bad = 1 } bootrtc = 2 } \
+	  bootrtc == 1 && c !~ /^[ \t]*(MX_[A-Z0-9]+(_UART)?_Init\(\);[ \t]*)?$$/ { if (c !~ /^[ \t]*Silken_Rtc_Resync\(\);/) { print "FAIL [FW.49]: перше за MX_*_Init() після MX_RTC_Init() — не Silken_Rtc_Resync(): після скиду тіньові регістри календаря скинуті, рядок " NR; bad = 1 } bootrtc = 2 } \
 	  c ~ /^[ \t]*MX_RTC_Init\(\);/ { bootrtc = 1; nb++ } \
 	  /^void HAL_PWR_PVDCallback/ { p = 1; p1 = ""; p2 = "" } \
 	  p == 1 && c ~ /^[ \t]*Radio\.Standby\(\);/ { if (p1 !~ /^[ \t]*MX_SUBGHZ_Init\(\);[ \t]*$$/ || p2 ~ /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif)/ || p2 ~ B) { print "FAIL [FW.54]: у PVD-колбеку рядок перед Radio.Standby() — не безумовний MX_SUBGHZ_Init() (PVD будить і зі STOP2), рядок " NR; bad = 1 } else pv = 1; p = 2 } \
@@ -614,19 +717,20 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c ../common/silken_crc.h ../common/flash_keys.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
                      ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
                      ../queen/cifo_cache.h ../common/queen_attest.h ../queen/coap_pdu.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
-$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h $(MONOCYPHER_C)
-	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c $(MONOCYPHER_C)
+$(BINDIR)/test_soldier: test_soldier_logic.c ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h \
+                       ../soldier/ota_assembly.h ../soldier/did_derive.h ../common/ota_antirollback.h ../common/flash_kv.h ../common/flash_kv.c $(MONOCYPHER_C)
+	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c ../common/flash_kv.c $(MONOCYPHER_C)
 
 # [FW.23] Ed25519-печатка OTA — паритет поза Monocypher: золотий вектор Ruby-пакувальника,
 # OpenSSL як незалежний підписувач/перевіряльник, стрімінг ≡ crypto_ed25519_check.
-$(BINDIR)/test_ota_seal: test_ota_seal.c ../common/ota_seal.h ../common/ota_seal_wire.h $(MONOCYPHER_C)
+$(BINDIR)/test_ota_seal: test_ota_seal.c ../common/ota_seal.h ../common/flash_keys.h ../common/ota_seal_wire.h $(MONOCYPHER_C)
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) $(MONOCYPHER_INC) -o $@ test_ota_seal.c $(MONOCYPHER_C) $(OPENSSL_LIBS)
 
 $(BINDIR)/test_tdma_schedule: test_tdma_schedule.c ../common/tdma_schedule.h
@@ -659,7 +763,7 @@ $(BINDIR)/test_logmel: test_logmel.c ../common/logmel.c ../common/logmel.h \
                        ../common/logmel_mel_bank.h ../common/logmel_golden_vectors.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_logmel.c ../common/logmel.c -lm
 
-$(BINDIR)/test_encryption: test_encryption.c hal_mock.h ../queen/coap_iv.h
+$(BINDIR)/test_encryption: test_encryption.c ../queen/coap_iv.h ../common/silken_sha256.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_encryption.c $(OPENSSL_LIBS)
 
 # [FW.3/FW.56/FW.60] AT-токенайзер + CoAP PDU + розмови з SIM7070G — pure, без OpenSSL.
@@ -673,7 +777,7 @@ $(BINDIR)/test_uart_rx_ring: test_uart_rx_ring.c ../queen/uart_rx_ring.h ../quee
 
 # [ARCH.28/FW.54] Flash-KV журнал — RAM-мок + power-cut fault-injection.
 # (+ FW.2 FC high-water — споживацька секція поверх KV.)
-$(BINDIR)/test_flash_kv: test_flash_kv.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h ../common/fc_hiwater.h ../common/lora_ccm.h ../common/beacon_dedup.h ../common/ota_antirollback.h
+$(BINDIR)/test_flash_kv: test_flash_kv.c ../common/flash_kv.c ../common/flash_kv.h ../common/silken_crc.h ../common/fc_hiwater.h ../common/lora_ccm.h ../common/beacon_dedup.h ../common/wall_time.h ../common/flash_keys.h ../common/ota_antirollback.h
 	$(CC) $(CFLAGS) -I../common -o $@ test_flash_kv.c ../common/flash_kv.c
 
 # [ARCH.28] та сама ціль: модель сторінки — кожна біда на кожній операції.
@@ -739,7 +843,7 @@ $(BINDIR)/test_soldier_cmd_queue: test_soldier_cmd_queue.c ../queen/soldier_cmd_
 # libcrypto on host; firmware MCU side runs the same primitives via
 # pure-C silken_sha256.h (FW.30; no mbedTLS). Same standard primitives →
 # byte-identical (x0, y0, z0) for the same (K_seed, epoch_day) tuple.
-$(BINDIR)/test_seed_derivation: test_seed_derivation.c ../common/lorenz_seed.h ../common/silken_sha256.h
+$(BINDIR)/test_seed_derivation: test_seed_derivation.c ../common/lorenz_seed.h ../common/wall_time.h ../common/silken_sha256.h
 	$(CC) $(CFLAGS) $(OPENSSL_CFLAGS) -o $@ test_seed_derivation.c $(OPENSSL_LIBS) -lm
 
 # [FW.2] AES-128-CCM packet roundtrip — links libcrypto for the mock HAL.
@@ -842,8 +946,8 @@ SIZE_LIMIT_BYTES ?= 51200
 # ../soldier — і .c, і header-only через атрибуцію в TU, що їх включає;
 # для header'а з кількох TU береться найкращий показник). Свідомо ПОЗА
 # звітом: test_*.c самі по собі, hal_mock, ../extern (чужий код). Межі
-# host-лейну чесні (04_06 §B.1.1): test_soldier/queen_logic міряють
-# ДЗЕРКАЛО логіки main.c, не сам main.c — його покриває bench/QEMU-фаза.
+# host-лейну чесні (04_06 §B.1.1): звіт міряє заголовки, які кличуть сюїти; самого
+# main.c gcov не бачить — хост його не компілює.
 # GCOV: gcc-gcov на CI (Linux), на macOS /usr/bin/gcov = llvm-cov шим.
 GCOV ?= gcov
 

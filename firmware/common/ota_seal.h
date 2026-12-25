@@ -2,7 +2,7 @@
 /*
  * ota_seal.h — [FW.23, ⚖️ founder 2026-10-05/06] Ed25519-печатка OTA-контракту:
  * перевірка й вердикт фіналізації. Pure (жодного HAL, жодних глобалок) — тож і Солдат
- * (firmware/soldier/main.c), і host-тести (firmware/test/test_soldier_logic.c,
+ * (firmware/soldier/ota_assembly.h), і host-тести (firmware/test/test_soldier_logic.c,
  * test_ota_seal.c) кличуть ОДИН код, а не копію (скіл firmware #19).
  *
  * Бекенд підписує тіло контракту приватним ключем кластера (seed = HKDF(master,
@@ -27,30 +27,8 @@
 #include "monocypher-ed25519.h"
 
 #define OTA_SEAL_PUBKEY_BYTES  32u
-#define OTA_SEAL_PUBKEY_WORDS  8u            /* слова KPUB-блоку у Flash */
 #define OTA_SEAL_SUFFIX_BYTES  6u           /* version_id BE(4) ‖ total_chunks BE(2) */
 #define OTA_SEAL_RITE_MAGIC    0x45544952u  /* "RITE" little-endian у bytecode[0..3] */
-
-/* Публічний ключ зі слів KPUB-блоку Flash. Фабрика пише 64-hex ключ словами `-w32` по
- * 8 hex (FactoryFlashing::CommandBuilder#block_words), прошивка читає їх як uint32 і
- * розпаковує старшим байтом уперед (FW.30): наївний memcpy на LE Cortex-M4 перевернув би
- * кожне слово, і печатка не зійшлася б ніколи — тихий вічний REJECT. Пін наскрізь
- * (деривація Ruby → слова фабрики → цей розпак → перевірка Ruby-печатки) —
- * test_ota_seal.c ⟷ command_builder_spec. 1 — ключ є; 0 — усі слова нульові
- * (magic є, ключа нема: зіпсований провіжн). */
-static inline int Ota_Seal_Pubkey_From_Words(const uint32_t words[OTA_SEAL_PUBKEY_WORDS],
-                                             uint8_t pubkey_out[OTA_SEAL_PUBKEY_BYTES])
-{
-    uint32_t key_or = 0;
-    for (uint32_t i = 0; i < OTA_SEAL_PUBKEY_WORDS; i++) {
-        key_or |= words[i];
-        pubkey_out[i * 4u + 0u] = (uint8_t)(words[i] >> 24);
-        pubkey_out[i * 4u + 1u] = (uint8_t)(words[i] >> 16);
-        pubkey_out[i * 4u + 2u] = (uint8_t)(words[i] >> 8);
-        pubkey_out[i * 4u + 3u] = (uint8_t)words[i];
-    }
-    return key_or != 0u;
-}
 
 /* Печатка над (body ‖ suffix) без копії тіла в буфер — рівно кроки
  * `crypto_ed25519_check`: h = reduce(SHA-512(R ‖ A ‖ повідомлення)), потім рівняння
@@ -79,8 +57,8 @@ static inline int Ota_Seal_Verify(const uint8_t pubkey[OTA_SEAL_PUBKEY_BYTES],
 
 /* [FW.23] Вердикт фіналізації OTA. Тіло (0x99) і печатка (0x9B) приходять РІЗНИМИ
  * кадрами, і останнім може завершитись будь-що (блок печатки без збирання тіла Солдат
- * відкидає — Ota_Seal_Block_Belongs, ota_seal_wire.h); обидві гілки кличуть цей вердикт, і APPLY настає лише коли
- * зібрано і тіло, і всі 7 трейлер-блоків.
+ * відкидає — Ota_Seal_Block_Belongs, ota_seal_wire.h); збирання питає вердикт після кожного
+ * нового слова, і APPLY настає лише коли зібрано і тіло, і всі 7 трейлер-блоків.
  *   WAIT   — ще не все (тіло АБО печатка/версія) → викликач НІЧОГО не чіпає
  *   APPLY  — CRC32, magic "RITE" і печатка розчинились → викликач пише у Flash
  *   REJECT — зібрано повністю, але CRC / magic / ключ / печатка впали → жертовний wipe

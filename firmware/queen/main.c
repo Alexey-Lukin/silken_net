@@ -62,6 +62,7 @@
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
 #include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
+#include "../common/flash_keys.h"   // [FW.1 · ARCH.42 · L1 QATT] слоти її ключів у Protected Flash і їхній читач (One-Home із Солдатом)
 #include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа; аптайм у хвилинах
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
@@ -108,12 +109,9 @@
 #include "../common/ota_rerequest_wire.h"
 #include "ota_rerequest_table.h"
 
-// [ARCH.41-C / FW.20-S2] SYNC_REQ — зойк «Королево, час!» (дзеркало
-// soldier/main.c freeze-contract): [0x56][DID:4][secs_since_sync:4][TTL]
-// ['S'][vcap_mv:2][pad:3]. Шлеться у cold-boot grace-вікні (hello) або
-// сторожовим псом дрейфу. Відповідь — негайна перемотка маяка.
-#define SYNC_REQ_MARKER            0x56
-#define SYNC_REQ_MAGIC_BYTE        0x53  /* 'S' */
+// [ARCH.41-C / FW.20-S2] SYNC_REQ (0x56) — зойк «Королево, час!»: розкладка й маркери —
+// ../common/wall_time.h (через rx_route.h), спільні із Солдатом. Шлеться у cold-boot
+// grace-вікні (hello) або сторожовим псом дрейфу. Відповідь — негайна перемотка маяка.
 
 // [FW.2] Гейт CCM-тракту Королеви (RX air-кадр + air+1-батч). Живе ТУТ (не біля
 // freeze-contract секції внизу), бо ринг/CIFO/flush вище споживають його.
@@ -148,19 +146,9 @@
 // [HW.41] APN (`QUEEN_APN`, build-time `-D`) — дім у sim7070_init.h разом із
 // init-послідовністю, що його споживає.
 
-// [FW.20] Конверт CMD_TIME_SYNC (UTC-секунди від сервера як єдиного джерела істини).
-// Бекенд CoapEncryption.coap_encrypt обгортає КОЖЕН downlink у цей конверт,
-// щоб Королева могла звірити свій годинник із сервером ПЕРЕД маршрутизацією
-// внутрішнього корисного навантаження.
-// Формат на дроті: [0x9C маркер][unix_ts_be:u32][inner_payload].
-// SSOT: app/workers/concerns/coap_encryption.rb (CMD_TIME_SYNC = 0x9C).
-#define CMD_TIME_SYNC_MARKER       0x9C
-#define CMD_TIME_SYNC_HEADER_SIZE  5
-
 // [FW.20-Q2] LoRa-маяк синхронізації часу (Голос Королеви про UTC).
-// Королева транслює UTC-секунди Солдатам через ECB-шифрований 16-байтний LoRa-пакет.
-// Формат відкритого тексту (16 байт):
-//   [BEACON_MARKER 0x9C][unix_ts_be:u32][резерв: 0x00 × 4][AUTH|TTL][магія 'B':1][padding 0x00 × 5]
+// Королева транслює UTC-секунди Солдатам через ECB-шифрований 16-байтний LoRa-пакет;
+// відкритий текст складає Silken_Beacon_Build — поруч із розбором Солдата (wall_time.h).
 // Солдат дивиться на байт 0 розшифрованого RX — відрізняється від OTA (0x99),
 // телеметрії (починається з DID) та текстового CMD:. Маяк лунає приблизно раз на
 // 15 хвилин у звичайному циклі скидання + reflex'ом на зойк 0x56 (перемотка
@@ -168,14 +156,9 @@
 // понести голос на 1 хоп далі (FW.20-S2 mesh-relay): TTL задає лише ГЛИБИНУ,
 // обсяг луни гасить журнал поколінь Солдата (beacon_dedup.h, ≤1 ретрансляція
 // на покоління на Провідника) — глибше TTL = рішення founder'а, тепер шторм-безпечне.
-#define BEACON_MARKER              0x9C
-#define BEACON_TTL                 2                    // 1 relay-хоп (03_02 §5а)
-#define BEACON_MAGIC_BYTE          'B'                  // 0x42
 // [FW.20-S2] Authoritativeness flag — біт 7 байту 9. Королева є єдиним
 // authoritative джерелом часу (1); relay-маяки Провідників транслюють
 // з 0. TTL фактично у нижніх 7 бітах.
-#define BEACON_AUTH_FLAG           0x80
-#define BEACON_BYTE9_AUTHORITATIVE ((uint8_t)(BEACON_AUTH_FLAG | BEACON_TTL))
 #define TIME_BEACON_INTERVAL_MS    900000U              // 15 хвилин
 
 // [ARCH.26 L2] Розкладка синхронних вікон у байтах 5..8 маяка (wire-дім
@@ -191,36 +174,6 @@
 #define TDMA_SLOT_COUNT            4u    // фазові групи uplink'ів (FW.27-A)
 #define TDMA_PHASE_4S              0u    // зсув сітки (розводити кластери)
 
-// [FW.1] Flash-based AES key provisioning — per-device unique key via HKDF.
-// Factory Flashing writes device_key to protected Flash sector 0x0803E000
-// via SWD (STM32CubeProgrammer). Key is derived from master_key via HKDF-SHA256
-// on the backend (HardwareKeyService.derive_device_key).
-// See docs/03_06 §2 for full protocol design.
-// [ARCH.42 Variant B, 2026-05-23] Two protected Flash slots: LoRa AES-128 key
-// (per-Soldier lookup) + CoAP AES-256 key (Queen↔Rails magistral).
-//   FLASH_KEY_ADDR     → LoRa AES-128 key (16 bytes, magic "KEYL")
-//   FLASH_COAP_KEY_ADDR → CoAP AES-256 key (32 bytes, magic "KEYC") — slot after K_seed
-// Узгоджено з SE050 Secure Element (03_05 §3.7): Slot 0 (AES-128 LoRa), Queen Protected Flash
-// (AES-256 CoAP — без SE constraint, бо CoAP канал не проходить через SE).
-#define FLASH_KEY_ADDR            0x0803E000UL  // Protected Flash sector for LoRa AES-128 key
-#define FLASH_KEY_WORDS           4             // 4 × uint32_t = 16 bytes = 128 bits (ARCH.42)
-#define FLASH_KEY_MAGIC           0x4B45594CUL  // "KEYL" — LoRa key magic (post-ARCH.42; was "SKEY")
-
-// [ARCH.42] Окремий CoAP AES-256 key — завантажується Load_CoAP_Key() при boot
-// з цього Protected Flash slot ([KEYC][32B], який пише CommandBuilder бекенду).
-// М'який fallback: dev/sim без KEYC лишаються з нулями (не Error_Handler, на
-// відміну від LoRa-ключа; виявлення — бекенд decrypt-метрика).
-#define FLASH_COAP_KEY_ADDR       0x0803E040UL  // [KEYC][aes_coap:32] — дзеркало CommandBuilder FLASH_COAP_KEY_ADDR
-#define FLASH_COAP_KEY_WORDS      8             // 8 × uint32_t = 32 bytes = 256 bits CoAP
-#define FLASH_COAP_KEY_MAGIC      0x4B455943UL  // "KEYC" — CoAP key magic
-
-// [L1 QATT] Ed25519-сім'я голосу Королеви — слот одразу після KEYC-блоку (4+32).
-// Сім'я ГЕНЕРУЄТЬСЯ на фабричному хості (SecureRandom), НЕ HKDF-від-master:
-// бекенд НЕ МОЖЕ її вивести — інакше backend-compromise підробляв би підпис,
-// і рунг L1 не захищав би від того, від чого заявлений (канон: 05_02 ladder).
-#define FLASH_ED25519_SEED_ADDR   0x0803E064UL  // [EDSK][seed:32]
-#define FLASH_ED25519_SEED_WORDS  8             // 8 × uint32_t = 32 bytes seed
-#define FLASH_ED25519_SEED_MAGIC  0x4544534BUL  // "EDSK" — Ed25519 seed magic
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -230,11 +183,11 @@
 /* Private variables ---------------------------------------------------------*/
 UART_HandleTypeDef huart1;  // Інтерфейс для модему SIM7070G (LTE-M / Starlink)
 SUBGHZ_HandleTypeDef hsubghz;
+
+/* USER CODE BEGIN PV */
 CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 RNG_HandleTypeDef hrng;   // Апаратний генератор випадкових чисел (HRNG)
 IWDG_HandleTypeDef hiwdg; // [PLAN 2.6] Independent Watchdog для auto-recovery
-
-/* USER CODE BEGIN PV */
 
 // =========================================================================
 // === 0. КЛЮЧІ ОХОРОНИ (Trading Post) — post-ARCH.42 Variant B (2026-05-23) ===
@@ -721,11 +674,11 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_SUBGHZ_Init(void);
+
+/* USER CODE BEGIN PFP */
 static void MX_CRYP_Init(void); // Ініціалізація шифрування
 static void MX_IWDG_Init(void); // [PLAN 2.6] Independent Watchdog — auto-recovery from HardFault
 static void MX_USART1_RX_DMA_Init(void); // [FW.3] circular-DMA вухо модема
-
-/* USER CODE BEGIN PFP */
 // Функції-обгортки для роботи з модемом та транзитом
 static void SIM7070_Transact(const char* command, uint32_t budget_ms);
 // [HW.41] Адаптер для Sim7070_Init_Run (sim7070_init.h): одна init-розмова з її бюджетом.
@@ -871,9 +824,7 @@ int main(void)
   HAL_Init();
   SystemClock_Config();
 
-  /* Initialize all configured peripherals */
-  MX_GPIO_Init();
-
+  /* USER CODE BEGIN SysInit */
   // [SEC.21] Сіємо вартову канарку ДО відкриття вух: DMA-кільце (нижче)
   // слухає модем з першої секунди, AT-токенайзер жує untrusted байти в
   // сирому C. "Wu-Wei" RNG (Init→сів→DeInit, як flush-jitter); main() не
@@ -897,17 +848,21 @@ int main(void)
 #if SEC21_MPU_ENABLED
   Silken_Mpu_Apply(); // [SEC.21] NX-stack + RO-code (draft; активація bench)
 #endif
+  /* USER CODE END SysInit */
 
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
   MX_USART1_UART_Init(); // UART для розмови з SIM7070G (115200 baud)
-  MX_USART1_RX_DMA_Init(); // [FW.3] кільце слухає модем з першої секунди
   MX_SUBGHZ_Init();
+
+  /* USER CODE BEGIN 2 */
+  // [FW.46] Увесь наш старт — тут, а не між MX_*: регенерація .ioc зберігає лише мітки.
+  MX_USART1_RX_DMA_Init(); // [FW.3] кільце слухає модем з першої секунди
   Load_AES_Key();        // [FW.1] Завантажити per-device ключ з Flash ПЕРЕД ініціалізацією CRYP
   Load_CoAP_Key();       // [ARCH.42] CoAP AES-256 магістраль (KEYC; м'який fallback — нулі)
   Load_Ed25519_Seed();   // [L1 QATT] Голос Королеви (EDSK; відсутній → legacy-батчі)
   MX_CRYP_Init();        // Вмикаємо апаратний модуль AES (використовує aes_key, вже завантажений)
   MX_IWDG_Init();        // [PLAN 2.6] Watchdog: auto-reset ~26 sec after hang
-
-  /* USER CODE BEGIN 2 */
 
   // 0. Read unique Queen UID from Flash provisioning region
   // [PLAN 2.4] Must be done before any CoAP communication that uses queen_uid
@@ -967,8 +922,6 @@ int main(void)
   // 4. Відкриваємо вуха: Королева переходить у режим безперервного слухання
   Lora_Phy_Listen(LORA_RX_INFINITE);
 
-  /* USER CODE END 2 */
-
   // Перший флаш чекає лише джиттер, не цілий інтервал: вікно живості на сервері лічиться від
   // останнього флашу ДО ребута, а час, накази й OTA приносить poll за ним.
   uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;
@@ -995,6 +948,7 @@ int main(void)
       }
       current_jitter = rng_val % (FLUSH_JITTER_MAX_MS + 1);
   }
+  /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
@@ -1321,20 +1275,12 @@ static void Restore_ECB_Mode(void)
 {
     // Post-ARCH.42 (2026-05-23): restore LoRa context — CRYP_KEYSIZE_128B + aes_key (16 bytes).
     // Без цього restore LoRa decrypt буде ламатися (KeySize залишилось 256B + coap_key з CBC сесії).
-    hcryp.Init.Algorithm = CRYP_AES_ECB;
-    hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;
-    hcryp.Init.pKey      = aes_key;
-    hcryp.Init.pInitVect = NULL;
-    if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
+    if (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {
         // [FW.46] RCC-блок криптоядра на WL зветься AES, не CRYP (F4-стиль
         // __HAL_RCC_CRYP_* у WL-HAL не існує — зловив HAL compile-lane).
         __HAL_RCC_AES_FORCE_RESET();
         __HAL_RCC_AES_RELEASE_RESET();
-        hcryp.Init.Algorithm = CRYP_AES_ECB;
-        hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;
-        hcryp.Init.pKey      = aes_key;
-        hcryp.Init.pInitVect = NULL;
-        if (HAL_CRYP_Init(&hcryp) != HAL_OK) {
+        if (Silken_Ecb128_Init(&hcryp, aes_key) != HAL_OK) {
             NVIC_SystemReset();
         }
     }
@@ -1938,21 +1884,17 @@ int Handle_CoAP_Command(uint8_t* payload, uint16_t len)
     uint8_t* inner_payload = cmd_decrypt_buf;
     uint16_t inner_aligned = aligned;
 
-    if (aligned >= CMD_TIME_SYNC_HEADER_SIZE && cmd_decrypt_buf[0] == CMD_TIME_SYNC_MARKER) {
-        // Витягуємо unix_ts (big-endian uint32) з байтів 1..4
-        uint32_t server_unix_ts = ((uint32_t)cmd_decrypt_buf[1] << 24) |
-                                  ((uint32_t)cmd_decrypt_buf[2] << 16) |
-                                  ((uint32_t)cmd_decrypt_buf[3] << 8)  |
-                                  (uint32_t)cmd_decrypt_buf[4];
-
+    uint32_t server_unix_ts = 0u;
+    const uint16_t envelope_len = Queen_Time_Envelope(cmd_decrypt_buf, aligned, &server_unix_ts);
+    if (envelope_len != 0u) {
         // Оновлюємо Королевський RTC + запам'ятовуємо авторитетний UTC для маяків.
         // Apply_Server_Time персистить ts у нашому queen_unix_ts кеші — періодична
         // beacon-трансляція використає це значення коли транслюватиме час Солдатам.
         Apply_Server_Time(server_unix_ts);
 
         // Маршрутизуємо inner_payload (пропускаємо 5-байтний конверт)
-        inner_payload = cmd_decrypt_buf + CMD_TIME_SYNC_HEADER_SIZE;
-        inner_aligned = (uint16_t)(aligned - CMD_TIME_SYNC_HEADER_SIZE);
+        inner_payload = cmd_decrypt_buf + envelope_len;
+        inner_aligned = (uint16_t)(aligned - envelope_len);
 
         // Конверт без inner-пейлоада (time-only "ping") — [FW.60] це і є
         // сигнал «черга порожня» для poll-циклу. Zero-pad CBC дає inner з
@@ -2438,98 +2380,30 @@ static void Queen_Poll_Downlink(void)
 }
 
 // =========================================================================
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] ЗАВАНТАЖЕННЯ LoRa AES-128 КЛЮЧА
-// З PROTECTED FLASH SECTOR
+// ЗАВАНТАЖЕННЯ КЛЮЧІВ З PROTECTED FLASH — розкладка слотів і читач: ../common/flash_keys.h
 // =========================================================================
-// Формат Flash-регіону на FLASH_KEY_ADDR (0x0803E000) — post-ARCH.42:
-//   [0] FLASH_KEY_MAGIC (0x4B45594C = "KEYL") — маркер LoRa-ключа
-//   [1..4] aes_key[0..3] — 4 × uint32_t = 128 bits LoRa AES-128 key
-// Загальний розмір регіону = 4 + 16 = 20 байт (було 4 + 32 = 36 для AES-256).
-// CoAP AES-256 ключ для Queen↔Rails — окремий FLASH_COAP_KEY_ADDR slot (Load_CoAP_Key @boot).
-//
-// Якщо magic відсутній або ключ нульовий — пристрій не provisioned,
-// Error_Handler() викликає software reset. Пристрій не може працювати
-// без валідного ключа (BLOCKER-1 mitigation).
-//
-// Записується при Factory Flashing через SWD — factory:execute: `-e` сторінки
-//   ключів + `-w32` цілими doubleword-ами (docs/03_06 §2, STEP 2 d).
-// Ключ деривується на backend: HKDF-SHA256(master_key, device_uid, "silken-aes-128-lora-key") [post-ARCH.42]
-// Див. docs/03_06 §2 для повного протоколу.
+// [FW.1 + ARCH.42] Її LoRa-ключ (KEYL-слот зі значенням KEYB). Без нього пристрій не працює: порожній
+// слот — software reset (BLOCKER-1 mitigation). Пише його завод (factory:execute) — docs/03_06 §2.
 static void Load_AES_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    // 1. Перевірка magic marker — чи ключ записаний при provisioning
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        // Flash не provisioned (0xFFFFFFFF або стертий).
-        // Пристрій не може шифрувати/дешифрувати без ключа.
-        Error_Handler();
-        return;  // unreachable (Error_Handler resets), але для static analysis
-    }
-
-    // 2. Перевірка що ключ не нульовий (magic є, але ключ порожній — corrupted provisioning)
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        // Magic записано, але ключ = 0x00...00 — невалідний стан
-        Error_Handler();
-        return;
-    }
-
-    // 3. Копіюємо ключ з Flash у RAM (aes_key використовується MX_CRYP_Init)
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
+    if (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();
 }
 
-// =========================================================================
-// [ARCH.42 — закриває давній TODO] ЗАВАНТАЖЕННЯ CoAP AES-256 КЛЮЧА
-// =========================================================================
-// CommandBuilder (бекенд) ВЖЕ пише [KEYC][32B] на FLASH_COAP_KEY_ADDR для
-// шлюзів — а прошивка досі не читала: coap_key лишався нулями, і жоден
-// батч фабрично прошитої Королеви бекенд не зміг би розшифрувати.
-// М'який fallback (НЕ Error_Handler, на відміну від LoRa-ключа): dev/sim
-// плати без KEYC живуть як раніше; виявлення — бекендова decrypt-метрика.
+// [ARCH.42] CoAP AES-256 (KEYC). М'який fallback (НЕ Error_Handler, на відміну від LoRa-ключа): порожній
+// слот лишає нулі, dev/sim-плати без KEYC живуть як раніше; виявлення — бекендова decrypt-метрика.
 static void Load_CoAP_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_COAP_KEY_ADDR;
-    if (flash_ptr[0] != FLASH_COAP_KEY_MAGIC) return;  // не прошито — нулі лишаються
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_COAP_KEY_WORDS; i++) key_or |= flash_ptr[1 + i];
-    if (key_or == 0) return;                           // битий provisioning
-    for (int i = 0; i < FLASH_COAP_KEY_WORDS; i++) coap_key[i] = flash_ptr[1 + i];
+    (void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);
 }
 
-// =========================================================================
-// [L1 QATT] ЗАВАНТАЖЕННЯ Ed25519-СІМ'Ї ГОЛОСУ КОРОЛЕВИ
-// =========================================================================
-// [EDSK][seed:32] @ FLASH_ED25519_SEED_ADDR. Word→BE-байти РІВНО як
-// Load_Lorenz_Seed (FW.30-конвенція): CommandBuilder пише hex-слова через
-// `-w32`, тож на LE Cortex-M4 наївний memcpy перевернув би кожне слово —
-// і деривований pubkey не зійшовся б із зареєстрованим на бекенді.
-// crypto_ed25519_key_pair ВИТИРАЄ seed-копію (контракт Monocypher) —
-// Flash недоторканий. Magic відсутній → ready = 0 → Flush шле
-// legacy-формат: старий флот не ламається ні на байт.
+// [L1 QATT] Ed25519-сім'я голосу Королеви (EDSK). crypto_ed25519_key_pair ВИТИРАЄ seed-копію (контракт
+// Monocypher) — Flash недоторканий. Порожній слот → ready = 0 → Flush шле legacy-формат: старий флот не
+// ламається ні на байт.
 static void Load_Ed25519_Seed(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_ED25519_SEED_ADDR;
-    if (flash_ptr[0] != FLASH_ED25519_SEED_MAGIC) return;
-
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_ED25519_SEED_WORDS; i++) seed_or |= flash_ptr[1 + i];
-    if (seed_or == 0) return;                          // битий provisioning
-
     uint8_t seed[32];
-    for (int i = 0; i < FLASH_ED25519_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        seed[i * 4 + 3] = (uint8_t)(word & 0xFFu);
-    }
-
+    if (!Flash_Key_Read_Bytes((const uint32_t *)FLASH_ED25519_SEED_ADDR, FLASH_ED25519_SEED_MAGIC,
+                              seed, FLASH_ED25519_SEED_WORDS)) return;
     crypto_ed25519_key_pair(ed25519_secret, ed25519_pub, seed);  // seed wiped тут
     ed25519_ready = 1;
 }
@@ -2540,19 +2414,13 @@ static void Load_Ed25519_Seed(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
-  // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
-  // CoAP-канал (Queen→Rails) залишається AES-256-CBC — динамічна re-init в
-  // Queen_Send_Batch на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
-  hcryp.Init.KeySize = CRYP_KEYSIZE_128B;
-  hcryp.Init.pKey = aes_key;              // LoRa AES-128 (4 × uint32_t = 16 bytes)
-  // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки).
-  // Батч до сервера шифрується CBC динамічно в Queen_Send_Batch (з coap_key),
-  // команди від сервера дешифруються CBC динамічно в Handle_CoAP_Command (з coap_key),
-  // після чого CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
+  // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки) —
+  // AES-128 (вибір; SE = SE050 — 03_05 §3.7). CoAP-канал — AES-256-CBC: батч до
+  // сервера шифрується динамічно в Queen_Send_Batch (з coap_key), команди від
+  // сервера дешифруються динамічно в Handle_CoAP_Command (з coap_key), після чого
+  // CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
   // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).
-  hcryp.Init.Algorithm = CRYP_AES_ECB;
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, aes_key);
 }
 
 // ============================================================================
@@ -2666,9 +2534,7 @@ static uint32_t Get_Current_Unix_Ts(void)
     return Queen_Time_Now(&queen_unix_ts, queen_unix_ts_local_tick, HAL_GetTick());
 }
 
-// Транслюємо 16-байтний маяк синхронізації часу через LoRa (ECB-encrypted),
-// макет відкритого тексту:
-//   [0x9C][unix_ts_be:u32][резерв:0×4][AUTH|TTL][магія 'B'][pad:0×5]
+// Транслюємо 16-байтний маяк синхронізації часу через LoRa (ECB-encrypted).
 // Придушено, коли часу немає (щоб не навчати Солдатів хибній епосі). Кожен маяк
 // коштує ≈ 165 мс ефірного часу (16 Б @ SF9, `Lora_Phy_Time_On_Air_Ms`).
 // [FW.61] Повертає 1, коли маяк сказано АБО казати нічого (часу немає);
@@ -2680,26 +2546,16 @@ static uint8_t Broadcast_Time_Beacon(void)
     const uint32_t air = Lora_Phy_Time_On_Air_Ms(LORA_PHY_PREAMBLE_SYMBOLS, 16u);
     if (!Tx_Duty_Allows(&g_tx_duty, HAL_GetTick(), air, TX_DUTY_BEACON)) return 0u;
 
-    uint8_t plaintext[16] = {0};
+    uint8_t plaintext[SILKEN_BEACON_PLAINTEXT_SIZE];
     uint8_t ciphertext[16] = {0};
 
-    plaintext[0] = BEACON_MARKER;
-    plaintext[1] = (uint8_t)(now >> 24);
-    plaintext[2] = (uint8_t)(now >> 16);
-    plaintext[3] = (uint8_t)(now >> 8);
-    plaintext[4] = (uint8_t)(now & 0xFFu);
+    Silken_Beacon_Build(plaintext, now);
 #if ARCH26_TDMA_ENABLED
     // [ARCH.26 L2] Байти 5..8 — слот-розкладка синхронних вікон (03_02 §5а.2).
     Tdma_Pack_Beacon_Bytes(TDMA_PERIOD_MIN, TDMA_WINDOW_100MS,
                            TDMA_SLOT_COUNT, TDMA_PHASE_4S, &plaintext[5]);
 #endif
     // при вимкненому ARCH26_TDMA_ENABLED байти 5..8 лишаються 0x00 = TDMA off
-    // [FW.20-S2] Байт 9: біт 7 = authoritativeness (Королева=1), нижні 7
-    // біт = TTL (BEACON_TTL=2 — Провідник несе на 1 хоп далі). Соціолог-
-    // Солдат зчитує біт 7 у time_source_authoritative для mesh-арбітрації.
-    plaintext[9]  = BEACON_BYTE9_AUTHORITATIVE;
-    plaintext[10] = (uint8_t)BEACON_MAGIC_BYTE;
-    // байти 11..15 = 0x00 (padding до 16-байтного AES-блоку)
 
     HAL_CRYP_Encrypt(&hcryp, (uint32_t*)plaintext, 4, (uint32_t*)ciphertext, 1000);
     Tx_Duty_Charge(&g_tx_duty, HAL_GetTick(), air);

@@ -11,8 +11,8 @@
  *   2. OpenSSL (EVP Ed25519) — незалежний підписувач і перевіряльник для тих самих ключів.
  *   3. Стрімінг тіло ‖ суфікс у Ota_Seal_Verify ≡ crypto_ed25519_check над склеєним
  *      повідомленням — на будь-якій точці розрізу, для справжніх і зіпсованих підписів.
- *   4. Слова KPUB-блоку, які фабрика емітує для золотого ключа, розпаковуються в той
- *      самий ключ, і ним перевіряється Ruby-печатка (шов FW.30 BE-слів).
+ *   4. KPUB-слот, яким його пише фабрика для золотого ключа, справжній читач слотів (flash_keys.h)
+ *      розпаковує в той самий ключ, і ним перевіряється Ruby-печатка (шов FW.30 BE-слів).
  *
  * Build: make -C firmware/test ota_seal
  */
@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <openssl/evp.h>
 #include "../common/ota_seal.h"
+#include "../common/flash_keys.h"   /* читач KPUB-слота — той самий, що в Load_Ota_Seal_Pubkey */
 
 static int tests_passed = 0;
 static int tests_failed = 0;
@@ -70,9 +71,10 @@ static const uint8_t GOLDEN_SIG[64] = {
 };
 static const uint8_t GOLDEN_SUFFIX[OTA_SEAL_SUFFIX_BYTES] = { 0x00, 0x00, 0x00, 0x2A, 0x00, 0x03 };
 
-/* Рівно ці слова емітує FactoryFlashing::CommandBuilder для GOLDEN_PUB (пін —
- * spec/services/factory_flashing/command_builder_spec.rb: «KPUB words of the golden key»). */
-static const uint32_t GOLDEN_PUB_WORDS[OTA_SEAL_PUBKEY_WORDS] = {
+/* Рівно цей слот — магію й слова — емітує FactoryFlashing::CommandBuilder для GOLDEN_PUB (пін —
+ * spec/services/factory_flashing/command_builder_spec.rb: «writes the golden OTA seal public key…»). */
+static const uint32_t GOLDEN_KPUB_SLOT[1 + FLASH_OTA_PUBKEY_WORDS] = {
+    0x4B505542u,
     0x90B7DBB7u, 0x47630A9Eu, 0x2DDE9AE8u, 0x6C2B28B3u,
     0xF43421C5u, 0x53C6196Au, 0xB5F61FD6u, 0x732FC146u
 };
@@ -198,7 +200,7 @@ TEST(test_streamed_verify_equals_crypto_ed25519_check) {
  * перевіряється; наївний memcpy (LE-хост, як і Cortex-M4) дав би інший ключ і REJECT. */
 TEST(test_factory_kpub_words_unpack_to_the_golden_key) {
     uint8_t pk[OTA_SEAL_PUBKEY_BYTES];
-    ASSERT_EQ(Ota_Seal_Pubkey_From_Words(GOLDEN_PUB_WORDS, pk), 1);
+    ASSERT_EQ(Flash_Key_Read_Bytes(GOLDEN_KPUB_SLOT, FLASH_OTA_PUBKEY_MAGIC, pk, FLASH_OTA_PUBKEY_WORDS), 1);
     ASSERT_EQ(memcmp(pk, GOLDEN_PUB, sizeof(pk)), 0);
     ASSERT_TRUE(Ota_Seal_Verify(pk, GOLDEN_SIG, GOLDEN_BODY, sizeof(GOLDEN_BODY),
                                 GOLDEN_SUFFIX, OTA_SEAL_SUFFIX_BYTES));
@@ -206,14 +208,14 @@ TEST(test_factory_kpub_words_unpack_to_the_golden_key) {
     const uint16_t probe = 1;
     if (*(const uint8_t *)&probe == 1) {          /* LE-хост — та сама пастка, що на M4 */
         uint8_t naive[OTA_SEAL_PUBKEY_BYTES];
-        memcpy(naive, GOLDEN_PUB_WORDS, sizeof(naive));
+        memcpy(naive, &GOLDEN_KPUB_SLOT[1], sizeof(naive));
         ASSERT_FALSE(memcmp(naive, GOLDEN_PUB, sizeof(naive)) == 0);
         ASSERT_FALSE(Ota_Seal_Verify(naive, GOLDEN_SIG, GOLDEN_BODY, sizeof(GOLDEN_BODY),
                                      GOLDEN_SUFFIX, OTA_SEAL_SUFFIX_BYTES));
     }
 
-    static const uint32_t erased_key[OTA_SEAL_PUBKEY_WORDS] = { 0 };
-    ASSERT_EQ(Ota_Seal_Pubkey_From_Words(erased_key, pk), 0);
+    static const uint32_t no_key[1 + FLASH_OTA_PUBKEY_WORDS] = { 0x4B505542u };   /* магія є, ключа нема */
+    ASSERT_EQ(Flash_Key_Read_Bytes(no_key, FLASH_OTA_PUBKEY_MAGIC, pk, FLASH_OTA_PUBKEY_WORDS), 0);
 }
 
 int main(void)

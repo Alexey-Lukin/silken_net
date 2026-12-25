@@ -14,9 +14,10 @@
  * з backend ні алгоритмом, ні епохою; рятувала лише категоріальна
  * толерантність ARCH.41. Тепер обидві сторони рахують одне й те саме.
  *
- * epoch_day: пріоритет — UTC від Queen-маяка (FW.20); фолбек — RTC-календар
- * через days_from_civil (точна громадянська арифметика з високосними;
- * RTC-default 2000-01-01 → 10957 = ARCH.41 кандидат бекенду).
+ * epoch_day обирає Silken_Cold_Start_Epoch_Day: спершу календар (маяк FW.20 пише
+ * UTC просто в нього; лік через days_from_civil — точна громадянська арифметика з
+ * високосними; RTC-default 2000-01-01 → 10957 = ARCH.41 кандидат бекенду), і лише
+ * коли той утратив UTC — останній синк із RAM.
  *
  * Споживачі: soldier/main.c (Derive_Cold_Start_State) і
  * test_seed_derivation.c + test_soldier_logic.c (parity vs OpenSSL).
@@ -27,6 +28,7 @@
 
 #include <stdint.h>
 #include "silken_sha256.h"
+#include "wall_time.h"          /* Silken_Wall_Is_Utc */
 
 #define SILKEN_LORENZ_SEED_LEN   32u
 #define SILKEN_EPOCH_SECONDS     86400u
@@ -64,6 +66,28 @@ static inline int32_t Silken_Days_From_Civil(int32_t y, uint32_t m, uint32_t d)
 static inline uint32_t Silken_Epoch_Day_From_Unix(uint32_t unix_ts)
 {
     return unix_ts / SILKEN_EPOCH_SECONDS;
+}
+
+/* [SEC.11 · FW.20 · FW.49] Доба холодного старту. wall_now — секунди календаря (0 = не
+ * прочитано); sync_ts — UTC останнього маяка в RAM (0 = не чули); sync_age_ms — тік від нього. */
+static inline uint32_t Silken_Cold_Start_Epoch_Day(uint32_t wall_now, uint32_t sync_ts,
+                                                   uint32_t sync_age_ms)
+{
+    if (wall_now != 0u && (Silken_Wall_Is_Utc(wall_now) || sync_ts == 0u)) {
+        /* Календар — головний timebase (sync пише його у Wall_Calendar_Set).
+         * Незсинхований 2000-default дає epoch_day 10957+ — рівно той
+         * кандидат, який бекенд тримає у Mitigation A (ARCH.41 recovery). */
+        return Silken_Epoch_Day_From_Unix(wall_now);
+    }
+    if (sync_ts != 0u) {
+        /* Синк ліг, а календар відтоді втратив UTC (скид backup-домену без втрати SRAM) — legacy
+         * tick-екстраполяція (заморожена у STOP2 — відома вада; сервер
+         * тримає кандидатів, 03_04 Mitigation A). */
+        return Silken_Epoch_Day_From_Unix(sync_ts + sync_age_ms / 1000u);
+    }
+    /* Календар нечитабельний і синку не було: RTC-default кандидат —
+     * бекенд упізнає його серед epoch_day-кандидатів recovery. */
+    return 10957u; /* 2000-01-01 (FIRMWARE_RTC_DEFAULT_EPOCH_DAY) */
 }
 
 /* [FW.49] Громадянський RTC-календар (BIN-поля) → unix-секунди. RTC STM32 —

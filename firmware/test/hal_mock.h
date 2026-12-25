@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * hal_mock.h — Minimal STM32 HAL stubs for host-based unit testing.
+ * hal_mock.h — мок блока AES для host-тестів: типи CRYP вендорського HAL і шифр, порахований за RM0461.
  *
- * This header provides just enough type definitions and function stubs
- * so that firmware logic can be compiled with gcc on x86/x64.
- * Only pure-logic functions are tested — no hardware interaction.
+ * Решти HAL хосту не треба: логіку прошивки тест кличе із заголовків, а самого main.c хост не компілює.
  */
 #ifndef HAL_MOCK_H
 #define HAL_MOCK_H
@@ -17,8 +15,6 @@
 typedef int HAL_StatusTypeDef;
 #define HAL_OK   0
 #define HAL_ERROR 1
-
-typedef struct { int dummy; } RTC_HandleTypeDef;
 
 typedef struct {
     void* Instance;
@@ -62,29 +58,6 @@ typedef struct {
 #define CRYP_HEADERWIDTHUNIT_WORD  0x00000000U
 #define CRYP_HEADERWIDTHUNIT_BYTE  0x00000001U
 
-/* RTC Backup Registers (STM32WLE5 supports DR0-DR19, 20 registers total) */
-#define RTC_BKP_DR0  0
-#define RTC_BKP_DR1  1
-#define RTC_BKP_DR2  2
-#define RTC_BKP_DR3  3
-#define RTC_BKP_DR4  4
-#define RTC_BKP_DR5  5
-#define RTC_BKP_DR6  6
-#define RTC_BKP_DR7  7
-#define RTC_BKP_DR8  8
-#define RTC_BKP_DR9  9
-#define RTC_BKP_DR10 10
-#define RTC_BKP_DR11 11
-#define RTC_BKP_DR12 12
-#define RTC_BKP_DR13 13
-#define RTC_BKP_DR14 14
-#define RTC_BKP_DR15 15
-/* [FW.6] Lorenz state persistence registers */
-#define RTC_BKP_DR16 16
-#define RTC_BKP_DR17 17
-#define RTC_BKP_DR18 18
-#define RTC_BKP_DR19 19
-
 /* ── Stub functions ────────────────────────────────────────────────── */
 static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->CR.DataType  = h->Init.DataType;
@@ -92,24 +65,6 @@ static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->CR.Algorithm = h->Init.Algorithm;
     h->ErrorCode    = HAL_CRYP_ERROR_NONE;
     return HAL_OK;
-}
-static inline uint32_t HAL_GetTick(void) { return 0; }
-
-/* [FW.6] Functional RTC Backup Register mock — stores/retrieves values for testing state persistence */
-#define RTC_BKP_REGISTER_COUNT 20
-static uint32_t _rtc_bkp_regs[RTC_BKP_REGISTER_COUNT] = {0};
-
-static inline uint32_t HAL_RTCEx_BKUPRead(RTC_HandleTypeDef *h, int r) {
-    (void)h;
-    if (r >= 0 && r < RTC_BKP_REGISTER_COUNT) return _rtc_bkp_regs[r];
-    return 0;
-}
-static inline void HAL_RTCEx_BKUPWrite(RTC_HandleTypeDef *h, int r, uint32_t v) {
-    (void)h;
-    if (r >= 0 && r < RTC_BKP_REGISTER_COUNT) _rtc_bkp_regs[r] = v;
-}
-static inline void _rtc_bkp_reset_all(void) {
-    memset(_rtc_bkp_regs, 0, sizeof(_rtc_bkp_regs));
 }
 
 /* ── [FW.2 · ARCH.42] AES за RM0461 ─────────────────────────────────────
@@ -126,8 +81,8 @@ static inline void _rtc_bkp_reset_all(void) {
  * платі. ⚠️ До 2026-12-24 мок передавав OpenSSL готові нонс, AAD і ключ, тож чотири
  * хиби звернення до CRYP були зелені в кожному тесті й червоніли б лише на стенді.
  *
- * Enable per-test: #define HAL_MOCK_CCM_ENABLED / HAL_MOCK_SYM_ENABLED ДО включення
- * hal_mock.h; бінарник лінкує -lcrypto. */
+ * Enable per-test (хоч один — без нього шифру в моку немає): #define HAL_MOCK_CCM_ENABLED /
+ * HAL_MOCK_SYM_ENABLED ДО включення hal_mock.h; бінарник лінкує -lcrypto. */
 #if defined(HAL_MOCK_CCM_ENABLED) || defined(HAL_MOCK_SYM_ENABLED)
 #include <openssl/evp.h>
 
@@ -258,128 +213,25 @@ static inline int HAL_CRYPEx_AESCCM_GenerateAuthTAG(CRYP_HandleTypeDef *h,
 }
 #endif /* HAL_MOCK_CCM_ENABLED */
 
-/* AES без крипти: копіює дані. Дефолт для сюїт, яким шифр не потрібен; справжній AES за
- * RM0461 вмикають HAL_MOCK_SYM_ENABLED (ECB/CBC, нижче) і HAL_MOCK_CCM_ENABLED (CCM). */
-#ifndef HAL_MOCK_SYM_ENABLED
+/* Сюїта вмикала лише CCM: режиму, якого вона не вмикала, мок не вдає — відмова, а не копія входу. */
+#if defined(HAL_MOCK_CCM_ENABLED) && !defined(HAL_MOCK_SYM_ENABLED)
 static inline int HAL_CRYP_Encrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
                                     uint32_t *out, uint32_t to) {
     (void)to;
-#ifdef HAL_MOCK_CCM_ENABLED
-    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
-#endif
-    (void)h;
-    memcpy(out, in, sz * 4);
-    return HAL_OK;
+    return h->CR.Algorithm == CRYP_AES_CCM ? _ccm_mock_payload(h, 1, in, sz, out) : HAL_ERROR;
 }
 static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
                                     uint32_t *out, uint32_t to) {
     (void)to;
-#ifdef HAL_MOCK_CCM_ENABLED
-    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
+    return h->CR.Algorithm == CRYP_AES_CCM ? _ccm_mock_payload(h, 0, in, sz, out) : HAL_ERROR;
+}
 #endif
-    (void)h;
-    memcpy(out, in, sz * 4);
-    return HAL_OK;
-}
-#endif /* !HAL_MOCK_SYM_ENABLED */
-
-/* ── [FW.1 + ARCH.42] Flash Key Region Mock ─────────────────────────── */
-/*
- * Simulates the Protected Flash Sector at FLASH_KEY_ADDR (0x0803E000).
- * Post-ARCH.42 layout (LoRa AES-128, 16 bytes):
- *   [magic:4][key[0]:4][key[1]:4][key[2]:4][key[3]:4] = 5 × uint32_t = 20 bytes
- * Pre-ARCH.42 layout was 9 × uint32_t = 36 bytes (AES-256).
- *
- * Mock allocates 9 words for backward-compat (test fixtures provide uint32_t[8]
- * keys, але Load_AES_Key читає лише перші FLASH_KEY_WORDS=4 слова).
- *
- * Tests set _mock_flash_key_region[] directly, then call Load_AES_Key()
- * which reads from (const uint32_t *)FLASH_KEY_ADDR.
- * The FLASH_KEY_ADDR macro is redefined below to point to this array.
- */
-#define MOCK_FLASH_KEY_REGION_WORDS  9  /* 1 magic + up to 8 key words (Load_AES_Key reads first 4) */
-static uint32_t _mock_flash_key_region[MOCK_FLASH_KEY_REGION_WORDS] = {0};
-
-static inline void _mock_flash_key_reset(void) {
-    memset(_mock_flash_key_region, 0xFF, sizeof(_mock_flash_key_region));
-}
-
-/* Write a valid provisioned key into the mock Flash region */
-static inline void _mock_flash_key_provision(uint32_t magic, const uint32_t key[8]) {
-    _mock_flash_key_region[0] = magic;
-    for (int i = 0; i < 8; i++) {
-        _mock_flash_key_region[1 + i] = key[i];
-    }
-}
-
-/* ── [FW.2 (в)] Flash Broadcast Key (KEYB) Region Mock ────────────────
- * Cluster control-plane ключ двоключової моделі — стор. 125 на кремнії
- * (FLASH_BCAST_KEY_ADDR = FLASH_OTA_KEY_ADDR + 40, dw-aligned). Тест
- * переозначує адресу на цей масив; Load_Broadcast_Key читає [magic:1][key:4].
- */
-#define MOCK_FLASH_BCAST_REGION_WORDS  5  /* 1 magic + 4 key words (AES-128) */
-static uint32_t _mock_flash_bcast_region[MOCK_FLASH_BCAST_REGION_WORDS] = {0};
-
-static inline void _mock_flash_bcast_reset(void) {
-    memset(_mock_flash_bcast_region, 0xFF, sizeof(_mock_flash_bcast_region));
-}
-
-static inline void _mock_flash_bcast_provision(uint32_t magic, const uint32_t key[4]) {
-    _mock_flash_bcast_region[0] = magic;
-    for (int i = 0; i < 4; i++) {
-        _mock_flash_bcast_region[1 + i] = key[i];
-    }
-}
-
-/* Error_Handler mock — trackable for tests */
-static int _mock_error_handler_called = 0;
-static inline void _mock_error_handler_reset(void) { _mock_error_handler_called = 0; }
-
-/* ── [SEC.11 / FW.30] Flash Lorenz Seed Region Mock ───────────────── */
-/*
- * Simulates the Protected Flash Sector at FLASH_SEED_ADDR (FLASH_KEY_ADDR + 20, post-ARCH.42 AES-128).
- * Layout: [magic:4][seed[0]:4][seed[1]:4]...[seed[7]:4] = 9 × uint32_t = 36 bytes.
- */
-#define MOCK_FLASH_SEED_REGION_WORDS 9  /* 1 magic + 8 seed words */
-static uint32_t _mock_flash_seed_region[MOCK_FLASH_SEED_REGION_WORDS] = {0};
-
-static inline void _mock_flash_seed_reset(void) {
-    memset(_mock_flash_seed_region, 0xFF, sizeof(_mock_flash_seed_region));
-}
-
-static inline void _mock_flash_seed_provision(uint32_t magic, const uint32_t seed[8]) {
-    _mock_flash_seed_region[0] = magic;
-    for (int i = 0; i < 8; i++) {
-        _mock_flash_seed_region[1 + i] = seed[i];
-    }
-}
-
-/* ── [SEC.11 / FW.30] RTC Date/Time Mock for cold-start derivation ── */
-typedef struct { uint8_t Hours; uint8_t Minutes; uint8_t Seconds; } RTC_TimeTypeDef;
-typedef struct { uint8_t Date; uint8_t Month; uint8_t Year; /* years since 2000 */ } RTC_DateTypeDef;
-#define RTC_FORMAT_BIN 0
-
-/* Mock date: 2026-05-02 → Year=26, Month=5, Date=2 */
-static uint8_t _mock_rtc_year  = 26;
-static uint8_t _mock_rtc_month = 5;
-static uint8_t _mock_rtc_date  = 2;
-
-static inline int HAL_RTC_GetTime(RTC_HandleTypeDef *h, RTC_TimeTypeDef *t, int fmt) {
-    (void)h; (void)fmt;
-    t->Hours = 12; t->Minutes = 0; t->Seconds = 0;
-    return HAL_OK;
-}
-static inline int HAL_RTC_GetDate(RTC_HandleTypeDef *h, RTC_DateTypeDef *d, int fmt) {
-    (void)h; (void)fmt;
-    d->Year = _mock_rtc_year; d->Month = _mock_rtc_month; d->Date = _mock_rtc_date;
-    return HAL_OK;
-}
 
 /* ── [ARCH.42] ECB/CBC-мок ──────────────────────────────────────
  * Справжній AES через EVP, слова — за правилами блока «AES за RM0461» вище:
  * ключ і IV числами, дані за DATATYPE (sz — у 32-бітних словах, як у STM32 HAL).
  * Enable per-test: #define HAL_MOCK_SYM_ENABLED BEFORE including hal_mock.h
- * (вимикає passthrough-пару вище). */
+ * (пара нижче заступає CCM-пару вище). */
 #ifdef HAL_MOCK_SYM_ENABLED
 
 static inline const EVP_CIPHER *_sym_mock_cipher(const CRYP_HandleTypeDef *h) {

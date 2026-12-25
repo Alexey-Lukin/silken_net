@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * queen_time.h — [FW.20 · FW.46] UTC Королеви: мітка сервера плюс власний такт, доки мітка свіжа;
- * [ARCH.54 · ARCH.34] аптайм у хвилинах — для всього, що буває довшим за оберт тіка (внизу).
+ * queen_time.h — [FW.20 · FW.46] UTC Королеви: конверт, у якому його несе кожен downlink, і мітка
+ * сервера плюс власний такт, доки мітка свіжа; [ARCH.54 · ARCH.34] аптайм у хвилинах — для всього,
+ * що буває довшим за оберт тіка (внизу).
  *
  * Календаря в Королеви немає: час приносить poll, а між poll-ами його добирає HAL_GetTick. Без
  * межі на 49,7-й добі без сервера різниця тіків uint32 почалася б із нуля, і час стрибнув би на
@@ -20,6 +21,20 @@
 #define QUEEN_TIME_H
 
 #include <stdint.h>
+
+/* [FW.20] Конверт CMD_TIME_SYNC: [0x9C][unix_ts_be:u32][inner_payload] — ним Rails обгортає КОЖЕН
+ * downlink (SSOT: app/workers/concerns/coap_encryption.rb). Повертає довжину конверта, а мітку
+ * сервера кладе в *server_ts; 0 — конверта немає, і *server_ts не чіпано. */
+#define CMD_TIME_SYNC_MARKER       0x9Cu
+#define CMD_TIME_SYNC_HEADER_SIZE  5u
+
+static inline uint16_t Queen_Time_Envelope(const uint8_t *buf, uint16_t len, uint32_t *server_ts)
+{
+    if (len < CMD_TIME_SYNC_HEADER_SIZE || buf[0] != CMD_TIME_SYNC_MARKER) return 0u;
+    *server_ts = ((uint32_t)buf[1] << 24) | ((uint32_t)buf[2] << 16) |
+                 ((uint32_t)buf[3] << 8)  | (uint32_t)buf[4];
+    return CMD_TIME_SYNC_HEADER_SIZE;
+}
 
 /* Скільки мітка сервера живе без підтвердження. [transitional] доба; остаточне число — допустима
  * похибка / дрейф такту, який обере board-freeze (00_07 FW.46): 10 хв за 6 % — ≈ 2,8 год, а на TCXO

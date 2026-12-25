@@ -2,10 +2,10 @@
  * stm32wlxx_hal_conf.h — [FW.46] SilkenNet HAL-конфіг (CubeMX-замінник, owned).
  *
  * Походження: stm32wlxx_hal_conf_template.h з vendored stm32wlxx-hal-driver
- * (pinned v1.6.0, firmware/extern/) — увімкнено РІВНО периферійний набір
- * soldier/main.c + queen/main.c (ADC/CRYP/DMA/FLASH/GPIO/IWDG/RNG/RTC/
- * SUBGHZ/TIM/UART + базові CORTEX/PWR/RCC/EXTI). Вимкнені модулі позначені
- * «не використовується» — вмикати разом із новою периферією в main.c.
+ * (pinned v1.6.0, firmware/extern/) — увімкнено РІВНО те, що кличуть
+ * soldier/main.c і queen/main.c (зокрема за вимкненими гейтами), та базові
+ * модулі самого HAL; перелік — лише нижче, у «Module Selection». Вимкнені модулі
+ * позначені «не використовується» — вмикати разом із новою периферією в main.c.
  * Канон: docs/03_01 §12.4 (HAL compile-lane).
  */
 /**
@@ -62,9 +62,9 @@ extern "C" {
 /* #define HAL_SMBUS_MODULE_ENABLED */ /* SilkenNet: не використовується */
 #define HAL_SPI_MODULE_ENABLED /* SilkenNet: ARCH.35 W25Q32 SPI-ring (гейтований main.c-блок; compile-lane hal_check_ccm бачить HAL_SPI, як ARCH34→HAL_FLASH; реальний .ioc board-freeze) */
 #define HAL_SUBGHZ_MODULE_ENABLED
-#define HAL_TIM_MODULE_ENABLED
+/* #define HAL_TIM_MODULE_ENABLED */ /* SilkenNet: не використовується */
 #define HAL_UART_MODULE_ENABLED
-#define HAL_USART_MODULE_ENABLED
+/* #define HAL_USART_MODULE_ENABLED */ /* SilkenNet: не використовується */
 /* #define HAL_WWDG_MODULE_ENABLED */ /* SilkenNet: не використовується */
 #define HAL_EXTI_MODULE_ENABLED
 #define HAL_CORTEX_MODULE_ENABLED

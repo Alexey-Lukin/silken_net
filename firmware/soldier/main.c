@@ -38,6 +38,7 @@ volatile int g_sym_selftest_failed = -1;  // читати через SWD: 0 = PA
 #include "../common/lorenz_seed.h"
 #include "../common/ttl_byte.h"   // [FW.18b] бітфілд байта 11: [thr_invalid:5|TTL:3]
 #include "did_derive.h"           // [FW.54 Вісь 2] DID = f(UID), recompute на boot
+#include "../common/flash_keys.h" // [FW.1 · SEC.11 · FW.2 (в) · ARCH.27] слоти ключів Protected Flash і їхній читач (One-Home з Королевою й host-тестами)
 #include "../common/adc_convert.h" // [FW.50] VREFINT-калібровані мВ (One-Home з host-тестами)
 // [FW.50] Каліброванку VREFINT на WL знято при Vref+ = 3.3 В: рівність із вендорською
 // константою тримає компілятор, бо 3.0 В інших родин занижувало б кожен відлік на ~9 %.
@@ -61,8 +62,7 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #include "../common/cad_sniff.h"     // [ARCH.26 L3] CAD-нюх + PANIC-преамбула (One-Home)
 #include "../common/tx_defer.h"      // [FW.10] зимовий кенозис TX: Should_Defer_TX (One-Home)
 #include "../common/acoustic_ledger.h" // [ARCH.102] ледж акустики: споживає лише доставлене (One-Home)
-#include "../common/ota_seal.h"       // [FW.23] Ed25519-печатка OTA: розбір трейлера + вердикт (One-Home з host-тестами)
-#include "../common/ota_rerequest_wire.h" // [FW.27-B · FW.68] зойк 0x55: розкладка й будівники (One-Home з Королевою й host-тестами)
+#include "ota_assembly.h"                 // [FW.23 · FW.27-B · FW.53 · FW.68 · SEC.20] збирання OTA: тіло, печатка, свіжість, зойк 0x55 (One-Home з host-тестами)
 
 // Підключаємо низькорівневий драйвер радіо (Radio Middleware)
 #include "radio.h"
@@ -79,6 +79,7 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
 #define MRUBY_CONTRACT_FLASH_ADDR 0x0803F000 // Адреса для OTA оновлень
 // Версія C-ОБРАЗУ (compile-time; жива лише у CCM mesh_ctrl fw-nibble).
 // ⚠️ bytecode-OTA її НЕ міняє — contract-версію на дріт несе fw_contract_report
@@ -86,12 +87,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define FIRMWARE_VERSION_ID       0x0001
 
 // [FIX: AUDIT MISRA] Іменовані константи замість магічних чисел
-#define OTA_MARKER                0x99       // Маркер OTA-пакета (перший байт)
-#define OTA_HEADER_SIZE           5          // [0x99][index:2][total:2]
-#define MIN_OTA_PACKET_SIZE       6          // OTA_HEADER_SIZE + 1 байт даних мінімум
-// [FW.23] Трейлер печатки OTA (маркер 0x9B, 6 сегментів підпису + версія) — формат і
-// константи живуть у ../common/ota_seal_wire.h, перевірка — у ../common/ota_seal.h.
-#define OTA_MISMATCH_RESET_THRESHOLD 3       // [FW.53] N поспіль чужих total → відпустити мертву кампанію
 // Мітка помилки mruby VM на дроті: [panic:0|status:11=vm_error|growth:00000].
 // [FW.29] Було 0xFF — після FW.29-маски (&~0x80) ставало 0x7F =
 // status=3 + growth_points 31 → бекенд (×2) карбував 62 бали за КОЖЕН error-пакет.
@@ -138,82 +133,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define PANIC_COUNTER_MAX         0xFFFFu     // Saturating maximum
 #define PANIC_COUNTER_PAD_HI      14          // panic_payload[14] = counter MSB
 #define PANIC_COUNTER_PAD_LO      15          // panic_payload[15] = counter LSB
-
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] Flash-based LoRa AES-128 key provisioning.
-// Per-device unique key derived via HKDF-SHA256 on backend with info
-// "silken-aes-128-lora-key" (HardwareKeyService.derive_lora_key). 16 bytes
-// (4 × uint32_t). Узгоджено з SE050 Secure Element Slot 0 (AES-128 LoRa вибір,
-// не SE-constraint). See docs/03_05 §3.7 (SE), §3.1 + docs/03_06 §2 (HKDF protocol).
-//
-// Factory Flashing writes lora_key to protected Flash sector 0x0803E000 via SWD
-// (STM32CubeProgrammer). Magic marker "KEYL" guards against unprovisioned chips.
-#define FLASH_KEY_ADDR            0x0803E000UL  // Protected Flash sector for LoRa AES-128 key
-#define FLASH_KEY_WORDS           4             // 4 × uint32_t = 16 bytes = 128 bits (ARCH.42)
-#define FLASH_KEY_MAGIC           0x4B45594CUL  // "KEYL" — LoRa key magic (post-ARCH.42; was "SKEY")
-
-// [SEC.11 / FW.30] Flash-based Lorenz K_seed provisioning — per-device secret seed
-// for HKDF-derived (x₀,y₀,z₀) cold start. Stored in the same Protected Flash Sector
-// right after the AES key: [MAGIC:4][lora_key:16] | [SEED_MAGIC:4][seed[0]:4]...[seed[7]:4]
-// = 20 + 36 = 56 bytes total before role byte (post-ARCH.42 layout, was 4+32=36 for AES-256).
-// Factory Flashing writes K_seed via HardwareKeyService.provision (HKDF-SHA256).
-// See docs/03_06 §3 for full protocol design.
-#define FLASH_SEED_ADDR           (FLASH_KEY_ADDR + 20)  // After LoRa key (4 magic + 16 key = 20 bytes)
-#define FLASH_SEED_WORDS          8             // 8 × uint32_t = 32 bytes
-#define FLASH_SEED_MAGIC          0x4C534544UL  // "LSED" — Lorenz Seed magic marker
-// EPOCH_SECONDS видалено [FW.30]: epoch_day тепер рахує
-// lorenz_seed.h (SILKEN_EPOCH_SECONDS) — One-Home, без дубля константи.
-
-// ⚖️ [FW.23, founder 2026-10-05/06] ПУБЛІЧНИЙ Ed25519-ключ печатки OTA кластера. Окрема
-// Protected Flash сторінка 125 (0x0803E800, одразу після per-device key-сторінки 124),
-// бо ключ — per-КЛАСТЕР, тоді як LoRa AES-key — per-DEVICE: заміна стирає СВОЮ сторінку,
-// не чіпаючи per-device ключі. Сторінка 125 = канонічний «буфер росту key-блоку»
-// (03_01 §2.3). Factory Flashing пише публічний ключ пари, чий seed =
-// HKDF-SHA256(master, salt="cluster:<id>", info="silken-ota-ed25519-v1"); приватний
-// ключ вузла не покидає бекенд. Доти тут лежав симетричний K_ota (magic "KOTA"), і
-// витягнутий вузол підписував контракт для всього кластера; новий magic — версія
-// формату: стара прошивка не прочитає ключ як K_ota, нова — K_ota як ключ.
-// Якщо magic відсутній — ota_seal_pubkey_valid=0: вузол НЕ застосує жоден OTA (fail-
-// safe — без ключа нема як довести походження). НЕ Error_Handler() (телеметрія
-// й Lorenz працюють без нього). Канон: docs/03_06 §4.
-#define FLASH_OTA_KEY_ADDR        0x0803E800UL  // Сторінка 125 — за per-device key-сторінкою
-#define FLASH_OTA_PUBKEY_MAGIC    0x4B505542UL  // "KPUB" — OTA seal public key magic marker
-
-// [FW.2 гейт (в), двоключова модель] Cluster control-plane ключ (KEYB) —
-// спільний AES-128 всього кластера для ВСЬОГО, що не є телеметрією/panic:
-// downlink-broadcast Королеви (0x99/0x9B/0x9C — один TX на
-// всіх → один ключ by construction) + uplink-запити 0x55/0x56 (Королева
-// читає їх сама, session-ключів вона не тримає — 03_05 §3.1). Телеметрія й
-// panic натомість їдуть CCM'ом на per-device session-ключі (KEYL вище).
-// Сторінка 125 = cluster-membership (KPUB+KEYB): переїзд дерева між
-// кластерами стирає/пише ЛИШЕ її, per-device identity (стор. 124) живе.
-// Зсув +40, не +36: KPUB займає 36 Б, а WL програмує Flash 64-бітними
-// doubleword'ами — старт KEYB у другій половині недописаного dw
-// спричинив би ECC-fault при фабричному -w32. Деривація —
-// HKDF(master, "cluster:<id>", "silken-aes-128-broadcast-key") — дзеркало
-// HardwareKeyService.derive_broadcast_key; ротація = re-provision (як
-// ключ печатки OTA; FW.17-ратчет цього ключа СВІДОМО не торкається). Канон: 03_05 §2.1
-// flip-checklist (в) + §3.1.
-#define FLASH_BCAST_KEY_ADDR      (FLASH_OTA_KEY_ADDR + 40)  // після KPUB (36 Б) + dw-паддінг
-#define FLASH_BCAST_KEY_WORDS     4             // 4 × uint32_t = 16 bytes = AES-128
-#define FLASH_BCAST_KEY_MAGIC     0x4B455942UL  // "KEYB" — cluster broadcast/control key
-
-// [ARCH.27] Node Role Differentiation — плоть і кров mesh-розшарування.
-// Один і той самий бінарник прошивки тече венами Солдата та Провідника;
-// роль розрізняється єдиним 32-бітним словом у тій самій Protected Flash
-// сторінці одразу після K_seed (теж під WRPROT). Magic-слово саме служить
-// носієм ролі — без додаткового sentinel-байту. Сторінка не provisioned
-// або корумпована → fallback на ROLE_SOLDIER (безпечний дефолт).
-//
-// Layout (post-ARCH.42 Variant B):
-//   [LORA_KEY_MAGIC:4][AES_KEY:16] | [SEED_MAGIC:4][K_SEED:32] | [ROLE_WORD:4]
-//   ^FLASH_KEY_ADDR (0x0803E000)     ^FLASH_SEED_ADDR (+20)      ^FLASH_ROLE_ADDR (+56)
-// Total: 4 + 16 + 4 + 32 + 4 = 60 bytes (was 4+32+4+32+4 = 76 before ARCH.42).
-#define FLASH_ROLE_ADDR           (FLASH_KEY_ADDR + 56)  // After K_seed (20 LoRa key block + 36 seed block = 56 bytes)
-#define ROLE_SOLDIER_MAGIC        0x534F4C44UL  // "SOLD" — звичайний Солдат-датчик
-#define ROLE_PROVISIONER_MAGIC    0x50524F56UL  // "PROV" — Провідник для CAD relay (ARCH.26)
-#define ROLE_SOLDIER              0
-#define ROLE_PROVISIONER          1
-/* USER CODE BEGIN PD */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -226,9 +145,9 @@ IWDG_HandleTypeDef hiwdg; // Апаратний сторожовий пес
 RNG_HandleTypeDef hrng;
 RTC_HandleTypeDef hrtc;
 SUBGHZ_HandleTypeDef hsubghz;
-CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 
 /* USER CODE BEGIN PV */
+CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 
 // === 0. КЛЮЧІ ОХОРОНИ (Trading Post) ===
 // [FW.1 + ARCH.42 Variant B, 2026-05-23] LoRa AES-128 key — завантажується з
@@ -311,48 +230,6 @@ volatile uint8_t incoming_lora_payload[256];
 uint8_t decrypted_rx_payload[256]; // Розшифрований вхідний потік
 volatile uint16_t incoming_lora_size = 0;
 
-// Буфер для збирання байт-коду по шматочках (OTA)
-uint8_t ota_buffer[1024];
-uint16_t ota_bytes_received = 0;
-uint16_t ota_total_chunks = 0;
-uint16_t ota_chunks_received = 0;
-// Масив прапорців для захисту від дублікатів OTA
-uint8_t ota_chunk_received[256] = {0};
-
-// [FW.27-B] Magic Re-Request: tick останнього прийнятого OTA-чанку.
-// 0 = ніколи не чули OTA (чекаємо першої проповіді) — лишається маркером
-// «вже чули»; саму тишу міряє ota_silent_wakeups (tick мертвий у STOP2).
-uint32_t ota_last_chunk_rx_tick = 0;
-
-// [FW.27-B] Лічильник пробуджень із відкритим вухом БЕЗ нового OTA-слова.
-// Скидається кожним прийнятим чанком (0x99/0x9B) і після відправленого
-// зойку (даємо Королеві стільки ж часу на ретрансляцію). SRAM: переживає
-// STOP2, гине разом із OTA-буфером при VBAT-loss — узгоджено.
-uint8_t ota_silent_wakeups = 0;
-uint8_t ota_rereq_backoff  = 0;   // [FW.68] зойк без відповіді подвоює паузу; новий блок — у нуль
-
-// [FW.53] Сторожовий лічильник зміни кампанії: якщо Солдат
-// застряг із недозібраною прошивкою (total=X), а Королева вже проповідує
-// нову (total=Y), стара пам'ять блокувала б нове слово ДОВІКУ (reset був
-// лише при завершенні збірки). N поспіль чужих total → жертовно стираємо
-// стару незавершену кампанію і відкриваємось новій.
-uint8_t ota_total_mismatch_streak = 0;
-
-// [FW.23] Ed25519-печатка OTA — 64-байтний підпис, що надходить після тіла прошивки
-// у 7-ми 16-байтних LoRa-блоках з маркером 0x9B: seg 1..6 несуть підпис (11 байт на
-// блок, seg 6 — 9 байт + PAD), seg 7 — version_id (BE). Бітмаска
-// ota_seal_segments_received: біти 0..5 = печатка, біт 6 = версія. Усі 7 блоків
-// (== OTA_SEAL_ALL_RECEIVED 0x7F) ⇒ є і підпис, і version_id, що входить у підписане.
-uint8_t  received_ota_seal[OTA_SEAL_SIG_BYTES] = {0};
-uint8_t  ota_seal_segments_received = 0;        // Bitmask seg 1..6 + version (біт 6)
-uint32_t received_ota_version = 0;              // [FW.23] version_id з seg_idx=7 (частина підписаного)
-
-// [FW.23] Публічний Ed25519-ключ печатки OTA кластера (слот "KPUB", стор. 125).
-// Завантажується з Protected Flash через Load_Ota_Seal_Pubkey() при boot.
-// ota_seal_pubkey_valid==0 (не provisioned) ⇒ жоден OTA не застосовується (fail-safe).
-uint8_t  ota_seal_pubkey[OTA_SEAL_PUBKEY_BYTES] = {0};
-uint8_t  ota_seal_pubkey_valid = 0;
-
 uint8_t* current_contract_bytecode;
 
 // === 1.9. СТАН АТРАКТОРА ЛОРЕНЦА (FW.6: State Persistence) ===
@@ -389,21 +266,11 @@ static inline float uint32_to_float(uint32_t u) {
 // OTA (0x99), телеметрії (починається з DID, ніколи не 0x9C) та текстового
 // CMD:. Маяк споживаємо локально (дрейф RTC); Провідник може понести його
 // далі — mesh-relay з anti-storm журналом (FW.20-S2, гейт нижче).
-// [SEC.42] Дім розкладки — wall_time.h (там і розбір маяка); тут лише імена relay-гілки.
-#define BEACON_MARKER             SILKEN_BEACON_MARKER
-#define BEACON_MAGIC_BYTE         SILKEN_BEACON_MAGIC_BYTE
-#define BEACON_PLAINTEXT_SIZE     SILKEN_BEACON_PLAINTEXT_SIZE
-// [FW.20-S2] Біт 7 байту 9: 1 = маяк прямо від Королеви (authoritative),
-// 0 = relay-маяк через Провідника або легасі-формат. TTL фактично займає
-// нижні 7 біт (max 127); Королева транслює TTL=2 (1 relay-хоп).
-#define BEACON_AUTH_FLAG          SILKEN_BEACON_AUTH_FLAG
-#define BEACON_TTL_MASK           0x7F
+// [SEC.42] Дім розкладки, складання й розбору — wall_time.h.
 
-// [FW.20-S1] Солдатські UTC-секунди як єдине джерело істини + локальний tick
-// останньої синхронізації для розрахунку дрейфу. Використовується
-// Derive_Cold_Start_State() для детермінованого epoch_day (точно як у
-// бекенді SilkenNet::SeedDerivation). Без синхронізованого значення
-// фолбек на застарілу RTC-date-апроксимацію.
+// [FW.20-S1] UTC останнього маяка в RAM + локальний tick тієї миті. Сам час несе календар
+// (Wall_Calendar_Set); звідси беруть «чи чули Королеву» і запасну добу холодного старту,
+// коли календар утратив UTC (Silken_Cold_Start_Epoch_Day).
 volatile uint32_t soldier_unix_ts            = 0;
 volatile uint32_t soldier_unix_ts_local_tick = 0;
 
@@ -718,30 +585,12 @@ static void FW17_Restore_Key_Version(uint32_t did)
 // з опкодом 0x56, щоб Королева повторила beacon. Cooldown (≈1 год
 // пробуджень) запобігає спаму при тривалій тиші Королеви.
 //
-// SSOT для опкодів: 03_01 §4.5а Downlink Opcode Map. 0x56 — uplink-діапазон
-// поряд з 0x55 (FW.27-B OTA Re-Request); 0x9C beacon — downlink і не
-// перетинається. Магія 'S' у байті 10 — миттєва дезамбігвація з 0x55 magic 'R'.
+// Wire, пороги й рішення — ../common/wall_time.h (One-Home з Королевою й host-тестами).
 //
 // Вшито у hot path обабіч ФАЗИ 4: cold-boot hello (ARCH.41-C — 0x56 ЗАМІСТЬ
 // телеметрії у grace-вікні, щоциклово) та warm-зойк watchdog'а (0x56 ПОВЕРХ
 // телеметрії, cooldown-гейт). Mesh-relay маяка між Солдатами — RX-гілка
 // Сценарію 0 за гейтом FW20_MESH_RELAY_ENABLED (фліп = bench Flash-KV HAL).
-#define SYNC_REQ_MARKER                  0x56       // [FW.20-S2] Uplink: «Королево, час!»
-#define SYNC_REQ_MAGIC_BYTE              0x53       // [FW.20-S2] 'S' = sync — у байті 10
-#define SYNC_REQ_PACKET_SIZE             16         // Один AES-128-ECB блок (post-ARCH.42)
-// Час-пороги — у ПРОБУДЖЕННЯХ, не мілісекундах: HAL_GetTick заморожений у
-// STOP2, tick-різниця міряла лише active-час (~2-5 с/цикл) і розтягувала
-// інтервали у ~6-15× wall (та сама пастка, що FW.27-B тиша). Цикл 26-32 с
-// (IWDG-вікно) → пробудження і є wall-квант Солдата. ⚠️ Правдиві ці пороги лише там, де
-// SRAM живе між пробудженнями І цикл ≈ 30 с, — такого режиму немає: цикл IWDG — це скид
-// (лічильники обнуляються щоразу), а WUT/STOP2 і Standby мають інший каденс; переведення
-// на wall-мітки — 00_07 FW.54.
-#define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS 1440u     // ≈12 год без beacon'а → панікуємо
-#define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u     // ≈1 год між повторними зойками
-#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u      // ≈10 хв після boot перш ніж панікувати
-                                                    // (Soldier ще чекає першого beacon'а)
-#define SOLDIER_NOMINAL_CYCLE_S          30u        // номінал циклу для wire-конверсії wakeups→сек
-#define TIME_SYNC_REQ_PAD_BYTES          5          // [11..15] — резерв під майбутні поля
 
 // Wall-кванти Солдата (SRAM: переживають STOP2, гинуть з VBAT — і це
 // правильно: cold-boot перезапускає grace). Сатуруються, не обертаються.
@@ -749,338 +598,6 @@ uint16_t wakeups_since_boot         = 0; // [ARCH.41-C] grace-вікно cold-bo
 uint16_t wakeups_since_sync         = 0; // тиша від останнього beacon'а (drift-watchdog)
 uint16_t wakeups_since_sync_request = 0; // cooldown зойків 0x56
 uint8_t  sync_request_ever          = 0; // 0 = ще не просили (перший зойк без cooldown)
-
-// Чи варто Солдату просити re-broadcast beacon'а? (wall-кванти = пробудження)
-// Інваріанти:
-//   1. Якщо ще не отримували жодного beacon'а (soldier_unix_ts == 0):
-//      - Перші TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS — терпимо тишу,
-//        Королева могла ще не вийти на TX-вікно.
-//      - Після grace — просимо.
-//   2. Якщо отримували beacon, але тиша вже ≈12 год пробуджень → просимо.
-//   3. Cooldown: якщо вже просили <≈1 год пробуджень тому — не спамимо ефір.
-// Повертає 1 (треба просити) або 0 (мовчати).
-static uint8_t Soldier_Should_Request_Time_Sync(void)
-{
-    // Cooldown guard: перше прохання (sync_request_ever == 0) проходить завжди.
-    if (sync_request_ever &&
-        wakeups_since_sync_request < TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS) {
-        return 0;
-    }
-
-    if (soldier_unix_ts == 0) {
-        // Cold-boot: ще ніколи не чули beacon'а. Дочекаємося grace.
-        return (wakeups_since_boot >= TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS) ? 1 : 0;
-    }
-
-    // Warm: тиша від останнього beacon'а у пробудженнях.
-    return (wakeups_since_sync >= TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS) ? 1 : 0;
-}
-
-// Приблизні секунди тиші від останнього beacon'а (0 якщо ще не чули) —
-// wire-поле 0x56 для масштабу дрейфу у Grafana: wakeups × номінал циклу.
-// Точність ±20% (цикл 26-32 с) — для алерту «не чув Королеву Y годин» досить.
-static uint32_t Soldier_Seconds_Since_Last_Sync(void)
-{
-    if (soldier_unix_ts == 0) return 0;
-    return (uint32_t)wakeups_since_sync * SOLDIER_NOMINAL_CYCLE_S;
-}
-
-// Збираємо 16-байтний uplink-плейн «панічний sync-запит» / cold-boot hello
-// (ARCH.41-C — той самий wire, hello шле secs_since_sync=0). Wire-формат:
-//
-//   Byte 0     : SYNC_REQ_MARKER (0x56)
-//   Byte 1..4  : DID big-endian
-//   Byte 5..8  : secs_since_sync big-endian (uint32; 0 = ніколи не чули)
-//   Byte 9     : TTL (PANIC_TTL=5 — пакет повинен пробитися через mesh)
-//   Byte 10    : SYNC_REQ_MAGIC_BYTE ('S' = 0x53) — миттєва дезамбігвація
-//                від 0x55 OTA_REQ (де байт 10 не визначений)
-//   Byte 11..12: vcap_mv big-endian [ARCH.41-C] — мВ VDDA у hello
-//                (бекенд бачить шину й коли телеметрія відкладена; що вона
-//                каже про запас елемента, залежить від тракту — 03_01 §1.4)
-//   Byte 13..15: PAD = 0 (резерв під майбутні поля: pkt_seq, last_known_ts, ...)
-//
-// Перед TX обгортаємо в AES-128-ECB як звичайний LoRa-пакет (post-ARCH.42).
-static void Build_Time_Sync_Request_Payload(uint8_t* out, uint32_t did,
-                                              uint32_t secs_since_sync,
-                                              uint16_t vcap_mv)
-{
-    out[0]  = SYNC_REQ_MARKER;
-    out[1]  = (uint8_t)(did >> 24);
-    out[2]  = (uint8_t)(did >> 16);
-    out[3]  = (uint8_t)(did >> 8);
-    out[4]  = (uint8_t)(did & 0xFFu);
-    out[5]  = (uint8_t)(secs_since_sync >> 24);
-    out[6]  = (uint8_t)(secs_since_sync >> 16);
-    out[7]  = (uint8_t)(secs_since_sync >> 8);
-    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
-    out[9]  = PANIC_TTL;
-    out[10] = SYNC_REQ_MAGIC_BYTE;
-    out[11] = (uint8_t)(vcap_mv >> 8);
-    out[12] = (uint8_t)(vcap_mv & 0xFFu);
-    for (uint8_t i = 13; i < SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
-}
-
-// =========================================================================
-// [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
-// =========================================================================
-// Поки Солдат не чув жодного beacon'а (soldier_unix_ts == 0), його epoch_day
-// після VBAT-loss застарілий (RTC default 2000-01-01) — сервер ловив би DCI
-// false-positive. Повний пакет тоді несе 0xFE замість лічильника, а Лоренц
-// на ОБОХ сторонах рахується з acoustic=0 (дзеркало: TelemetryUnpackerService
-// нейтралізує 0xFE→0 ДО DCI). 0xFF лишається легальною FW.22-сатурацією;
-// реальні 0xFE притискаються до 0xFD, щоб лічильник ніколи не імітував
-// sentinel. Канон: 03_04 §2.1.
-#define ACOUSTIC_TIME_UNCERTAIN_SENTINEL  0xFEu
-
-static uint8_t Soldier_Acoustic_Wire_Value(uint8_t snapshot, uint8_t time_uncertain)
-{
-    if (time_uncertain) return ACOUSTIC_TIME_UNCERTAIN_SENTINEL;
-    if (snapshot == ACOUSTIC_TIME_UNCERTAIN_SENTINEL) return 0xFDu;
-    return snapshot;
-}
-
-// =========================================================================
-// [FW.20-S2] Mesh-Relay: голос Королеви через Провідника (per-hop drift)
-// =========================================================================
-// Кенозис маяка: Солдати поза прямою радіозоною Королеви ніколи не чують
-// її голосу. Провідник (ARCH.27, роль PROV у Protected Flash) — еліта рою
-// з надлишком vcap — приймає маяк, додає до `unix_ts` секунди, що минули
-// від RX до власного TX (per-hop drift compensation), декрементує TTL,
-// гасить authoritativeness-біт і ретранслює.
-//
-// Два режими anti-storm (вибирає аргумент `dedup`):
-//   • dedup == NULL (KV не змонтовано / гейт off): ретранслюємо лише прямі
-//     маяки Королеви (auth=1) — 2-hop стеля, шторм-безпечно конструкцією.
-//   • dedup != NULL: повний mesh — auth=0 теж relay-able, а обсяг шторму
-//     гасить журнал поколінь (Flash-KV 0x20, beacon_dedup.h): ≤1
-//     ретрансляція на покоління на Провідника. TTL обмежує лише глибину.
-//     Це глушить і подвійний маяк Королеви (15-хв такт + reflex-перемотка
-//     на зойк 0x56), і луну Провідник↔Провідник при TTL≥3.
-//
-// Вшито у RX-гілку Сценарію 0 за гейтом FW20_MESH_RELAY_ENABLED (фліп =
-// bench-верифікація Flash-KV HAL). Сторожовий пес часу (drift-monitor)
-// закриває розрив для не-PROV Солдатів через панічний sync request.
-//
-// Wire-формат relayed beacon (16 байт ECB plaintext, дзеркало Queen):
-//   Byte 0     : BEACON_MARKER (0x9C)
-//   Byte 1..4  : unix_ts_be — original_ts + (now_tick - rx_tick)/1000 (sec)
-//   Byte 5..8  : TDMA слот-розкладка (ARCH.26 L2, wire-дім 03_02 §5а.2а) —
-//                копіюємо as-is: Провідник ретранслює розклад, не переписує
-//   Byte 9     : [auth=0 | TTL_decremented:7] — auth-біт ОБОВ'ЯЗКОВО гасимо
-//   Byte 10    : BEACON_MAGIC_BYTE ('B' = 0x42)
-//   Byte 11..15: padding — копіюємо as-is (зараз 0; майбутні поля переживуть
-//                hop без втрати, якщо Королева почне їх писати)
-//
-// SSOT для опкодів: 03_01 §4.5а; для wire-формату маяка/байту 9: 03_02 §5а.
-
-// Sanity cap: hold-час від RX до relay-TX не повинен перевищувати 1 годину.
-// Більший — означає що Провідник був зайнятий OTA / IWDG-шторм / зависнув
-// у RX-вікні; ретранслювати такий «застарілий час» = шкодити синхронізації
-// рою. Дроп — безпечніший за обман.
-#define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL
-#define BEACON_RELAY_MIN_TTL             2u   // TTL=1 не підлягає relay (decrement → 0)
-#define BEACON_FRAME_SIZE                16u  // Розмір AES блоку (128-bit fixed; post-ARCH.42 AES-128 LoRa)
-
-// Атомарне рішення «ретранслювати чи ні» з явною причиною дропу.
-// Готові точки для майбутніх Prometheus counters (`silkennet_beacon_relay_*_total`)
-// при інтеграції у hot path — поки що host-тести різнять reason'и.
-typedef enum {
-    BEACON_RELAY_OK = 0,                  // out_plain заповнено, шли його далі
-    BEACON_RELAY_NOT_PROVISIONER,         // Звичайний Солдат — не наша справа
-    BEACON_RELAY_BAD_FRAME,               // Wrong marker або magic — не beacon
-    BEACON_RELAY_NULL_TS,                 // unix_ts == 0 — Королева ще не знала часу
-    BEACON_RELAY_NOT_AUTHORITATIVE,       // relay-маяк без dedup-журналу — auth-гейт
-    BEACON_RELAY_TTL_EXHAUSTED,           // TTL у нижніх 7 бітах < MIN_TTL (=2)
-    BEACON_RELAY_HOP_TOO_LONG,            // Hold-delay > MAX_HOP_DELAY_SEC
-    BEACON_RELAY_DUPLICATE                // Покоління вже несли — журнал 0x20
-} BeaconRelayResult;
-
-// Спроба зібрати ретрансльований маяк з drift-компенсацією.
-//
-// Параметри:
-//   in_plain   — оригінальний 16-байтний beacon plaintext (після ECB decrypt)
-//   role       — g_node_role (ROLE_SOLDIER або ROLE_PROVISIONER)
-//   in_rx_tick — HAL_GetTick() у момент прийому маяка (мс)
-//   now_tick   — HAL_GetTick() зараз, перед TX (мс)
-//   dedup      — журнал поколінь (NULL → auth-гейт, 2-hop режим).
-//                ЧИТАЄТЬСЯ тут; Mark — справа викликача ПІСЛЯ Radio.Send
-//                (невідправлене покоління не випалюється з журналу).
-//   out_plain  — буфер ≥16 байт під вихідний beacon plaintext.
-//                Модифікується ВИКЛЮЧНО при поверненні BEACON_RELAY_OK.
-//
-// Drift-формула: relayed_ts = original_ts + (now_tick - in_rx_tick)/1000.
-// 32-бітне віднімання тіків wrap-safe для unsigned (раз у 49.7 днів) —
-// стандартна C modular arithmetic.
-//
-// Викликач:
-//     BeaconRelayResult r = Soldier_Try_Relay_Time_Beacon(...);
-//     if (r == BEACON_RELAY_OK) { AES-ECB encrypt + Radio.Send(16 bytes);
-//                                 Beacon_Dedup_Mark(...); }
-//     else                       { reason'ом логується для діагностики; }
-static BeaconRelayResult Soldier_Try_Relay_Time_Beacon(
-    const uint8_t*     in_plain,
-    uint8_t            role,
-    uint32_t           in_rx_tick,
-    uint32_t           now_tick,
-    const BeaconDedup* dedup,
-    uint8_t*           out_plain)
-{
-    // Guard 1: Звичайні Солдати не транслюють — енергобюджет.
-    if (role != ROLE_PROVISIONER)               return BEACON_RELAY_NOT_PROVISIONER;
-
-    // Guard 2: Wire-структура — marker + magic. Захист від випадкового CMD.
-    if (in_plain[0]  != BEACON_MARKER)          return BEACON_RELAY_BAD_FRAME;
-    if (in_plain[10] != BEACON_MAGIC_BYTE)      return BEACON_RELAY_BAD_FRAME;
-
-    // Guard 3: Беззмістовна епоха — Королева не транслює, але захист.
-    uint32_t orig_ts = ((uint32_t)in_plain[1] << 24) | ((uint32_t)in_plain[2] << 16) |
-                       ((uint32_t)in_plain[3] << 8)  | (uint32_t)in_plain[4];
-    if (orig_ts == 0)                           return BEACON_RELAY_NULL_TS;
-
-    // Guard 4: Anti-storm без журналу — лише прямі маяки Королеви (auth=1).
-    // З журналом auth=0 relay-able (повний mesh) — шторм гасить Guard 7.
-    uint8_t in_byte9 = in_plain[9];
-    if (dedup == NULL && !(in_byte9 & BEACON_AUTH_FLAG))
-        return BEACON_RELAY_NOT_AUTHORITATIVE;
-
-    // Guard 5: TTL у нижніх 7 бітах має бути ≥ 2 (decrement не дасть 0).
-    uint8_t in_ttl = in_byte9 & BEACON_TTL_MASK;
-    if (in_ttl < BEACON_RELAY_MIN_TTL)          return BEACON_RELAY_TTL_EXHAUSTED;
-
-    // Guard 6: Sanity cap — hold-delay не перевищує 1 год.
-    uint32_t hold_sec = (now_tick - in_rx_tick) / 1000u;
-    if (hold_sec > BEACON_RELAY_MAX_HOP_DELAY_SEC) return BEACON_RELAY_HOP_TOO_LONG;
-
-    // Guard 7: Покоління вже несли (подвійний маяк Королеви у межах такту,
-    // луна іншого Провідника) — мовчимо. Останнім: DUPLICATE означає
-    // «поніс би, якби не журнал» — чесна метрика придушеного шторму.
-    if (dedup != NULL && Beacon_Dedup_Seen(dedup, Beacon_Dedup_Gen(orig_ts)))
-        return BEACON_RELAY_DUPLICATE;
-
-    // Усі guard'и пройшли — складаємо ретрансльований маяк.
-    // Спочатку повна копія: майбутні поля у байтах 5..8 (TDMA) і 11..15
-    // переживуть hop без втрати, навіть якщо Королева їх ще не пише.
-    for (uint8_t i = 0; i < BEACON_FRAME_SIZE; i++) out_plain[i] = in_plain[i];
-
-    // Per-hop drift compensation: прокладаємо «час лежання» у часі дерева.
-    uint32_t relayed_ts = orig_ts + hold_sec;
-    out_plain[1] = (uint8_t)(relayed_ts >> 24);
-    out_plain[2] = (uint8_t)(relayed_ts >> 16);
-    out_plain[3] = (uint8_t)(relayed_ts >> 8);
-    out_plain[4] = (uint8_t)(relayed_ts & 0xFFu);
-
-    // Byte 9: auth-біт явно 0 (це relay), TTL мінус 1.
-    out_plain[9] = (uint8_t)((in_ttl - 1u) & BEACON_TTL_MASK);
-    return BEACON_RELAY_OK;
-}
-
-// =====================================================================
-// === 1.10г. FW.20-S2 — Gossip-Piggyback (5 з 5) ======================
-// =====================================================================
-// Найдешевший канал часо-синхронізації: «голос Королеви через сусіда».
-// Доповнення до beacon-relay (він — окремий TX Провідника; тут нуль
-// airtime): ми вшиваємо 1 байт `unix_ts & 0xFFu` у звичайний
-// telemetry-uplink — байт PAD позиції 14 normal-плейту (НЕ панічного, де
-// байт 14..15 уже зайнятий лічильником SEC.10). FW.29 PANIC_FLAG_BIT у
-// StatusByte (байт 10 біт 7) — однозначний дезамбігватор: бекенд читає
-// gossip-байт лише коли panic_flag == 0.
-//
-// Кенозис байта: один октет несе «ц.с.» — церковнослов'янське «нинішня
-// година» — що дозволяє сусіднім Солдатам, які чують uplink одне одного
-// (1-hop без mesh-relay), уточнити свій soldier_unix_ts на ±128 секунд
-// без участі Королеви. Гібрид з beacon-relay (FW.20-S2 #3) дає 3-хоповий
-// reach без нового RTC регістра.
-//
-// Trade-off freeze-контракту:
-//   + 1 байт payload — нульова вартість airtime (вже передавали 0 у PAD)
-//   + 1-hop gossip сягає сусідів, до яких не доходить Queen beacon
-//   + Не потребує дозволу TX (це side-effect telemetry, що і так буде)
-//   - Точність ±128 сек — недостатньо для TDMA (ARCH.26 потребує ±10 мс),
-//     достатньо для FW.30 cold-start `epoch_day = unix_ts / 86400` (24-год
-//     гранулярність) і для freshness-перевірки (HMAC nonce window).
-//   - Receiver має знати approx-таймштамп (свій soldier_unix_ts ± дрейф
-//     <128 сек) щоб реконструювати full ts — тобто це **уточнення** local
-//     drift'у, а не cold-start sync. Cold-start Soldier і досі чекає
-//     beacon (FW.20 §1) або relay (FW.20-S2 #3).
-//
-// Wire-формат gossip-байта у normal-telemetry plaintext (ECB-блок 16 B):
-//   Byte 0..3   DID
-//   Byte 4..5   vcap_mv
-//   Byte 6      temp
-//   Byte 7      acoustic
-//   Byte 8..9   delta_t
-//   Byte 10     StatusByte (PANIC_FLAG_BIT==0 — це гарантія normal-frame'у)
-//   Byte 11     TTL
-//   Byte 12..13 firmware_version_id
-//   Byte 14     [FW.20-S2#5] gossip_ts_lsb = (soldier_unix_ts & 0xFFu)  ← НОВЕ
-//   Byte 15     PAD (резерв)
-//
-// Активація потребує: (а) hot-path виклик `Soldier_Pack_Gossip_Ts_Byte` у
-// Phase 2 для normal-plaintext'у (1 рядок), (b) RX-гілка для застосування
-// gossip'у — тільки коли source-Soldier також має recent beacon (потребує
-// додаткового біта в payload або довіри до сусіда у тому ж кластері), (c)
-// бекенд `TelemetryUnpackerService` буде ігнорувати байт 14 — він вже
-// інертний у production (PAD=0). НЕ ламає FW.22 (acoustic) і SEC.10 (panic
-// counter живе у byte 14..15 ЛИШЕ для panic_payload, normal буде використано).
-#define GOSSIP_TS_PAYLOAD_OFFSET   14u   // байт 14 у normal-telemetry plaintext
-#define GOSSIP_TS_MAX_DRIFT_SEC    127u  // ±128 секунд window (bytewise unwrap)
-
-// Витягує LSB з unix_ts для embed'у у telemetry. Якщо Солдат ще не чув
-// beacon (`unix_ts == 0`) — повертаємо 0 (бекенд інтерпретує як «no fresh
-// gossip»). Чисто арифметична функція без побічних ефектів.
-static inline uint8_t Soldier_Pack_Gossip_Ts_Byte(uint32_t unix_ts)
-{
-    return (uint8_t)(unix_ts & 0xFFu);
-}
-
-// Уточнюємо local_ts на основі gossip'у від сусіда. Інваріант: ми ВЖЕ маємо
-// approximate ts (last beacon або попередній gossip), і drift від тоді не
-// перевищує GOSSIP_TS_MAX_DRIFT_SEC. Якщо local_ts == 0 — Солдат у cold-boot
-// і не довіряє байту gossip (треба beacon). Повертаємо refined_ts:
-//
-//   candidate_low = (local_ts & ~0xFFu) | gossip_lsb
-//   if candidate_low > local_ts + 127u  → відкот на 256 (gossip був раніше
-//                                          у попередньому 256-сек вікні)
-//   if candidate_low + 127u < local_ts  → стрибок на 256 (gossip — у наступному)
-//   else                                → candidate_low = refined
-//
-// Wrap-safe для unsigned modular arithmetic. Якщо різниця >127 в обидві
-// сторони після вибору вікна — gossip недостовірний (стрибок >128 сек =
-// сусід має ще старіший дрейф), повертаємо local_ts без змін.
-// ⛔ [SEC.42] Календаря цей годинник сусіда НЕ пише — ні назад, ні вперед: байт LSB
-// повторюється кожні 256 с, тож старий кадр декодується зсувом до ±127 с, а в CCM-ері він
-// ще й AAD, якого сусід без ключа відправника не автентифікує. Безпечного вживання для
-// календаря в нього немає: без локального UTC (local_ts = 0 → 0) доби він не несе, а з ним
-// — підробний; Silken_Beacon_Commit він не годиться, бо та бере крок уперед як є.
-static uint32_t Soldier_Try_Apply_Gossip_Ts(uint32_t local_ts, uint8_t gossip_lsb)
-{
-    if (local_ts == 0) return 0;  // cold-boot: gossip недостатньо
-
-    uint32_t base       = local_ts & ~((uint32_t)0xFFu);
-    uint32_t candidate  = base | (uint32_t)gossip_lsb;
-
-    // Вибираємо найближчу кандидатку у 3 сусідніх 256-сек вікнах:
-    // [base-256], [base], [base+256]. Беремо ту, що ближче до local_ts.
-    uint32_t cand_prev  = candidate - 256u;
-    uint32_t cand_next  = candidate + 256u;
-
-    int32_t  diff_curr  = (int32_t)(candidate - local_ts);
-    int32_t  diff_prev  = (int32_t)(cand_prev - local_ts);
-    int32_t  diff_next  = (int32_t)(cand_next - local_ts);
-
-    int32_t  abs_curr   = (diff_curr < 0) ? -diff_curr : diff_curr;
-    int32_t  abs_prev   = (diff_prev < 0) ? -diff_prev : diff_prev;
-    int32_t  abs_next   = (diff_next < 0) ? -diff_next : diff_next;
-
-    uint32_t refined    = candidate;
-    int32_t  best_abs   = abs_curr;
-    if (abs_prev < best_abs) { refined = cand_prev; best_abs = abs_prev; }
-    if (abs_next < best_abs) { refined = cand_next; best_abs = abs_next; }
-
-    // Якщо навіть найближча кандидатка >127 сек від local — gossip undefined.
-    if ((uint32_t)best_abs > GOSSIP_TS_MAX_DRIFT_SEC) return local_ts;
-    return refined;
-}
 
 // [FW.21] Пульс крізь EMA — delta_t (проміжок між пробудженнями) і vcap (мВ VDDA). Сам фільтр живе в
 // ../common/ema_filter.h (One-Home з host-тестами й серверним дзеркалом SEC.42 (б)); тут —
@@ -1094,7 +611,8 @@ SilkenEma soldier_ema = {0};
 // === 1.12. FW.27-B · FW.68 Magic Re-Request — голос Солдата у бік Королеви ===
 // =====================================================================
 // Розкладка зойку 0x55 і будівники (тіло · сентинел печатки) — спільні з Королевою й
-// host-тестами: ../common/ota_rerequest_wire.h. Коли саме зойкати — Фаза 4.5.
+// host-тестами: ../common/ota_rerequest_wire.h; коли саме зойкати — Soldier_Ota_Silent_Wakeup
+// (ota_assembly.h), епілог вуха у Фазі 4.5.
 
 // [FW.68] Службові uplink-кадри (0x55 · 0x56 · 0x57) mesh-естафета не пересилає: байт
 // 11 у них — не TTL (у зойку 0x55 це бітмап чанків 32..39), і декремент «TTL» мовчки
@@ -1110,29 +628,11 @@ static inline uint8_t Soldier_Is_Uplink_Control(const uint8_t p[16])
 // =====================================================================
 // === 1.13. FW.23 Печатка OTA (Ed25519) перед Flash ====================
 // =====================================================================
-// Розбір трейлера — Ota_Seal_Parse_Chunk (../common/ota_seal_wire.h); вердикт
-// фіналізації (CRC32 · magic "RITE" · Ed25519-печатка ключем кластера) —
-// Ota_Seal_Try_Finalize (../common/ota_seal.h). Обидва pure і спільні з host-тестом
+// Збирання тіла й трейлера, вердикт фіналізації (CRC32 · magic "RITE" · Ed25519-печатка
+// ключем кластера · свіжість версії) і зойк — ota_assembly.h: спільні з host-тестом
 // (firmware/test/test_soldier_logic.c), тож тест судить цей код, а не копію.
 // ⚖️ founder 2026-10-05/06: печатка асиметрична — вузол тримає лише публічний ключ;
 // доти тут жили HMAC-трейлер і K_ota, однакові на кожному вузлі кластера.
-
-// [FW.23] Повне скидання збірки OTA — тіло, печатка, версія, лічильники.
-// Єдине джерело: і deadlock-guard (чужий total), і успіх/відмова фіналізації
-// кличуть його, щоб жодне поле (зокрема received_ota_version) не лишилось
-// «брудним» між кампаніями.
-static void Reset_Ota_Assembly(void) {
-    memset(ota_chunk_received, 0, sizeof(ota_chunk_received));
-    memset(received_ota_seal, 0, sizeof(received_ota_seal));
-    received_ota_version       = 0;
-    ota_chunks_received        = 0;
-    ota_bytes_received         = 0;
-    ota_total_chunks           = 0;
-    ota_seal_segments_received = 0;
-    ota_last_chunk_rx_tick     = 0;
-    ota_total_mismatch_streak  = 0;
-    ota_rereq_backoff          = 0;
-}
 
 // =====================================================================
 // === 1.14. [FW.17 · 03_05 §2.5] Адресні команди Rails → Солдат (CCM) ===
@@ -1250,8 +750,9 @@ static void MX_IWDG_Init(void); // Ініціалізація IWDG
 static void MX_RNG_Init(void);
 static void MX_RTC_Init(void);
 static void MX_SUBGHZ_Init(void);
-static void MX_CRYP_Init(void); // Ініціалізація шифрування
 
+/* USER CODE BEGIN PFP */
+static void MX_CRYP_Init(void); // Ініціалізація шифрування
 // [HW.32] Руки BME280 потрібні трьом: CCM-кадру (байт vpd_index), бенч-POST `BME280_SELFTEST`
 // (образ-самотест mini) і логеру П3 (температура біля рами, FW.70) — логер вмикає їх сам, бо образ без
 // бенч-POST-ів (лік від тісноти Flash, 03_01 §12.4) інакше мовчки лишився б без температури.
@@ -1338,7 +839,6 @@ volatile int32_t g_bme280_post_rh_q10;
 volatile int32_t g_bme280_post_vpd;
 #endif
 
-/* USER CODE BEGIN PFP */
 void Trigger_Emergency_LoRa_TX(void);
 void Write_OTA_Contract_To_Flash(const uint8_t* data, uint16_t size, uint32_t version);
 
@@ -1871,8 +1371,6 @@ static void Soldier_Contract_Failed(mrb_state *mrb)
     }
 }
 
-/* USER CODE END 0 */
-
 // [FW.46 · FW.50] Одне читання внутрішнього каналу АЦП: канал стає на ранг 1 ЯВНО перед
 // кожним стартом (MX_ADC_Init — ScanConvMode = ADC_SCAN_DISABLE, лише ранг 1). Цикл доти
 // читав два канали двома парами Start/Stop без вибору каналу, тобто покладався на те,
@@ -1923,6 +1421,8 @@ static void Soldier_Adc_Power_Down(void)
     (void)HAL_ADC_DeInit(&hadc);
 }
 
+/* USER CODE END 0 */
+
 /**
   * @brief  The application entry point.
   * @retval int
@@ -1954,11 +1454,14 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
   HAL_Init();
   SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
 #if FW70_TORN_BENCH_ENABLED
   Torn torn;
   const uint8_t torn_cause = Silken_Reset_Cause_Decode(boot_rcc_csr, boot_fault_marker);
   const uint8_t torn_fresh = Torn_Enter(&torn, torn_cause);   // [FW.70] ДО MX_IWDG_Init
 #endif
+  /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
@@ -1966,8 +1469,11 @@ int main(void)
   MX_IWDG_Init(); // Ініціалізуємо Сторожового Пса
   MX_RNG_Init();
   MX_RTC_Init();
-  Silken_Rtc_Resync(); // [FW.49] тіньові регістри календаря після скиду — до першого читання
   MX_SUBGHZ_Init();
+
+  /* USER CODE BEGIN 2 */
+  // [FW.46] Увесь наш старт — тут, а не між MX_*: регенерація .ioc зберігає лише мітки.
+  Silken_Rtc_Resync(); // [FW.49] тіньові регістри календаря після скиду — до першого читання
 #if BME280_GLUE_ENABLED
   MX_I2C_Sense_Init(); // [HW.32] шина BME280 і ключ його живлення — у нулі до першого заміру
 #endif
@@ -2007,14 +1513,14 @@ int main(void)
   // [FW.46 · FW.2, 2026-10-09] POST — ДО завантаження ключів: KAT-и ставлять власні ключі,
   // а Load_AES_Key на порожній сторінці ключа (плата без конвеєра RUNBOOK 1.3) кличе
   // Error_Handler → скид, і POST не виконався б ніколи. MX_CRYP_Init тут лише дає
-  // периферію (Instance, DataType); амбієнтний ключ ще нульовий — KAT його не читає.
+  // периферію (Instance); амбієнтний ключ ще нульовий — KAT його не читає.
   MX_CRYP_Init();
   // [FW.2] POST: бенч-атестація CCM-двигуна на реальному кремнії. Результат у
   // g_ccm_selftest_failed (читати через SWD): 0 → кремній == OpenSSL == backend
   // → дозволено flip FW2_CCM_ENABLED; >0 → CCM не вмикати, де шукати — RUNBOOK 2.1.
   // KAT-вектори: firmware/common/ccm_kat_vectors.h (єдине джерело, спільне з host).
   g_ccm_selftest_failed = Ccm_Run_Self_Test(&hcryp, NULL);
-  MX_CRYP_Init(); // бойова конфігурація ECB ПЕРЕД sym-KAT — саме її він і міряє
+  MX_CRYP_Init(); // ECB назад після CCM-KAT, як у полі; sym-KAT ставить ту саму Silken_Ecb128_Init
   // [ARCH.42] POST транзитних шляхів: ECB-128 (LoRa) + CBC-256 (CoAP)
   // проти NIST SP 800-38A. FAIL = байти НЕ ті, що в OpenSSL, і бекенд бачив би
   // сміття. Після POST відновлюємо бойовий ECB-контекст.
@@ -2043,8 +1549,6 @@ int main(void)
   Load_Ota_Seal_Pubkey(); // [FW.23] Публічний ключ Ed25519-печатки OTA кластера ("KPUB")
   Load_Node_Role();    // [ARCH.27] Завантажити роль вузла (Soldier/Provisioner) з Flash
   MX_CRYP_Init(); // Вмикаємо апаратний AES (амбієнт = bcast_key в обох ерах)
-
-  /* USER CODE BEGIN 2 */
 
   // 1. Відкриваємо доступ до Backup Domain (дозволяємо запис у вічну пам'ять)
   HAL_PWR_EnableBkUpAccess();
@@ -2455,8 +1959,7 @@ int main(void)
     uint8_t time_uncertain = (soldier_unix_ts == 0u) ? 1u : 0u;
     // Grace — у пробудженнях (tick мертвий у STOP2: 10 хв tick-grace тривали б
     // ~1-2 год wall, відкладаючи телеметрію у стільки ж разів).
-    uint8_t grace_hello = (time_uncertain &&
-                           wakeups_since_boot < TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS) ? 1u : 0u;
+    uint8_t grace_hello = Soldier_Grace_Hello(soldier_unix_ts, wakeups_since_boot);
     // [FW.10] Морозна відмова від TX — ОДНЕ рішення пробудження на двох споживачів: Фаза 4
     // падає по ньому в Кенозис, а SENSE не будить BME280 для кадру, що не полетить (HW.32).
     // Входи — temp і vcap вище; після цього рядка їх ніхто не пише.
@@ -2724,7 +2227,7 @@ int main(void)
     if (grace_hello) {
         uint8_t hello_plain[SYNC_REQ_PACKET_SIZE];
         Build_Time_Sync_Request_Payload(hello_plain, tree_did,
-                                        0u /* ніколи не чули */, vcap_voltage);
+                                        0u /* ніколи не чули */, PANIC_TTL, vcap_voltage);
         HAL_CRYP_Encrypt(&hcryp, (uint32_t*)hello_plain, 4, (uint32_t*)encrypted_payload, 1000);
         HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
         // Cooldown НЕ чіпаємо: grace-hello летить КОЖНЕ пробудження навмисно
@@ -2790,11 +2293,12 @@ int main(void)
         // ⚠️ Ціна форми «поверх»: коли Королева стріляє у відповідь на телеметрію (хвиля OTA, борг,
         // команда), зойк гине під її пострілом разом із ним, а повтор — аж за cooldown'ом. Переставити
         // зойк наперед не можна: тоді телеметрію накрив би маяк-відповідь.
-        if (Soldier_Should_Request_Time_Sync()) {
+        if (Soldier_Should_Request_Time_Sync(soldier_unix_ts, wakeups_since_boot, wakeups_since_sync,
+                                             sync_request_ever, wakeups_since_sync_request)) {
             uint8_t sync_plain[SYNC_REQ_PACKET_SIZE];
             Build_Time_Sync_Request_Payload(sync_plain, tree_did,
-                                            Soldier_Seconds_Since_Last_Sync(),
-                                            vcap_voltage);
+                                            Soldier_Seconds_Since_Last_Sync(soldier_unix_ts, wakeups_since_sync),
+                                            PANIC_TTL, vcap_voltage);
             // Телеметрія вже відлетіла цілком (Send вище дочекався свого ефіру).
             HAL_CRYP_Encrypt(&hcryp, (uint32_t*)sync_plain, 4, (uint32_t*)encrypted_payload, 1000);
             HAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
@@ -2887,7 +2391,7 @@ int main(void)
                     // Mark — RAM одразу після TX; запис 0x20 у Flash — у
                     // КЕНОЗИСІ (program не сміє лягати під RX-вікно).
                     if (beacon.beacon_ts != 0) {
-                        uint8_t  relay_plain[BEACON_PLAINTEXT_SIZE];
+                        uint8_t  relay_plain[SILKEN_BEACON_PLAINTEXT_SIZE];
                         uint32_t relay_now = HAL_GetTick();
                         BeaconRelayResult rr = Soldier_Try_Relay_Time_Beacon(
                             decrypted_rx_payload, g_node_role,
@@ -2899,7 +2403,7 @@ int main(void)
                                              (uint32_t*)encrypted_payload, 1000);
                             // Після `break` нижче — кінець прийому (Radio.Standby), а сон радіо —
                             // на вході у Фазу 5: кадр мусить відлетіти ДО обох.
-                            HAL_Delay(Lora_Phy_Send(encrypted_payload, BEACON_PLAINTEXT_SIZE,
+                            HAL_Delay(Lora_Phy_Send(encrypted_payload, SILKEN_BEACON_PLAINTEXT_SIZE,
                                                     LORA_PHY_PREAMBLE_SYMBOLS));
                             Beacon_Dedup_Mark(&beacon_dedup,
                                               Beacon_Dedup_Gen(beacon.beacon_ts));
@@ -2915,163 +2419,16 @@ int main(void)
                 // кластерним KEYB дав би будь-кому з вкраденою платою командувати
                 // кожним вузлом. Їх несе лише CCM-кадр (гілка довжини ≠ 16 вище).
 
-                // Сценарій А1: [FW.23] Ed25519-печатка OTA (0x9B) — 7 LoRa-блоків
-                // після тіла прошивки: 6 несуть 64-байтний підпис, 7-й — version_id
-                // над (bytecode || version_id_be || total_chunks_be).
-                if (decrypted_rx_payload[0] == OTA_SEAL_MARKER) {
-                    // [FW.68] Трейлер чужої кампанії (total ≠ total нашого збирання тіла) —
-                    // шум: інакше він мовчки перезаписав би печатку, і чесне тіло дістало б REJECT.
-                    // Іде в той самий streak, що й чужий чанк тіла (FW.53): дерево, яке проспало
-                    // свою печатку, на N поспіль чужих блоках відпускає мертву кампанію й може
-                    // приєднатись до нової, а не чекає вічно.
-                    if (!Ota_Seal_Block_Belongs((const uint8_t*)decrypted_rx_payload,
-                                                incoming_lora_size, ota_total_chunks)) {
-                        if (ota_total_chunks != 0 &&
-                            ++ota_total_mismatch_streak >= OTA_MISMATCH_RESET_THRESHOLD) {
-                            Reset_Ota_Assembly();
-                        }
-                        break;
-                    }
-                    ota_total_mismatch_streak = 0;
-                    const uint8_t segs_before = ota_seal_segments_received;
-                    int rc = Ota_Seal_Parse_Chunk((const uint8_t*)decrypted_rx_payload,
-                                                  incoming_lora_size,
-                                                  received_ota_seal,
-                                                  &received_ota_version,
-                                                  &ota_seal_segments_received);
-                    // rc=1 ⇒ печатка/версія лягли на місце; rc=0 ⇒ не наш marker
-                    // (сюди ми б не зайшли); rc=-1 ⇒ невалідна (size/seg_idx) —
-                    // мовчки відкидаємо, як ефірний шум.
-                    (void)rc;
-                    // Новий блок печатки — теж нове слово: лічильник тиші й відступ — у нуль.
-                    if (ota_seal_segments_received != segs_before) {
-                        ota_silent_wakeups = 0;
-                        ota_rereq_backoff  = 0;
-                    }
-
-                    // [FW.23] Печатка могла прийти ПІСЛЯ останнього чанка тіла —
-                    // тоді саме вона довершує OTA. Якщо тіло вже зібране й тепер є
-                    // всі 7 трейлер-блоків → фіналізуємо тут (дзеркало 0x99-гілки).
+                // Сценарій А: OTA Оновлення від Королеви — чанк тіла (0x99) або блок печатки
+                // (0x9B, [FW.23]). Розбір, межі, чужа кампанія й вердикт — ota_assembly.h; запис у
+                // Flash і ребут — лише коли magic, Ed25519-печатка і свіжість версії розчинились.
+                if (decrypted_rx_payload[0] == OTA_MARKER || decrypted_rx_payload[0] == OTA_SEAL_MARKER) {
                     uint16_t data_len = 0;
-                    OtaFinalizeVerdict verdict = Ota_Seal_Try_Finalize(
-                        ota_buffer, ota_bytes_received,
-                        ota_chunks_received, ota_total_chunks,
-                        ota_seal_segments_received,
-                        ota_seal_pubkey, ota_seal_pubkey_valid,
-                        received_ota_version, received_ota_seal,
-                        &data_len);
-
-                    // [SEC.20] Печатка довела справжність, але не свіжість:
-                    // старе валідно-підписане слово (replay/downgrade) чекає
-                    // тієї ж жертви лжемагії, що й крипто-відмова — bio_contract
-                    // тече лише вперед.
-                    if (verdict == OTA_FINALIZE_APPLY &&
-                        !Ota_Version_Is_Fresh(&soldier_kv, soldier_kv_mounted, received_ota_version)) {
-                        verdict = OTA_FINALIZE_REJECT;
-                    }
-                    if (verdict == OTA_FINALIZE_APPLY) {
+                    if (Soldier_Ota_Accept(decrypted_rx_payload, incoming_lora_size, HAL_GetTick(),
+                                           &soldier_kv, soldier_kv_mounted, &data_len) == OTA_FINALIZE_APPLY) {
                         Write_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);
                         Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);
                         NVIC_SystemReset();
-                    } else if (verdict == OTA_FINALIZE_REJECT) {
-                        if (ota_bytes_received >= 4) {
-                            ota_buffer[0] = 0;
-                            ota_buffer[1] = 0;
-                            ota_buffer[2] = 0;
-                            ota_buffer[3] = 0;
-                        }
-                        Reset_Ota_Assembly();
-                    }
-                    // WAIT: тіло ще не зібране — печатка чекає на свої чанки тіла.
-                    break;  // Не ретранслюємо печатку (TTL=1 для downlink)
-                }
-
-                // Сценарій А: OTA Оновлення від Королеви (Пакет починається з OTA_MARKER)
-                if (decrypted_rx_payload[0] == OTA_MARKER) {                    // [FIX: AUDIT] Перевірка мінімального розміру пакета (5 байт заголовок + 1 байт даних)
-                    if (incoming_lora_size < MIN_OTA_PACKET_SIZE) {
-                        lora_rx_flag = 0;
-                        break;
-                    }
-
-                    // 16-bit big-endian index та total (5 байт заголовок: 1 маркер + 2 index + 2 total)
-                    uint16_t chunk_idx = ((uint16_t)decrypted_rx_payload[1] << 8) | decrypted_rx_payload[2];
-                    uint16_t incoming_total = ((uint16_t)decrypted_rx_payload[3] << 8) | decrypted_rx_payload[4];
-                    uint8_t chunk_size = (uint8_t)(incoming_lora_size - OTA_HEADER_SIZE);
-
-                    // [FIX: AUDIT] Валідація: total_chunks не повинно змінюватися між пакетами.
-                    // [FW.53] ...але мертва кампанія не має права блокувати живу:
-                    // N поспіль чужих total → стираємо незавершену збірку (deadlock-захист).
-                    if (ota_total_chunks != 0 && incoming_total != ota_total_chunks) {
-                        if (++ota_total_mismatch_streak >= OTA_MISMATCH_RESET_THRESHOLD) {
-                            Reset_Ota_Assembly();  // [FW.23] повне скидання (вкл. version/streak)
-                        }
-                        break; // Цей чанк ігноруємо; наступні почнуть нову збірку
-                    }
-                    ota_total_mismatch_streak = 0;
-
-                    ota_total_chunks = incoming_total;
-
-                    // Явне приведення типів для розрахунку зміщення (MISRA C)
-                    uint32_t offset = (uint32_t)chunk_idx * (uint32_t)chunk_size;
-
-                    // [FIX: AUDIT CRITICAL] Повна перевірка меж:
-                    // 1. chunk_idx < 256 (розмір бітової карти)
-                    // 2. Не дублікат
-                    // 3. offset + chunk_size <= 1024 (розмір ota_buffer)
-                    if (chunk_idx < sizeof(ota_chunk_received) &&
-                        !ota_chunk_received[chunk_idx] &&
-                        (offset + chunk_size) <= sizeof(ota_buffer)) {
-
-                        memcpy(&ota_buffer[offset], &decrypted_rx_payload[OTA_HEADER_SIZE], chunk_size);
-                        ota_chunk_received[chunk_idx] = 1; // Цей шматок прошивки тепер наш
-                        ota_chunks_received++;
-                        ota_bytes_received += chunk_size;
-                        // [FW.27-B] Солдат пам'ятає, що чув голос Королеви:
-                        // tick = маркер «вже чули», лічильник тиші — в нуль.
-                        // Достатньо тихих пробуджень — і він озветься
-                        // перепитати про пропуски.
-                        ota_last_chunk_rx_tick = HAL_GetTick();
-                        ota_silent_wakeups = 0;
-                        ota_rereq_backoff  = 0;
-
-                        // [FW.23] Останній чанк ТІЛА міг прийти раніше за печатку
-                        // (Королева шле тіло → потім печатку). Ota_Seal_Try_Finalize
-                        // дає WAIT, якщо ще нема всіх 7 трейлер-блоків — тоді НІЧОГО
-                        // не чіпаємо: зібране тіло чекає, а фіналізацію довершить
-                        // 0x9B-гілка, коли долетить остання печатка. Запис у Flash і
-                        // ребут — лише коли magic і Ed25519-печатка розчинились.
-                        uint16_t data_len = 0;
-                        OtaFinalizeVerdict verdict = Ota_Seal_Try_Finalize(
-                            ota_buffer, ota_bytes_received,
-                            ota_chunks_received, ota_total_chunks,
-                            ota_seal_segments_received,
-                            ota_seal_pubkey, ota_seal_pubkey_valid,
-                            received_ota_version, received_ota_seal,
-                            &data_len);
-
-                        // [SEC.20] Свіжість поверх справжності — див. 0x9B-гілку.
-                        if (verdict == OTA_FINALIZE_APPLY &&
-                            !Ota_Version_Is_Fresh(&soldier_kv, soldier_kv_mounted, received_ota_version)) {
-                            verdict = OTA_FINALIZE_REJECT;
-                        }
-                        if (verdict == OTA_FINALIZE_APPLY) {
-                            Write_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);
-                            Ota_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);
-                            NVIC_SystemReset();
-                        } else if (verdict == OTA_FINALIZE_REJECT) {
-                            // Жертовне знищення лжемагії: CRC/брама/ключ впали —
-                            // стираємо magic у RAM-bytecode. Прибирання, не захист:
-                            // boot контракт бере лише з Flash, а .bss скидається;
-                            // захищає те, що запис у Flash стоїть лише за APPLY.
-                            if (ota_bytes_received >= 4) {
-                                ota_buffer[0] = 0;
-                                ota_buffer[1] = 0;
-                                ota_buffer[2] = 0;
-                                ota_buffer[3] = 0;
-                            }
-                            Reset_Ota_Assembly();
-                        }
-                        // OTA_FINALIZE_WAIT: тіло зібране, печатка ще летить — чекаємо.
                     }
                 }
 #if !FW2_CCM_ENABLED
@@ -3150,31 +2507,15 @@ int main(void)
         // (бітмап тіла або сентинел печатки з маскою). Королева зойк лише ЗАПИСУЄ, а
         // блоки віддає рефлекс-пострілом на наступні кадри цього дерева — по одному за
         // пробудження, у вухо, що вже слухає (⚖️ FW.68, 03_02 §5.1.3).
-        const OtaReqKind req_kind = Ota_Req_Kind(ota_total_chunks, ota_chunks_received,
-                                                 ota_seal_segments_received);
-        if (Ota_Req_Silence_Due(req_kind, (uint8_t)(ota_last_chunk_rx_tick != 0),
-                                &ota_silent_wakeups, ota_rereq_backoff)) {
-            uint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};
-
-            uint8_t any_missing = (req_kind == OTA_REQ_BODY)
-                ? Ota_Req_Build_Body(tree_did, ota_total_chunks, ota_chunk_received,
-                                     sizeof(ota_chunk_received), req_payload)
-                : Ota_Req_Build_Seal(tree_did, ota_seal_segments_received, ota_total_chunks,
-                                     req_payload);
-            if (any_missing) {
-                uint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};
-                // Шифруємо запит (1 AES-128-ECB block = 16 байт = 4 слова, post-ARCH.42)
-                HAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,
-                                  (uint32_t*)encrypted_req, 1000);
-                // Далі Фаза 5 гасить радіо (Radio.Sleep) — зойк мусить відлетіти ДО.
-                HAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,
-                                        LORA_PHY_PREAMBLE_SYMBOLS));
-                // Лічильник у нуль: Королева віддаватиме борг по блоку на наступних
-                // кадрах; блок, що загубиться, перепитає наступна тиха серія. Без відповіді
-                // серія подвоюється (OTA_REREQUEST_BACKOFF_MAX), новий блок скидає відступ.
-                ota_silent_wakeups = 0;
-                if (ota_rereq_backoff < OTA_REREQUEST_BACKOFF_MAX) ota_rereq_backoff++;
-            }
+        uint8_t req_payload[OTA_REQ_PACKET_SIZE] = {0};
+        if (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {
+            uint8_t encrypted_req[OTA_REQ_PACKET_SIZE] = {0};
+            // Шифруємо запит (1 AES-128-ECB block = 16 байт = 4 слова, post-ARCH.42)
+            HAL_CRYP_Encrypt(&hcryp, (uint32_t*)req_payload, 4,
+                              (uint32_t*)encrypted_req, 1000);
+            // Далі Фаза 5 гасить радіо (Radio.Sleep) — зойк мусить відлетіти ДО.
+            HAL_Delay(Lora_Phy_Send(encrypted_req, OTA_REQ_PACKET_SIZE,
+                                    LORA_PHY_PREAMBLE_SYMBOLS));
         }
     }
 
@@ -3576,51 +2917,13 @@ void Trigger_Emergency_LoRa_TX(void)
 }
 
 // =========================================================================
-// [FW.1 + ARCH.42 Variant B, 2026-05-23] ЗАВАНТАЖЕННЯ LoRa AES-128 КЛЮЧА
-// З PROTECTED FLASH SECTOR
+// ЗАВАНТАЖЕННЯ КЛЮЧІВ З PROTECTED FLASH — розкладка слотів і читач: ../common/flash_keys.h
 // =========================================================================
-// Формат Flash-регіону на FLASH_KEY_ADDR (0x0803E000) — post-ARCH.42:
-//   [0] FLASH_KEY_MAGIC (0x4B45594C = "KEYL") — маркер provisioned LoRa-ключа
-//   [1..4] aes_key[0..3] — 4 × uint32_t = 128 bits AES-128 key
-//
-// Загальний розмір регіону = 4 + 16 = 20 байт (раніше 4 + 32 = 36 байт для AES-256).
-//
-// Якщо magic відсутній або ключ нульовий — пристрій не provisioned,
-// Error_Handler() викликає software reset. Пристрій не може працювати
-// без валідного ключа (BLOCKER-1 mitigation).
-//
-// Записується при Factory Flashing через SWD — factory:execute: `-e` сторінки
-//   ключів + `-w32` цілими doubleword-ами (docs/03_06 §2, STEP 2 d).
-// Ключ деривується на backend: HKDF-SHA256(master_key, device_uid, "silken-aes-128-lora-key")
-// — info-string відрізняється від CoAP-каналу (Gateway) "silken-aes-256-device-key"
-// для domain separation. Див. docs/03_05 §3.1 + docs/03_06 §2 для повного протоколу.
+// [FW.1 + ARCH.42] Ключ сесії (KEYL). Без нього пристрій не працює: порожній слот — software reset
+// (BLOCKER-1 mitigation). Пише його завод (factory:execute), деривація й протокол — docs/03_06 §2.
 static void Load_AES_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_KEY_ADDR;
-
-    // 1. Перевірка magic marker — чи ключ записаний при provisioning
-    if (flash_ptr[0] != FLASH_KEY_MAGIC) {
-        // Flash не provisioned (0xFFFFFFFF або стертий).
-        // Пристрій не може шифрувати/дешифрувати без ключа.
-        Error_Handler();
-        return;  // unreachable (Error_Handler resets), але для static analysis
-    }
-
-    // 2. Перевірка що ключ не нульовий (magic є, але ключ порожній — corrupted provisioning)
-    uint32_t key_or = 0;
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        key_or |= flash_ptr[1 + i];
-    }
-    if (key_or == 0) {
-        // Magic записано, але ключ = 0x00...00 — невалідний стан
-        Error_Handler();
-        return;
-    }
-
-    // 3. Копіюємо ключ з Flash у RAM (aes_key використовується MX_CRYP_Init)
-    for (int i = 0; i < FLASH_KEY_WORDS; i++) {
-        aes_key[i] = flash_ptr[1 + i];
-    }
+    if (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();
 }
 
 // [FW.2 гейт (в)] Завантаження cluster control-plane ключа (KEYB, стор. 125).
@@ -3628,38 +2931,16 @@ static void Load_AES_Key(void)
 // KEYB-ери, вона деградує до односхемної поведінки на KEYL і чесно
 // позначає це прапорцем. Fail-open тут безпечний, бо fallback-ключ — той
 // самий, на якому такий кластер і живе; конвеєр пише обидва слоти в
-// будь-якій ері (command_builder), тож у полі прапорець мусить бути 0. Патерн — Load_Ota_Seal_Pubkey (fail-open + valid-флаг),
-// НЕ Load_AES_Key (fatal). Порядок у main() несучий: виклик ПЕРЕДУЄ
+// будь-якій ері (command_builder), тож у полі прапорець мусить бути 0. Порядок у main() несучий: виклик ПЕРЕДУЄ
 // FW17_Restore_Key_Version — fallback бере K0, ратчений session не сміє
 // текти в амбієнт. Канон: 03_05 §2.1 (в) + §3.1.
 static void Load_Broadcast_Key(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_BCAST_KEY_ADDR;
-    uint32_t key_or = 0;
-
-    if (flash_ptr[0] == FLASH_BCAST_KEY_MAGIC) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            key_or |= flash_ptr[1 + i];
-        }
-    }
-
-    if (key_or != 0) {
-        for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-            bcast_key[i] = flash_ptr[1 + i];
-        }
-        bcast_key_is_fallback = 0;
-        return;
-    }
-
-    // Magic відсутній або ключ нульовий → fallback на session (KEYL).
-    for (int i = 0; i < FLASH_BCAST_KEY_WORDS; i++) {
-        bcast_key[i] = aes_key[i];
-    }
-    bcast_key_is_fallback = 1;
+    bcast_key_is_fallback = Flash_Key_Read_Or((const uint32_t *)FLASH_BCAST_KEY_ADDR, FLASH_BCAST_KEY_MAGIC, aes_key,
+                                              bcast_key, FLASH_BCAST_KEY_WORDS);
 }
 
 // [SEC.11 / FW.30] Завантаження Lorenz K_seed з Protected Flash Sector.
-// Flash layout: [FLASH_SEED_MAGIC:4][seed_word[0]:4]...[seed_word[7]:4] = 36 bytes.
 // Якщо seed не provisioned — lorenz_seed_valid = 0 (пристрій працює, але cold-start
 // видасть BIO_STATUS_VM_ERROR замість деривованих координат).
 // НЕ викликає Error_Handler() — на відміну від AES key, відсутність K_seed не є
@@ -3667,88 +2948,27 @@ static void Load_Broadcast_Key(void)
 #if !FW2_CCM_ENABLED  // [FW.66 (Б) · S5] CCM-збірка K_seed не читає
 static void Load_Lorenz_Seed(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_SEED_ADDR;
-
-    // 1. Перевірка magic marker
-    if (flash_ptr[0] != FLASH_SEED_MAGIC) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    // 2. Перевірка що seed не нульовий
-    uint32_t seed_or = 0;
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        seed_or |= flash_ptr[1 + i];
-    }
-    if (seed_or == 0) {
-        lorenz_seed_valid = 0;
-        return;
-    }
-
-    // 3. Копіюємо seed з Flash у RAM (big-endian byte order for HMAC)
-    for (int i = 0; i < FLASH_SEED_WORDS; i++) {
-        uint32_t word = flash_ptr[1 + i];
-        lorenz_seed[i * 4 + 0] = (uint8_t)(word >> 24);
-        lorenz_seed[i * 4 + 1] = (uint8_t)(word >> 16);
-        lorenz_seed[i * 4 + 2] = (uint8_t)(word >> 8);
-        lorenz_seed[i * 4 + 3] = (uint8_t)(word & 0xFF);
-    }
-    lorenz_seed_valid = 1;
+    lorenz_seed_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_SEED_ADDR, FLASH_SEED_MAGIC,
+                                             lorenz_seed, FLASH_SEED_WORDS);
 }
 #endif
 
-// [FW.23] Завантаження публічного Ed25519-ключа печатки OTA кластера з Protected Flash.
-// Flash layout на FLASH_OTA_KEY_ADDR (0x0803E800, сторінка 125):
-//   [FLASH_OTA_PUBKEY_MAGIC:4]["KPUB"][pub[0]:4]...[pub[7]:4] = 4 + 32 = 36 байт
-// Якщо magic відсутній/стертий (зокрема старий "KOTA" — симетричний ключ, який ця
-// прошивка свідомо не читає) або ключ нульовий — ota_seal_pubkey_valid=0: печатка
-// не пройде ⇒ жоден OTA не запишеться (fail-safe; без ключа походження не довести).
-// НЕ Error_Handler() — телеметрія й Lorenz працюють без нього; лише OTA-канал
-// лишається замкненим до provisioning. Байтовий порядок — BE-слова → байти, як пише
-// FactoryFlashing::CommandBuilder (`block_words`) з 64-hex публічного ключа.
+// [FW.23] Публічний Ed25519-ключ печатки OTA кластера (KPUB, стор. 125). Порожній слот (зокрема старий "KOTA" —
+// симетричний ключ, який ця прошивка свідомо не читає) — ota_seal_pubkey_valid=0: печатка не пройде ⇒ жоден
+// OTA не запишеться (fail-safe; без ключа походження не довести). НЕ Error_Handler() — телеметрія й Lorenz
+// працюють без нього; лише OTA-канал лишається замкненим до provisioning.
 static void Load_Ota_Seal_Pubkey(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_OTA_KEY_ADDR;
-
-    // 1. Magic — чи публічний ключ записано при provisioning кластера
-    if (flash_ptr[0] != FLASH_OTA_PUBKEY_MAGIC) {
-        ota_seal_pubkey_valid = 0;
-        return;
-    }
-
-    // 2. Ключ — BE-слова → байти, як пише фабрика; нульовий (magic є, ключа нема —
-    //    зіпсований провіжн) ⇒ invalid. Розпак — common/ota_seal.h, пін наскрізь.
-    ota_seal_pubkey_valid = (uint8_t)Ota_Seal_Pubkey_From_Words(&flash_ptr[1], ota_seal_pubkey);
+    ota_seal_pubkey_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_OTA_KEY_ADDR, FLASH_OTA_PUBKEY_MAGIC,
+                                                 ota_seal_pubkey, FLASH_OTA_PUBKEY_WORDS);
 }
 
-// [ARCH.27] Завантаження ролі вузла з Protected Flash Sector.
-// Flash layout: один uint32_t magic-word на FLASH_ROLE_ADDR.
-//   0x534F4C44 ("SOLD") → ROLE_SOLDIER
-//   0x50524F56 ("PROV") → ROLE_PROVISIONER
-//   будь-що інше (0xFFFFFFFF unprovisioned, 0x00000000 erased, корупція) →
-//   fallback на ROLE_SOLDIER (безпечний дефолт — більшість вузлів є датчиками).
-//
-// Не виконує Error_Handler() — навіть unprovisioned вузол має працювати
-// як звичайний Солдат, поки factory flashing pipeline не запише роль.
-//
-// Прапорець читається при boot до MX_CRYP_Init, і ARCH.26 (CAD relay) разом
-// з FW.20-S2 (mesh time authoritativeness) будуть споживати його через
-// глобальний `g_node_role` без додаткової перевірки Flash.
+// [ARCH.27] Роль вузла. НЕ Error_Handler(): навіть непрошитий вузол працює звичайним Солдатом, поки
+// роль не записано. Споживачі — ARCH.26 (CAD relay) і FW.20-S2 — читають глобальний `g_node_role`, а
+// не Flash.
 static void Load_Node_Role(void)
 {
-    const uint32_t *flash_ptr = (const uint32_t *)FLASH_ROLE_ADDR;
-    uint32_t role_word = flash_ptr[0];
-
-    if (role_word == ROLE_PROVISIONER_MAGIC) {
-        g_node_role = ROLE_PROVISIONER;
-    } else if (role_word == ROLE_SOLDIER_MAGIC) {
-        g_node_role = ROLE_SOLDIER;
-    } else {
-        // Unprovisioned (0xFFFFFFFF), erased (0x00000000), або корупція —
-        // безпечний дефолт. Сторожовий пес ролі вибирає мовчання Солдата
-        // замість непередбачуваної поведінки.
-        g_node_role = ROLE_SOLDIER;
-    }
+    g_node_role = Flash_Node_Role(*(const uint32_t *)FLASH_ROLE_ADDR);
 }
 
 // [SEC.11 / FW.30] Деривація початкового стану Лоренца при cold-start.
@@ -3759,15 +2979,9 @@ static void Load_Node_Role(void)
 // parity проти OpenSSL доведено у test_seed_derivation.c. mbedTLS для FW.30
 // більше не потрібен (TODO закрито).
 //
-// epoch_day, пріоритетно:
-//   1. soldier_unix_ts — UTC від Queen-маяка (FW.20), drift-компенсований
-//      локальними тіками → збіг з backend-кандидатами today/yesterday (ARCH.41).
-//      Саме цей шлях обіцяв коментар біля soldier_unix_ts, але стара
-//      реалізація його ігнорувала.
-//   2. Фолбек до першого маяка: RTC-календар через days_from_civil (точна
-//      громадянська арифметика). RTC-default після VBAT-loss = 2000-01-01 →
-//      epoch_day 10957 — бекенд тримає його кандидатом
-//      FIRMWARE_RTC_DEFAULT_EPOCH_DAY у ARCH.41 time-sync recovery.
+// Котру добу брати — календаря, останнього синку чи RTC-default — вирішує
+// Silken_Cold_Start_Epoch_Day (lorenz_seed.h).
+
 // [FW.49 S1] Єдине джерело wall-секунд: free-running RTC-календар (LSE йде
 // у STOP2, на відміну від замороженого SysTick). До першого time-sync
 // календар біжить від RTC-default 2000-01-01 — дельтам (delta_t) цього
@@ -3848,26 +3062,8 @@ static void Wall_Calendar_Set(uint32_t unix_ts)
 #if !FW2_CCM_ENABLED  // [FW.66 S4] CCM-збірка Лоренца не рахує — знос ланцюга K_seed: S5
 static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 {
-    uint64_t epoch_day;
-    uint32_t wall_now = Wall_Seconds_Now();
-
-    if (wall_now != 0u && (Silken_Wall_Is_Utc(wall_now) || soldier_unix_ts == 0u)) {
-        // Календар — головний timebase (sync пише його у Wall_Calendar_Set).
-        // Незсинхований 2000-default дає epoch_day 10957+ — рівно той
-        // кандидат, який бекенд тримає у Mitigation A (ARCH.41 recovery).
-        epoch_day = Silken_Epoch_Day_From_Unix(wall_now);
-    } else if (soldier_unix_ts != 0u) {
-        // Синк ліг, а календар відтоді втратив UTC (скид backup-домену без втрати SRAM) — legacy
-        // tick-екстраполяція (заморожена у STOP2 — відома вада; сервер
-        // тримає кандидатів, 03_04 Mitigation A).
-        uint32_t now_ts = soldier_unix_ts +
-            ((HAL_GetTick() - soldier_unix_ts_local_tick) / 1000u);
-        epoch_day = Silken_Epoch_Day_From_Unix(now_ts);
-    } else {
-        // Календар нечитабельний і синку не було: RTC-default кандидат —
-        // бекенд упізнає його серед epoch_day-кандидатів recovery.
-        epoch_day = 10957u; // 2000-01-01 (FIRMWARE_RTC_DEFAULT_EPOCH_DAY)
-    }
+    const uint32_t epoch_day = Silken_Cold_Start_Epoch_Day(Wall_Seconds_Now(), soldier_unix_ts,
+                                                           HAL_GetTick() - soldier_unix_ts_local_tick);
 
     double dx = 0.0, dy = 0.0, dz = 0.0;
     Silken_Derive_Initial_State(lorenz_seed, epoch_day, &dx, &dy, &dz);
@@ -3881,22 +3077,18 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 }
 #endif
 
-// Функція конфігурації апаратного AES (Створюється автоматично CubeMX)
+// Функція конфігурації апаратного AES. Тіло наше: генерацію цієї функції в .ioc вимкнути (03_01, «USER CODE Zones»).
 // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
 // FW.2 target — `CRYP_AES_CCM` 30B wire-rev2.2 проходом Silken_Ccm_Run
 // (cryp_hal.h); bench верифікує кремній проти OpenSSL (ccm_selftest).
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
-  hcryp.Init.KeySize = CRYP_KEYSIZE_128B; // ARCH.42 Variant B — AES-128 LoRa (вибір; SE = SE050 — 03_05 §3.7)
   // [FW.2 гейт (в)] Амбієнтний ECB обох ер = cluster-plane (KEYB): RX-decrypt
   // downlink'а Королеви + TX 0x55/0x56, а в ECB-ері — і телеметрія. Session
   // (aes_key) живе ЛИШЕ всередині CCM-проходу (Silken_Ccm_Run), і цей Init
   // повертає сюди після нього. 03_05 §3.1.
-  hcryp.Init.pKey = bcast_key;
-  hcryp.Init.Algorithm = CRYP_AES_ECB;    // ECB transitional → TARGET: CRYP_AES_CCM (FW.2)
-  HAL_CRYP_Init(&hcryp);
+  (void)Silken_Ecb128_Init(&hcryp, bcast_key);
 }
 
 // ============================================================================
@@ -3973,8 +3165,8 @@ static void Save_Frame_Counter(uint32_t fc_24bit)
 // Plaintext складають викликачі чистими функціями lora_ccm.h — Pack_CCM_Sensor_Payload
 // (телеметрія) і Pack_CCM_Panic_Payload (паніка): розкладку кожного байта (золотий вектор,
 // спільний із Ruby) і panic-літерали пінить host-сюїта (скіл firmware #19 · #25). ⚠️ Яке
-// живе значення лягає в який аргумент телеметричного виклику — досі ЦЕЙ файл, а host його
-// не компілює: сусідні uint8_t-аргументи (diag ⟷ vpd) переставляються без жодної помилки.
+// живе значення лягає в який аргумент телеметричного виклику, тримає лише дослівний пін цілі
+// soldier (firmware/test/Makefile): сусідні uint8_t-аргументи (diag ⟷ vpd) збірка переставляє мовчки.
 //   gossip_ts_lsb — Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts): їде у
 //                cleartext-AAD, сусіди читають без ключа (FW.20-S2 #5)
 int Soldier_Build_CCM_LoRa_Packet(

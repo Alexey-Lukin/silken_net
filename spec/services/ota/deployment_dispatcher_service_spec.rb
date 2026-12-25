@@ -336,10 +336,10 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(manifest[:total_chunks]).to be <= described_class::QUEEN_MAX_BYTECODE_CHUNKS
     end
 
-    it "mirrors the Soldier's ota_buffer — the ceiling is read off firmware/soldier/main.c" do
-      soldier = Rails.root.join("firmware/soldier/main.c").read
+    it "mirrors the Soldier's ota_buffer — the ceiling is read off firmware/soldier/ota_assembly.h" do
+      soldier = Rails.root.join("firmware/soldier/ota_assembly.h").read
 
-      expect(soldier).to match(/^uint8_t ota_buffer\[#{described_class::SOLDIER_OTA_BUFFER_BYTES}\];/)
+      expect(soldier).to match(/^static uint8_t ota_buffer\[#{described_class::SOLDIER_OTA_BUFFER_BYTES}\];/)
       expect(described_class::SOLDIER_MAX_LORA_CHUNKS).to eq(93)
     end
   end

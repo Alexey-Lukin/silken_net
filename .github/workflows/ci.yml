@@ -172,7 +172,7 @@ jobs:
               - 'firmware/queen/main.c'
               - 'firmware/queen/ota_window.h'
               - 'firmware/queen/sim7070_coap.h'
-              - 'firmware/soldier/main.c'
+              - 'firmware/soldier/ota_assembly.h'
               - 'firmware/test/test_ccm.c'
               - 'firmware/test/test_soldier_logic.c'
               - 'tools/in_silico/conda-lock.yml'
@@ -328,8 +328,8 @@ jobs:
 
       - name: '[TEST.1] Firmware host coverage lane (visibility, non-gating)'
         if: ${{ matrix.lane == 'coverage' }}
-        # gcov-звіт по owned common/queen модулях — видимість дір, БЕЗ порога:
-        # host-лейн міряє дзеркала логіки, не main.c (04_06 §B.1.1).
+        # gcov-звіт по owned common/queen/soldier модулях — видимість дір, БЕЗ порога:
+        # host-лейн виконує спільні заголовки, самого main.c хост не компілює (04_06 §B.1.1).
         run: make -C firmware/test coverage
 
   firmware_arm_build:

@@ -6,7 +6,7 @@
 # Generates the canonical sequence of `STM32_Programmer_CLI` invocations that
 # burn a per-device key payload into the Protected Flash Sector and lock the
 # chip. The flash layout MUST match firmware constants
-# (firmware/soldier/main.c §FLASH_KEY_ADDR — post-ARCH.42):
+# (firmware/common/flash_keys.h; ім'я Королеви — firmware/queen/queen_uid.h):
 #
 #   0x0803E000  [magic "KEYL" :4 ][ aes_lora_key :16 ]                 # Tree = session (per-device); Gateway = broadcast-значення (див. нижче)
 #   0x0803E014  [magic "LSED" :4 ][ k_seed       :32 ]                 # Tree only

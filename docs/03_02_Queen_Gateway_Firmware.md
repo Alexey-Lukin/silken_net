@@ -148,7 +148,7 @@
 | `SIM7070_DNS_RECOUNT` · `SIM7070_DNS_TIMEOUT_MS` | `2` · `3000` | sim7070_coap.h | [FW.56] Хвостові параметри `AT+CDNSGIP` за мануалом (§4): повтори й інтервал (мс) самого модема |
 | `SIM7070_CASEND_MAX` | `1459` | sim7070_udp.h | [FW.56] Стеля одного `AT+CASEND` (мануал V1.03; з V1.04 — 1460); межа батча стоїть нижче — `FLUSH_PDU_MAX` |
 | `QATT_*` (layout) | — | `common/queen_attest.h` | [L1 QATT] One-Home розкладка підписаного батч-конверта (зсуви/residue/префікс); wire-дім — [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security) |
-| `FLASH_ED25519_SEED_MAGIC` | `"EDSK"` | main.c | [L1 QATT] Magic сім'ї голосу Королеви (слот після KEYC; дзеркало CommandBuilder) |
+| `FLASH_ED25519_SEED_MAGIC` | `"EDSK"` | `common/flash_keys.h` | [L1 QATT] Magic сім'ї голосу Королеви (слот після KEYC; дзеркало CommandBuilder) |
 
 ---
 
@@ -352,12 +352,9 @@ static uint8_t batch_attest_buffer[QATT_BUFFER_SIZE];  ← static (не стек
 
 ```c
 // [FIX: CRITICAL — ECB Restoration] — дім: Restore_ECB_Mode() у queen/main.c
-hcryp.Init.Algorithm = CRYP_AES_ECB;
-hcryp.Init.KeySize   = CRYP_KEYSIZE_128B;  // CBC-сесія лишила 256-бітний coap_key
-hcryp.Init.pKey      = aes_key;            // LoRa-ключ Королеви
-hcryp.Init.pInitVect = NULL;
-HAL_CRYP_Init(&hcryp);                     // відмова → RCC-reset AES → retry → NVIC_SystemReset
-// Без усіх трьох полів — всі наступні LoRa decrypt дають сміття
+Silken_Ecb128_Init(&hcryp, aes_key);   // відмова → RCC-reset AES → retry → NVIC_SystemReset
+// Режим, розмір ключа й сам ключ — разом (common/cryp_hal.h): CBC-сесія лишила 256-бітний
+// coap_key, і без котрогось із трьох усі наступні LoRa decrypt дають сміття
 ```
 
 > **[FW.3] Порядок:** restore тепер стоїть **одразу після** шифрування,
@@ -745,7 +742,7 @@ if (current_ota_chunk_idx >= total_chunks):     ← тіло відлунало
 
 Солдат пише в Flash лише після обох брам — Ed25519-печатка кластера і версія > high-water (SEC.20) — [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning).
 
-> 🔴 **Рефлекс ПЕЙСИТЬСЯ робочим циклом ([`00_07`](00_07_Action_Plan_Tracker) FW.61):** умови НКЕК для SRD 868 дають < 1 % — ≤ 36 с передавання на годину ([`certification_roadmap`](protocols/legal/certification_roadmap.md) §2), а рефлекс віддає блок за кожну щойно почуту телеметрію, тож від ≈ 220 таких кадрів на годину самі відповіді переступають стелю. Тож кожен P2P-кадр Королеви (маяк · CMD · OTA-чанк · печатка · re-request) питає лімітер `firmware/queen/tx_duty.h` ДО `Send` і списує свій ефір після, а епізод LoRaWAN-детуру — стелею свого ефіру, бо смуга в них одна ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink), ARCH.34): журнал з 13 п'ятихвилинних кошиків тримає стелю для будь-якого ковзного годинного вікна, маяк часу має резерв 3,6 с, решту ділять OTA, CMD і епізод LoRaWAN-детуру. Коли ефір вичерпано, чанк просто не стріляє — курсор не рухається, і той самий чанк піде на наступному uplink'у; re-request обривається, і решту пропусків Солдат перепросить наступним зойком. Ціна: хвиля кампанії (≤ 79 блоків ≈ 13 с) у годину вкладається, а попит понад 196 блоків на годину — борги рою — чекає наступної; реальний темп задають uplink'и Солдатів. 🔴 **Перші 65 хв після старту Королева в ефірі мовчить** — ні маяка, ні OTA, ні команд; слухає й доповідає серверу, як завжди. Журнал живе в RAM, і скільки ефіру пішло до скиду, невідомо, тож старт вважає витраченим увесь бюджет: інакше poll за хвилину-дві після старту (§2) відкривав би другий бюджет у тій самій годині, а Королеві, яку скидає раз на кілька хвилин, — щоразу новий. Стелі (детур списується стелею ефіру епізоду, а не виміряним ефіром, тож епізод, що здався до uplink'у, списує й ефір кадру, якого не було · годинне вікно звірено з текстом EN 300 220-1 V3.1.1 2026-10-01, ковзне — суворіше, не мʼякше — [`certification_roadmap`](protocols/legal/certification_roadmap.md) §2.3) — шапка `tx_duty.h`.
+> 🔴 **Рефлекс ПЕЙСИТЬСЯ робочим циклом ([`00_07`](00_07_Action_Plan_Tracker) FW.61):** умови НКЕК для SRD 868 дають < 1 % — ≤ 36 с передавання на годину ([`certification_roadmap`](protocols/legal/certification_roadmap.md) §2), а рефлекс віддає блок за кожну щойно почуту телеметрію, тож від ≈ 220 таких кадрів на годину самі відповіді переступають стелю. Тож кожен P2P-кадр Королеви (маяк · CMD · OTA-чанк · печатка · re-request) питає лімітер `firmware/queen/tx_duty.h` і списує свій ефір рядком перед `Send` (стереже ціль `queen`), а епізод LoRaWAN-детуру — стелею свого ефіру, бо смуга в них одна ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink), ARCH.34): журнал з 13 п'ятихвилинних кошиків тримає стелю для будь-якого ковзного годинного вікна, маяк часу має резерв 3,6 с, решту ділять OTA, CMD і епізод LoRaWAN-детуру. Коли ефір вичерпано, чанк просто не стріляє — курсор не рухається, і той самий чанк піде на наступному uplink'у; re-request обривається, і решту пропусків Солдат перепросить наступним зойком. Ціна: хвиля кампанії (≤ 79 блоків ≈ 13 с) у годину вкладається, а попит понад 196 блоків на годину — борги рою — чекає наступної; реальний темп задають uplink'и Солдатів. 🔴 **Перші 65 хв після старту Королева в ефірі мовчить** — ні маяка, ні OTA, ні команд; слухає й доповідає серверу, як завжди. Журнал живе в RAM, і скільки ефіру пішло до скиду, невідомо, тож старт вважає витраченим увесь бюджет: інакше poll за хвилину-дві після старту (§2) відкривав би другий бюджет у тій самій годині, а Королеві, яку скидає раз на кілька хвилин, — щоразу новий. Стелі (детур списується стелею ефіру епізоду, а не виміряним ефіром, тож епізод, що здався до uplink'у, списує й ефір кадру, якого не було · годинне вікно звірено з текстом EN 300 220-1 V3.1.1 2026-10-01, ковзне — суворіше, не мʼякше — [`certification_roadmap`](protocols/legal/certification_roadmap.md) §2.3) — шапка `tx_duty.h`.
 
 **Математика LoRa чанків:**
 - Корисне навантаження: 11 байт (16 − 5 байт заголовка)
@@ -951,21 +948,18 @@ Soldier мав би передбачити закінчення broadcast (на�
 > **Підстава:** рандеву «кадр Солдата → рефлекс → вухо» — те саме, яким іде все тіло OTA, тобто нового припущення про таймінг не додає; швидкість — блок на пробудження після зойку (72 чанки ≈ 36 хв, трейлер ≈ 3.5 хв при циклі 26–32 с) проти блока на десять пробуджень у поданій поправці; Солдат не платить жодного нового мДж на рандеву відповіді (⊕ новий TX усе ж є — сам зойк печатки, абзац ⊕ нижче); ефір Королеви — блок на почутий кадр, як у глобального курсора, а не залп.
 > **Ціна:** таблиця боргу в RAM Королеви (§9); пріоритет рефлексу трирівневий (команда > борг > глобальний курсор) — курсор просувається повільніше, поки хтось перепитує; трейлер займає памʼять до наступного світанку, а не до «аміня».
 > **Найслабша ланка:** місткість таблиці у великому рої — витіснений борг відновлюється лише наступним зойком (≈ 10 тихих пробуджень), а Cold-TX deferral (мороз, [`03_01 §1.8а`](03_01_Firmware_Lifecycle_and_DMA)) зупиняє віддачу разом із телеметрією; обидва — швидкість, не безпека. Рандеву лишається моделлю до стенда ([`00_07` FW.68](00_07_Action_Plan_Tracker), [bench:ota-day]).
-> ⊕ **Адверсар застосування (2026-10-09) — шість поправок коду й тексту; вимір — host-піни й ARM compile-lane.** (а) Запит печатки несе total тіла в байтах 8..9, і Королева приймає борг печатки лише трейлером ТІЄЇ кампанії (`Ota_Rr_Admissible`): без цього дерево, що проспало кампанію N і досі чекає печатку P, діставало б після «аміня» N сім блоків N, відкидало їх і перепитувало щоп'ять хвилин — ≈ 14 с/год із 36 с/год ефіру на кожне таке дерево; а чужий блок печатки Солдат лічить у той самий streak, що й чужий чанк тіла (FW.53), тож на трьох поспіль відпускає мертву кампанію. (б) Постріл за почутий кадр — ОДИН: після адресної команди Королева виходить, бо OTA-блок після неї летів би в закрите вухо, а `Ota_Rr_Mark_Sent` списав би борг. (в) Адресні постріли (команда й борг) — лише на кадр із перших рук (TTL автора, `TTL_BYTE_ORIGIN`): ECB-кадр, ретрансльований сусідом, до вуха автора не веде; Солдат службових кадрів (`0x55` · `0x56` · `0x57`) не ретранслює — у зойку байт 11 є бітмапом, і декремент «TTL» псував би запит. (г) Світанок кампанії — одна функція `Queen_Ota_Campaign_Dawn` із двома пускачами: перший CoAP-чанк тіла при порожньому збиранні й зміна `fw` у хінті (⊕ першого пускача знято того ж дня — [FW.60](00_07_Action_Plan_Tracker), §4а: після завершення тіла збирання теж порожнє, і повторний фетч стирав би зібране; лишився хінт); вона гасить і вікно з курсором — інакше курсор читав би буфер, який нова кампанія вже переписує, а недозбирана попередня кампанія злилась би з новою. (ґ) Зойк без відповіді подвоює наступну паузу (10 → … → 160 пробуджень, `OTA_REREQUEST_BACKOFF_MAX`), новий блок скидає відступ: Королева, що не тримає запитаного (трейлер ще не скачано · ребут), не коштує Солдатові TX кожні 5 хв довіку. (д) Рефлексу на hello `0x56` немає, тож у grace-вікні холодного старту OTA чекає його кінця. **Ціна поправок:** новий TX Солдата все ж є — сам зойк печатки (доти дерево з повним тілом мовчало вічно), обмежений відступом; «72 чанки ≈ 36 хв» — найкращий випадок (кадр із перших рук щопробудження, вухо відкрите, ефір вільний, без втрат) плюс перша тиша ≈ 10 пробуджень до зойку. **Межа покриття:** host-піни — таблиця й wire на справжніх функціях; клей `main.c` (світанок, «амінь», `seal_was_complete`, порядок і вихід рефлексу, гілка боргу, streak печатки, фільтр ретрансляції) — лише ARM compile-lane, без виконання. ⊕ 2026-12-24: `seal_was_complete` у клеї більше немає — правило «дубль блока не воскрешає промовленого вікна» судить host-тест на справжньому `Ota_Seal_Accept` (`queen/ota_window.h`).
+> ⊕ **Адверсар застосування (2026-10-09) — шість поправок коду й тексту; вимір — host-піни й ARM compile-lane.** (а) Запит печатки несе total тіла в байтах 8..9, і Королева приймає борг печатки лише трейлером ТІЄЇ кампанії (`Ota_Rr_Admissible`): без цього дерево, що проспало кампанію N і досі чекає печатку P, діставало б після «аміня» N сім блоків N, відкидало їх і перепитувало щоп'ять хвилин — ≈ 14 с/год із 36 с/год ефіру на кожне таке дерево; а чужий блок печатки Солдат лічить у той самий streak, що й чужий чанк тіла (FW.53), тож на трьох поспіль відпускає мертву кампанію. (б) Постріл за почутий кадр — ОДИН: після адресної команди Королева виходить, бо OTA-блок після неї летів би в закрите вухо, а `Ota_Rr_Mark_Sent` списав би борг. (в) Адресні постріли (команда й борг) — лише на кадр із перших рук (TTL автора, `TTL_BYTE_ORIGIN`): ECB-кадр, ретрансльований сусідом, до вуха автора не веде; Солдат службових кадрів (`0x55` · `0x56` · `0x57`) не ретранслює — у зойку байт 11 є бітмапом, і декремент «TTL» псував би запит. (г) Світанок кампанії — одна функція `Queen_Ota_Campaign_Dawn` із двома пускачами: перший CoAP-чанк тіла при порожньому збиранні й зміна `fw` у хінті (⊕ першого пускача знято того ж дня — [FW.60](00_07_Action_Plan_Tracker), §4а: після завершення тіла збирання теж порожнє, і повторний фетч стирав би зібране; лишився хінт); вона гасить і вікно з курсором — інакше курсор читав би буфер, який нова кампанія вже переписує, а недозбирана попередня кампанія злилась би з новою. (ґ) Зойк без відповіді подвоює наступну паузу (10 → … → 160 пробуджень, `OTA_REREQUEST_BACKOFF_MAX`), новий блок скидає відступ: Королева, що не тримає запитаного (трейлер ще не скачано · ребут), не коштує Солдатові TX кожні 5 хв довіку. (д) Рефлексу на hello `0x56` немає, тож у grace-вікні холодного старту OTA чекає його кінця. **Ціна поправок:** новий TX Солдата все ж є — сам зойк печатки (доти дерево з повним тілом мовчало вічно), обмежений відступом; «72 чанки ≈ 36 хв» — найкращий випадок (кадр із перших рук щопробудження, вухо відкрите, ефір вільний, без втрат) плюс перша тиша ≈ 10 пробуджень до зойку. **Межа покриття:** host-піни — таблиця й wire на справжніх функціях; клей `main.c` (світанок, «амінь», `seal_was_complete`, порядок і вихід рефлексу, гілка боргу, streak печатки, фільтр ретрансляції) — лише ARM compile-lane, без виконання. ⊕ 2026-12-24: `seal_was_complete` у клеї більше немає — правило «дубль блока не воскрешає промовленого вікна» судить host-тест на справжньому `Ota_Seal_Accept` (`queen/ota_window.h`). ⊕ 2026-12-25: streak печатки — теж: збирання Солдата цілком (`soldier/ota_assembly.h`) ганяє `test_soldier_logic.c`.
 
 **Ідея:** Soldier при `ota_chunks_received < ota_total_chunks` (або, за повного тіла, при неповній печатці) після тиші ініціює uplink-запит конкретних missing-блоків звичайним LoRa TX → Queen записує борг і віддає блоки рефлекс-пострілами на наступні кадри цього дерева.
 
 **Soldier-side — епілог вуха Фази 4.5:**
 
 ```c
-// firmware/soldier/main.c; wire і рішення — ../common/ota_rerequest_wire.h
-const OtaReqKind req_kind = Ota_Req_Kind(ota_total_chunks, ota_chunks_received,
-                                         ota_seal_segments_received);   // тіло → печатка → нічого
-if (Ota_Req_Silence_Due(req_kind, ota_last_chunk_rx_tick != 0, &ota_silent_wakeups,
-                        ota_rereq_backoff)) {          // 10 тихих пробуджень × 2^відступ
-    // Ota_Req_Build_Body / Ota_Req_Build_Seal(…, ota_total_chunks, …) → ECB під KEYB →
-    // Lora_Phy_Send(…, 16) → лічильник у 0, відступ +1; новий блок тіла чи печатки
-    // скидає обидва в гілці прийому
+// firmware/soldier/main.c; збирання й рішення — soldier/ota_assembly.h, wire — common/ota_rerequest_wire.h
+if (Soldier_Ota_Silent_Wakeup(tree_did, req_payload)) {
+    // усередині: чого бракує — тіло → печатка → нічого; 10 тихих пробуджень × 2^відступ;
+    // зойк готовий → лічильник у 0, відступ +1; новий блок тіла чи печатки скидає обидва
+    // (Soldier_Ota_Accept). Тут: ECB під KEYB → Lora_Phy_Send(…, 16)
 }
 
 // Один 16-Б ECB-блок: [0x55][DID:4 BE][total:2 BE][bitmap:9]
@@ -1017,14 +1011,14 @@ if (Ota_Rr_Admissible(req, body_total,
 
 #### 5.1.5 [FW.27 follow-up] Soldier-side edge cases (host-test-only, 2026-05-03)
 
-> **Кенозис тестів:** дозалучаємо 5 додаткових host-тестів у `firmware/test/test_soldier_logic.c`, що закривають реальні шуми ефіру в існуючому Magic Re-Request кодопотоці. Жодних змін у production firmware — це **freeze-contract regression bank**, який запобігає випадковому регресу при майбутніх рефакторингах.
+> **Кенозис тестів:** дозалучаємо 5 додаткових host-тестів у `firmware/test/test_soldier_logic.c`, що закривають реальні шуми ефіру в існуючому Magic Re-Request кодопотоці. Жодних змін у production firmware — це **freeze-contract regression bank**, який запобігає випадковому регресу при майбутніх рефакторингах. ⊕ 2026-12-25: доти перші чотири рядки судили копію збирання в самому тесті, і мутанти справжнього не червонили нічого; відтоді тест ганяє `firmware/soldier/ota_assembly.h`.
 
 | Сценарій | Тест | Що захищає |
 |----------|------|-----------|
 | Дублікат з ІНШИМ payload | `test_ota_duplicate_with_different_payload_preserves_original` | Anti-tamper: production guard `!ota_chunk_received[chunk_idx]` блокує перезапис, оригінальний payload незмінний байт-у-байт |
 | STOP2 між OTA-чанками (out-of-order) | `test_ota_stop2_simulation_chunks_arrive_out_of_order` | bitmap-стан переживає множинні Process-цикли; offsets коректні після злиття |
 | Той самий chunk після сну (дедуп у межах збирання, не транспортний анти-повтор) | `test_ota_stop2_simulation_duplicate_after_sleep_still_rejected` | Counter не подвоюється при повторному reflex shot Королеви |
-| `total_chunks=0` malformed packet | `test_ota_total_chunks_zero_rejected` | Defence-in-depth: degenerate completion → CRC32 fail → no Flash write (not crash) |
+| `total_chunks=0` malformed packet | `test_ota_total_chunks_zero_never_reaches_flash` | Defence-in-depth: WAIT, у Flash нічого й зойку немає; але чанк лягає на чуже місце, тож отруєна ним кампанія дістає REJECT і збирається з другого разу |
 | Seal trailer state cross-cycle | `test_seal_trailer_out_of_order_completes_with_version` | bitmask сегментів OR-агрегується по 7 окремих викликах у довільному порядку (кожен — окреме пробудження; STOP2 зберігає SRAM) → `0x7F`, печатка й версія цілі |
 | Seal trailer idempotent overwrite | `test_seal_trailer_duplicate_segment_is_idempotent` | Дубль того самого сегменту не корумпує `received_ota_seal[]` |
 
@@ -1110,7 +1104,7 @@ Soldier — gossip-uplift (3-hop reach)
 |-------|--------|----------|--------|--------|-----------|
 | CMD_TIME_SYNC envelope | `0x9C` | Rails→Queen (CoAP, доставка = poll §4а [FW.60]) | `[0x9C][unix_ts_be:4][inner_payload]` | 5+N байт | FW.20 §1, `app/workers/concerns/coap_encryption.rb` |
 | Time Beacon | `0x9C` + magic `'B'` | Queen→Soldier (LoRa ECB) | `[0x9C][ts:4][TDMA:4 →§5а.2а][AUTH\|TTL][magic 'B'][PAD:5]` | 16 байт | FW.20 §2 |
-| SYNC_REQUEST | `0x56` + magic `'S'` | Soldier→Queen (LoRa ECB) | `[0x56][DID:4][secs_since_sync:4][PANIC_TTL][magic 'S' = 0x53][vcap_mv:2 BE][PAD:3]` | 16 байт | FW.20-S2 §3, `firmware/soldier/main.c:Build_Time_Sync_Request_Payload` |
+| SYNC_REQUEST | `0x56` + magic `'S'` | Soldier→Queen (LoRa ECB) | `[0x56][DID:4][secs_since_sync:4][PANIC_TTL][magic 'S' = 0x53][vcap_mv:2 BE][PAD:3]` | 16 байт | FW.20-S2 §3, `firmware/common/wall_time.h:Build_Time_Sync_Request_Payload` |
 | Gossip ts_lsb (freeze) | — | Soldier→Soldier (piggyback у telemetry) | 21B ECB: plaintext byte 14 = `(soldier_unix_ts & 0xFFu)`, valid коли `StatusByte & PANIC_FLAG_BIT == 0`. **CCM wire-rev2: AAD byte 4** (cleartext навмисно — сусід читає без per-Soldier ключа, бекенд автентифікує MIC'ом; [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) wire-budget ledger) | 1 байт задарма обома форматами | FW.20-S2 §5 |
 
 #### 5а.2а TDMA слот-розкладка маяка — байти 5..8 (ARCH.26 L2) — 📐 wire-дім
@@ -1151,22 +1145,22 @@ Soldier — gossip-uplift (3-hop reach)
 ### 5а.4 Константи Soldier-сторони
 
 ```c
-// firmware/soldier/main.c
-#define BEACON_MARKER                    0x9C       // Time Beacon LoRa marker
-#define BEACON_MAGIC_BYTE                'B'        // = 0x42
-#define BEACON_AUTH_FLAG                 0x80       // byte 9 bit 7
-#define BEACON_TTL_MASK                  0x7F       // byte 9 bits [6:0]
-#define BEACON_RELAY_MIN_TTL             2u         // TTL=1 не релеїться
-#define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL     // sanity cap
-
-#define SYNC_REQ_MARKER                  0x56       // Soldier→Queen sync request
-#define SYNC_REQ_MAGIC_BYTE              0x53       // 'S' magic у byte 10
+// firmware/common/wall_time.h — спільно з Королевою
+#define SILKEN_BEACON_MARKER             0x9Cu      // Time Beacon LoRa marker
+#define SILKEN_BEACON_MAGIC_BYTE         0x42u      // 'B'
+#define SILKEN_BEACON_AUTH_FLAG          0x80u      // byte 9 bit 7
+#define SILKEN_BEACON_TTL_MASK           0x7Fu      // byte 9 bits [6:0]
+#define SYNC_REQ_MARKER                  0x56u      // Soldier→Queen sync request
+#define SYNC_REQ_MAGIC_BYTE              0x53u      // 'S' magic у byte 10
 
 // [FW.20-S2 4/5] Anti-storm журнал поколінь (firmware/common/beacon_dedup.h)
 #define FW20_DEDUP_KV_KEY                0x20u      // Flash-KV: [gen_hi:24|window:8]
 #define FW20_DEDUP_GEN_SECONDS           900u       // такт покоління = період маяка
 #define FW20_DEDUP_WINDOW_BITS           8u         // 2 год — глибше за max hop-delay
+#define BEACON_RELAY_MIN_TTL             2u         // TTL=1 не релеїться
+#define BEACON_RELAY_MAX_HOP_DELAY_SEC   3600UL     // sanity cap
 #define FW20_MESH_RELAY_ENABLED          0          // фліп = bench Flash-KV HAL
+// firmware/common/wall_time.h
 // Wall-кванти Солдата = ПРОБУДЖЕННЯ (2026-06-11): HAL_GetTick мертвий у
 // STOP2 — tick-пороги розтягувались у ~6-15× wall (та сама пастка, що
 // FW.27-B). Цикл 26-32 с (IWDG-вікно) → пробудження і є годинник.
@@ -1189,21 +1183,22 @@ Soldier — gossip-uplift (3-hop reach)
 | Шар | Тест-blok | Файл |
 |-----|-----------|------|
 | Backend `CoapEncryption` envelope | TIME_SYNC envelope strip + roundtrip | `spec/workers/concerns/coap_encryption_spec.rb` |
-| Queen beacon plaintext | `Build_Time_Beacon_Plaintext` byte 9 = 0x82 (auth=1 \| TTL=2 — регресійна точка) | `firmware/test/test_queen_logic.c` |
+| Маяк Королеви → Солдат | складений `Silken_Beacon_Build` кадр читає `Silken_Beacon_Receive`, і байти — ще й золотом (byte 9 = 0x82: auth=1 \| TTL=2); що без часу маяк мовчить, а летить зашифрованим і в межах ефіру, — пін цілі `queen` | `firmware/test/test_soldier_logic.c` |
+| Конверт `0x9C` у Королеви | `Queen_Time_Envelope`: мітка сервера й довжина конверта, без маркера чи куций — годинника не чіпає; місце виклику — пін цілі `queen` | `firmware/test/test_queen_logic.c` |
 | Queen: вік мітки сервера | `Queen_Time_Now` — 60 діб без сервера через переповнення тіка: рівно до доби, далі «часу не знаю», стара мітка не воскресає | `firmware/test/test_queen_logic.c` |
 | Soldier beacon RX | authoritative/relay/legacy byte9 → flag | `firmware/test/test_soldier_logic.c` |
-| Soldier drift-monitor | `Soldier_Should_Request_Time_Sync` cold-boot/grace/cooldown/payload layout | `firmware/test/test_soldier_logic.c` |
-| Soldier mesh-relay (per-hop drift) | `Soldier_Try_Relay_Time_Beacon` всі drop-reasons + happy + boundary (NULL-dedup = legacy auth-гейт) | `firmware/test/test_soldier_logic.c` |
+| Soldier drift-monitor | вузол пробудження за пробудженням: hello в grace, перший зойк, cooldown, поріг тиші (`Soldier_Grace_Hello` · `Soldier_Should_Request_Time_Sync`) і кадр `0x56` байт у байт; місця виклику в `main.c` — піни цілі `soldier` | `firmware/test/test_soldier_logic.c` |
+| Soldier mesh-relay (per-hop drift) | справжній `Soldier_Try_Relay_Time_Beacon` (`common/beacon_dedup.h`): всі drop-reasons + happy + boundary (NULL-dedup = legacy auth-гейт); передача до позначки в журналі — пін цілі `soldier` | `firmware/test/test_soldier_logic.c` |
 | Soldier mesh-relay anti-storm (4/5) | журнал поколінь: auth=0 unlock, подвійний маяк у такті, пінг-понг при TTL=4, out-of-order у вікні, stale-відмова, DUPLICATE-останнім | `firmware/test/test_soldier_logic.c` |
 | Журнал 0x20 persistence | roundtrip/window-slide/big-jump/wear-дисципліна/program-fail/garbage/compact — поверх реального Flash-KV з power-cut | `firmware/test/test_flash_kv.c` |
-| Soldier gossip-piggyback (freeze) | pack/apply, cold-boot, drift cap, window selection | `firmware/test/test_soldier_logic.c` |
+| Soldier gossip-piggyback (freeze) | справжні функції `common/wall_time.h`: pack/apply, cold-boot, drift cap, window selection | `firmware/test/test_soldier_logic.c` |
 | TDMA слот-розкладка (ARCH.26 L2, §5а.2а) | pack↔parse roundtrip, all-zero=off, fail-closed сміття, next-window сітка/строго-майбутнє, in-window межі, DID-слот детермінізм, wire-екстремуми | `firmware/test/test_tdma_schedule.c` (`make -C firmware/test tdma`) |
 | CAD-нюх + PANIC-преамбула (ARCH.26 L3 — Soldier-side, [`03_01 §1.9`](03_01_Firmware_Lifecycle_and_DMA)) | роль-гейт (лише Провідник), каденція wall-guards, чверть-символьна математика (мінімальність/floor-8/сатурація-65535), дворівневий V_cap-гейт, інваріант T_pre > T_sniff | `firmware/test/test_cad_sniff.c` (`make -C firmware/test cad`) |
 
 ### 5а.6 Що ще лежить як freeze-contract (deferred TRL-7)
 
 - ✅ (2026-06-12) **Anti-storm журнал поколінь** — реалізовано: `common/beacon_dedup.h` поверх Flash-KV ключа `0x20` (реєстр — [`03_01 §2.3 ARCH.28`](03_01_Firmware_Lifecycle_and_DMA#23-overflow-strategy-flash-based-kv-store-arch28)); wiring у `soldier/main.c` за гейтом `FW20_MESH_RELAY_ENABLED=0` — residual = чистий bench-фліп (верифікація Flash-KV HAL, спільна з FW.17/FW.2; FW.8 ⚫)
-- ✅ (2026-06-12) **Queen beacon TTL=2** (`BEACON_BYTE9_AUTHORITATIVE = 0x82`) — канонічна умова «перемикається коли реалізуємо anti-storm» виконана. Глибше TTL (3+ хопи) — рішення founder'а про airtime: журнал робить його шторм-безпечним (TTL обмежує лише глибину, обсяг ≤1 ретрансляція/покоління/Провідник), фліп = одна константа
+- ✅ (2026-06-12) **Queen beacon TTL=2** (`SILKEN_BEACON_QUEEN_TTL`, byte 9 = 0x82) — канонічна умова «перемикається коли реалізуємо anti-storm» виконана. Глибше TTL (3+ хопи) — рішення founder'а про airtime: журнал робить його шторм-безпечним (TTL обмежує лише глибину, обсяг ≤1 ретрансляція/покоління/Провідник), фліп = одна константа
 - **Hot-path виклик** `Soldier_Pack_Gossip_Ts_Byte` у Phase 2 normal-telemetry pack + RX-обробник для прийому. (Дім у CCM-кадрі вже зарезервовано — AAD byte 4, wire-rev2: gossip переживає per-Soldier ключі; CCM-фліп вшиває pack-половину автоматично через параметр `Soldier_Build_CCM_LoRa_Packet`)
 - **Drift compensation** при ΔT = ±60°C lab-вимірювання (потребує термокамери — RUNBOOK 4.3)
 
@@ -1466,7 +1461,7 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | OTA Assembly (CoAP→RAM) | На справжньому `queen/ota_window.h`: один і два чанки, найдовша кампанія цілою, дубль — за бітмапом і після завершення; відмова до запису — тіло понад стелю, індекс поза `total`, CRC16, брехливий `len`, куций кадр. Маркер `0x99` і відкриття вікна живуть у `main.c` — їх тримає пін цілі `queen` |
 | RSSI Clamp | Normal, edge values, overflow proof, int16→int8 truncation demo |
 | Пульс QATT-v2 (ARCH.54) | health-блок у header, empty-flush heartbeat, CSQ-читання, golden-парність 4 реалізацій |
-| ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — режим, розмір і ключ LoRa в обох спробах, скид блоку, тоді MCU (ціль `queen`) |
+| ECB назад після CBC | Піни тексту `main.c`: `Restore_ECB_Mode()` одразу за кожним проходом CBC (ціль `ccm`) і саме її тіло — базова лінія LoRa ключем кластера в обох спробах, скид блоку, тоді MCU (ціль `queen`); саму базову лінію `Silken_Ecb128_Init` судить `sym_selftest`, зокрема з блока, що стоїть у CBC-256 |
 | Відмова HRNG | IV батча й nonce poll-у — з ключа, а не з тіка: деривацію судить `test_encryption.c`, виклики в `main.c` — піни цілі `queen` |
 | **[FW.3] AT-токенайзер** (`test_at_engine.c`) | Фінали OK/ERROR/`+CME ERROR: n`, echo, порожні лінії, truncation довгих URC, анти-кейс «BROKEN» (підстроковий "OK" старої impl), транзакції: URC-до-OK і URC-після-OK, тиша→timeout, шумові лінії |
 | **[FW.56] CoAP PDU** (`test_at_engine.c`) | Golden-розкладка CON PUT (опції Uri-Path + extended-length для UID), розбір чужої відповіді з ноти SIM7020 (`60457233…` → ACK 2.05 MID 0x7233), reject 4.xx/RST/чужий MID/куций PDU |
@@ -1474,10 +1469,11 @@ make -C firmware/test at_engine   # [FW.3/FW.56] AT-двигун + CoAP PDU + р
 | **[HW.31 · HW.41] Ворота, APP-мережа, DNS** (`test_at_engine.c`) | Той самий модем із віртуальним годинником і чергою відповідей: ворота відчиняє лише «+CNMP: 38», пізній OK — не згода, загублені відповіді не зачиняють, доки режим стоїть; активна мережа — жодної зайвої команди; OK → 8 с → ACTIVE, ACTIVE до OK; DEACTIVE — відмова одразу; після ERROR чи тиші судить стан: 0 — відмова, незнайомий чи нечитаний — до сокета; `CDNSPDPID` перед `CDNSGIP` з трьома параметрами, URC до й після OK |
 | **[FW.3] LoRa RX Ring Buffer** | FIFO семантика, переповнення → drop counter, RSSI clamp passthrough, flush-вікно сценарій (ISR-пакети під час розмови з модемом), довжина й мить прийому їдуть із кадром — на справжньому `queen/lora_rx_ring.h` |
 | **[FW.68] За ким рефлекс** (`test_queen_rx_route.c`) | Лише кадр автора (ретрансляція, PANIC і чужий KEYB — ні), лише щойно почутий (кадр, що перечекав флаш, — ні, і через переповнення тіка), маяк · чанк · печатка іншої Королеви — не дерево, а власне дерево з DID-маркером лишається деревом; порядок у дренажі `main.c` тримають текстові піни цілі `queen` |
-| **[FW.1] Flash Key Loading** | `Load_AES_Key()` magic check, key-not-provisioned → Error_Handler |
-| **[FW.20] Time Sync Envelope + Beacon** | CMD_TIME_SYNC strip, beacon plaintext layout, ts=0 guard |
-| **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`BEACON_AUTH_FLAG=0x80`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Layout `[0x9C][ts_be:4][reserved:0×4][AUTH_FLAG\|TTL][magic 'B'][padding:0×5]` |
-| **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг |
+| **[FW.60] Вхід ззовні** (`test_pull_mac.c` · `test_at_engine.c`) | Тег відповіді, nonce і розбір чужого PDU судять сюїти; що відповідь виконують лише за своїм MID і тегом, звіреним до розшифрування, команда вміщається в буфер, а збій CBC не виконує нічого, тримають піни цілі `queen` |
+| **[FW.1] Flash Key Loading** | Слоти KEYL · KEYC · EDSK словами заводської сторінки через справжній читач (`common/flash_keys.h`), стерта сторінка — «немає»; що порожній KEYL веде в `Error_Handler`, а ключі лягають до `MX_CRYP_Init`, тримають піни цілі `queen` |
+| **[FW.20] Конверт часу й вік мітки** | На справжньому `queen/queen_time.h`: `Queen_Time_Envelope` віддає мітку сервера й довжину конверта, а без маркера чи куций годинника не чіпає; `Queen_Time_Now` — вік мітки. Що мітку застосовано, вантаж починається за конвертом, а порожній спиняє дренаж, тримає пін цілі `queen` |
+| **[FW.20-S2] Beacon Authoritativeness Flag** | byte 9 bit 7 (`SILKEN_BEACON_AUTH_FLAG`) — Королева транслює `byte9 = 0x82` (auth=1 \| TTL=2). Relay-маяки Провідників — auth=0, TTL−1. Сам кадр складає й читає `common/wall_time.h`, судить сюїта Солдата (§5а.5) |
+| **[FW.27-B] Magic Re-Request Handler** | Допуск зойку `0x55` (відмова на чужий `total`, порожній буфер і закрите вікно без збігу SHA-256; печатка — лише трейлером тієї ж кампанії), борг по блоку на почутий кадр того ж DID, повтор без дедупу, витіснення за повної таблиці, світанок кампанії гасить борг. Сам обробник у `main.c` — допуск, запис боргу й вихід повз кеш, — як і виклик `Cifo_Upsert` для телеметрії, тримає пін цілі `queen` |
 | **[FW.23] Seal Trailer Relay** | На справжньому `queen/ota_window.h`: 7 блоків, кожен цілим на своєму місці, номер поза 1..7 — відмова, перезапис того самого блока, дубль повного трейлера вдруге його не довершує; FW.52б — вікно воскресає рівно на сьомому. Маркер `0x9B` і саме воскресіння живуть у `main.c` — їх тримає пін цілі `queen` |
 | **[FW.20-Q2 · FW.17] Soldier Cmd Queue** (`test_soldier_cmd_queue.c`) | Структурна перевірка на golden downlink-кадрах (чужі опкоди й довжини), адресність за DID, порядок за DLFC із переходом 0xFFFF→0x0000, бюджет спроб у ціль, освіження дубліката, жертва — найдавніше поставлений, байт-у-байт прохід кадру Rails → Солдат |
 

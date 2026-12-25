@@ -148,13 +148,30 @@ static inline uint8_t Silken_Beacon_Commit(const SilkenCalendarOps *ops, uint32_
 }
 
 /*
- * [SEC.42] Маяк часу Королеви на дроті (16 Б ECB-плейнтексту, дзеркало Queen):
+ * [SEC.42] Маяк часу Королеви на дроті (16 Б ECB-плейнтексту). Складає його Silken_Beacon_Build,
+ * читає Silken_Beacon_Receive — один дім розкладки на обидва боки ефіру:
  * [0x9C][unix_ts_be:u32][TDMA:4][auth|TTL][магія 'B'][padding:5].
  */
 #define SILKEN_BEACON_MARKER          0x9Cu
 #define SILKEN_BEACON_MAGIC_BYTE      0x42u   /* 'B' */
 #define SILKEN_BEACON_PLAINTEXT_SIZE  16u
-#define SILKEN_BEACON_AUTH_FLAG       0x80u   /* біт 7 байту 9: пряма трансляція Королеви */
+#define SILKEN_BEACON_AUTH_FLAG       0x80u   /* біт 7 байту 9: 1 — пряма трансляція Королеви, 0 — relay чи легасі */
+#define SILKEN_BEACON_TTL_MASK        0x7Fu   /* нижні 7 біт байту 9 */
+#define SILKEN_BEACON_QUEEN_TTL       2u      /* 1 relay-хоп (03_02 §5а) */
+
+/* Байти 5..8 лишає нулями — «TDMA вимкнено»; розкладку вікон під гейтом дописує викликач.
+ * Мовчати, коли часу немає, — теж його справа. */
+static inline void Silken_Beacon_Build(uint8_t plain[SILKEN_BEACON_PLAINTEXT_SIZE], uint32_t unix_ts)
+{
+    for (uint8_t i = 0u; i < SILKEN_BEACON_PLAINTEXT_SIZE; i++) plain[i] = 0u;
+    plain[0]  = SILKEN_BEACON_MARKER;
+    plain[1]  = (uint8_t)(unix_ts >> 24);
+    plain[2]  = (uint8_t)(unix_ts >> 16);
+    plain[3]  = (uint8_t)(unix_ts >> 8);
+    plain[4]  = (uint8_t)(unix_ts & 0xFFu);
+    plain[9]  = (uint8_t)(SILKEN_BEACON_AUTH_FLAG | SILKEN_BEACON_QUEEN_TTL);
+    plain[10] = SILKEN_BEACON_MAGIC_BYTE;
+}
 
 typedef struct {
     uint8_t  is_beacon;      /* кадр — маяк часу (довжина, маркер, магія) */
@@ -189,6 +206,89 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
         rx.committed = Silken_Beacon_Commit(ops, rx.beacon_ts, sync_mark, wake_base, watchdog_wakeups);
     }
     return rx;
+}
+
+/*
+ * [FW.20-S2 · ARCH.41-C] Зойк Солдата «Королево, час!» — uplink 0x56, один wire на два випадки: hello
+ * холодного старту (ЗАМІСТЬ телеметрії, щопробудження, доки маяка не чули) і сторож тиші (ПОВЕРХ
+ * телеметрії, з cooldown'ом). Королева відповідає маяком. SSOT опкодів — 03_01 §4.5а.
+ *
+ *   Byte 0     : SYNC_REQ_MARKER (0x56)
+ *   Byte 1..4  : DID big-endian
+ *   Byte 5..8  : secs_since_sync big-endian (uint32; 0 = ніколи не чули)
+ *   Byte 9     : TTL (PANIC_TTL — пакет повинен пробитися через mesh)
+ *   Byte 10    : SYNC_REQ_MAGIC_BYTE ('S' = 0x53): маркер — це й старший байт чийогось DID, тож
+ *                Королева впізнає зойк лише за обома
+ *   Byte 11..12: vcap_mv big-endian [ARCH.41-C] — мВ VDDA у hello
+ *                (бекенд бачить шину й коли телеметрія відкладена; що вона
+ *                каже про запас елемента, залежить від тракту — 03_01 §1.4)
+ *   Byte 13..15: PAD = 0 (резерв під майбутні поля: pkt_seq, last_known_ts, ...)
+ */
+#define SYNC_REQ_MARKER                  0x56u
+#define SYNC_REQ_MAGIC_BYTE              0x53u
+#define SYNC_REQ_PACKET_SIZE             16u   /* Один AES-128-ECB блок (post-ARCH.42) */
+
+/* Час-пороги — у ПРОБУДЖЕННЯХ, не мілісекундах: HAL_GetTick заморожений у
+ * STOP2, tick-різниця міряла лише active-час (~2-5 с/цикл) і розтягувала
+ * інтервали у ~6-15× wall (та сама пастка, що FW.27-B тиша). Цикл 26-32 с
+ * (IWDG-вікно) → пробудження і є wall-квант Солдата. ⚠️ Правдиві ці пороги лише там, де
+ * SRAM живе між пробудженнями І цикл ≈ 30 с, — такого режиму немає: цикл IWDG — це скид
+ * (лічильники обнуляються щоразу), а WUT/STOP2 і Standby мають інший каденс; переведення
+ * на wall-мітки — 00_07 FW.54. */
+#define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS  1440u   /* ≈12 год без beacon'а → панікуємо */
+#define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u    /* ≈1 год між повторними зойками */
+#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u     /* ≈10 хв після boot перш ніж панікувати */
+#define SOLDIER_NOMINAL_CYCLE_S            30u     /* номінал циклу для wire-конверсії wakeups→сек */
+
+/* Grace холодного старту: маяка ще не чули (sync_ts == 0), і вікно не вийшло — летить hello. */
+static inline uint8_t Soldier_Grace_Hello(uint32_t sync_ts, uint16_t since_boot)
+{
+    return (uint8_t)(sync_ts == 0u && since_boot < TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS);
+}
+
+/* Чи варто Солдату просити re-broadcast beacon'а? (wall-кванти = пробудження) 1 — просити.
+ *   1. Ще не чули жодного beacon'а: перші TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS терпимо тишу
+ *      (замість телеметрії йде hello), після grace — просимо.
+ *   2. Чули, але тиша вже ≈12 год пробуджень → просимо.
+ *   3. Cooldown: просили <≈1 год пробуджень тому — не спамимо ефір; перше прохання
+ *      (requested_ever == 0) проходить завжди. */
+static inline uint8_t Soldier_Should_Request_Time_Sync(uint32_t sync_ts, uint16_t since_boot,
+                                                       uint16_t since_sync, uint8_t requested_ever,
+                                                       uint16_t since_request)
+{
+    if (requested_ever && since_request < TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS) return 0u;
+    if (sync_ts == 0u) return (uint8_t)(since_boot >= TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS);
+    return (uint8_t)(since_sync >= TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS);
+}
+
+/* Приблизні секунди тиші від останнього beacon'а (0 якщо ще не чули) —
+ * wire-поле 0x56 для масштабу дрейфу у Grafana: wakeups × номінал циклу.
+ * Точність ±20% (цикл 26-32 с) — для алерту «не чув Королеву Y годин» досить. */
+static inline uint32_t Soldier_Seconds_Since_Last_Sync(uint32_t sync_ts, uint16_t since_sync)
+{
+    if (sync_ts == 0u) return 0u;
+    return (uint32_t)since_sync * SOLDIER_NOMINAL_CYCLE_S;
+}
+
+/* Перед TX плейн обгортають в AES-128-ECB як звичайний LoRa-пакет (post-ARCH.42). */
+static inline void Build_Time_Sync_Request_Payload(uint8_t out[SYNC_REQ_PACKET_SIZE], uint32_t did,
+                                                   uint32_t secs_since_sync, uint8_t ttl,
+                                                   uint16_t vcap_mv)
+{
+    out[0]  = SYNC_REQ_MARKER;
+    out[1]  = (uint8_t)(did >> 24);
+    out[2]  = (uint8_t)(did >> 16);
+    out[3]  = (uint8_t)(did >> 8);
+    out[4]  = (uint8_t)(did & 0xFFu);
+    out[5]  = (uint8_t)(secs_since_sync >> 24);
+    out[6]  = (uint8_t)(secs_since_sync >> 16);
+    out[7]  = (uint8_t)(secs_since_sync >> 8);
+    out[8]  = (uint8_t)(secs_since_sync & 0xFFu);
+    out[9]  = ttl;
+    out[10] = SYNC_REQ_MAGIC_BYTE;
+    out[11] = (uint8_t)(vcap_mv >> 8);
+    out[12] = (uint8_t)(vcap_mv & 0xFFu);
+    for (uint8_t i = 13; i < SYNC_REQ_PACKET_SIZE; i++) out[i] = 0;
 }
 
 /*
@@ -232,6 +332,114 @@ static inline void Silken_Civil_From_Unix(uint32_t unix_ts,
     *day   = doy - (153u * mp + 2u) / 5u + 1u;                                /* [1, 31] */
     *month = (mp < 10u) ? (mp + 3u) : (mp - 9u);                              /* [1, 12] */
     *year  = y + ((*month <= 2u) ? 1 : 0);
+}
+
+// =====================================================================
+// === FW.20-S2 — Gossip-Piggyback (5 з 5) =============================
+// =====================================================================
+// Найдешевший канал часо-синхронізації: «голос Королеви через сусіда».
+// Доповнення до beacon-relay (він — окремий TX Провідника; тут нуль
+// airtime): ми вшиваємо 1 байт `unix_ts & 0xFFu` у звичайний
+// telemetry-uplink — байт PAD позиції 14 normal-плейту (НЕ панічного, де
+// байт 14..15 уже зайнятий лічильником SEC.10). FW.29 PANIC_FLAG_BIT у
+// StatusByte (байт 10 біт 7) — однозначний дезамбігватор: бекенд читає
+// gossip-байт лише коли panic_flag == 0.
+//
+// Кенозис байта: один октет несе «ц.с.» — церковнослов'янське «нинішня
+// година» — що дозволяє сусіднім Солдатам, які чують uplink одне одного
+// (1-hop без mesh-relay), уточнити свій soldier_unix_ts на ±128 секунд
+// без участі Королеви. Гібрид з beacon-relay (FW.20-S2 #3) дає 3-хоповий
+// reach без нового RTC регістра.
+//
+// Trade-off freeze-контракту:
+//   + 1 байт payload — нульова вартість airtime (вже передавали 0 у PAD)
+//   + 1-hop gossip сягає сусідів, до яких не доходить Queen beacon
+//   + Не потребує дозволу TX (це side-effect telemetry, що і так буде)
+//   - Точність ±128 сек — недостатньо для TDMA (ARCH.26 потребує ±10 мс),
+//     достатньо для FW.30 cold-start `epoch_day = unix_ts / 86400` (24-год
+//     гранулярність) і для freshness-перевірки (HMAC nonce window).
+//   - Receiver має знати approx-таймштамп (свій soldier_unix_ts ± дрейф
+//     <128 сек) щоб реконструювати full ts — тобто це **уточнення** local
+//     drift'у, а не cold-start sync. Cold-start Soldier і досі чекає
+//     beacon (FW.20 §1) або relay (FW.20-S2 #3).
+//
+// Wire-формат gossip-байта у normal-telemetry plaintext (ECB-блок 16 B):
+//   Byte 0..3   DID
+//   Byte 4..5   vcap_mv
+//   Byte 6      temp
+//   Byte 7      acoustic
+//   Byte 8..9   delta_t
+//   Byte 10     StatusByte (PANIC_FLAG_BIT==0 — це гарантія normal-frame'у)
+//   Byte 11     TTL
+//   Byte 12..13 firmware_version_id
+//   Byte 14     [FW.20-S2#5] gossip_ts_lsb = (soldier_unix_ts & 0xFFu)  ← НОВЕ
+//   Byte 15     PAD (резерв)
+//
+// Активація потребує: (а) hot-path виклик `Soldier_Pack_Gossip_Ts_Byte` у
+// Phase 2 для normal-plaintext'у (1 рядок), (b) RX-гілка для застосування
+// gossip'у — тільки коли source-Soldier також має recent beacon (потребує
+// додаткового біта в payload або довіри до сусіда у тому ж кластері), (c)
+// бекенд `TelemetryUnpackerService` буде ігнорувати байт 14 — він вже
+// інертний у production (PAD=0). НЕ ламає FW.22 (acoustic) і SEC.10 (panic
+// counter живе у byte 14..15 ЛИШЕ для panic_payload, normal буде використано).
+#define GOSSIP_TS_PAYLOAD_OFFSET   14u   // байт 14 у normal-telemetry plaintext
+#define GOSSIP_TS_MAX_DRIFT_SEC    127u  // ±128 секунд window (bytewise unwrap)
+
+// Витягує LSB з unix_ts для embed'у у telemetry. Якщо Солдат ще не чув
+// beacon (`unix_ts == 0`) — повертаємо 0 (бекенд інтерпретує як «no fresh
+// gossip»). Чисто арифметична функція без побічних ефектів.
+static inline uint8_t Soldier_Pack_Gossip_Ts_Byte(uint32_t unix_ts)
+{
+    return (uint8_t)(unix_ts & 0xFFu);
+}
+
+// Уточнюємо local_ts на основі gossip'у від сусіда. Інваріант: ми ВЖЕ маємо
+// approximate ts (last beacon або попередній gossip), і drift від тоді не
+// перевищує GOSSIP_TS_MAX_DRIFT_SEC. Якщо local_ts == 0 — Солдат у cold-boot
+// і не довіряє байту gossip (треба beacon). Повертаємо refined_ts:
+//
+//   candidate_low = (local_ts & ~0xFFu) | gossip_lsb
+//   if candidate_low > local_ts + 127u  → відкот на 256 (gossip був раніше
+//                                          у попередньому 256-сек вікні)
+//   if candidate_low + 127u < local_ts  → стрибок на 256 (gossip — у наступному)
+//   else                                → candidate_low = refined
+//
+// Wrap-safe для unsigned modular arithmetic. Якщо різниця >127 в обидві
+// сторони після вибору вікна — gossip недостовірний (стрибок >128 сек =
+// сусід має ще старіший дрейф), повертаємо local_ts без змін.
+// ⛔ [SEC.42] Календаря цей годинник сусіда НЕ пише — ні назад, ні вперед: байт LSB
+// повторюється кожні 256 с, тож старий кадр декодується зсувом до ±127 с, а в CCM-ері він
+// ще й AAD, якого сусід без ключа відправника не автентифікує. Безпечного вживання для
+// календаря в нього немає: без локального UTC (local_ts = 0 → 0) доби він не несе, а з ним
+// — підробний; Silken_Beacon_Commit він не годиться, бо та бере крок уперед як є.
+static inline uint32_t Soldier_Try_Apply_Gossip_Ts(uint32_t local_ts, uint8_t gossip_lsb)
+{
+    if (local_ts == 0) return 0;  // cold-boot: gossip недостатньо
+
+    uint32_t base       = local_ts & ~((uint32_t)0xFFu);
+    uint32_t candidate  = base | (uint32_t)gossip_lsb;
+
+    // Вибираємо найближчу кандидатку у 3 сусідніх 256-сек вікнах:
+    // [base-256], [base], [base+256]. Беремо ту, що ближче до local_ts.
+    uint32_t cand_prev  = candidate - 256u;
+    uint32_t cand_next  = candidate + 256u;
+
+    int32_t  diff_curr  = (int32_t)(candidate - local_ts);
+    int32_t  diff_prev  = (int32_t)(cand_prev - local_ts);
+    int32_t  diff_next  = (int32_t)(cand_next - local_ts);
+
+    int32_t  abs_curr   = (diff_curr < 0) ? -diff_curr : diff_curr;
+    int32_t  abs_prev   = (diff_prev < 0) ? -diff_prev : diff_prev;
+    int32_t  abs_next   = (diff_next < 0) ? -diff_next : diff_next;
+
+    uint32_t refined    = candidate;
+    int32_t  best_abs   = abs_curr;
+    if (abs_prev < best_abs) { refined = cand_prev; best_abs = abs_prev; }
+    if (abs_next < best_abs) { refined = cand_next; best_abs = abs_next; }
+
+    // Якщо навіть найближча кандидатка >127 сек від local — gossip undefined.
+    if ((uint32_t)best_abs > GOSSIP_TS_MAX_DRIFT_SEC) return local_ts;
+    return refined;
 }
 
 #endif /* SILKEN_WALL_TIME_H */

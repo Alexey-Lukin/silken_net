@@ -21,8 +21,8 @@
  * ⚠️ Стеля названа: `uint8_t` насичується на 255 (той самий інкремент, що й
  * доти), а 0xFE/0xFF зарезервовані як сентинели ARCH.41-B/panic — тобто
  * ледж рахує ПОДІЇ, а не час, і довга серія відкладених TX упирається в
- * стелю типу, не в помилку. Розрізнення «255 подій» ⊥ «сентинел» лишається
- * за `Soldier_Acoustic_Wire_Value`, цей заголовок його не дублює. Усе це — ECB-кадр:
+ * стелю типу, не в помилку. Розрізнення «255 подій» ⊥ «сентинел» — за
+ * `Soldier_Acoustic_Wire_Value` (внизу). Усе це — ECB-кадр:
  * CCM-кадр wire-rev2.2 акустики не везе (байт 11 — SEC.20-звіт, FW.66).
  */
 
@@ -40,6 +40,25 @@
 static inline uint8_t Acoustic_Ledger_Consume(uint8_t counter, uint8_t delivered)
 {
     return (delivered >= counter) ? 0u : (uint8_t)(counter - delivered);
+}
+
+// =========================================================================
+// [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
+// =========================================================================
+// Поки Солдат не чув жодного beacon'а (soldier_unix_ts == 0), його epoch_day
+// після VBAT-loss застарілий (RTC default 2000-01-01) — сервер ловив би DCI
+// false-positive. Повний пакет тоді несе 0xFE замість лічильника, а Лоренц
+// на ОБОХ сторонах рахується з acoustic=0 (дзеркало: TelemetryUnpackerService
+// нейтралізує 0xFE→0 ДО DCI). 0xFF лишається легальною FW.22-сатурацією;
+// реальні 0xFE притискаються до 0xFD, щоб лічильник ніколи не імітував
+// sentinel. Канон: 03_04 §2.1.
+#define ACOUSTIC_TIME_UNCERTAIN_SENTINEL  0xFEu
+
+static inline uint8_t Soldier_Acoustic_Wire_Value(uint8_t snapshot, uint8_t time_uncertain)
+{
+    if (time_uncertain) return ACOUSTIC_TIME_UNCERTAIN_SENTINEL;
+    if (snapshot == ACOUSTIC_TIME_UNCERTAIN_SENTINEL) return 0xFDu;
+    return snapshot;
 }
 
 #endif /* SILKEN_ACOUSTIC_LEDGER_H */
