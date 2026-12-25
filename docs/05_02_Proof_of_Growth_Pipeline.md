@@ -313,7 +313,7 @@ Soldier:
 
 ## Схема Полів БД (Proof of Growth State Machine) — ⚫ стан-машину знято зрізом W1
 
-⚫ Колонки PATH 1 на `telemetry_logs` (`verified_by_iotex`, `zk_proof_ref`, `chainlink_request_id`, `oracle_status` зі станами й частковими індексами), штамп архів-батчу `merkle_leaf` (E.60 — CID листа, яким pin-воркер стемпив рядок; парний `archive_root` лишився), `trees.peaq_did_compromised` і таблицю `blockchain_transactions` знято зрізом W1 одною міграцією (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)); тіло — тег `pre-w1-cut-2026-12-04`. Живі поля запису, які несе цей пайплайн (повна картка — `TelemetryLog` у [`04_01`](04_01_Data_Models_and_Entities)):
+⚫ Колонки PATH 1 на `telemetry_logs` (`verified_by_iotex`, `zk_proof_ref`, `chainlink_request_id`, `oracle_status` зі станами й частковими індексами), штамп архів-батчу `merkle_leaf` (E.60 — CID листа, яким pin-воркер стемпив рядок; парний `archive_root` знято окремою міграцією 2026-12-25, [`04_01 §3`](04_01_Data_Models_and_Entities)), `trees.peaq_did_compromised` і таблицю `blockchain_transactions` знято зрізом W1 одною міграцією (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)); тіло — тег `pre-w1-cut-2026-12-04`. Живі поля запису, які несе цей пайплайн (повна картка — `TelemetryLog` у [`04_01`](04_01_Data_Models_and_Entities)):
 
 ```
 telemetry_logs  [PARTITION BY RANGE(created_at)]
