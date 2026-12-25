@@ -477,7 +477,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 
 ```json
 {
-  "severity": "WARN",
+  "severity": "WARNING",
   "timestamp": "2026-04-18T10:47:13.123Z",
   "message": "[<request_id>] ...",
   "service": "silken_net",
@@ -489,6 +489,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 ```
 
 - **Кореляція з Sentry:** `sentry_trace_id` / `sentry_span_id` — можна знайти будь-який запит між Cloud Logging та Sentry.
+- **`severity`** — словами LogSeverity з Cloud Logging, а не Ruby: `WARN` пишемо як `WARNING`, `FATAL` — як `CRITICAL`. За ними судить фільтр вартості (§3.2), а чужого слова колектор перекладати не зобовʼязаний.
 - **Opt-out:** `RAILS_LOG_JSON=false` вимикає JSON-форматування (зручно в dev/CI).
 - **`pid`** — процес, що писав рядок, а не майстер Puma, який збудував форматер: так розводять рядки двох воркерів. Номер — з простору контейнера, тож звіряти його з `/proc` усередині, а не з `docker top` на хості.
 - **Вартість:** INFO/DEBUG журналів VM як і раніше виключає cost-exclusion фільтр Cloud Logging (§3.2).
