@@ -36,36 +36,20 @@ module Actuators
 
     private
 
+    # [UI.3] SR-анонс кінця наказу (⚖️ 2026-08-20: confirmed/failed, polite). Регіон мусить бути в DOM до першої зміни, і
+    # порожній — ПЕРЕД рядками: морф іде згори, тож старе слово він стирає раніше, ніж рядки кажуть нові.
     def render_command_table
-      # [UI.3] SR-анонс термінальних станів (присуд 2026-08-20: confirmed/failed,
-      # polite). Broadcast замінює САМ фрейм — aria-live на ньому гинув би разом
-      # із вузлом, тож регіон живе ПОЗА фреймами й існує в DOM до першої зміни.
-      # Тексти зібрані сторінкою в локалі ГЛЯДАЧА (Show рендериться в запиті);
-      # заглушка броадкасту лишається locale-вільною, подія — turbo:frame-load.
-      div(
-        data: {
-          controller: "command-announcer",
-          command_announcer_terminal_value: ActuatorCommand::TERMINAL_STATUSES.to_json,
-          command_announcer_messages_value: announcer_messages.to_json,
-          action: "turbo:frame-load->command-announcer#announce"
-        }
-      ) do
-        div(
-          role: "status", aria_live: "polite", class: "sr-only",
-          data: { command_announcer_target: "region" }
-        )
+      div(data: { controller: "command-announcer", action: "turbo:before-morph-element->command-announcer#announce" }) do
+        div(role: "status", aria_live: "polite", class: "sr-only", data: { command_announcer_target: "region" })
         render_command_table_inner
       end
     end
 
-    # Слово статусу — з ГОТОВОГО дому міток бейджа (нового авторингу нуль);
-    # `id: "%{id}"` повертає плейсхолдер у рядок — його підставляє JS у момент
-    # анонсу, бо в мить рендера сторінки id команди ще невідомий.
-    def announcer_messages
-      ActuatorCommand::TERMINAL_STATUSES.index_with do |status|
-        t(".announcer_template", id: "%{id}",
-                                 status: t("actuators.command_status_badge.#{status}"))
-      end
+    # Слово про кінець несе сам рядок, мовою глядача; у наказу, що триває, його немає.
+    def announcement(cmd)
+      return unless ActuatorCommand::TERMINAL_STATUSES.include?(cmd.status)
+
+      t(".announcer_template", id: cmd.id, status: Actuators::CommandStatusBadge.label(cmd.status))
     end
 
     def command_moment(moment)
@@ -91,12 +75,13 @@ module Actuators
           end
           tbody(class: "divide-y divide-gaia-border") do
             @commands.each do |cmd|
-              tr(class: "hover:bg-gaia-surface-sunken") do
+              # За `id` морф упізнає рядок, коли журнал зсувається: без нього новий наказ сів би в рядок попереднього.
+              tr(id: dom_id(cmd), class: "hover:bg-gaia-surface-sunken", data: { announcement: announcement(cmd) }) do
                 td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.id")) { "##{cmd.id}" }
                 td(class: "p-4 text-gaia-text", data_label: t(".columns.operator")) { operator_name(cmd.user) }
                 td(class: "p-4 font-bold text-gaia-text-strong", data_label: t(".columns.payload")) { cmd.command_payload }
                 td(class: "p-4", data_label: t(".columns.status")) do
-                  render Actuators::CommandStatusFrame.new(command: cmd)
+                  render Actuators::CommandStatusBadge.new(command: cmd)
                 end
                 td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".columns.executed_at")) { command_moment(cmd.executed_at) }
                 td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".columns.completed_at")) { command_moment(cmd.completed_at) }

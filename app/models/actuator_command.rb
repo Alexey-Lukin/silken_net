@@ -142,6 +142,8 @@ class ActuatorCommand < ApplicationRecord
   # раніше за обидва скасування, гасили б один одного, а обрив між ними лишав би живими і STOP, і OPEN за ним.
   after_create :cancel_pending_for_actuator!, if: :priority_override?
   after_commit :dispatch_to_edge!, on: :create
+  # Після `dispatch_to_edge!`: відмову недоступного пристрою пише він, і сторінка мусить прочитати вже її.
+  after_commit -> { actuator.broadcast_commands_signal }, on: %i[create update]
 
   scope :recent, -> { order(created_at: :desc).limit(10) }
   scope :pending, -> { where(status: [ :issued, :sent ]) }
@@ -195,6 +197,7 @@ class ActuatorCommand < ApplicationRecord
         { status: self.class.statuses[:failed], error_message: [ message, reason ].compact.join(" — ").truncate(200) }
       end
     update_columns(attrs)
+    actuator.broadcast_commands_signal
     record_audit_trail!(
       action: "actuator_to_#{to}",
       organization_id: organization_id,

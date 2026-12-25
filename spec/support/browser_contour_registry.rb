@@ -122,6 +122,11 @@ module BrowserContourRegistry
         why:  "дзеркало tree_history, той самий статус",
         back: "перший споживач — лінк або fetch, так само як у tree_history"
       },
+      "app/controllers/api/v1/actuators_controller.rb#command_status" => {
+        why:  "стан наказу для клієнта API, що дістав 202 на `execute`: сторінка пристрою читає " \
+              "стани сама, перечитуючи себе, тож у дашборді ні лінка, ні фрейма сюди немає",
+        back: "перший лінк, фрейм або fetch сюди з дашборда"
+      },
       "app/controllers/api/v1/alerts_controller.rb#index" => {
         why:  "гарди невалідного status/severity у query — жоден UI-елемент такого значення не " \
               "породжує. ⚠️ Недосяжність тримається на ВІДНОШЕННІ `FILTER_SEVERITIES ⊆ enum severity`, " \

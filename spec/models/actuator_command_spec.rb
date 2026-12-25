@@ -443,6 +443,33 @@ RSpec.describe ActuatorCommand, type: :model do
     end
   end
 
+  # [ARCH.58] Наказ дає протокол, інший оператор чи сторож, а сторінка пристрою дізнається про нього лише за сигналом.
+  describe "signal to the device page" do
+    let!(:command) { create(:actuator_command, actuator: actuator) }
+
+    # Стан, який прочитала б сторінка, перечитавши себе на цей сигнал.
+    def read_on_signal
+      [].tap do |read|
+        allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to) { |stream| read << [ stream, described_class.last.status ] }
+        yield
+      end
+    end
+
+    it "speaks when an order appears and when its state changes" do
+      stream = [ actuator, :commands ]
+
+      expect(read_on_signal { create(:actuator_command, actuator: actuator) }).to eq([ [ stream, "issued" ] ])
+      expect(read_on_signal { described_class.last.dispatch! }).to eq([ [ stream, "sent" ] ])
+    end
+
+    # Відмову пише сам `after_commit` народження, повз колбеки: сигнал, що випередив би її, лишав би на екрані «видано».
+    it "speaks only after the refusal of an unavailable device is written" do
+      actuator.update_columns(state: Actuator.states.fetch("offline"))
+
+      expect(read_on_signal { create(:actuator_command, actuator: actuator.reload) }.map(&:last)).to eq([ "failed" ])
+    end
+  end
+
   # =========================================================================
   # [ARCH.58] OVERRIDE МИНАЄ READINESS-ГЕЙТ
   # =========================================================================

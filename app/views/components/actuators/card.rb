@@ -78,10 +78,8 @@ module Actuators
         end
         div(class: "flex justify-between items-center") do
           span(class: "text-gaia-text-muted") { t(".last_sync_status") }
-          # Фрейм, а не голий бейдж: стан наказу міняється, поки на картку дивляться, і броадкаст
-          # оновлює його тут так само, як у журналі сторінки. Мітка й колір — з єдиного дому бейджа.
           if @last_command
-            render Actuators::CommandStatusFrame.new(command: @last_command)
+            render Actuators::CommandStatusBadge.new(command: @last_command)
           else
             span(class: "text-gaia-text-muted") { t(".idle") }
           end

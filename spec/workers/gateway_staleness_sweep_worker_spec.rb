@@ -1012,12 +1012,12 @@ describe "недоставні накази на мертвому шлюзі [AR
     expect(command.reload).not_to be_valid
     go_silent!(gateway)
     AuditLogWorker.jobs.clear
-    allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static)
+    allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to)
 
     expect { sweep }.to change { command.reload.status }.from("issued").to("failed")
 
     expect(command.error_message).to include("Королева недосяжна")
-    expect(ActuatorCommandWorker).to have_received(:broadcast_command_state_static).with(command)
+    expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_to).with([ command.actuator, :commands ])
     trail = AuditLogWorker.jobs.map { |job| job["args"].first }.find { |attrs| attrs["action"] == "actuator_to_failed" }
     expect(trail["metadata"]).to include("from" => "issued", "reason" => "unpersistable")
   end

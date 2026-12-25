@@ -147,11 +147,6 @@ module Downlink
           # а подія `fail` приймає їх НАДмножину `from:` — тут `may_fail?`
           # завжди true. Гард знято як мертву гілку (FW.60 тріаж `04_06 §B.4` 2026-09-09).
           command.fail!("⏱️ Команда протермінована (TTL: #{command.expires_at})")
-          # [UI.4] Fail теж мусить доїхати до UI. Поки бейдж був статичним, німий
-          # fail-шлях не мав симптому; з живою підпискою він застигав би на
-          # «виконується» до перезавантаження — живість, що бреше, гірша за
-          # чесну статику.
-          ActuatorCommandWorker.broadcast_command_state_static(command)
           # [FW.64] Аварійний наказ, що протух у черзі, — не-дія, і вона мусить свідчити
           # про себе алертом, а не лише бейджем (для наказу оператора — лише бейдж).
           EmergencyResponseService.report_expired(command)
@@ -163,7 +158,6 @@ module Downlink
         if oversized?(inner)
           # [FW.60] Той самий доказ, що вище — `may_fail?` тут завжди true.
           command.fail!("Конверт понад стелю Queen (#{MAX_ENVELOPE_BYTES} Б)")
-          ActuatorCommandWorker.broadcast_command_state_static(command)
           next
         end
 
@@ -177,7 +171,6 @@ module Downlink
         # перестане бути одним процесом: гарантію дає ОТОЧЕННЯ, не цей код, і
         # тоді гард прокинеться без жодної зміни тут (скіл `backend` #85).
         command.dispatch! if command.may_dispatch?
-        ActuatorCommandWorker.broadcast_command_state_static(command)
 
         return inner
       rescue ActiveRecord::RecordInvalid => e
@@ -215,7 +208,7 @@ module Downlink
       message = echoed ? "Луна підтвердила доставку, але #{culprit}: #{reason}" : "Наказ не проходить власну валідацію: #{reason}"
       command.update_columns(status: ActuatorCommand.statuses[:failed], error_message: message.truncate(200))
       command.send(:record_forced_failure_audit!, echoed ? "echo_unpersistable" : "unpersistable", from: from)
-      ActuatorCommandWorker.broadcast_command_state_static(command)
+      command.actuator.broadcast_commands_signal
       tag = echoed ? "[FW.63] Луна наказу" : "[ARCH.75] Наказ"
       Rails.logger.error "🛑 #{tag} ##{command.id}: #{message} (#{error.record.class}) — винесено з черги, poll-тракт живий"
     end
@@ -342,7 +335,6 @@ module Downlink
       return unless command.status_acknowledged?
 
       ResetActuatorStateWorker.perform_in(command.duration_seconds.seconds, command.id)
-      ActuatorCommandWorker.broadcast_command_state_static(command)
     rescue ActiveRecord::RecordInvalid => e
       # [FW.63] Луна вже ДОВЕЛА доставку, тож повторна видача нічого не додає. Лишений
       # `:sent`, наказ стояв би головою `.pending` на КОЖНОМУ poll'і (`may_dispatch?` —

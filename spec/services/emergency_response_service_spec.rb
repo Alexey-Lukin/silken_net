@@ -79,11 +79,20 @@ RSpec.describe EmergencyResponseService do
     it "leaves the commands :issued for the Queen's poll (FW.60: push-доставки немає)" do
       2.times { create(:actuator, :water_valve, gateway: gateway, state: :idle) }
 
+      # Створені команди (:issued) видимі poll-тракту через scope .pending. Push-джоба в CGNAT-діру fail!'ила б їх ДО
+      # першого poll'а — і їхала б цією чергою.
+      expect { described_class.call(alert) }.not_to(change { Sidekiq::Queues["downlink"].size })
+      expect(ActuatorCommand.pending.count).to eq(4)
+    end
+
+    # [ARCH.58] `insert_all` колбеків не має: протокол сам умикав сирену, а сторінка сирени казала «спокій».
+    it "tells every device page it gave an order to" do
+      valves = Array.new(2) { create(:actuator, :water_valve, gateway: gateway, state: :idle) }
+      allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to)
+
       described_class.call(alert)
 
-      # Створені команди (:issued) видимі poll-тракту через scope .pending; що push-джоби
-      # не існує, стереже пін у spec/workers/actuator_command_worker_spec.rb
-      expect(ActuatorCommand.pending.count).to eq(4)
+      valves.each { |valve| expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_to).with([ valve, :commands ]) }
     end
   end
 

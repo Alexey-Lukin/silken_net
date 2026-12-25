@@ -4,21 +4,15 @@
 require "rails_helper"
 
 RSpec.describe Actuators::CommandStatusBadge do
-  def build_command(id: 1, status: "confirmed")
+  def build_command(status: "confirmed")
     # [TEST.12] Реальний незбережений `ActuatorCommand`: `status` тепер ходить через
     # справжній enum, тож значення поза набором (`issued`/`sent`/`acknowledged`/
     # `failed`/`confirmed`) тут неможливе — модель кидає `ArgumentError` у конструкторі.
-    # `id` несучий: із нього будується адреса броадкасту (`command_status_{id}` у бейджі,
-    # `CommandStatusFrame.dom_id` у фреймі), яку адресує `actuator_command_worker`.
-    ActuatorCommand.new(id: id, status: status)
+    ActuatorCommand.new(status: status)
   end
 
   describe "rendering" do
     let(:html) { render_component(command: build_command) }
-
-    it "renders the badge with unique id" do
-      expect(html).to include("command_status_1")
-    end
 
     it "renders the status text" do
       expect(html).to include("confirmed")
@@ -28,11 +22,9 @@ RSpec.describe Actuators::CommandStatusBadge do
       expect(html).to include("uppercase")
     end
 
-    # [UI.3] Сирий enum у data-атрибуті — машинний дискримінатор термінальності
-    # для SR-анонсера; без нього JS-половина глуха при зеленій розмітці.
-    it "exposes the raw state for the announcer" do
-      badge = Capybara.string(html).find("#command_status_1")
-      expect(badge["data-command-state"]).to eq("confirmed")
+    # Сирий enum у data-атрибуті: браузерні спеки читають стан, не розбираючи перекладу.
+    it "exposes the raw state" do
+      expect(Capybara.string(html)).to have_css("[data-command-state=confirmed]")
     end
 
     it "applies rounded styling" do
@@ -95,13 +87,6 @@ RSpec.describe Actuators::CommandStatusBadge do
       expect(html).to include("bg-gaia-surface-elevated")
       expect(html).to include("text-gaia-text-subtle")
       expect(html).to include("something_else") # фолбек показує сире значення
-    end
-  end
-
-  describe "element id" do
-    it "uses command id in the element id" do
-      html = render_component(command: build_command(id: 99))
-      expect(html).to include("command_status_99")
     end
   end
 

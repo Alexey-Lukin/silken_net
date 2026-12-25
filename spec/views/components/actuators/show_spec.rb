@@ -27,33 +27,25 @@ RSpec.describe Actuators::Show do
     super
   end
 
-  # [UI.3] SR-анонс термінальних станів (присуд 2026-08-20). Живу поведінку
-  # (Stimulus + turbo:frame-load) сюїта свідомо не ганяє (04_06 §B.1.4) — тут
-  # пінується КОНТРАКТ розмітки, без якого JS-половина глуха: регіон існує до
-  # першої зміни, values деривуються з моделі, шаблон є для КОЖНОГО
-  # термінального стану.
-  describe "terminal-state announcer contract" do
-    let(:html) { render_component(actuator: build_actuator, commands: [ build_command(id: 7) ]) }
-    let(:region) { Capybara.string(html).find('[data-command-announcer-target="region"]') }
-
-    it "renders a polite sr-only region that exists before any change" do
-      expect(region[:role]).to eq("status")
-      expect(region["aria-live"]).to eq("polite")
-      expect(region[:class]).to include("sr-only")
+  # [UI.3] SR-анонс кінця наказу (⚖️ 2026-08-20). Чи він справді звучить, каже браузер (`actuator_live_spec`); тут — слова, з
+  # яких він складений: кожен кінець має своє, мовою глядача, а наказ, що триває, мовчить.
+  describe "words for the announcer" do
+    def words(status)
+      page = Capybara.string(render_component(actuator: build_actuator, commands: [ build_command(id: 7, status: status) ]))
+      page.find("#actuator_command_7")["data-announcement"]
     end
 
-    it "derives the terminal set from the model, not a local copy" do
-      wrapper = Capybara.string(html).find("[data-controller='command-announcer']")
-      expect(JSON.parse(wrapper["data-command-announcer-terminal-value"]))
-        .to match_array(ActuatorCommand::TERMINAL_STATUSES)
+    it "gives every ending its own words in the viewer's language, and an unfinished order none", :aggregate_failures do
+      endings = I18n.with_locale(:uk) { ActuatorCommand::TERMINAL_STATUSES.index_with { |status| words(status) } }
+
+      expect(endings).to eq("confirmed" => "Команда #7: завершено", "failed" => "Команда #7: невдало")
+      (ActuatorCommand.statuses.keys - ActuatorCommand::TERMINAL_STATUSES).each { |status| expect(words(status)).to be_nil }
     end
 
-    it "carries a viewer-locale message for EVERY terminal state" do
-      wrapper  = Capybara.string(html).find("[data-controller='command-announcer']")
-      messages = JSON.parse(wrapper["data-command-announcer-messages-value"])
-      ActuatorCommand::TERMINAL_STATUSES.each do |status|
-        expect(messages.fetch(status)).to include("%{id}")
-      end
+    it "keeps a polite sr-only region on the page before any change" do
+      region = Capybara.string(render_component(actuator: build_actuator, commands: [])).find('[data-command-announcer-target="region"]')
+
+      expect(region).to match_css(".sr-only[role=status][aria-live=polite]")
     end
   end
 
@@ -99,6 +91,15 @@ RSpec.describe Actuators::Show do
     end
   end
 
+  # Найновіший наказ стоїть і в картці, і в журналі. Повторений `id` морф відкидає, і новий наказ сідав би в рядок попереднього.
+  it "gives no two elements of the page one id" do
+    html = render_component(actuator: build_actuator, commands: [ build_command(id: 7), build_command(id: 6) ])
+    ids = Nokogiri::HTML5.fragment(html).css("[id]").pluck("id")
+
+    expect(ids).to include("actuator_command_7", "actuator_command_6")
+    expect(ids).to match_array(ids.uniq)
+  end
+
   describe "SYSTEM operator fallback" do
     it "displays SYSTEM when user is nil" do
       html = render_component(actuator: build_actuator, commands: [ build_command(user: nil) ])
@@ -124,9 +125,7 @@ RSpec.describe Actuators::Show do
     it "delegates the status cell to the shared CommandStatusBadge" do
       html = render_component(actuator: build_actuator, commands: [ build_command(status: "confirmed") ])
 
-      # DOM-id ставить саме компонент — його ж чекає broadcast-таргет.
-      expect(html).to include("command_status_")
-      expect(html).to include("bg-status-success")
+      expect(Capybara.string(html)).to have_css("tbody [data-command-state=confirmed].bg-status-success")
     end
 
     it "renders the localized label, not the raw enum value" do

@@ -36,11 +36,8 @@ module Actuators
       style  = STATUS_STYLES.fetch(status, "bg-gaia-surface-elevated text-gaia-text-subtle")
       label  = self.class.label(status)
 
-      # [UI.3] `data-command-state` — сирий enum, locale-інваріантний: SR-анонс
-      # на Show дискримінує термінальність машинно, не парсячи локалізований
-      # текст. Їде з відповіді ендпоінта (class-2 pull), не з броадкасту.
+      # `data-command-state` — сирий enum: стан читають спеки, не розбираючи перекладу.
       span(
-        id: "command_status_#{@command.id}",
         class: tokens("px-2 py-0.5 rounded text-tiny font-bold uppercase", style),
         data: { command_state: status }
       ) { label }

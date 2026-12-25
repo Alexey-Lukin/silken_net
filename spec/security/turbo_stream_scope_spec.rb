@@ -166,12 +166,12 @@ RSpec.describe "Turbo stream scope axis" do # rubocop:disable RSpec/DescribeClas
   # обидва боки нижче, тож осліплий екстрактор дає 8 мертвих обовʼязків = червоне.)
   let(:producer_files) do
     %w[
+      app/models/actuator.rb
       app/models/ews_alert.rb
       app/models/maintenance_record.rb
       app/models/organization.rb
       app/models/tree.rb
       app/services/downlink/pending_queue_service.rb
-      app/workers/actuator_command_worker.rb
       app/workers/gateway_staleness_sweep_worker.rb
       app/workers/unpack_telemetry_worker.rb
     ]

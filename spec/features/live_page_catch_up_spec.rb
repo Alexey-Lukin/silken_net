@@ -11,6 +11,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
   let(:tree)         { create(:tree, cluster: cluster) }
   let(:password)     { "live-page-catch-up-1" }
   let!(:forester)    { create(:user, :forester, organization: organization, password: password) }
+  let(:chronicle)    { %r{\A/trees/\d+/chronicle\z} }
 
   before { sign_in_as(forester, password: password) }
 
@@ -56,6 +57,9 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
   def acknowledge(alert)
     accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
   end
+
+  # Фрейм лінивий: запит іде, щойно його видно.
+  def reach_chronicle = page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
 
   def prefetched = wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
 
@@ -128,7 +132,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
     asleep { command.update_columns(status: ActuatorCommand.statuses[:failed]) }
 
-    expect(page).to have_css("#command_status_frame_#{command.id} [data-command-state=failed]")
+    expect(page).to have_css("#actuator_command_#{command.id} [data-command-state=failed]")
   end
 
   # Стрічка живе лише на екрані: сервер її не памʼятає й віддав би порожню.
@@ -414,8 +418,8 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       expect(page.status_code).to eq(200)
     end
 
-    # Стан наказу приходить заглушкою, яку сторінка дотягує сама: невдалий дотяг лишав вічний пульс без жодного слова або
-    # англійське «Content missing». Наступного броадкасту в наказу, що скінчився, вже не буде.
+    # Хроніку дерева сторінка дотягує сама, щойно до неї догортали: невдалий дотяг лишав вічний пульс без жодного слова або
+    # англійське «Content missing».
     {
       "обірвався звʼязок"                   => ->(*) { edge_answers("GET", nil) },
       "звʼязок обірвався посеред відповіді" => ->(path) { next_answer_in_pieces(path) { raise IOError } },
@@ -423,32 +427,29 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       "проксі не дочекався сервера"         => ->(*) { edge_answers("GET", 502) },
       "сесія дожила свого строку"           => ->(*) { page.driver.browser.cookies.clear }
     }.each do |reason, happens|
-      it "каже й про комірку, що не довантажилась: #{reason}" do
-        command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
-        open_live "/actuators/#{command.actuator_id}"
-        instance_exec(%r{\A/actuator_commands/}, &happens)
+      it "каже й про фрейм, що не довантажився: #{reason}" do
+        visit_ok "/trees/#{tree.id}"
+        instance_exec(chronicle, &happens)
 
-        ActuatorCommandWorker.broadcast_command_state_static(command)
+        reach_chronicle
 
-        # Комірок дві — у картці й у журналі, — а слово одне.
-        expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i, count: 1)
+        expect(page).to have_css("#flash_assertive > div", text: /could not be refreshed/i)
         expect(page).to have_no_text(/content missing/i)
       end
     end
 
-    # Два дзеркала: слово каже лише про те, чого людині бракуватиме. Заглушку змінила наступна — і свій запит скасувала сама.
+    # Два дзеркала: слово каже лише про те, чого людині бракуватиме. Пішовши зі сторінки, вона сама скасувала запит фрейма.
     it "мовчить про запит, скасований навмисно" do
-      command = create(:actuator_command, actuator: create(:actuator, gateway: create(:gateway, cluster: cluster)))
-      open_live "/actuators/#{command.actuator_id}"
+      visit_ok "/trees/#{tree.id}"
       page.execute_script("document.addEventListener('turbo:before-fetch-response', () => { window.begun = true })")
       rest = Queue.new
-      next_answer_in_pieces(%r{\A/actuator_commands/}) { rest.pop }
-
-      ActuatorCommandWorker.broadcast_command_state_static(command)
+      next_answer_in_pieces(chronicle) { rest.pop }
+      reach_chronicle
       wait_until("window.begun")
-      ActuatorCommandWorker.broadcast_command_state_static(command)
 
-      expect(page).to have_css("[data-command-state=issued]", count: 2)
+      find("#sidebar-navigation a[href='/clusters']").click
+      settle_on("/clusters")
+
       expect(page).to have_no_css("#flash_assertive > div")
     ensure
       rest&.close

@@ -86,7 +86,7 @@ module TurboStreamInventory
     # по черзі, зміряв кожну. `broadcast_\w*_to` пропускає не-`_to` форми
     # (`broadcast_refresh` шле у ВЛАСНИЙ стрім моделі — стрім без імені й без
     # реєстру), а `broadcast_\w+` загрібає ВЛАСНІ приватні хелпери застосунку
-    # (`broadcast_ota_progress`, `broadcast_command_state_static`…), що до API
+    # (`broadcast_ota_progress`, `broadcast_commands_signal`…), що до API
     # гема не належать. Єдине незгниване джерело — сам гем:
     # `Turbo::Streams::Broadcasts` ∪ `Turbo::Broadcastable`, дериване у виклику,
     # тож апгрейд гема з новим методом покривається без правки цього файлу.
