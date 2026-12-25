@@ -84,10 +84,11 @@ class Cluster < ApplicationRecord
 
   # Кого чути зараз: свіжий сигнал бодай одного дерева або Королева на звʼязку. Про решту «критичних тривог немає» не
   # каже нічого — техніки, що не озивалась жодного разу, обидва сторожі тиші не бачать за побудовою (`last_seen_at NULL`).
+  # Дерево — лише активне: плату чути й зі столу, а там вона про ліс не свідчить (⚖️ 2026-12-25, `04_01 §2`).
   # ⛔ `health_index` сюди не додавати: доки прямого сигналу стресу немає, він порожній у КОЖНОГО сектора [E.64 (Б)].
   scope :heard, lambda {
     heard_from = ->(devices, table) { devices.where(table[:cluster_id].eq(arel_table[:id])).arel.exists }
-    where(heard_from.call(Tree.fresh_signal, Tree.arel_table)).or(where(heard_from.call(Gateway.online, Gateway.arel_table)))
+    where(heard_from.call(Tree.active.fresh_signal, Tree.arel_table)).or(where(heard_from.call(Gateway.online, Gateway.arel_table)))
   }
 
   # --- МЕТОДИ (Sector Intelligence) ---
