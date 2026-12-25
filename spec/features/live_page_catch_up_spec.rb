@@ -59,6 +59,8 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
   end
 
+  def prefetched = wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
+
   # Підписку сервер підтвердить, лише коли приклад закриє чергу.
   def hold_subscriptions
     Queue.new.tap do |gate|
@@ -175,11 +177,26 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     visit_ok "/clusters"
     link = find("#sidebar-navigation a[href='/alerts']")
     link.hover
-    wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
+    prefetched
 
     missed = fire
     pass(8.seconds)
     link.click
+
+    expect(page).to have_css(row_of(missed))
+  end
+
+  # І перечитування Turbo годує тією самою відповіддю: сторінка «наздоганяла» копією, старшою за тривогу, а сервера не питала.
+  it "питає сервера й тоді, коли список уже чекав під курсором" do
+    read = fire
+    open_live "/alerts"
+    find("a[href='/alerts/#{read.id}']").click
+    settle_on("/alerts/#{read.id}")
+    find("#sidebar-navigation a[href='/alerts']").hover
+    prefetched
+
+    missed = fire
+    page.go_back
 
     expect(page).to have_css(row_of(missed))
   end

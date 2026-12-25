@@ -94,10 +94,12 @@ document.addEventListener("turbo:before-stream-render", ({ detail: { newStream }
 })
 
 // Запит самої сторінки: принесе все, що сталося до нього. Відповідь, узята з передзавантаження під курсором
-// (`fetchRequest`), старша: про неї питали тоді, а не тепер.
+// (`fetchRequest`), старша: про неї питали тоді, а не тепер, тож вона нічого не наздоганяє.
 document.addEventListener("turbo:before-fetch-request", ({ target, detail: { fetchRequest } }) => {
+  if (fetchRequest) return
+
+  asked = Date.now()
   if (target === document.documentElement) behind = false
-  if (!fetchRequest) asked = Date.now()
 })
 
 document.addEventListener("turbo:visit", () => {
@@ -108,8 +110,8 @@ document.addEventListener("turbo:visit", () => {
 document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   visiting = false
   // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
-  const fromCache = timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
-  if (behind || fromCache) catchUp()
+  behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
+  if (behind) catchUp()
 })
 
 // Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
