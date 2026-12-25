@@ -215,23 +215,22 @@ class GatewayStalenessSweepWorker
   # кінця, а дерева лишаються без контракту — і ніхто не дізнається, бо шлюз online, а
   # `flag_silent_gateways` вимагає `Gateway.offline`.
   #
-  # ⚠️ Тому НЕ `report_fault!`, як приписував пункт: Королеву чути, а `faulty` відмовляв
-  # би їй у наказах і в наступній кампанії. Вихід — `finish_update!` (стан не стверджує
-  # успіху: `firmware_version` тут не чіпають), а кампанія знімається, бо «не
-  # автоматизувати мовчки» — ратифікований дефолт сусіднього ⚖️ цього ж пункту: повторний
-  # деплой ухвалює людина, побачивши алерт.
+  # ⚠️ Тому НЕ `report_fault!`, як приписував пункт: `faulty` каже, що звʼязок утрачено,
+  # а його не втрачено, і наступна кампанія таку Королеву оминула б. Вихід —
+  # `finish_update!` (стан не стверджує успіху: `firmware_version` тут не чіпають), а
+  # кампанія знімається, бо «не автоматизувати мовчки» — ратифікований дефолт сусіднього
+  # ⚖️ цього ж пункту: повторний деплой ухвалює людина, побачивши алерт.
   def release_stuck_ota_gateways
     count = 0
 
-    stuck_ota_scope.includes(:cluster).find_each do |gateway|
-      abandoned_firmware_id = gateway.pending_firmware_id
-      started_at = gateway.ota_started_at
-
-      # [SEC.20] Залиплу кампанію людина могла замінити новою, доки прохід ішов флотом, — тож перечитуємо, і під замком
-      # кластера, як диспетчер: у зворотному порядку (шлюз, тоді FK тривоги на кластер) вони заблокували б один одного.
-      released = gateway.cluster.with_lock do
+    stuck_ota_scope.find_each do |gateway|
+      # [SEC.20] Судимо рядок, перечитаний під замком: доки прохід ішов флотом, людина могла замінити залиплу кампанію
+      # новою, а hint — щойно її анонсувати.
+      released = gateway.with_lock do
         next unless stuck_ota_scope.exists?(gateway.id)
 
+        abandoned_firmware_id = gateway.pending_firmware_id
+        started_at = gateway.ota_started_at
         # ⚠️ Умова несуча: нога (3) ловить шлюз, якому стан НЕ виставляли, і
         # `finish_update!` там кинув би `AASM::InvalidTransition` — rescue нижче
         # проковтнув би його, кампанія лишилась би висіти, а прохід рахувався б

@@ -106,7 +106,9 @@ module Ota
       unfit = []
 
       Cluster.transaction do
-        clusters = target_clusters.lock.order(:id).to_a
+        # Не `FOR UPDATE`: на нього, доки кампанія пакується, чекала б кожна тривога кластера (її зовнішній ключ просить
+        # цей рядок), а та, що вже тримає рядок шлюзу, стала б навхрест із таргетом нижче. Два накази чекають і так.
+        clusters = target_clusters.lock("FOR NO KEY UPDATE").order(:id).to_a
         fleet = fleet_snapshot(clusters.map(&:id))
 
         clusters.each do |cluster|
