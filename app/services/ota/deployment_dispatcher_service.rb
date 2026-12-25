@@ -35,7 +35,7 @@ module Ota
     SkippedGateway = Struct.new(:uid, :cluster_id, :reason)
     # `skipped_gateways` — лише непридатні шлюзи кластерів, що ОТРИМАЛИ наказ; решта канарки сюди не входить:
     # її лишено свідомо, а не через ваду. `retargeted_gateways` — UID тих із когорти, хто не дотягнув старішої версії:
-    # дерева, що вже почали збирати її, можуть лишитись без обох (03_02 §5.1.3, ризик 4).
+    # дерева, що вже почали збирати її, можуть лишитись без обох (03_02 §5.1.3).
     Result = Struct.new(:dispatched_gateways, :retargeted_gateways, :skipped_clusters, :skipped_gateways, keyword_init: true) do
       def dispatched? = dispatched_gateways.positive?
     end
