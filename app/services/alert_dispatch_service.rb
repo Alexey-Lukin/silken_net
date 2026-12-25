@@ -212,7 +212,7 @@ class AlertDispatchService
   # `message_key` + `message_params` замість готового рядка: алерт народжується
   # у воркері, де локалі глядача не існує, тож фраза мусить збиратись у момент
   # показу (дім механізму — `EwsAlert#message`, ключі — `alerts.messages.*`).
-  # `on_duplicate` — що зробити, коли активна тривога цього типу вже стоїть, а тиша минула. `respond` — чи кликати
+  # `on_duplicate` — що зробити, коли активна тривога цього типу вже стоїть, а тиші немає. `respond` — чи кликати
   # аварійний протокол; кроки, яких не кликали, лишаються за наступним живим кадром.
   private_class_method def self.create_and_dispatch_alert!(cluster:, tree:, alert_type:, message_key:, message_params: {},
                                                            on_duplicate: nil, respond: true)
@@ -283,22 +283,23 @@ class AlertDispatchService
       SilkenNet::SentryReport.capture(e, extra: { did: tree.did })
     end
 
-    # Встановлюємо "режим тиші" на 5 хвилин для цього типу тривоги — і на дублі теж:
-    # без цього кожен наступний кадр стану знову бився б об uniqueness.
-    Rails.cache.write(silence_key, true, expires_in: 5.minutes)
     if alert.nil?
-      Rails.logger.info "🔕 [EWS DEDUP] #{alert_type} | #{tree.did}: активний алерт цього типу вже є — дубль не створюємо, тишу поновлено."
-      Rails.cache.delete(silence_key) if on_duplicate&.call == :unfinished
-      return
+      Rails.logger.info "🔕 [EWS DEDUP] #{alert_type} | #{tree.did}: активний алерт цього типу вже є — дубль не створюємо."
+      unfinished = on_duplicate&.call == :unfinished
+    else
+      Rails.logger.warn "🚨 [EWS ALERT] #{alert_type} | #{tree.did}"
+
+      if defined?(EmergencyResponseService)
+        EmergencyResponseService.call(alert) if respond
+        unfinished = EmergencyResponseService.unfinished?(alert)
+      end
     end
 
-    Rails.logger.warn "🚨 [EWS ALERT] #{alert_type} | #{tree.did}"
-
-    if defined?(EmergencyResponseService)
-      EmergencyResponseService.call(alert) if respond
-      # Кроки лишились — тиші не ставимо: свіжий кадр за хвилину після спізнілого мусить їх добрати.
-      Rails.cache.delete(silence_key) if EmergencyResponseService.unfinished?(alert)
-    end
+    # Тиша типу — на 5 хвилин, і на дублі теж: без неї кожен наступний кадр стану знову бився б об uniqueness.
+    # 🔴 Стає вона останньою і лише тоді, коли кроків не лишилось. Поставлена до протоколу, вона ховала б тривогу без сирени
+    # від повтору батча, обірваного між ними (ECB-кадр номера не має, тож інших дверей туди немає), а незроблений крок — від
+    # свіжого кадру.
+    Rails.cache.write(silence_key, true, expires_in: 5.minutes) unless unfinished
 
     # [A-1 FIX: Transactional Outbox — Wiki 04_02 §2 AlertDispatchService]
     # AlertNotificationWorker.perform_async видалено.
@@ -322,8 +323,8 @@ class AlertDispatchService
     new_fire = alert.with_lock do
       next false unless new_fire?(telemetry_log, alert, heat)
 
-      # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол —
-      # наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
+      # Спершу запис, далі дії: обірваний лист дожене свіп за міткою `notification_pending`, обірваний протокол — повтор
+      # батча чи наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
       alert.update!(message_key: cooled ? "fire_reported_late" : "fire_recurred",
                     notification_pending: true, assigned_to_id: nil, assigned_at: nil,
                     message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })

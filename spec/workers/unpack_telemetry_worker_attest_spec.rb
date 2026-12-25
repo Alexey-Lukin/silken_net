@@ -781,6 +781,36 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           end
         end
 
+        # 🔴 Тред убито між тривогою і наказом: тривога вже в базі, тож повтор упізнає її сам — і мусить домовити сирену. На ECB
+        # кадр номера не має, і від повтору її ховала тиша типу, поставлена ДО наказу.
+        shared_examples "сирена, обірвана між тривогою й наказом" do
+          let!(:burning) { keys && Tree.find_by!(did: "SNET-0000ABCE") }
+
+          before { create(:actuator, :fire_siren, gateway: create(:gateway, cluster: burning.cluster)) }
+
+          { "першого вогню" => false, "нового вогню при незакритій старій тривозі" => true }.each do |fire, reopened|
+            it "лунає з повтору — #{fire}" do
+              create(:ews_alert, :fire, cluster: burning.cluster, tree: burning, created_at: 30.days.ago) if reopened
+              kills = 1
+              allow(EmergencyResponseService).to receive(:call).and_wrap_original do |respond, alert, **since|
+                raise Sidekiq::Shutdown if alert.alert_type_fire_detected? && (kills -= 1) >= 0
+
+                respond.call(alert, **since)
+              end
+              expect { perform_with_jid(worker_jid, batch) }.to raise_error(Sidekiq::Shutdown)
+              alert = burning.ews_alerts.alert_type_fire_detected.sole # ліхтар: про вогонь уже сказано, а наказу немає
+              expect(alert.message_key).to eq(reopened ? "fire_recurred" : "fire_detected")
+              expect(ActuatorCommand.count).to eq(0)
+
+              perform_with_jid(worker_jid, batch)
+
+              expect(ActuatorCommand.sole).to have_attributes(command_payload: "ACTIVATE_SIREN", ews_alert: alert)
+            end
+          end
+        end
+
+        it_behaves_like "сирена, обірвана між тривогою й наказом"
+
         # Рядка вікно повтору вдруге не пустить — але разом із дублем відкинуло б і кадр, чиєї тривоги ніхто не підняв.
         describe "на CCM" do
           let(:health) { ccm_health }
@@ -793,6 +823,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           before { ENV["TELEMETRY_CCM_ENABLED"] = "true" } # cleanup: глобальний ENV-snapshot у rails_helper
 
           def alerts_of(did) = EwsAlert.where(tree: Tree.find_by(did: "SNET-#{did}"))
+
+          it_behaves_like "сирена, обірвана між тривогою й наказом"
 
           it "повтор піднімає тривоги обірваного кадру — і з номером прошивки, як його дозволяє прочитати дріт" do
             killed_after(200)
