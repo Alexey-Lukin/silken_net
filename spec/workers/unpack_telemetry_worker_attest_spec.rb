@@ -36,7 +36,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
   # невидимо, бо споживач у цьому файлі заглушений, а residue той самий.
   def encrypt_body(data, key) = encrypt_queen_batch(data, key: key)
 
-  # Підписаний конверт v2 РІВНО як Flush_Cache_To_Rails ([ARCH.54]):
+  # Підписаний конверт v2 РІВНО як Queen_Send_Batch ([ARCH.54]):
   # [ver:1][ts:4 BE][seq:4 BE][health:8][IV][ct][sig:64];
   # message = TAG ‖ uid_len ‖ uid ‖ <усе без хвостового sig>.
   # Health-дефолти = golden-входи C-дзеркала (test_queen_attest.c); `ts` — поточний, бо старий живості не доводить

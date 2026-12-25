@@ -2543,11 +2543,11 @@ static void MX_CRYP_Init(void)
   hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
   // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
   // CoAP-канал (Queen→Rails) залишається AES-256-CBC — динамічна re-init в
-  // Flush_Cache_To_Rails на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
+  // Queen_Send_Batch на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
   hcryp.Init.KeySize = CRYP_KEYSIZE_128B;
   hcryp.Init.pKey = aes_key;              // LoRa AES-128 (4 × uint32_t = 16 bytes)
   // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки).
-  // Батч до сервера шифрується CBC динамічно в Flush_Cache_To_Rails (з coap_key),
+  // Батч до сервера шифрується CBC динамічно в Queen_Send_Batch (з coap_key),
   // команди від сервера дешифруються CBC динамічно в Handle_CoAP_Command (з coap_key),
   // після чого CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
   // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).

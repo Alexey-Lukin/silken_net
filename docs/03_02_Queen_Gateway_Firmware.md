@@ -1373,7 +1373,7 @@ Per-channel режими (LoRa **AES-128** ECB→CCM · CoAP **AES-256-CBC**) �
       │
       │ Flush triggered
       ▼
-[Flush_Cache_To_Rails]
+[Queen_Send_Batch — на кожен батч флашу]
   Switch → CBC (+ HRNG IV)
   HAL_CRYP_Encrypt(CBC) ← batch
   Switch → ECB ← [FIX R-01: MUST restore!]

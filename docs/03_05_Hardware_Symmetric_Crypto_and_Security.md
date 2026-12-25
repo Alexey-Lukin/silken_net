@@ -28,7 +28,7 @@
 | Ресурс | Зв'язок |
 |---|---|
 | `firmware/common/cryp_hal.h` | Проходи CCM і CBC крізь блок AES (`Silken_Ccm_Run` · `Silken_Cbc256_Run`): як байти лягають у регістри — один дім на поле й самотест |
-| `firmware/soldier/main.c` · `firmware/queen/main.c` | Крипто call-sites: `MX_CRYP_Init`, `HAL_CRYP_Encrypt/Decrypt` (ECB), `Flush_Cache_To_Rails` (CBC), `Handle_CoAP_Command` (ECB restore) |
+| `firmware/soldier/main.c` · `firmware/queen/main.c` | Крипто call-sites: `MX_CRYP_Init`, `HAL_CRYP_Encrypt/Decrypt` (ECB), `Queen_Send_Batch` (CBC), `Handle_CoAP_Command` (ECB restore) |
 | `app/services/telemetry_unpacker_service.rb` | Rails-сторона дешифрування батча |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Фази 0-5, RTC, IWDG, key loading |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Прошивка Королеви (CBC flush, ECB restore) |
@@ -393,7 +393,7 @@ static void MX_CRYP_Init(void)
 |----------|----------|---------|
 | `KeySize` | `CRYP_KEYSIZE_256B` | 256-бітний ключ (32 байти, 8 × uint32_t) для AES-256-CBC |
 | `pKey` | `&coap_key[0]` | RAM-адреса CoAP HKDF-derived ключа (separate Flash slot, не плутати з LoRa-key) |
-| `Algorithm` | `CRYP_AES_CBC` + IV | Динамічна re-init перед flush; restore назад на ECB+128B після |
+| `Algorithm` | `CRYP_AES_CBC` + IV | Динамічна re-init перед кожним проходом CBC; restore назад на ECB+128B одразу після |
 
 ---
 
@@ -1308,7 +1308,7 @@ K_{v+1} = HMAC-SHA256(key = K_v,
 
 Soldier використовує ECB — цей режим не потребує IV. `pInitVect = NULL` при ініціалізації `MX_CRYP_Init()`.
 
-### 4.2 Queen: HRNG IV для CBC Batch (Flush_Cache_To_Rails)
+### 4.2 Queen: HRNG IV для CBC Batch (Queen_Send_Batch)
 
 **Джерело ентропії:** Апаратний RNG (HRNG) STM32WLE5JC — базується на тепловому шумі аналогової периферії.
 
@@ -1339,7 +1339,7 @@ memcpy(batch_attest_buffer + QATT_IV_OFFSET, batch_iv, 16);
 Silken_Cbc256_Run(&hcryp, coap_key, 1 /* шифрувати */, batch_attest_buffer + QATT_IV_OFFSET,
                   (uint32_t*)binary_batch_buffer,
                   (uint32_t*)(batch_attest_buffer + QATT_CT_OFFSET), padded_size / 4);
-// далі Restore_ECB_Mode(); відмова шифрування → флаш повертається, слоти живі (FW.51)
+// далі Restore_ECB_Mode(); відмова шифрування → флаш спиняється, слоти живі (FW.51)
 ```
 
 **Характеристики IV:**
@@ -1349,7 +1349,7 @@ Silken_Cbc256_Run(&hcryp, coap_key, 1 /* шифрувати */, batch_attest_buf
 | Розмір | 128 біт (4 × uint32_t) |
 | Джерело | HRNG (тепловий шум) — при успіху |
 | Fallback | `coap_fallback_iv(…)` — HMAC-SHA256 під `coap_key` (`coap_iv.h`, SEC.12): увесь IV однією PRF, унікальний І непередбачуваний без ключа (§HRNG Fallback) |
-| Унікальність | Новий IV на кожен батч-флашинг (не перевикористовується) |
+| Унікальність | Новий IV на кожен батч, скільки б їх не віз один флаш (не перевикористовується) |
 | Передача | Prepend до ciphertext: `[IV:16][Encrypted:N×16]`; при L1 QATT — усередині підписаного конверта (§2.2) |
 
 ### 4.3 Queen: CBC IV для CoAP Command Downlink (Handle_CoAP_Command)
@@ -1390,7 +1390,7 @@ Main Loop: RX & Decrypt
 CIFO Cache (50 entries max)
   [DID | Vcap | Temp | Acoustic | ΔT | Growth | RSSI | FwRep]
 
-Flush_Cache_To_Rails():
+Flush_Cache_To_Rails() → Queen_Send_Batch() на кожен батч (03_02 §4):
   1. Pack to binary_batch_buffer (50 × 21 bytes = 1050 bytes)
   2. Pad to multiple of 16: padded_size
   3. Generate IV via HRNG (4 × HAL_RNG_GenerateRandomNumber)
@@ -1440,7 +1440,7 @@ Handle_CoAP_Command():
 Queen динамічно перемикається між ECB та CBC в залежності від операції. Після кожної CBC-операції модуль явно відновлюється до ECB:
 
 ```c
-// Після CBC у Flush_Cache_To_Rails() і Handle_CoAP_Command() (poll-цикл [FW.60]):
+// Після CBC у Queen_Send_Batch() і Handle_CoAP_Command() (poll-цикл [FW.60]):
 Restore_ECB_Mode();  // три поля разом: ECB · CRYP_KEYSIZE_128B · aes_key — «Захист від ECB Restoration Race» ↑
 ```
 
