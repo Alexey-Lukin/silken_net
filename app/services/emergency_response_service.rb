@@ -131,8 +131,14 @@ class EmergencyResponseService
   # до наказу не дійде ніколи (його добиває прибиральник `faulty`-шлюзу під алертом самого
   # шлюзу). Свідчення про ФАКТ, а не прогноз найгіршого випадку, тож доречне за будь-якої
   # гілки ⚖️ FW.64.
+  # Мовчить, якщо на кінець вікна в кластері вже не було відкритої тривоги цього роду: відповіді ніхто не чекав, а лист
+  # кликав би до закритого. 🔴 Питаємо весь рід, а не тривогу самого наказу: крок на всі дерева один (`renewed?`), а несе він
+  # лише перше, — і закриття його тривоги сусідньої пожежі не гасить.
   def self.report_expired(command)
-    return unless command.ews_alert
+    return unless (alert = command.ews_alert)
+
+    same_kind = EwsAlert.where(cluster_id: alert.cluster_id, alert_type: alert.alert_type)
+    return unless same_kind.unresolved.or(same_kind.where(resolved_at: command.expires_at..)).exists?
 
     # Наказ, що вже пішов у poll-відповідь (`sent_at` є), протух без echo: видачу було, а
     # доставку не підтверджено — «не дочекався видачі» про нього брехало б (адверсарне
@@ -140,7 +146,7 @@ class EmergencyResponseService
     # наказ `Downlink::PendingQueueService` виносить force-fail'ом одразу (FW.63), і цей
     # ключ («доставку НЕ підтверджено») про нього був би неправдою.
     key = command.sent_at ? "emergency_response_unconfirmed" : "emergency_response_expired"
-    report_undeliverable(command.ews_alert, command.actuator, key, per_event: true,
+    report_undeliverable(alert, command.actuator, key, per_event: true,
                          relevance_min: ((command.expires_at - command.created_at) / 60.0).round)
   end
 

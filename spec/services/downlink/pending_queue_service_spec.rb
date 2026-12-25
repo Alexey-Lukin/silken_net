@@ -920,6 +920,52 @@ RSpec.describe Downlink::PendingQueueService do
       expect(expired_alerts).to be_empty
     end
 
+    # Людина закрила пожежу за пʼять хвилин, Королева прийшла за годину — і йшов критичний лист про відповідь, якої вже
+    # ніхто не чекав. Суд — за кінцем вікна: доки воно тривало, сирена ще була потрібна тому, хто горить.
+    describe "коли пожежу вже закрито" do
+      let(:siren_order) { create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: fire) }
+
+      def close!(alert, at:) = alert.update_columns(status: EwsAlert.statuses[:resolved], resolved_at: at)
+
+      before { expire!(siren_order) } # вікно скінчилось хвилину тому
+
+      it "мовчить, якщо закрили раніше, ніж минуло вікно, — лишається бейдж наказу" do
+        close!(fire, at: 30.minutes.ago)
+
+        expect { poll }.not_to change(EwsAlert, :count)
+        expect(siren_order.reload).to have_attributes(status: "failed", error_message: a_string_including("TTL"))
+      end
+
+      it "мовчить так само й про виданий без луни" do
+        siren_order.update_columns(status: ActuatorCommand.statuses[:sent], sent_at: 90.minutes.ago)
+        close!(fire, at: 30.minutes.ago)
+
+        expect { poll }.not_to change(EwsAlert, :count)
+      end
+
+      it "каже, якщо закрили вже після: сирена промовчала, поки горіло" do
+        close!(fire, at: 10.seconds.ago)
+
+        expect { poll }.to change(expired_alerts, :count).by(1)
+      end
+
+      # Крок на всіх, хто горить, один, а несе він лише перше дерево: закриття його тривоги сусідньої пожежі не гасить.
+      it "каже, доки в кластері горить хоч одне дерево" do
+        create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+        close!(fire, at: 30.minutes.ago)
+
+        expect { poll }.to change(expired_alerts, :count).by(1)
+      end
+
+      it "чужої пожежі й іншого роду тривоги за неї не рахує" do
+        create(:ews_alert, :fire, cluster: create(:cluster, organization: cluster.organization))
+        create(:ews_alert, :drought, cluster: cluster, tree: create(:tree, cluster: cluster))
+        close!(fire, at: 30.minutes.ago)
+
+        expect { poll }.not_to change(EwsAlert, :count)
+      end
+    end
+
     # Без гарда `ews_alert` алерта теж не було б — писач ковтає NoMethodError своїм rescue, —
     # тож пін стоїть на тиші ЛОГУ: інакше кожне протухання наказу оператора писало б «помилку».
     it "мовчить для наказу оператора — там протухання показує бейдж, і цього досить" do
