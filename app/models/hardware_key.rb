@@ -91,7 +91,7 @@ class HardwareKey < ApplicationRecord
                                      allow_nil: true
 
   # [SEC.11] K_seed: 64 HEX chars (32 bytes). Required — every device
-  # gets one at provisioning (HardwareKeyService.provision derives both
+  # gets one at provisioning (HardwareKeyService.build derives both
   # AES key and K_seed in a single call). No field-migration window:
   # this is a pre-production hard cutover.
   validates :lorenz_seed_hex, presence: true,
