@@ -298,8 +298,9 @@ class AlertDispatchService
     # Тиша типу — на 5 хвилин, і на дублі теж: без неї кожен наступний кадр стану знову бився б об uniqueness.
     # 🔴 Стає вона останньою і лише тоді, коли кроків не лишилось. Поставлена до протоколу, вона ховала б тривогу без сирени
     # від повтору батча, обірваного між ними (ECB-кадр номера не має, тож інших дверей туди немає), а незроблений крок — від
-    # свіжого кадру.
-    Rails.cache.write(silence_key, true, expires_in: 5.minutes) unless unfinished
+    # свіжого кадру. Тривогу, яку людина тим часом закрила, вона не стереже: дерево, що горить далі, мусить підняти нову.
+    still_open = tree.ews_alerts.status_active.exists?(alert_type: alert_type)
+    Rails.cache.write(silence_key, true, expires_in: 5.minutes) if still_open && !unfinished
 
     # [A-1 FIX: Transactional Outbox — Wiki 04_02 §2 AlertDispatchService]
     # AlertNotificationWorker.perform_async видалено.
