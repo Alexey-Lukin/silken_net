@@ -166,7 +166,7 @@ def judge(before: list, after: list) -> dict:
             fit = {k: form(before, k) for k in keys}
             worst = {k: max(abs(p[k] - fit[k][1] - fit[k][0] * (temp(p, k) - SPLIT_C)) for p in before) for k in keys}
             # Фазу прошивка не компенсує (аркуш §1: лише b та ε), тож її прямий дрейф судимо сирим і повною вагою: зсув фази d
-            # одного каналу зсуває положення на d·cos²θ — десь на нуль, десь на все d. Стане компенсувати — член зняти
+            # одного каналу зсуває положення на d·cos²θ — десь на нуль, десь на все d. Стане компенсувати — член зняти (у В — лишити)
             phase, branches = UM_PER_RAD * abs(fit["dphi"][0]), {}
             for br, pts in (("холодна", [p for p in before if p["set"] <= SPLIT_C]), ("гаряча", [p for p in before if p["set"] >= SPLIT_C])):
                 amp = max(pts, key=lambda p: p["set"])["amp"]       # теплий край гілки: поле NdFeB там найслабше
@@ -176,7 +176,7 @@ def judge(before: list, after: list) -> dict:
             if after:                                               # В — на ТИХ САМИХ уставках, інакше крива чипа читалась би як зрушення
                 sets = {p["set"] for p in before} & {p["set"] for p in after}
                 dk = [form(merged(after, sets), k)[0] - form(merged(before, sets), k)[0] for k in keys]
-                extra = um_per_k(dk[0], dk[1], min(p["amp"] for p in before), dk[2], dk[3])
+                extra = um_per_k(dk[0], dk[1], min(p["amp"] for p in before), dk[2], 0.0) + UM_PER_RAD * abs(dk[3])
             off = max(worst[bx], worst[by])
             out[source, name] = {"offset_mT": off, "eps": worst["eps"], "A": off <= width * LIN_OFFSET_MT and worst["eps"] <= width * LIN_EPS,
                                  "B": branches, "phase": phase, "V": extra, "B_ok": all(v + (extra or 0) <= FRAME_UM_PER_K for v in branches.values())}
@@ -446,6 +446,9 @@ def selftest() -> int:
     checks.append(("фаза одного каналу пливе прямо: її ніхто не компенсує, тож Б — НІ, хоч А — так", skew["A"] and not skew["B_ok"]))
     loose = verdict(LINEAR, after={"kb": 0.025})[zero]
     checks.append(("коефіцієнт зрушив після циклів: Б з членом В — НІ, А — так", loose["A"] and not loose["B_ok"]))
+    drift = verdict(LINEAR, after={"kp": 2.6e-4})[zero]
+    print(f"  той самий дрейф фази, але лише після циклів: Б {max(drift['B'].values()):.3f} + В {drift['V']:.3f} мкм/К")
+    checks.append(("фаза одного каналу поплила після циклів: Б з членом В — НІ, А — так", drift["A"] and not drift["B_ok"]))
 
     def exact(eps, seen=lambda t: t, sets=(25, -30, -15, 0, 15, 25, 40, 60), kp=0.0) -> list:       # точки без шуму: відповідь відома
         return [{"set": float(t), "t": seen(t), "tz": seen(t), "bx": 0.0, "by": 0.0, "zx": 0.0, "zy": 0.0, "eps": eps(t), "dphi": kp * (t - 25),
@@ -453,6 +456,8 @@ def selftest() -> int:
 
     slow, fast = (judge(exact(lambda t: 0.0, kp=kp), [])[zero] for kp in (2.3e-4, -2.4e-4))
     checks.append(("фаза судиться повною вагою: 0.293 мкм/К — так, 0.306 — НІ", slow["B_ok"] and not fast["B_ok"]))
+    slow, fast = (judge(exact(lambda t: 0.0), exact(lambda t: 0.0, sets=(-30, 25, 60), kp=kp))[zero] for kp in (2.3e-4, -2.4e-4))
+    checks.append(("і у члені В, коли вона поплила після циклів", slow["B_ok"] and not fast["B_ok"]))
     curved = judge(exact(lambda t: 3e-6 * (t - 25) ** 2), exact(lambda t: 3e-6 * (t - 25) ** 2, sets=(-30, 25, 60)))[zero]
     checks.append(("кривий, але незмінний чип: В — нуль", curved["V"] < 1e-9))
     kink = {-15: 0.004, 0: -0.004}                                # злам рівно на хорді 15 K між уставками
