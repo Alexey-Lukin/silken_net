@@ -363,6 +363,9 @@ jobs:
       # ⊕ 2026-12-24: `release-assets.githubusercontent.com` is the one name NOT from the baseline. Ruby is
       # now pinned to `.ruby-version`; runner images keep only the newest patch of a series, and once ours
       # is not there setup-ruby downloads it — a github.com release that redirects to this host (curl).
+      # ⊕ 2026-12-25: `docker-images-prod.s3…` — Docker Hub now redirects blobs there too (measured: run
+      # 51802898720 died on it in «Set up Docker Buildx»). The stack had stood since September, every canopy
+      # run skipped green, and nothing else pulls from this list — so the list aged with no one to say so.
       # Production stays `audit` until its own first real deploy has produced its baseline.
       - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -371,6 +374,7 @@ jobs:
           allowed-endpoints: >
             auth.docker.io:443
             deb.debian.org:80
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
             europe-west1-docker.pkg.dev:443
             github.com:443
             iamcredentials.googleapis.com:443
