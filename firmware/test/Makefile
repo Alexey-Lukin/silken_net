@@ -938,8 +938,8 @@ SIZE_LIMIT_BYTES ?= 51200
 # ../soldier — і .c, і header-only через атрибуцію в TU, що їх включає;
 # для header'а з кількох TU береться найкращий показник). Свідомо ПОЗА
 # звітом: test_*.c самі по собі, hal_mock, ../extern (чужий код). Межі
-# host-лейну чесні (04_06 §B.1.1): test_soldier/queen_logic міряють
-# ДЗЕРКАЛО логіки main.c, не сам main.c — його покриває bench/QEMU-фаза.
+# host-лейну чесні (04_06 §B.1.1): звіт міряє заголовки, які кличуть сюїти; самого
+# main.c gcov не бачить — хост його не компілює.
 # GCOV: gcc-gcov на CI (Linux), на macOS /usr/bin/gcov = llvm-cov шим.
 GCOV ?= gcov
 
