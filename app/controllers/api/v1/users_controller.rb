@@ -39,7 +39,7 @@ module Api
       # --- ПРОФІЛЬ УЧАСНИКА ---
       # GET /users/:id
       def show
-        acting_organization!
+        organization = acting_organization!
         @user = policy_scope(User).find(params[:id])
         authorize @user
 
@@ -53,7 +53,9 @@ module Api
               component: Users::Profile.new(
                 user: @user,
                 current_user: current_user,
-                maintenance_count: @user.maintenance_records.count
+                # У лісі глядача: людину могли перенести, і її робота в попередній організації — не цієї справа. На `me`
+                # лічимо все: там людина питає про себе.
+                maintenance_count: @user.maintenance_records.where(maintainable: [ organization.trees, organization.gateways ]).count
               )
             )
           end

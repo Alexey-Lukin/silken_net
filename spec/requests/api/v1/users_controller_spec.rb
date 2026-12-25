@@ -140,6 +140,20 @@ RSpec.describe Api::V1::UsersController, type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.body).not_to include(heading)
       end
+
+      # Людину перенесли з іншої організації: робота в ній — не цього адміністратора, і числа про неї йому не видно.
+      it "counts the visits of the person only in the viewer's own forest" do
+        Prosopite.pause do
+          { create(:organization) => 2, organization => 1 }.each do |home, visits|
+            create_list(:maintenance_record, visits, maintainable: create(:tree, cluster: create(:cluster, organization: home)), user: extra_user)
+          end
+        end
+
+        get "/users/#{extra_user.id}", headers: admin_headers
+
+        label = Nokogiri::HTML5(response.body).css("p").find { |p| p.text == I18n.t("users.profile.activity.records") }
+        expect(label.next_element.text).to eq("1")
+      end
     end
 
     it "returns 404 for a user from another organization" do
