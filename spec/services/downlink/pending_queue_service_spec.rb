@@ -883,7 +883,9 @@ RSpec.describe Downlink::PendingQueueService do
   # [FW.64] Фактичне протухання аварійного наказу — не-дія, що свідчить про себе алертом.
   describe "протермінований аварійний наказ [FW.64]" do
     let(:actuator) { create(:actuator, gateway: gateway) }
-    let(:fire) { create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster)) }
+    let(:fire) { fire!(3.hours.ago) }
+
+    def fire!(since, at: cluster) = create(:ews_alert, :fire, cluster: at, tree: create(:tree, cluster: at), created_at: since)
 
     def expired_alerts = EwsAlert.alert_type_emergency_response_undeliverable
                                  .where(message_key: "emergency_response_expired")
@@ -899,7 +901,7 @@ RSpec.describe Downlink::PendingQueueService do
 
     # Факт протухання — про ПОДІЮ: стоячий алерт першої пожежі не сміє глушити другу.
     it "reports each fire's expiry on the same actuator separately" do
-      second_fire = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+      second_fire = fire!(3.hours.ago)
       expire!(create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: fire))
       expire!(create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: second_fire))
 
@@ -920,47 +922,92 @@ RSpec.describe Downlink::PendingQueueService do
       expect(expired_alerts).to be_empty
     end
 
-    # Людина закрила пожежу за пʼять хвилин, Королева прийшла за годину — і йшов критичний лист про відповідь, якої вже
-    # ніхто не чекав. Суд — за кінцем вікна: доки воно тривало, сирена ще була потрібна тому, хто горить.
+    # Королева приходить по накази, коли їхнє вікно вже минуло, а пожежу погасили без неї. Чи про це казати, вирішує одне:
+    # чи горіло ще тоді, коли відповідь мала прийти.
     describe "коли пожежу вже закрито" do
-      let(:siren_order) { create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: fire) }
+      let(:started) { 3.hours.ago }
+      let(:overdue) { started + described_class::WORST_CASE_POLL_INTERVAL_S } # найпізніше, коли Королева мусила прийти
+      let(:fire) { fire!(started) }
+
+      def order!(window, since: started, **attrs)
+        create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: fire)
+          .tap { |order| order.update_columns(created_at: since, expires_at: since + window, **attrs) }
+      end
 
       def close!(alert, at:) = alert.update_columns(status: EwsAlert.statuses[:resolved], resolved_at: at)
 
-      before { expire!(siren_order) } # вікно скінчилось хвилину тому
-
-      it "мовчить, якщо закрили раніше, ніж минуло вікно, — лишається бейдж наказу" do
-        close!(fire, at: 30.minutes.ago)
+      it "мовчить про сирену, якщо закрили раніше, ніж минуло її вікно, — лишається бейдж наказу" do
+        siren_order = order!(15.minutes)
+        close!(fire, at: started + 5.minutes)
 
         expect { poll }.not_to change(EwsAlert, :count)
         expect(siren_order.reload).to have_attributes(status: "failed", error_message: a_string_including("TTL"))
       end
 
-      it "мовчить так само й про виданий без луни" do
-        siren_order.update_columns(status: ActuatorCommand.statuses[:sent], sent_at: 90.minutes.ago)
-        close!(fire, at: 30.minutes.ago)
+      it "каже про сирену, що промовчала, поки горіло" do
+        order!(15.minutes)
+        close!(fire, at: started + 20.minutes)
+
+        expect { poll }.to change(expired_alerts, :count).by(1)
+      end
+
+      it "мовчить про клапан, якщо погасили раніше, ніж Королева мусила прийти" do
+        order!(2.hours)
+        close!(fire, at: overdue - 1.minute)
 
         expect { poll }.not_to change(EwsAlert, :count)
       end
 
-      it "каже, якщо закрили вже після: сирена промовчала, поки горіло" do
-        close!(fire, at: 10.seconds.ago)
+      # Відповіді чекали, а її не було: наказ видано, луни немає, і гасили руками.
+      it "каже про клапан без жодного підтвердження, якщо горіло довше" do
+        order!(2.hours, status: ActuatorCommand.statuses[:sent], sent_at: overdue)
+        close!(fire, at: overdue + 1.minute)
+
+        expect { poll }.to change(EwsAlert.where(message_key: "emergency_response_unconfirmed"), :count).by(1)
+      end
+
+      it "мовчить про хвіст серії, чий початок луна підтвердила" do
+        order!(2.hours, status: ActuatorCommand.statuses[:acknowledged], executed_at: overdue)
+        order!(2.hours)
+        close!(fire, at: overdue + 1.minute)
+
+        expect { poll }.not_to change(EwsAlert, :count)
+      end
+
+      describe "а це новий вогонь у рядку старої тривоги" do
+        let(:fire) { fire!(started - 1.day) }
+
+        it "луни на минулий вогонь за відповідь не рахує" do
+          order!(2.hours, since: started - 1.day, status: ActuatorCommand.statuses[:acknowledged], executed_at: started - 23.hours)
+          order!(2.hours)
+          close!(fire, at: overdue + 1.minute)
+
+          expect { poll }.to change(expired_alerts, :count).by(1)
+        end
+      end
+
+      # Крок на всіх, хто горить, один, а несе він лише перше дерево: пізніше його тільки подовжило.
+      it "каже, доки в кластері горить хоч одне дерево" do
+        order!(170.minutes)
+        close!(fire, at: started + 5.minutes)
+        fire!(overdue + 1.minute)
 
         expect { poll }.to change(expired_alerts, :count).by(1)
       end
 
-      # Крок на всіх, хто горить, один, а несе він лише перше дерево: закриття його тривоги сусідньої пожежі не гасить.
-      it "каже, доки в кластері горить хоч одне дерево" do
-        create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
-        close!(fire, at: 30.minutes.ago)
+      it "новий вогонь, що спалахнув уже після вікна, листа про закритий не вертає" do
+        order!(15.minutes)
+        close!(fire, at: started + 5.minutes)
+        fire!(started + 50.minutes)
 
-        expect { poll }.to change(expired_alerts, :count).by(1)
+        expect { poll }.not_to change(EwsAlert, :count)
       end
 
       it "чужої пожежі й іншого роду тривоги за неї не рахує" do
-        create(:ews_alert, :fire, cluster: create(:cluster, organization: cluster.organization))
-        create(:ews_alert, :drought, cluster: cluster, tree: create(:tree, cluster: cluster))
-        close!(fire, at: 30.minutes.ago)
+        order!(15.minutes)
+        fire!(started, at: create(:cluster, organization: cluster.organization))
+        create(:ews_alert, :drought, cluster: cluster, tree: create(:tree, cluster: cluster), created_at: started)
+        close!(fire, at: started + 5.minutes)
 
         expect { poll }.not_to change(EwsAlert, :count)
       end
@@ -983,6 +1030,7 @@ RSpec.describe Downlink::PendingQueueService do
       allow(EwsAlert).to receive(:create!).and_raise(Redis::CannotConnectError)
 
       expect(decrypt_inner(poll).bytes).to all(eq(0))
+      expect(EwsAlert).to have_received(:create!)
     end
   end
 

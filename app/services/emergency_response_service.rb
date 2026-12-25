@@ -131,14 +131,9 @@ class EmergencyResponseService
   # до наказу не дійде ніколи (його добиває прибиральник `faulty`-шлюзу під алертом самого
   # шлюзу). Свідчення про ФАКТ, а не прогноз найгіршого випадку, тож доречне за будь-якої
   # гілки ⚖️ FW.64.
-  # Мовчить, якщо на кінець вікна в кластері вже не було відкритої тривоги цього роду: відповіді ніхто не чекав, а лист
-  # кликав би до закритого. 🔴 Питаємо весь рід, а не тривогу самого наказу: крок на всі дерева один (`renewed?`), а несе він
-  # лише перше, — і закриття його тривоги сусідньої пожежі не гасить.
+  # Мовчить, якщо відповіді вже не чекали: лист кликав би до закритого.
   def self.report_expired(command)
-    return unless (alert = command.ews_alert)
-
-    same_kind = EwsAlert.where(cluster_id: alert.cluster_id, alert_type: alert.alert_type)
-    return unless same_kind.unresolved.or(same_kind.where(resolved_at: command.expires_at..)).exists?
+    return unless command.ews_alert && awaited?(command)
 
     # Наказ, що вже пішов у poll-відповідь (`sent_at` є), протух без echo: видачу було, а
     # доставку не підтверджено — «не дочекався видачі» про нього брехало б (адверсарне
@@ -146,8 +141,23 @@ class EmergencyResponseService
     # наказ `Downlink::PendingQueueService` виносить force-fail'ом одразу (FW.63), і цей
     # ключ («доставку НЕ підтверджено») про нього був би неправдою.
     key = command.sent_at ? "emergency_response_unconfirmed" : "emergency_response_expired"
-    report_undeliverable(alert, command.actuator, key, per_event: true,
+    report_undeliverable(command.ews_alert, command.actuator, key, per_event: true,
                          relevance_min: ((command.expires_at - command.created_at) / 60.0).round)
+  end
+
+  # Чи горіло ще тоді, коли відповідь мала прийти: з найпізнішим poll'ом, а в коротшого вікна — до його кінця. Погашене
+  # пізніше горіло без відповіді, і сказати про це мусимо; а коли луна підтвердила бодай один наказ серії, відповідь
+  # дійшла, і протухлий хвіст важить лише тому, хто горів до кінця вікна.
+  # 🔴 Питаємо весь рід, а не тривогу самого наказу: крок на всі дерева один, а несе він лише перше. Народження судить
+  # кінець вікна, не найпізніший poll: пізніше дерево той самий наказ подовжує (`renewed?`).
+  private_class_method def self.awaited?(command)
+    alert = command.ews_alert
+    answered = command.actuator.commands.where(ews_alert: alert, executed_at: command.created_at..).exists?
+    latest_poll = command.created_at + Downlink::PendingQueueService::WORST_CASE_POLL_INTERVAL_S
+    due = answered ? command.expires_at : [ latest_poll, command.expires_at ].min
+
+    same_kind = EwsAlert.where(cluster_id: alert.cluster_id, alert_type: alert.alert_type, created_at: ..command.expires_at)
+    same_kind.unresolved.or(same_kind.where(resolved_at: due..)).exists?
   end
 
   # [FW.63 · ⚖️ делеговано 2026-09-28] Луна ДОВЕЛА, що шлюз наказ отримав, а платформа не
