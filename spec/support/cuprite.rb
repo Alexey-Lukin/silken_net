@@ -36,3 +36,6 @@ end
 
 Capybara.default_driver    = :rack_test
 Capybara.javascript_driver = :cuprite
+# Той самий мотив, що в `process_timeout`: двох секунд Capybara стачає ноутбуку, а завантажена машина чи раннер
+# CI не встигає за них дочекатись події, яка станеться. Зелений приклад не дорожчає: чекають лише до події.
+Capybara.default_max_wait_time = 5

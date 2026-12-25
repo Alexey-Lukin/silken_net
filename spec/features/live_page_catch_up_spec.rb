@@ -214,7 +214,12 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
   # Дзеркало попередніх: сторінка, яку сервер щойно віддав, удруге себе не питає — чи її відкрили, чи на неї перейшли.
   it "не перечитує щойно відданої сторінки" do
-    page.driver.browser.evaluate_on_new_document("Date.now = () => performance.timeOrigin + 4000")
+    # Підмінено лише `Date.now`, а строк передзавантаженого під курсором Turbo пише справжнім `new Date()`: на повільній
+    # машині воно здавалось простроченим, і ту саму сторінку питали двічі. Тож передзавантаження тут вимкнено.
+    page.driver.browser.evaluate_on_new_document(<<~JS)
+      Date.now = () => performance.timeOrigin + 4000
+      document.addEventListener("turbo:before-prefetch", (event) => event.preventDefault())
+    JS
     open_live "/alerts"
     sleep 0.5
     expect(rereads.call).to eq(0)
@@ -223,7 +228,8 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     find("#sidebar-navigation a[href='/clusters']").click
     settle_on("/clusters")
     find("#sidebar-navigation a[href='/alerts']").click
-    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    settle_on("/alerts")
+    expect(page).to have_css("turbo-cable-stream-source[catch_up][connected]", visible: :all)
     sleep 0.5
     expect(rereads.call).to eq(1) # сам перехід
   end
