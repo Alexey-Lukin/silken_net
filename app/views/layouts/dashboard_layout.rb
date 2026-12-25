@@ -202,7 +202,7 @@ class DashboardLayout < ApplicationComponent
     ) do
       # Ховається лише ПІДПИС: сам контекст мусить лишатись видимим і на телефоні,
       # інакше «єдиний канал підтвердження» зникає рівно там, де кнопка
-      # перемикання доступна (таблиця реєстру скролиться горизонтально).
+      # перемикання доступна.
       span(class: "hidden md:block text-micro text-gaia-text-subtle uppercase tracking-widest") do
         t("navigation.top_bar.context_label")
       end
