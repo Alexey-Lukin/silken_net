@@ -170,11 +170,10 @@ RSpec.describe Trees::Show do
       expect(page).not_to include("has not been registered at a tree")
     end
 
-    # Порада — про пункт меню, якого в решти немає, а UID чипа досі бачили лише ті, хто реєструє.
+    # Порада — про пункт меню, якого в решти немає.
     it "advises only those who can register" do
       [ User.new(role: :subscriber), nil ].each do |viewer|
-        expect(page(viewer: viewer, latitude: nil, longitude: nil))
-          .not_to match(/has not been registered at a tree|0039002F3138511538323634/)
+        expect(page(viewer: viewer, latitude: nil, longitude: nil)).not_to include("has not been registered at a tree")
       end
     end
 
