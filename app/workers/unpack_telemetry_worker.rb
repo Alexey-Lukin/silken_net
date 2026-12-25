@@ -192,23 +192,16 @@ class UnpackTelemetryWorker
 
     # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
     # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
-    # Дедупу кадрів на ECB немає: ті, що лягли, подвоїлись би, і ланцюг Лоренца крокнув би по них удруге, тож там
-    # дотискаємо лише решту — Королева батча вже не тримає.
     # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож на ECB він лягає ще раз.
     landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256) : []
-    if landed.any?
-      judge_again(landed.last)
-      decrypted_data = records_not_landed(decrypted_data, landed) unless TelemetryUnpackerService.replay_safe?
-    end
+    judge_again(landed.last) if landed.any?
 
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
     # Конвеєр: [DID:4][RSSI:1][Payload:16] x N
     # [L1 QATT] gateway_attested протягується до кожного TelemetryLog-рядка.
     # [ARCH.41] received_at — стабільний між ретраями якір доби для cold-derive.
-    summary = TelemetryUnpackerService.call(decrypted_data, gateway.id,
-                                            gateway_attested: gateway_attested,
-                                            qatt_envelope_sha256: qatt_envelope_sha256,
-                                            received_at: @received_at)
+    summary = unpack(decrypted_data, landed, gateway.id,
+                     gateway_attested: gateway_attested, qatt_envelope_sha256: qatt_envelope_sha256, received_at: @received_at)
     # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
     # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
     after_unpack { gateway.heard!(new_ip: sender_ip, at: @received_at) } if !gateway_attested && summary.committed.positive?
@@ -230,7 +223,7 @@ class UnpackTelemetryWorker
     # «Розпаковано» = закомічено хоч один рядок. Нуль рядків тут — ВІДКИНУТІ кадри (шум, чужий DID, MIC), а не
     # збій бази: той `TelemetryUnpackerService#perform` піднімає сам, і nonce лишається за цією джобою — ретрай
     # тим самим jid дотисне батч (`:resumed`), а не прочитається повтором.
-    if qatt_envelope_sha256 && (summary.committed.positive? || landed.any?)
+    if qatt_envelope_sha256 && summary.committed.positive?
       after_unpack { QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current) }
     end
     # [L1 QATT] Фаза 2: батч розпаковано — nonce стає незворотним ("done").
@@ -278,6 +271,18 @@ class UnpackTelemetryWorker
   rescue StandardError => e
     Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
     SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })
+  end
+
+  # [ARCH.59] Те, що вже лягло, на CCM відкине вікно повтору, а зведення сервіс візьме з бази. На ECB дедупу кадрів немає:
+  # рядки подвоїлись би, і ланцюг Лоренца крокнув би по них удруге. Тож там розпаковуємо лише решту — Королева батча вже
+  # не тримає, — а зведення доповнюємо самі: стрічка й позначка судять конверт, а не прохід.
+  def unpack(batch, landed, gateway_id, **origin)
+    return TelemetryUnpackerService.call(batch, gateway_id, **origin) if landed.empty? || TelemetryUnpackerService.replay_safe?
+
+    rest = TelemetryUnpackerService.call(records_not_landed(batch, landed), gateway_id, **origin)
+    rest.with(records: rest.records + landed.size, committed: rest.committed + landed.size,
+              statuses: rest.statuses.merge(landed.map { |row| row.bio_status.to_sym }.tally) { |_status, now, before| now + before },
+              panics: rest.panics + landed.count(&:panic))
   end
 
   # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.

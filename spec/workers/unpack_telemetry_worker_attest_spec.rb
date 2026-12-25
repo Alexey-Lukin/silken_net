@@ -723,6 +723,26 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           expect(QattEnvelope.sole.unpacked_at).to be_present
         end
 
+        # Перший прохід убито ще до трансляції, тож рядок стрічки про цей конверт один — і про все, що лягло, а не про рештки.
+        describe "рядок стрічки" do
+          let(:body) do
+            build_panic_chunk("0000ABCD", 7) + build_chunk("0000ABCE", -70, 3300, 20, 0, 200, 0b00100001, 3) +
+              build_chunk("0000ABCD", -70, 3300, 20, 0, 300, 0, 3)
+          end
+
+          { 200 => "частина батча ще не лягла", 300 => "ліг увесь батч" }.each do |delta_t, landed|
+            it "каже про конверт цілком — #{landed}" do
+              lines = []
+              allow(Telemetry::BatchSummary).to receive(:new).and_wrap_original { |line, **parts| lines << parts[:summary]; line.call(**parts) }
+
+              killed_after(delta_t)
+              perform_with_jid(worker_jid, batch)
+
+              expect(lines.sole).to have_attributes(records: 3, committed: 3, statuses: { homeostasis: 2, stress: 1 }, panics: 1)
+            end
+          end
+        end
+
         # Рядка вікно повтору вдруге не пустить — але разом із дублем відкинуло б і кадр, чиєї тривоги ніхто не підняв.
         describe "на CCM" do
           let(:health) { ccm_health }
