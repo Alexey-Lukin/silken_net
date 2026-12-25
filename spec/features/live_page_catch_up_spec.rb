@@ -76,11 +76,6 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
   # Годинник сторінки йде вперед, а приклад не чекає.
   def pass(time) = page.execute_script("const now = Date.now; Date.now = () => now() + #{time.in_milliseconds}")
 
-  # Паузу між перечитуваннями сторінка бере довгу, а приклад її не чекає.
-  def hurry
-    page.execute_script("const wait = window.setTimeout; window.setTimeout = (run, ms) => wait(run, ms >= 15000 ? 2000 : ms)")
-  end
-
   def rereads
     -> { page.evaluate_script("performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/alerts')).length") }
   end
@@ -408,6 +403,13 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       switch_to_window(here)
     end
 
+    def switch_next_door(organization)
+      next_door("/organizations") do
+        find("form[action='/organizations/#{organization.id}/switch'] button").click
+        settle_on("/")
+      end
+    end
+
     def change_password
       within("form[action='/account_security/password']") do
         fill_in "current_password", with: password
@@ -439,10 +441,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       forester.update!(role: :super_admin)
       known = fire
       open_live "/alerts"
-      next_door("/organizations") do
-        find("form[action='/organizations/#{other.id}/switch'] button").click
-        settle_on("/")
-      end
+      switch_next_door(other)
 
       expect(page).to have_css(row_of(foreign), wait: 10)
       expect(page).to have_no_css(row_of(known))
@@ -478,18 +477,20 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     end
 
     # Свіжих імен перечитування, що впало, не принесло, а старі вже чужі: піднятий сокет ніс би на екран попередню організацію.
-    it "не слухає старої організації, поки перечитати себе не вдалося, — а тоді чує нову" do
+    it "не слухає попередньої організації, поки перечитати себе не вдалося, — а тоді чує нову" do
+      other = create(:organization)
+      forester.update!(role: :super_admin)
       open_live "/alerts"
       hurry
       allow(Alerts::Index).to receive(:new).and_raise("база не відповідає")
-      forester.update!(organization: create(:organization))
+      switch_next_door(other)
 
       expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i, wait: 10)
       sleep 1 # піднятий сокет за цей час уже підписався б
       expect(page).to have_no_css("turbo-cable-stream-source[connected]", visible: :all)
 
       allow(Alerts::Index).to receive(:new).and_call_original
-      address = Turbo::StreamsChannel.signed_stream_name(TurboStreams::Name.org(:alerts, forester.organization))
+      address = Turbo::StreamsChannel.signed_stream_name(TurboStreams::Name.org(:alerts, other))
       expect(page).to have_css("turbo-cable-stream-source[signed-stream-name='#{address}'][connected]", visible: :all, wait: 10)
     end
 

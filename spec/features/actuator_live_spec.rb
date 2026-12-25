@@ -19,6 +19,7 @@ RSpec.describe "Сторінка актуатора наживо", :js do
   def watch(**query)
     visit_ok "/actuators/#{siren.id}?#{query.to_query}"
     expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    hurry
   end
 
   def card(...) = find("#actuator_#{siren.id}", ...)
