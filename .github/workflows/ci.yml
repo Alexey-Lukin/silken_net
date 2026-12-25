@@ -1023,10 +1023,13 @@ jobs:
         # у джобі `feature-test` побачив би нуль прикладів — рівно та
         # декоративна зеленість, задля усунення якої той шар і заводили.
         # Мета вужча: не піднімати Chrome двічі за один PR.
+        # Матриці (`spec/security/*_matrix_spec.rb`, кожен маршрут × кожна роль) біжать там само: тут вони були
+        # найдорожчим каталогом. Гілка, яку тримає лише матриця, покладе підлогу цієї джоби — їй бракує власного
+        # прикладу. Обидва взірці міняти разом.
         run: >
           bin/rails db:test:prepare &&
           bundle exec rspec --format progress
-          --exclude-pattern "features/**/*_spec.rb"
+          --exclude-pattern "features/**/*_spec.rb,security/*_matrix_spec.rb"
           --format json --out tmp/rspec_results.json
 
       # [TEST.6] Durable failure-артефакт: невідтворюваний red-run (як
@@ -1129,7 +1132,8 @@ jobs:
         # ця джоба стала б відрізнятись від головної (яка ганяє ті самі
         # `spec/features` під Dynamic), а протухлий дайджест давав би 404 на
         # модуль — тобто «Stimulus мовчки мертвий» під виглядом падіння тесту.
-        run: bin/rails db:test:prepare && bundle exec rspec spec/features
+        # Матриці безпеки — сусіди за часом, не за Chrome: `test` їх виключає тим самим взірцем.
+        run: bin/rails db:test:prepare && bundle exec rspec spec/features spec/security/*_matrix_spec.rb
 
       - name: Keep screenshots from failed feature tests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -118,6 +118,16 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(gateway.reload.pending_firmware_id).to be_nil
     end
 
+    it "refuses a firmware no swarm can assemble and names the ceiling" do
+      oversized = create(:bio_contract_firmware, version: "3.0.0", bytecode_payload: "01" * 9_000)
+
+      post "/firmwares/#{oversized.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["error"]).to eq(I18n.t("flash.firmwares.deployment_oversized"))
+      expect(response.parsed_body["skipped_clusters"].sole["reason"]).to eq("oversized_firmware")
+    end
+
     # Вада не в прошивці: новий запис тут не поможе, і порада мусить казати про ключ сервера.
     it "names the server's key when the boards were flashed under another master" do
       board = create(:tree, cluster: cluster)

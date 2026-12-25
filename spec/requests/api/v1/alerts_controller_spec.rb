@@ -253,6 +253,17 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.body).not_to include(%(target="alert_#{own_alert.id}"))
     end
 
+    # Тривога про Королеву чи цілий кластер дерева не називає: рядок лишається без посилання, а не без відповіді.
+    it "answers a turbo_stream resolve of an alert that names no tree" do
+      treeless = create(:ews_alert, :fire, cluster: own_cluster, tree: nil)
+
+      patch resolve_alert_path(treeless), headers: headers.merge("Accept" => "text/vnd.turbo-stream.html")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(%(target="ews_alert_#{treeless.id}"))
+      expect(response.body).not_to include("/trees/")
+    end
+
     # 🔴 [UI.7] Тут ціль ОДНАКОВА в обох гілках (`alerts_path`), тож `redirect_to` сам
     # по собі нічого не розрізняє — дискримінатором є КЛЮЧ flash: `success` при
     # закритті ⊥ `pending` при повторному кліку (AASM::InvalidTransition → 409-гілка).

@@ -1252,18 +1252,19 @@ RSpec.describe Api::V1::MaintenanceRecordsController, type: :request do
         expect(record.reload.maintainable).to eq(second)
       end
 
-      it "форма називає дерево з посилання й запису, а чужого не називає" do
-        named = Prosopite.pause do
-          [ "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{own_tree.id}",
-            "/maintenance_records/#{record.id}/edit",
-            "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{other_tree.id}" ].map do |path|
+      it "форма називає пристрій із посилання й запису, а чужого не називає" do
+        queen, foreign_queen = [ own_cluster, other_cluster ].map { |cluster| create(:gateway, cluster: cluster) }
+        link = ->(device) { "/maintenance_records/new?maintainable_type=#{device.class}&maintainable_id=#{device.id}" }
+        pages = Prosopite.pause do
+          [ link[own_tree], link[queen], "/maintenance_records/#{record.id}/edit", link[other_tree], link[foreign_queen] ].map do |path|
             get path, headers: html_headers
-            target_field(Nokogiri::HTML5(response.body))["value"]
+            response.body
           end
         end
 
-        expect(named).to eq([ own_tree.did, own_tree.did, nil ])
-        expect(response.body).not_to include(other_tree.did)
+        expect(pages.map { |page| target_field(Nokogiri::HTML5(page))["value"] }).to eq([ own_tree.did, queen.uid, own_tree.did, nil, nil ])
+        expect(pages.join).not_to include(other_tree.did)
+        expect(pages.join).not_to include(foreign_queen.uid)
       end
     end
 
