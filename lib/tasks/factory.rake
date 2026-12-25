@@ -30,8 +30,8 @@ namespace :factory do
     cluster_id, tree_family_id = ENV.values_at("CLUSTER_ID", "TREE_FAMILY_ID")
     device = session = nil
 
-    # Пристрій і сесія — одна транзакція: відхилена сесія (RDP_LEVEL=2, оператор = супервайзер,
-    # хибний id) не лишає по собі дерева, яке вже ввійшло б у число активних — аж до якоря L1.
+    # Пристрій і сесія — одна транзакція: відхилена сесія (RDP_LEVEL=2, оператор = супервайзер, хибний id) не лишає
+    # по собі дерева, що тримало б плату в кластері з того самого хибного запуску, — перенести її вже не можна.
     begin
       ActiveRecord::Base.transaction do
         if SilkenNet::DidDerivation::UID_HEX_FORMAT.match?(identifier)
@@ -66,7 +66,7 @@ namespace :factory do
     if device
       puts "#{device.is_a?(Tree) ? '🌳' : '👑'} #{identifier} → #{device.display_identifier} · " \
            "кластер «#{device.cluster&.name}» (##{device.cluster_id}) · #{device.try(:status) || device.state}" \
-           "#{' (Tree створено)' if device.previously_new_record?}"
+           "#{' (Tree створено; живим його зробить реєстрація біля дерева)' if device.previously_new_record?}"
     end
     if device.is_a?(Tree) && tree_family_id.present? && tree_family_id.to_i != device.tree_family_id
       warn "⚠️ TREE_FAMILY_ID=#{tree_family_id} не застосовано: порода лишається з бази — " \

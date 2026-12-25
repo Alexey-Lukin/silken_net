@@ -124,6 +124,25 @@ RSpec.describe Tree, type: :model do
     end
   end
 
+  # ⚖️ 2026-12-25: повішену й забуту плату сторож тиші не стереже, тож її мусить назвати екран. Сон, який оголосила
+  # людина, має координати: там мовчання дозволене, і знаку не треба.
+  describe "#heard_unregistered?" do
+    let(:board) { { status: :dormant, silicon_uid_hex: "0039002F3138511538323634", latitude: nil, longitude: nil, last_seen_at: 1.hour.ago } }
+
+    it "names a factory board that is heard, asleep and has no place" do
+      expect(build(:tree, **board)).to be_heard_unregistered
+    end
+
+    # Плату стенда заводить міст (`lib/frame_bridge.rb`) без паспорта — форма такої не візьме, тож і радити її нема чого.
+    { "put to sleep at its tree" => { latitude: 49.4, longitude: 32.0 }, "in service" => { status: :active },
+      "a bench board without a passport" => { silicon_uid_hex: nil },
+      "never heard" => { last_seen_at: nil }, "silent past the threshold" => { last_seen_at: 25.hours.ago } }.each do |state, change|
+      it "does not name a node that is #{state}" do
+        expect(build(:tree, **board, **change)).not_to be_heard_unregistered
+      end
+    end
+  end
+
   describe "#supply_voltage_mv" do
     it "returns latest_voltage_mv when present" do
       tree = build(:tree, latest_voltage_mv: 4200)
@@ -330,10 +349,11 @@ RSpec.describe Tree, type: :model do
   end
 
   describe "#latest_telemetry_log" do
+    let!(:tree) { create(:tree, last_seen_at: 1.minute.ago) }
+
     # Після відкату бази вікна повтору переносять зі старого інстансу (`06_06 §5.8`), і рядка з їхньою вершиною немає. Той
     # самий номер із минулої епохи ключа за неї не править: він торішній.
     it "falls back to the last arrived row when the replay window is ahead of the rows" do
-      tree = create(:tree)
       admit = ->(epoch, fc) { CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: epoch, frame_counter: fc) }
       travel_to(1.year.ago) do
         admit[0, 30]
@@ -347,7 +367,6 @@ RSpec.describe Tree, type: :model do
     end
 
     it "returns the most recent telemetry log" do
-      tree = create(:tree)
       _old = create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
       newest = create(:telemetry_log, tree: tree, created_at: 1.minute.ago)
 
@@ -355,12 +374,10 @@ RSpec.describe Tree, type: :model do
     end
 
     it "returns nil when no telemetry exists" do
-      tree = create(:tree)
       expect(tree.latest_telemetry_log).to be_nil
     end
 
     it "memoizes the result" do
-      tree = create(:tree)
       create(:telemetry_log, tree: tree)
 
       first_call = tree.latest_telemetry_log

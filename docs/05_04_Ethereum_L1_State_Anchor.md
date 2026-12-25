@@ -163,7 +163,7 @@ state_root = MerkleTree.root([leaf0] + cluster-субкорені вікна)
 
 | Поле | Джерело | Тип | Приклад |
 |------|---------|-----|---------|
-| `active_tree_count` | `Tree.active.count` | Integer (кількість активних дерев у екосистемі) | `"4250"` |
+| `active_tree_count` | `Tree.active.count` | Integer (кількість активних дерев у екосистемі; плата із заводу входить лише з реєстрацією біля дерева — ⚖️ 2026-12-25, [`04_01 §2`](04_01_Data_Models_and_Entities)) | `"4250"` |
 | `chain_hash` | `EthereumAnchor.chain_heads_root(AuditLog.chain_heads)` — ⚖️ [ARCH.122, founder 2026-10-24] `MerkleTree.root` листів «`<organization_id\|NULL>`\|`<chain_hash>`» голів УСІХ ланцюгів (голова — останній за `id` у межах організації, як у писачів; NULL першим, далі за id). Доти — голова ГЛОБАЛЬНО останнього рядка, тож якір запечатував ланцюг лише організації, що писала останньою. Самі голови їдуть у `aggregate`-клітинці `subtree_roots` (`chain_heads`), тож корінь перевіряється з якоря | String (64 hex) або `"GENESIS"`, якщо AuditLog порожній | `"a3f8c2..."` |
 | `anchored_at` | `Time.current.utc` | UTC DateTime (зберігається в `EthereumAnchor.anchored_at`) | `2026-03-23T03:00:01Z` |
 

@@ -77,7 +77,8 @@ module Api
                 latest_log: @latest_log,
                 active_alerts: @tree.unresolved_ews_alerts.order(severity: :desc).latest_first.to_a,
                 maintenance_history: @maintenance_records,
-                maintenance_total: maintenance_total
+                maintenance_total: maintenance_total,
+                current_user: current_user
               )
             )
           end

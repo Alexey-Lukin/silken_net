@@ -45,6 +45,7 @@ uk:
       header_operational_unit: Вузли
       header_population: Популяція
       header_population_unit: Солдати
+      heard_unregistered: чути, а не зареєстровано
       supply_voltage: Напруга живлення
     index_title: Матриця сектору // %{name}
     show:
@@ -65,6 +66,7 @@ uk:
         deployment_matrix: Матриця розгортання
         hardware_vault: Апаратне сховище безпеки
         maintenance: Ритуали обслуговування та історія зцілення
+      heard_unregistered: 'Вузол чути, а біля дерева його не зареєстровано. Якщо він уже висить, зареєструйте («%{menu}», UID %{uid}): доти ніхто не дізнається, коли він замовкне, і в добовий звіт сектора його виміри не входять.'
       labels:
         family: 'Родина: %{name}'
         family_unknown: Невідома

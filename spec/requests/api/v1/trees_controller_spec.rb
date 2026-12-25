@@ -63,6 +63,12 @@ RSpec.describe Api::V1::TreesController, type: :request do
   end
 
   describe "GET /trees/:id" do
+    # Приймальний тракт кладе рядок разом із міткою, і без неї рядка сторінка не бере (`Tree#latest_telemetry_log`).
+    def hear!(**reading)
+      create(:telemetry_log, tree: own_tree, **reading)
+      own_tree.mark_seen!
+    end
+
     it "returns a tree belonging to the user's organization" do
       get "/trees/#{own_tree.id}", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
@@ -88,7 +94,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
     # «виміряний нуль», а нуль тут ДОСЯЖНИЙ — без цієї пари фікс, що поверне
     # `|| 0`, червонив би рівно один приклад і читався б як регресія формату.
     it "reports a measured zero z_value as zero, not as absence" do
-      create(:telemetry_log, tree: own_tree, z_value: 0.0)
+      hear!(z_value: 0.0)
 
       get "/trees/#{own_tree.id}", headers: headers, as: :json
       expect(response.parsed_body.dig("telemetry", "z_value").to_f).to eq(0.0)
@@ -96,8 +102,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
     end
 
     it "includes telemetry data when logs exist" do
-      create(:telemetry_log, tree: own_tree,
-        z_value: 1.5, temperature_c: 25.0, voltage_mv: 3500)
+      hear!(z_value: 1.5, temperature_c: 25.0, voltage_mv: 3500)
 
       get "/trees/#{own_tree.id}", headers: headers, as: :json
       expect(response).to have_http_status(:ok)

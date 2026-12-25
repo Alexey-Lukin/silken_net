@@ -10,7 +10,8 @@ module Trees
     #   читалась би як «тривог немає»
     # @param maintenance_history [Array<MaintenanceRecord>] pre-loaded records (includes :user) — найновіші, до стелі
     # @param maintenance_total [Integer] скільки їх Є [UI.4]
-    def initialize(tree:, latest_log:, active_alerts:, maintenance_history:, maintenance_total:)
+    # @param current_user [User, nil] актор — лише для поради зареєструвати плату: пункту меню решта не має; `nil` fail-CLOSED
+    def initialize(tree:, latest_log:, active_alerts:, maintenance_history:, maintenance_total:, current_user: nil)
       raise ArgumentError, "tree must respond to :did" unless tree.respond_to?(:did)
 
       @tree = tree
@@ -20,6 +21,7 @@ module Trees
       @maintenance_history = maintenance_history
       @maintenance_total = maintenance_total
       @hardware_key = @tree.hardware_key
+      @current_user = current_user
     end
 
     def view_template
@@ -70,6 +72,11 @@ module Trees
           div(class: "flex items-center gap-3 mt-2") do
             render Views::Shared::UI::StatusBadge.new(status: @tree.status)
             span(class: "text-tiny text-gaia-text-subtle font-mono") { t(".labels.family", name: @family&.name || t(".labels.family_unknown")) }
+          end
+          if @tree.heard_unregistered? && @current_user&.forest_commander?
+            p(class: "mt-4 max-w-xl text-compact text-status-warning-text") do
+              t(".heard_unregistered", menu: t("navigation.items.initiate_node"), uid: @tree.silicon_uid_hex)
+            end
           end
         end
 

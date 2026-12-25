@@ -55,6 +55,8 @@ class Tree < ApplicationRecord
   DEVICE_DEFAULT_LORENZ_BAND = { min: GLOBAL_LORENZ_Z_MIN, max: GLOBAL_LORENZ_Z_MAX }.freeze
 
   # --- СТАН (The Lifecycle) ---
+  # ⚠️ `dormant` каже дві речі, і розводять їх координати: із ними — сон, який оголосила людина, без них — плата із
+  # заводу, якої в лісі ще немає (⚖️ 2026-12-25, `04_01 §2`).
   enum :status, { active: 0, dormant: 1, removed: 2, deceased: 3 }, default: :active
 
   # =========================================================================
@@ -71,7 +73,7 @@ class Tree < ApplicationRecord
       transitions from: :active, to: :dormant
     end
 
-    # Пробудження після зимового сну / відновлення
+    # Пробудження після зимового сну / відновлення; плату із заводу будить реєстрація біля дерева
     event :reactivate do
       transitions from: :dormant, to: :active
     end
@@ -152,10 +154,10 @@ class Tree < ApplicationRecord
   # [SILENCE-1] Аномальна тиша: active-дерево, що ВЖЕ виходило в ефір, але мовчить
   # довше порога. Поза скоупом свідомо: last_seen_at NULL («мовчання ненародженого» —
   # beginless range робить SQL-відкидання NULL семантикою, не випадковістю), dormant
-  # (свідомо приспане) і removed/deceased (легітимно мовчазні — інакше sweeper ганяв би
-  # Field Audit на кладовище). Рантайм-поріг веде TreeStalenessSweepWorker через
-  # SystemParameter; дефолт 24h [transitional] до періоду WUT, з якого
-  # поріг деривуватиметься (00_07 FW.49 · SILENCE-1; 06_08 §1.3). Стеля: індексу на
+  # (свідомо приспане або плата, якої в лісі ще немає) і removed/deceased (легітимно мовчазні —
+  # інакше sweeper ганяв би Field Audit на кладовище). Рантайм-поріг веде
+  # TreeStalenessSweepWorker через SystemParameter; дефолт 24h [transitional] до періоду WUT, з
+  # якого поріг деривуватиметься (00_07 FW.49 · SILENCE-1; 06_08 §1.3). Стеля: індексу на
   # last_seen_at нема — на тисячах рядків seq-scan дешевий, scale → індекс.
   scope :silent, ->(threshold = SILENCE_THRESHOLD) { active.where(last_seen_at: ...threshold.ago) }
   # [FW.17] SQL-двійник `#fresh_signal?` — та сама межа (`>=`) і той самий NULL (ненароджений
@@ -249,6 +251,11 @@ class Tree < ApplicationRecord
     last_seen_at.present? && last_seen_at >= threshold.ago
   end
 
+  # Плату повісили, а зареєструвати забули: сторож тиші й добове зведення сплячої не беруть, тож назвати її мусить екран.
+  # Без паспорта — плата стенда: форма такої не візьме. ⛔ Сама вона не прокидається: так само її чути зі столу, і де саме
+  # вона висить, знає лише людина.
+  def heard_unregistered? = dormant? && silicon_uid_hex? && !geolocated? && fresh_signal?
+
   # Останній рядок телеметрії ОДНОГО дерева — сторінка вузла (`trees#show`) і плейсхолдер живої стрічки.
   # 🔴 **Тільки для одиничного дерева, і межа несуча:** у циклі по флоту цей метод
   # вироджується в N+1 (`ORDER BY created_at DESC LIMIT 1` на кожне дерево, по всіх
@@ -258,7 +265,10 @@ class Tree < ApplicationRecord
   # запиту; на довгоживучому обʼєкті вона застаріє мовчки.
   # [FW.2] Хто останній, каже той самий дім. Другий пошук — коли рядка з вершиною вікна повтору немає: після відкату бази
   # вікна бувають новіші за рядки (`06_06 §5.8`).
+  # Без мітки `last_seen_at` — nil: її стирає реєстрація біля дерева, тож рядки, що є в журналі, сказано зі столу.
   def latest_telemetry_log
+    return if last_seen_at.nil?
+
     @latest_telemetry_log ||= TelemetryLog.latest_per_tree(id).first || telemetry_logs.order(created_at: :desc).first
   end
 

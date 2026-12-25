@@ -260,6 +260,13 @@ RSpec.describe Cluster, type: :model do
 
       expect(described_class.heard).to contain_exactly(by_tree, by_queen)
     end
+
+    # Плату чути й зі столу — до лісу чи вже після: про тривоги сектора, де її немає, вона не свідчить.
+    it "does not take a board on the desk for a voice of the sector" do
+      %i[dormant removed].each { |status| create(:tree, status: status, last_seen_at: 1.hour.ago) }
+
+      expect(described_class.heard).to be_empty
+    end
   end
 
   describe ".under_threat scope" do

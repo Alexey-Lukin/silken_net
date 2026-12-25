@@ -259,6 +259,16 @@ end
       end
     end
 
+    # Плату із заводу могли повісити, а зареєструвати забути: мовчання такої сторож тиші не стереже, тож хоч пожежу з
+    # неї мусить бути чути (⚖️ 2026-12-25, `04_01 §2`).
+    it "raises it from a board nobody has registered at its tree yet" do
+      tree.update!(status: :dormant, latitude: nil, longitude: nil)
+
+      expect { described_class.call(build_chunk(did_hex, -70, 3300, 91, 0, 3600, 18, 3)) }
+        .to change { tree.ews_alerts.alert_type_fire_detected.count }.by(1)
+      expect(tree.reload).to be_dormant.and be_fresh_signal
+    end
+
     # Стеля приходить із прошивки, тож рівність пінимо читанням її заголовка, а не двома коментарями.
     it "takes its upper bound from the clamp in firmware/common/adc_convert.h" do
       header = Rails.root.join("firmware/common/adc_convert.h").read
