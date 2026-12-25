@@ -8,8 +8,8 @@
 # для побудови хронологічної "історії" дерева. Генерує на льоту — жодної нової
 # таблиці не потрібно.
 #
-# [МАСШТАБ]: Кожне джерело читається за індексом дерева й обмежене власним `limit`;
-# `per_page` ріже вже зібране.
+# [МАСШТАБ]: Рядки дерева читаємо всі, а слова складаємо лише для подій сторінки — вони коштують у рази дорожче за
+# рядок. Стелю мають тільки добові звіти: без неї торішня тривога стояла б за сотнями однакових «Гомеостаз».
 #
 # [i18n]: Всі текстові рядки формуються через TreeChronicle::TextFormatter.
 # Мітки alert_type — `alerts.types.*`, решта шаблонів — `trees.chronicle.templates.*`.
@@ -18,12 +18,13 @@
 #   result = TreeChronicleService.call(tree: tree, page: 1, per_page: 20)
 #   result[:entries]  # => Array<TreeChronicleService::Entry>
 #   result[:pagy]     # => Pagy instance
-#   result[:older_not_shown]  # => скільки старіших рядків джерел лишилось за їхніми стелями — рядків, не подій
+#   result[:older_not_shown]  # => скільки старіших добових звітів лишилось за стелею
 class TreeChronicleService < ApplicationService
   # Struct для одного запису хроніки
   Entry = Data.define(:date, :event_type, :icon, :title, :description, :severity, :source_type, :source_id)
 
   DEFAULT_PER_PAGE = 20
+  DAILY_SUMMARIES = 50
 
   def initialize(tree:, page: 1, per_page: DEFAULT_PER_PAGE)
     @tree = tree
@@ -32,45 +33,39 @@ class TreeChronicleService < ApplicationService
   end
 
   def perform
-    @older_not_shown = 0
-    entries = collect_all_entries
-    entries.sort_by! { |e| e.date }.reverse!
+    summaries = daily_summaries.limit(DAILY_SUMMARIES).to_a
+    # Подія — пара «мить, запис»: сам запис складаємо, лише коли вона потрапила на сторінку.
+    events = insight_events(summaries) + alert_events + maintenance_events
+    events.sort_by!(&:first).reverse!
 
     # Manual Pagy для масиву (без DB-запитів на весь масив). Зсув — його ж: сторінку за кінцем він веде на порожній хвіст.
-    pagy = Pagy::Offset.new(count: entries.size, page: @page, limit: @per_page)
+    pagy = Pagy::Offset.new(count: events.size, page: @page, limit: @per_page)
 
-    { entries: entries[pagy.offset, @per_page], pagy: pagy, older_not_shown: @older_not_shown }
+    { entries: events[pagy.offset, @per_page].map { |_moment, entry| entry.call }, pagy: pagy,
+      older_not_shown: older_than(summaries) }
   end
 
   private
 
-  # Стеля джерела — твердження: мовчки обрізане читається «тривог тоді не було» [UI.4]. COUNT — лише впершись у неї:
-  # нижче показане й ціле рівні за побудовою.
-  def newest(source, limit)
-    records = source.limit(limit).to_a
-    @older_not_shown += source.count - limit if records.size == limit
-    records
-  end
-
-  def collect_all_entries
-    entries = []
-    entries.concat(insight_entries)
-    entries.concat(alert_entries)
-    entries.concat(maintenance_entries)
-    entries
+  # Стеля — твердження: мовчки обрізане читається «доти звітів не було» [UI.4]. COUNT — лише впершись у неї: нижче
+  # показане й ціле рівні за побудовою.
+  def older_than(summaries)
+    summaries.size == DAILY_SUMMARIES ? daily_summaries.count - DAILY_SUMMARIES : 0
   end
 
   # --- AiInsight entries ---
   # ⚖️ [E.64 (Б)] Доба без виміру стресу запису не дістає: `nil` тут — «не виміряно», а
   # гілка `else` нижче друкує «глибокий гомеостаз», тобто твердження, якого ніхто не
   # робив. Фрод-запис від стресу не залежить і лишається.
-  def insight_entries
-    days = @tree.ai_insights
-                .daily_health_summary
-                .where("fraud_detected OR stress_index IS NOT NULL")
-                .order(target_date: :desc)
+  def daily_summaries
+    @tree.ai_insights
+         .daily_health_summary
+         .where("fraud_detected OR stress_index IS NOT NULL")
+         .order(target_date: :desc)
+  end
 
-    newest(days, 50).map { |insight| format_insight(insight) }
+  def insight_events(summaries)
+    summaries.map { |insight| [ insight.target_date.to_time, -> { format_insight(insight) } ] }
   end
 
   def format_insight(insight)
@@ -115,32 +110,33 @@ class TreeChronicleService < ApplicationService
   end
 
   # --- EwsAlert entries ---
-  def alert_entries
-    newest(@tree.ews_alerts.latest_first, 30).flat_map { |alert| format_alert(alert) }
+  def alert_events
+    @tree.ews_alerts.latest_first.flat_map do |alert|
+      moment = alert.occurred_at
+      events = [ [ moment, -> { alert_entry(alert, moment, TreeChronicle::TextFormatter.alert_description(alert)) } ] ]
+
+      # Новий вогонь переписав рядок старої тривоги: від першого лишився тільки його час, без температури.
+      if alert.announced_at != alert.created_at
+        events << [ alert.created_at,
+                    -> { alert_entry(alert, alert.created_at, TreeChronicle::TextFormatter.template("alert.fallback_description")) } ]
+      end
+
+      events << [ alert.resolved_at, -> { recovery_entry(alert) } ] if alert.status_resolved? && alert.resolved_at
+      events
+    end
   end
 
-  def format_alert(alert)
-    entries = [ alert_entry(alert, alert.occurred_at, TreeChronicle::TextFormatter.alert_description(alert)) ]
-
-    # Новий вогонь переписав рядок старої тривоги: від першого лишився тільки його час, без температури.
-    if alert.announced_at != alert.created_at
-      entries << alert_entry(alert, alert.created_at, TreeChronicle::TextFormatter.template("alert.fallback_description"))
-    end
-
-    if alert.status_resolved? && alert.resolved_at.present?
-      entries << Entry.new(
-        date: at_site(alert.resolved_at),
-        event_type: :recovery,
-        icon: "✓",
-        title: TreeChronicle::TextFormatter.recovery_title,
-        description: TreeChronicle::TextFormatter.recovery_description(alert),
-        severity: :stable,
-        source_type: "EwsAlert",
-        source_id: alert.id
-      )
-    end
-
-    entries
+  def recovery_entry(alert)
+    Entry.new(
+      date: at_site(alert.resolved_at),
+      event_type: :recovery,
+      icon: "✓",
+      title: TreeChronicle::TextFormatter.recovery_title,
+      description: TreeChronicle::TextFormatter.recovery_description(alert),
+      severity: :stable,
+      source_type: "EwsAlert",
+      source_id: alert.id
+    )
   end
 
   def alert_entry(alert, moment, description)
@@ -157,10 +153,9 @@ class TreeChronicleService < ApplicationService
   end
 
   # --- MaintenanceRecord entries ---
-  def maintenance_entries
-    visits = @tree.maintenance_records.includes(:user).order(performed_at: :desc)
-
-    newest(visits, 20).map { |record| format_maintenance(record) }
+  def maintenance_events
+    @tree.maintenance_records.includes(:user).order(performed_at: :desc, id: :desc)
+         .map { |record| [ record.performed_at, -> { format_maintenance(record) } ] }
   end
 
   # [SEC.37] Дата події — у зоні ділянки дерева (порядок хроніки не міняється: момент той

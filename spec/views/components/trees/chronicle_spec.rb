@@ -55,11 +55,11 @@ RSpec.describe Trees::Chronicle do
       expect(html).not_to include("not shown")
     end
 
-    # Число поруч — події, а це — тривоги, записи й звіти: безіменні «записи» читались би тими самими подіями.
-    it "says so when older sources are left out, and names what it counts" do
+    # Число поруч — події, а це — звіти: безіменне «не показано» читалось би тими самими подіями.
+    it "says so when older summaries are left out, and names what it counts" do
       truncated = render_component(tree: tree, entries: [ entry ], pagy: pagy, older_not_shown: 50)
 
-      expect(truncated).to include("Older alerts, maintenance records and daily summaries not shown: 50")
+      expect(truncated).to include("Older daily summaries not shown: 50")
     end
   end
 

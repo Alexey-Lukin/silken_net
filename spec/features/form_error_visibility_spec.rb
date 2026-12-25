@@ -179,9 +179,7 @@ RSpec.describe "Причина відмови видима у справжньо
   }.each do |answer, (happens, shown)|
     it "показує #{answer}" do
       tree = create(:tree, cluster: create(:cluster, organization: organization))
-      # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
-      create(:ews_alert, cluster: tree.cluster, tree: tree)
-      create_list(:maintenance_record, 20, maintainable: tree, user: admin)
+      create_list(:maintenance_record, 21, maintainable: tree, user: admin) # одною подією більше за сторінку
       sign_in_as(admin, password: password)
       visit_ok "/trees/#{tree.id}"
       page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")

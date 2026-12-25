@@ -315,19 +315,45 @@ RSpec.describe TreeChronicleService do
       end
     end
 
-    # Стеля джерела — твердження: обрізане, подане як повне, читається «тривог тоді не було».
-    context "when a source holds more than the chronicle reads" do
-      # Одиниці різні: закрита тривога дає в хроніці ДВІ події, а сховане лічиться тривогами.
-      it "says how many older alerts are not shown, not how many of their events" do
-        create_list(:ews_alert, 32, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
+    # Лісник бачив «не показано: 12» — і не мав куди натиснути: реєстр тривог за деревом не шукає.
+    context "when the tree has seen more than one page holds" do
+      let!(:alerts) { create_list(:ews_alert, 31, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago) }
 
-        result = described_class.call(tree: tree)
-        expect(result[:pagy].count).to eq(60)
-        expect(result[:older_not_shown]).to eq(2)
+      it "leads to every alert and every visit" do
+        visits = create_list(:maintenance_record, 21, maintainable: tree)
+
+        first = described_class.call(tree: tree)
+        entries = (1..first[:pagy].last).flat_map { |page| described_class.call(tree: tree, page: page)[:entries] }
+
+        expect(entries.group_by(&:source_type).transform_values { |group| group.map(&:source_id).uniq })
+          .to match("EwsAlert" => match_array(alerts.map(&:id)), "MaintenanceRecord" => match_array(visits.map(&:id)))
+        expect(first[:older_not_shown]).to eq(0)
       end
 
-      it "claims nothing hidden when the source ends exactly at its ceiling" do
-        create_list(:ews_alert, 30, tree: tree, cluster: cluster, status: :resolved, resolved_at: 1.hour.ago)
+      # Слова коштують у рази дорожче за рядок бази: складені для всіх, вони тримали б сторінку секундами.
+      it "words only the events of the page it returns" do
+        allow(TreeChronicle::TextFormatter).to receive(:alert_description).and_call_original
+
+        described_class.call(tree: tree)
+
+        expect(TreeChronicle::TextFormatter).to have_received(:alert_description).at_most(20).times
+      end
+    end
+
+    # Стеля — твердження: обрізане, подане як повне, читається «доти звітів не було».
+    context "when there are more daily summaries than the chronicle reads" do
+      def summaries(days)
+        days.times { |i| create(:ai_insight, :daily_health_summary, analyzable: tree, target_date: i.days.ago, stress_index: 0.1) }
+      end
+
+      it "says how many older ones are not shown" do
+        summaries(52)
+
+        expect(described_class.call(tree: tree)).to include(older_not_shown: 2, pagy: have_attributes(count: 50))
+      end
+
+      it "claims nothing hidden when they end exactly at the ceiling" do
+        summaries(50)
 
         expect(described_class.call(tree: tree)[:older_not_shown]).to eq(0)
       end
@@ -393,13 +419,6 @@ RSpec.describe TreeChronicleService do
       alert.update_columns(status: "resolved", resolved_at: second_fire + 2.hours)
 
       expect(entries(:recovery).sole.description).to include("about 2 hours")
-    end
-
-    it "keeps it among the thirty latest alerts" do
-      create_list(:ews_alert, 30, :fire, cluster: cluster, tree: tree, status: :resolved, resolved_at: nil,
-                                         created_at: Time.utc(2026, 8, 1))
-
-      expect(entries(:alert).map(&:date)).to include(second_fire)
     end
   end
 
