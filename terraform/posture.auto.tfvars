@@ -93,4 +93,4 @@ billing_budget_usd = 300
 # лишаються рівно ті три змінні, що їх воркфлоу передає через `TF_VAR_` (project_id ·
 # db_password · billing_account_id) — тобто асиметрію знято, а не перенесено.
 # ⚠️ Оновлюючи пін на деплої — правь ТУТ і комітай; `:latest` заборонений валідацією.
-coap_daemon_image = "ghcr.io/alexey-lukin/silken_net:sha-6677616"
+coap_daemon_image = "ghcr.io/alexey-lukin/silken_net:sha-03882b8"

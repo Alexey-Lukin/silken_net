@@ -39,7 +39,7 @@ else
   # Non-server processes (Sidekiq job, CoAP daemon) must not race the web's
   # db:prepare on a cold FIRST deploy. Under Kamal 2.12 a non-primary role already waits
   # at the barrier for the first healthy web container (Kamal::Cli::App::Boot — read in the
-  # gem 2026-12-03, not measured live), so for the Kamal-booted job this wait is the second
+  # gem 2026-12-03, seen live 2026-12-25), so for the Kamal-booted job this wait is the second
   # belt. It is the ONLY one for whatever Kamal does not boot: the anchor's CoAP daemon
   # (systemd) and any container Docker restarts by itself. A worker touching a not-yet-migrated table
   # burns retries / lands money-path jobs in the DeadSet before the schema

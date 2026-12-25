@@ -10,7 +10,7 @@
 |-----|------------|--------|
 | **APM / Error Tracking** | Sentry | ✅ Реалізовано в коді |
 | **Time-series / Metrics** | Prometheus (`prometheus-client`) + Grafana Alloy | ✅ `/metrics` endpoint існує, ✅ Alloy scrapes + remote_write → Grafana Cloud |
-| **Logs** | GCP Cloud Logging + Structured JSON | 🟡 Rails пише JSON у stdout (кореляція з Sentry); чи доходить він у Cloud Logging, не виміряно — агента на хості немає ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.127, Частина III); Loki — [`INF.22`](00_07_Action_Plan_Tracker) |
+| **Logs** | GCP Cloud Logging + Structured JSON | 🟡 Rails пише JSON у stdout (кореляція з Sentry); у Cloud Logging він не доходить (виміряно 2026-12-25, Частина III; транспорт — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.127); Loki — [`INF.22`](00_07_Action_Plan_Tracker) |
 | **Visualization** | Grafana Cloud | ✅ **Імпортовано 2026-08-29** — дашборд `silkennet-overview-v1` у стеку (folder `SilkenNet`) |
 | **Alerting** | Grafana Cloud Alerting | ✅ **Імпортовано 2026-08-29** (⚠️ стек `violetmamba3330.grafana.net` — free trial 14 днів від 2026-08-30, далі ліміти free-тарифу: єдиний годинник, що цокає БЕЗ нашого коміту; ліміт правил проти імпортованого ЗВІРЕНО 2026-09-02 — §2.9 📏: Free = 500 правил, наших — десятки (лічбу друкує `import.rb --verify`), запас майже на порядок; дата кінця trial — ОДИН дім, §2.9 📏, тут свідомо не дублюється: рядок несе маркер завершення, тож майбутня дата в ньому непредставна за оголошеною стелею `no_future_dated_claims_spec`); ✅ **contact point (Email) + route `slot=canopy` задротовано 2026-08-30** — production-правила доставляються founder-у, а `slot=canopy` маршрутизовано в заглушку `empty` (виміряно 2026-09-07, [`00_07`](00_07_Action_Plan_Tracker) INF.22), тож canopy горить у СТАНІ, нікого не будячи (⊕ 2026-11-06: переміряно — «empty» доставляє пошту founder-у, і на нього веде й корінь, тож заглушкою він не є) ⊕ 2026-12-12: корінь — у контакт-поінті `silkennet-oncall`; ⊕ 2026-12-13: `slot=canopy` — у приймачі без інтеграцій `canopy-no-delivery` (⚖️ «повернути задум», §2.9), тож canopy горить у стані, нікого не будячи; «empty» не використовує жодна політика; заміна адресата на `ops@` потребує вхідної скриньки на домені, не ESP. Відкрите — [`00_07`](00_07_Action_Plan_Tracker) S2.4 (зняття silence · SLO-пороги · подієві штампи писачів, §2.9 · адресат `ops@` · ⚖️ `--verify` у CI · ⚖️ «empty» — не заглушка [⊕ 2026-12-12: обидва присуджено — ноги S2.4] [⊕ 2026-12-13: «empty» — застосовано цілком; з `--verify` лишилось увімкнення зі зняттям Фази ∅]) |
 
@@ -19,7 +19,7 @@
 ## ✅ Статус
 
 - **Поточний TRL:** TRL 6 — бібліотеки встановлені, кастомні метрики реалізовані та інструментовані (повний реєстр — §2.8; парність реєстру з кодом тримає гейт, не лічильник у прозі), структуровані JSON-логи активні; Grafana Alloy sidecar налаштований для scrape + remote_write до Grafana Cloud (Grafana Cloud SaaS, OBS.1); TRL 7 підтверджується після першого реального деплою з метриками в Grafana Cloud
-- **Відкрите:** TRL 6→7 — метрики в Grafana Cloud віддавав лише canopy (2026-09-03, §2.9), production не деплоївся, а стек зупинено ([`06_01`](06_01_Deployment_Kamal_Terraform), Статус). ⊕ **Імпорт дашборда й правил ЗРОБЛЕНО 2026-08-29; канал доставки задротовано 2026-08-30** (Email founder-а + route `slot=canopy`); останній переімпорт — 2026-12-13, машинно, дашборд і правила без кроку контакт-поінта (корінь не чіпано; того ж дня `sn-alert-rpc-errors` знято зі стеку поштучним DELETE — §2.8); попередній — 2026-12-12, машинно, разом із коренем маршрутизації (⚖️ «повернути задум», §2.9), звірка — 2026-12-13 Viewer-токеном, локально й джобою (`import.rb --verify` — осі й стелі в шапці режиму; рецепт — скіл `deploy` гоча 30); звірка ручна — денна джоба `grafana_verify.yml` готова, але вимкнена до зняття Фази ∅, тож дрейф стеку між запусками мовчить. Відкрите по спостережуваності → [`00_07`](00_07_Action_Plan_Tracker) (S2.4, INF.22).
+- **Відкрите:** TRL 6→7 — метрики в Grafana Cloud віддавав лише canopy (2026-09-03, §2.9), production не деплоївся, а стек зупинено ([`06_01`](06_01_Deployment_Kamal_Terraform), Статус). ⊕ **Імпорт дашборда й правил ЗРОБЛЕНО 2026-08-29; канал доставки задротовано 2026-08-30** (Email founder-а + route `slot=canopy`); останній переімпорт — 2026-12-25, машинно, одразу за деплоєм (`sn-alert-db-pool-saturation` знято зі стеку поштучно, звірка — паритет); попередній — 2026-12-13, машинно, дашборд і правила без кроку контакт-поінта (корінь не чіпано; того ж дня `sn-alert-rpc-errors` знято зі стеку поштучним DELETE — §2.8); попередній — 2026-12-12, машинно, разом із коренем маршрутизації (⚖️ «повернути задум», §2.9), звірка — 2026-12-13 Viewer-токеном, локально й джобою (`import.rb --verify` — осі й стелі в шапці режиму; рецепт — скіл `deploy` гоча 30); звірка ручна — денна джоба `grafana_verify.yml` готова, але вимкнена до зняття Фази ∅, тож дрейф стеку між запусками мовчить. Відкрите по спостережуваності → [`00_07`](00_07_Action_Plan_Tracker) (S2.4, INF.22).
 
 ---
 
@@ -436,7 +436,7 @@ ruby scripts/metric_registry_table.rb --write    # застосувати
 
 ## 🪵 Частина III: Logs — GCP Cloud Logging
 
-> ⚠️ **Доставку не виміряно.** Rails пише JSON у stdout контейнера, але що він доходить у Cloud Logging, конфігурація не підкріплює: на хості `debian-12` немає Ops Agent, а `logging:` у `config/deploy*.yml` не задано. Замір після підняття стеку — [`00_07`](00_07_Action_Plan_Tracker) DOC-T.127; доти лог читають `docker logs` на хості. Пошук і ретенція — push у Grafana Cloud Loki: [`INF.22`](00_07_Action_Plan_Tracker), тригер — перший PRODUCTION-деплой. ⛔ Не Alloy із docker-сокетом: він читав би env кожного контейнера разом із ключем підпису; вибір між Rails-push і Alloy без сокета — ⚖️ DOC-T.127.
+> 🔴 **Журнали застосунку в Cloud Logging НЕ доходять — виміряно на піднятому canopy 2026-12-25.** Rails пише JSON у stdout контейнера, і там він і лишається: рядка рівня WARNING, який є в `docker logs`, у Cloud Logging немає, а з машин туди йдуть лише гостьовий агент, скрипт старту й аудит. Причина — на хості `debian-12` немає Ops Agent, а `logging:` у `config/deploy*.yml` не задано. Журнали Cloud SQL, фаєрвола й потоків доходять (той самий день). Лог застосунку читають `docker logs` на хості. Пошук і ретенція — push у Grafana Cloud Loki: [`INF.22`](00_07_Action_Plan_Tracker), тригер — перший PRODUCTION-деплой. ⛔ Не Alloy із docker-сокетом: він читав би env кожного контейнера разом із ключем підпису; вибір між Rails-push і Alloy без сокета — ⚖️ DOC-T.127.
 
 ### 3.1 Поточна конфігурація
 
@@ -455,13 +455,13 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 }
 ```
 
-Сервісний акаунт GCP (`google_service_account.deploy`) має право `logging-write` — Rails та Sidekiq можуть писати логи до Cloud Logging.
+Сервісний акаунт GCP (`google_service_account.deploy`) має право `logging-write`, але Rails і Sidekiq ним не користуються: пишуть у stdout контейнера, і далі хоста журнал не йде (вимір вище).
 
 ### 3.2 Що потрапляє до Cloud Logging
 
 Таблиця — про журнали VM. Решту проєкту фільтр не чіпає: очікування замків, тимчасові файли, чекпойнти й зʼєднання Cloud SQL (`database.tf`), журнали фаєрвола, потоків і NAT (`vpc.tf`) він теж пропускає, хоч вони й пишуться нижче `WARNING`; потоки рідшають раніше, на джерелі (⚖️ нижче). У журналах фаєрвола й потоків є чужі IP-адреси, тобто персональні дані: навіщо, 30 діб і де вони лежать — [`ropa_art30 §2.8`](protocols/legal/ropa_art30.md). До 2026-12-24 фільтр був без `resource.type` і відкидав їх усі. Звірено за документацією GCP, не на живому стеку; приймання після підйому — `gcloud logging read 'resource.type="cloudsql_database"' --freshness=1d` віддає рядки.
 
-**Журнал відвідувань пише не Rails, а проксі.** `kamal-proxy` і Thruster лишають у stdout своїх контейнерів рядок на кожен запит: адресу відвідувача з `X-Forwarded-For`, сторінку, сирий рядок запиту й `User-Agent`. Ні `RAILS_LOG_LEVEL`, ні `filter_parameters` на них не діють; межа — 10 МБ на контейнер (дефолт Kamal), строку немає. Вимкнути можна лише Thruster (`LOG_REQUESTS=0`), `kamal-proxy` такого прапорця не має. ⊕ 2026-12-25: вимкнено — `LOG_REQUESTS: "0"` в `env.clear` базового маніфесту, canopy успадковує; журнал відтоді один, проксі. Прочитано 2026-12-25 у джерелах kamal 2.13.0, kamal-proxy v0.10.5 і Thruster 0.1.29 (останній — ще й прогоном), на живому хості не міряно. ⚠️ Це персональні дані кожного відвідувача ([`ropa_art30 §2.9`](protocols/legal/ropa_art30.md)), а в рядку запиту буває код зі скидання пароля — перш ніж слати журнали контейнерів назовні, цей треба відсіяти.
+**Журнал відвідувань пише не Rails, а проксі.** `kamal-proxy` і Thruster лишають у stdout своїх контейнерів рядок на кожен запит: адресу відвідувача з `X-Forwarded-For`, сторінку, сирий рядок запиту й `User-Agent`. Ні `RAILS_LOG_LEVEL`, ні `filter_parameters` на них не діють; межа — 10 МБ на контейнер (дефолт Kamal), строку немає. Вимкнути можна лише Thruster (`LOG_REQUESTS=0`), `kamal-proxy` такого прапорця не має. ⊕ 2026-12-25: вимкнено — `LOG_REQUESTS: "0"` в `env.clear` базового маніфесту, canopy успадковує; журнал відтоді один, проксі — звірено на живому слоті того ж дня (один запит: проксі — 1 рядок, web — 0). Прочитано 2026-12-25 у джерелах kamal 2.13.0, kamal-proxy v0.10.5 і Thruster 0.1.29 (останній — ще й прогоном), на живому хості не міряно. ⚠️ Це персональні дані кожного відвідувача ([`ropa_art30 §2.9`](protocols/legal/ropa_art30.md)), а в рядку запиту буває код зі скидання пароля — перш ніж слати журнали контейнерів назовні, цей треба відсіяти.
 
 | Severity | Потрапляє до Cloud Logging | Приклади |
 |----------|--------------------------|---------|
@@ -538,7 +538,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 │  └─────────────────────────────────────────────────────────┘   │
 │                                                                 │
 │  ┌─────────────────────────────────────────────────────────┐   │
-│  │  Rails.logger → GCP Cloud Logging                       │   │
+│  │  Rails.logger → stdout контейнера (docker logs)         │   │
 │  │  ✅ WARNING+ логи  ✅ Structured JSON (Sentry trace)    │   │
 │  └─────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────┘
@@ -560,7 +560,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 │                                                    (dashboards +     │
 │                                                     alerting)        │
 │                                                                       │
-│  Rails.logger ───────────→ GCP Cloud Logging                        │
+│  Rails.logger ───────────→ stdout контейнера (docker logs)          │
 │  (WARNING+, structured)      (alerts on ERROR)                      │
 └───────────────────────────────────────────────────────────────────────┘
 ```
@@ -614,7 +614,7 @@ resource "google_logging_project_exclusion" "exclude_info_logs" {
 1. **Prometheus-client інтегрований** — повний реєстр метрик визначено (кількість — §2.8), `/metrics` endpoint працює з IP-захистом + Basic Auth.
 2. **Sentry SDK встановлений і налаштований** — zero-noise конфігурація (набір виключень — SSOT `config/initializers/sentry.rb`), автоматична Sidekiq-інтеграція, PII-scrubbing.
 3. **Інструментація в бізнес-логіці** — всі критичні операції (телеметрія, OTA, EWS, CoAP, тижневий якір) мають Prometheus-лічильники.
-4. **GCP Cloud Logging** — cost-control фільтр (журнали VM — лише WARNING+) заведено в terraform; доставку логів контейнерів не виміряно (Частина III).
+4. **GCP Cloud Logging** — cost-control фільтр (журнали VM — лише WARNING+) заведено в terraform; логи контейнерів туди не доходять (виміряно 2026-12-25, Частина III).
 5. **Structured JSON logging** — активовано у production: `severity`, `timestamp`, `message` (у web-рядках — із `request_id` у дужках), `service`, `slot`, `pid`, а за активного спану — `sentry_trace_id` і `sentry_span_id`.
 6. **Grafana Alloy** — Kamal accessory скрейпить `/metrics` кожні 15s, пушить у Grafana Cloud через remote_write.
 

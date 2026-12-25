@@ -265,11 +265,9 @@ env:
 #     price named — a host loss loses queued canopy jobs and testnet nonces, nothing of value
 #     (06_06 §5.4). The engine is Valkey 8 under the SAME digest CI's `valkey` service runs
 #     (⚖️ founder 2026-12-12, OPS.22 — form in 06_01, the INF.28 verdict ⊕): one engine for CI and
-#     canopy, BSD licence. ⚠️ Valkey reads RDB/AOF of Redis OSS ≤ 7.2 only, so a host still holding the
-#     old Redis 7.4 `data/` needs the container and that directory gone before the boot — a deploy step
-#     does not recreate an existing accessory, the laptop `kamal accessory` path dies on the deploy-SA
-#     posix account (06_01) and the workflow's `redis` input knows only boot|reboot; the path is in
-#     00_07 OPS.22. The digest moves by hand, with no gate binding it to `ci.yml` — no Dependabot lane
+#     canopy, BSD licence; on the host since 2026-12-25. ⚠️ Changing the ENGINE again takes more than a
+#     deploy: a deploy step does not recreate an existing accessory, so its container and `data/` go
+#     first, over IAP ssh (`sudo docker rm -f silken_net-redis`, then the directory). The digest moves by hand, with no gate binding it to `ci.yml` — no Dependabot lane
 #     covers Kamal accessories.
 #   • Booted by the `Kamal Deploy to Canopy` step BEFORE `kamal deploy -d canopy` (idempotent —
 #     kamal 2.12 skips an existing container), never by `kamal setup`. Service name is
