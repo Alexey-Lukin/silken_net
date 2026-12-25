@@ -761,6 +761,18 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           expect(QattEnvelope.sole.unpacked_at).to be_present
         end
 
+        # Індексу за хешем конверта немає, тож запит без дерев читає телеметрію всього місяця — найпершою чергою й саме тоді,
+        # коли база щойно ожила.
+        it "повтор питає телеметрію лише про дерева батча" do
+          killed_after(200)
+          queries = []
+          reader = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('FROM "telemetry_logs"') }
+          ActiveSupport::Notifications.subscribed(reader, "sql.active_record") { perform_with_jid(worker_jid, batch) }
+
+          expect(queries).to include(a_string_including('"qatt_envelope_sha256" = ')) # ліхтар: рядки конверта таки шукали
+          expect(queries).to all(match(/"telemetry_logs"\."tree_id" (=|IN) /))
+        end
+
         # Перший прохід убито ще до трансляції, тож рядок стрічки про цей конверт один — і про все, що лягло, а не про рештки.
         describe "рядок стрічки" do
           let(:body) do

@@ -179,11 +179,15 @@ class TelemetryUnpackerService < ApplicationService
 
   def self.ccm_enabled? = ENV["TELEMETRY_CCM_ENABLED"].to_s.downcase == "true"
 
+  # Записи батча і чий кожен із них: довжина запису в кожної ери своя, а DID стоїть у ньому першим в обох. Хвіст, коротший
+  # за запис, — вирівнювання конверта чи обрізана передача.
+  def self.records_of(batch) = batch.b.scan(/.{#{ccm_enabled? ? CCM_CHUNK_SIZE : ECB_CHUNK_SIZE}}/m)
+  def self.did_of(record) = format("SNET-%08X", record.unpack1("N"))
+
   def perform
     return EMPTY_SUMMARY if @binary_batch.blank?
 
-    # Хвіст, коротший за запис, — вирівнювання конверта чи обрізана передача.
-    chunks = @binary_batch.b.scan(/.{#{active_chunk_size}}/m)
+    chunks = self.class.records_of(@binary_batch)
 
     # ⚡ [ОПТИМІЗАЦІЯ N+1]: Спершу витягуємо всі DID з батчу
     preload_trees(chunks)
@@ -357,7 +361,7 @@ class TelemetryUnpackerService < ApplicationService
                        .index_by(&:did)
   end
 
-  def did_of(chunk) = format("SNET-%08X", chunk.unpack1("N"))
+  def did_of(chunk) = self.class.did_of(chunk)
 
   def sealed_by_previous_key?(chunk)
     previous = @trees_cache[did_of(chunk)]&.hardware_key&.binary_previous_key or return false
@@ -783,10 +787,6 @@ class TelemetryUnpackerService < ApplicationService
   end
 
   def ccm_enabled? = self.class.ccm_enabled?
-
-  def active_chunk_size
-    ccm_enabled? ? CCM_CHUNK_SIZE : ECB_CHUNK_SIZE
-  end
 
   # [SEC.10 · SEC.39, ⚖️ founder 2026-10-24] Panic Frame Counter anti-replay — атомарна
   # unique-вставка в Postgres (`ReplayNonce`). Доти nonce лежав у Solid Cache, чий

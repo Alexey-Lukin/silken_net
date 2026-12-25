@@ -193,7 +193,7 @@ class UnpackTelemetryWorker
     # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
     # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
     # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож на ECB він лягає ще раз.
-    landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256) : []
+    landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256, decrypted_data) : []
     judge_again(landed.last) if landed.any?
 
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
@@ -257,10 +257,11 @@ class UnpackTelemetryWorker
     SilkenNet::SentryReport.capture(e)
   end
 
-  # [ARCH.59] Рядки, які цей конверт уже поклав, у порядку запису. Доба запасу під межею — на розбіжність годинників
-  # демона й job-процесу.
-  def landed_rows(envelope_sha256)
-    TelemetryLog.includes(:tree).where(qatt_envelope_sha256: envelope_sha256,
+  # [ARCH.59] Рядки, які цей конверт уже поклав, у порядку запису. Дерева батча — заради індексу: за самим хешем база
+  # читала б телеметрію всього місяця. Доба запасу під межею — на розбіжність годинників демона й job-процесу.
+  def landed_rows(envelope_sha256, batch)
+    dids = TelemetryUnpackerService.records_of(batch).map { |record| TelemetryUnpackerService.did_of(record) }
+    TelemetryLog.includes(:tree).where(tree_id: Tree.where(did: dids.uniq), qatt_envelope_sha256: envelope_sha256,
                                        created_at: ((@received_at || Time.current) - 1.day)..).order(:id).to_a
   end
 
@@ -295,8 +296,8 @@ class UnpackTelemetryWorker
   # ⚠️ Стеля: відкинутий кадр (шум) рядка не має, тож сусід того самого дерева, що ліг за ним, ляже ще раз.
   def records_not_landed(batch, landed)
     left = landed.map { |row| row.tree.did }.tally
-    batch.b.scan(/.{#{TelemetryUnpackerService::ECB_CHUNK_SIZE}}/m).reject { |record|
-      did = format("SNET-%08X", record.unpack1("N"))
+    TelemetryUnpackerService.records_of(batch).reject { |record|
+      did = TelemetryUnpackerService.did_of(record)
       (left[did] = left.fetch(did, 0) - 1) >= 0
     }.join
   end
