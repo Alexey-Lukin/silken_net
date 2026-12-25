@@ -43,13 +43,14 @@ module FrameBridge
 
     frames = frames_of(File.binread(journal))
     ccm    = frames.select(&:ccm?)
-    own    = ccm.find { |frame| frame.opened_by?(key) }
-    unless own
+    own    = ccm.select { |frame| frame.opened_by?(key) }
+    if own.empty?
       raise Refusal, "30-байтних кадрів у #{journal} — #{ccm.size}, і жодного не відкриває останній ключ із #{keys}. " \
                      "Серверу нічого не пішло."
     end
 
-    gateway_key = enroll(own.did, key)
+    rekey(own, key)
+    gateway_key = enroll(own.first.did, key)
     frames.each { |frame| io.puts deliver(frame, key, gateway_key) }
   rescue CoapClient::NetworkError
     raise Refusal, "Сервер на 127.0.0.1 мовчить: чи біжить `TELEMETRY_CCM_ENABLED=true bin/dev`?"
@@ -63,10 +64,24 @@ module FrameBridge
     end
   end
 
+  # Ключ, що вже стоїть у базі, міст міняє лише заради кадру, якого там ще немає, і лише свій на новіший. Нова прошивка
+  # лічить кадри наново, тож дістає нову епоху: вікно повтору старої їх не пустило б. Але нова епоха — це порожнє вікно:
+  # старий ключ, повернутий у неї, поклав би свої кадри вдруге. А плату з паспортом веде завод.
+  def rekey(own, key)
+    node = HardwareKey.find_by(device_uid: own.first.did)
+    return if node.nil? || node.aes_key_hex.casecmp?(key) || own.all? { |frame| row_of(frame) }
+
+    if node.tree.silicon_uid_hex ||
+       node.tree.telemetry_logs.pluck(:raw_record).any? { |air| Frame.new(air).opened_by?(key) }
+      raise Refusal, "#{node.device_uid} у цій базі вже має інший ключ — конвеєра чи новішої прошивки, і міст його не " \
+                     "змінить. Серверу нічого не пішло: цьому журналу потрібна порожня база — RUNBOOK §6, крок (8)."
+    end
+    node.update!(aes_key_hex: key, epoch: node.epoch + 1)
+  end
+
   # Заводить стендові шлюз і дерево, віддає ключ шлюзу. Ключ дня лягає лише дереву, чий кадр він відкриває: поруч бувають
-  # ключі, які писав завод. Новий ключ — нова епоха: після прошивки плата лічить кадри наново, і вікно повтору старої
-  # епохи їх не пустило б. `maintenance` і `dormant` — щоб сторожі тиші не кликали людину до стендової плати, а симулятор
-  # лісу не дописав їй вигаданих рядків.
+  # ключі, які писав завод. `maintenance` і `dormant` — щоб сторожі тиші не кликали людину до стендової плати, а
+  # симулятор лісу не дописав їй вигаданих рядків.
   def enroll(did, key)
     name    = "Стенд"
     owner   = Organization.create_with(billing_email: "bench@example.com").find_or_create_by!(name: name)
@@ -76,9 +91,7 @@ module FrameBridge
            .find_or_create_by!(uid: GATEWAY_UID)
     Tree.create_with(cluster: cluster, tree_family: family, status: :dormant).find_or_create_by!(did: did)
 
-    node = HardwareKey.create_with(aes_key_hex: key, lorenz_seed_hex: SecureRandom.hex(32))
-                      .find_or_create_by!(device_uid: did)
-    node.update!(aes_key_hex: key, epoch: node.epoch + 1) unless node.aes_key_hex.casecmp?(key)
+    HardwareKey.create_with(aes_key_hex: key, lorenz_seed_hex: SecureRandom.hex(32)).find_or_create_by!(device_uid: did)
     HardwareKey.create_with(aes_key_hex: SecureRandom.hex(32), lorenz_seed_hex: SecureRandom.hex(32))
                .find_or_create_by!(device_uid: GATEWAY_UID).coap_binary_key
   end

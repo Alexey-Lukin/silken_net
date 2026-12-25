@@ -119,7 +119,8 @@ class Tree < ApplicationRecord
   # порядку регістрів): DID деривується з нього (SilkenNet::DidDerivation),
   # а збережений оригінал відрізняє re-flash того самого чипа від
   # birthday-колізії DID двох різних чипів (03_01 §7 → quarantine).
-  # nil = legacy-дерево, створене до one-pass провіженінгу.
+  # nil = legacy-дерево, створене до one-pass провіженінгу, або плата стенда
+  # (`lib/frame_bridge.rb`): у її кадрі паспорта немає.
   normalize_identifier :silicon_uid_hex
   validates :silicon_uid_hex, uniqueness: true, allow_nil: true,
             format: { with: SilkenNet::DidDerivation::UID_HEX_FORMAT, allow_nil: true }

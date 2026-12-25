@@ -10,6 +10,8 @@ RSpec.describe FrameBridge do
   let(:day_key) { "0f1e2d3c4b5a69788796a5b4c3d2e1f0" }
   let(:frame)   { "7254CF87003EB741EC398BB048A7CA25BD1C8A5BE6DDE7D563B76C44D565" }
   let(:counter) { 4_110_145 }
+  let(:chip)    { "0039002A3038511738343534" } # UID тієї ж моделі: DID кадру виводиться з нього
+  let(:new_key) { "0123456789abcdef0123456789abcdef" }
   let(:io)      { StringIO.new }
 
   # Кістяк — справжній журнал: `script` і miniterm проти несправжнього модема. Людина набирала, поки модем друкував («AT»
@@ -123,15 +125,64 @@ RSpec.describe FrameBridge do
     expect(io.string).to include("FC #{counter + 1}: 2.04, ключ дня не відкриває — рядка не буде")
   end
 
-  # Перепрошита плата лічить кадри наново, а `script -a` дописує в той самий журнал.
-  it "нова прошивка: дерево дістає новий ключ і нову епоху, тож кадр із меншим номером лягає, а старий — удруге ні" do
-    bridge(heard(frame))
-    next_key = "0123456789abcdef0123456789abcdef"
+  describe "у базі вже інший ключ" do
+    def in_base
+      key = HardwareKey.find_by!(device_uid: "SNET-7254CF87")
+      [ key.aes_key_hex, key.previous_aes_key_hex, key.epoch, TelemetryLog.count, Gateway.count ]
+    end
 
-    bridge(heard(frame) + heard(sealed(7, key: next_key)), keys: [ day_key, next_key ])
+    # Справжні резолвер і сесія конвеєра 1.3; підставлено лише CLI.
+    def conveyor(**placement)
+      tree     = FactoryFlashing::TreeResolver.resolve!(uid_hex: chip, **placement)
+      operator = create(:user, :super_admin)
+      session  = create(:provisioning_session, :supervisor_approved, device_uid: tree.did, operator: operator,
+                        supervisor: create(:user, :admin, organization: operator.organization))
+      readout  = FactoryFlashing::Executor::Result.new(command: "", stdout: "0x1FFF7590 : #{chip.scan(/.{8}/).join(' ')}", status: 0)
+      FactoryFlashing::Session.run(
+        session: session,
+        executor: instance_double(FactoryFlashing::Executor, dry_run?: false, run: nil, results: [ readout ]),
+        master_key_source: instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: "master")
+      )
+    end
 
-    expect(TelemetryLog.all.map(&:frame_counter)).to contain_exactly(counter, 7)
-    expect(io.string.lines.last(2)).to match([ /FC #{counter}: 2\.04, уже прийнятий/, /FC 7: 2\.04, рядок / ])
+    # Перепрошита плата лічить кадри наново, а `script -a` дописує в той самий журнал.
+    it "нова прошивка: дерево дістає новий ключ і нову епоху, тож кадр із меншим номером лягає, а старий — удруге ні" do
+      bridge(heard(frame))
+
+      bridge(heard(frame) + heard(sealed(7, key: new_key)), keys: [ day_key, new_key ])
+
+      expect(TelemetryLog.all.map(&:frame_counter)).to contain_exactly(counter, 7)
+      expect(io.string.lines.last(2)).to match([ /FC #{counter}: 2\.04, уже прийнятий/, /FC 7: 2\.04, рядок / ])
+    end
+
+    it "після конвеєра той самий журнал ні рядка не додає, ні ключа заводу не чіпає" do
+      journal = heard(frame) + heard(sealed(counter + 1))
+      bridge(journal)
+      conveyor
+
+      expect { bridge(journal) }.not_to change { in_base }
+      expect(io.string.lines.last(2)).to all(end_with("уже прийнятий\n"))
+    end
+
+    it "конвеєр був раніше за міст: нового кадру не везе, ключа заводу не чіпає" do
+      conveyor(cluster_id: create(:cluster).id, tree_family_id: create(:tree_family).id)
+
+      expect { expect { bridge(heard(frame)) }.to raise_error(described_class::Refusal, /SNET-7254CF87 .*інший ключ/) }
+        .not_to change { in_base }
+      expect(CoapGate).not_to have_received(:puts)
+    end
+
+    # Повернутий старий ключ дістав би нову епоху з порожнім вікном повтору: лягли б удруге не лише кадри цього журналу.
+    it "старий ключ, що знову став останнім, міст не повертає" do
+      bridge(heard(frame))
+      bridge(heard(sealed(7, key: new_key)), keys: [ day_key, new_key ])
+
+      expect {
+        bridge(heard(frame), keys: [ new_key, day_key ])
+        expect { bridge(heard(sealed(counter + 1)), keys: [ new_key, day_key ]) }
+          .to raise_error(described_class::Refusal, /SNET-7254CF87 .*інший ключ/)
+      }.not_to change { in_base }
+    end
   end
 
   it "ключа дня не бачать ані вікно, ані лог" do

@@ -106,7 +106,8 @@ class HardwareKeyService
   # [FW.17] `epoch:` — корінь ЕПОХИ (⚖️ founder 2026-09-28, 03_05 §3.8): e = 0 —
   # info без суфікса, бітово ключ до присуду; e ≥ 1 — `…:e<N>`, корінь, не
   # виводжуваний із жодного старого K_v. Епоху піднімає лише re-provision
-  # (FactoryFlashing::Session), і він же пише її в `hardware_keys.epoch`.
+  # (FactoryFlashing::Session), і він же пише її в `hardware_keys.epoch`; платі
+  # стенда з її випадковим ключем — міст (`lib/frame_bridge.rb`).
   def self.derive_lora_key(device_uid, epoch: 0, master_key: nil)
     raise ArgumentError, "epoch must be a non-negative Integer" unless epoch.is_a?(Integer) && epoch >= 0
 
