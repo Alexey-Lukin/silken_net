@@ -275,9 +275,9 @@ class AlertDispatchService
       raise unless alert&.persisted? && EwsAlert.exists?(alert.id)
 
       # 🔴 [ARCH.75] Рядок закомічено — впав КОЛБЕК після нього (постановка сповіщення ходить у Redis). ⛔ Не
-      # перекидати: наступний кадр уже дубль, тож аварійної відповіді не замовив би ніхто, доки тривогу не
-      # закриє людина, а гілки нижче за викликачем (стан прошивки стоїть ПЕРЕД пожежею) кадр не побачив би
-      # зовсім. Саме сповіщення дожене `AlertNotificationSweepWorker` за міткою `notification_pending`.
+      # перекидати: сирена чекала б наступного гарячого кадру, а до гілок нижче за викликачем (стан прошивки
+      # стоїть ПЕРЕД пожежею) цей кадр не дійшов би зовсім. Саме сповіщення дожене `AlertNotificationSweepWorker`
+      # за міткою `notification_pending`.
       Rails.logger.error "🛑 [EWS ALERT] #{alert_type} | #{tree.did}: колбек після коміту впав (#{e.class}: #{e.message}) — " \
                          "тривога активна, відповідь іде далі, сповіщення дожене свіп."
       SilkenNet::SentryReport.capture(e, extra: { did: tree.did })

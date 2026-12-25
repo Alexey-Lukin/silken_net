@@ -758,9 +758,9 @@ end
     end
   end
 
-  # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій
-  # виносив виняток повз аварійну відповідь, а наступний кадр — уже дубль: сирену й клапан не замовляв ніхто,
-  # доки тривогу не закриє людина. Лист дожене `AlertNotificationSweepWorker`, відповіді не доганяв ніхто.
+  # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій не
+  # сміє винести виняток повз аварійну відповідь: сирена чекала б наступного гарячого кадру. Лист дожене
+  # `AlertNotificationSweepWorker`.
   describe "an alert committed while Redis refuses its notification" do
     let(:gateway) { create(:gateway, :online, cluster: cluster) }
     let(:active_fire) { tree.ews_alerts.status_active.alert_type_fire_detected }
