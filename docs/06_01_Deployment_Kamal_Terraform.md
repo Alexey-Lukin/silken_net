@@ -1415,7 +1415,7 @@ ruby scripts/audit_deploy_secret_scope.rb    # exit 0 — імен, що озб�
 #   coap_daemon_image      = "<пін із кроку 0>"
 #   duty_cycle_review_by   = ""
 #   db_activation_policy   лишається "NEVER"
-terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого (фільтр логів `exclude_info_logs` — якщо його правку 2026-12-24 ще не застосовано)
+terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого (фільтр логів `exclude_info_logs` і `log_config` підмережі — якщо правок 2026-12-24 і 2026-12-25 ще не застосовано)
 terraform -chdir=terraform apply
 gcloud compute instances list --project silkennet --format='value(name,status)'    # обидві RUNNING; apply упав на нестачі ресурсів зони — повторити, далі не йти
 ```
