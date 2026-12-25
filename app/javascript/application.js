@@ -20,9 +20,11 @@ document.addEventListener("change", ({ target }) => {
 })
 
 // Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
+// Тимчасовим його не лишаємо: таке Turbo прибирає ще й на початку перечитування, і слово про те, що впало, зникало за кадр.
 let notice
 function say(template) {
   notice = document.getElementById(template).content.firstElementChild.cloneNode(true)
+  notice.removeAttribute("data-turbo-temporary")
   document.getElementById("flash_assertive").append(notice)
 }
 
@@ -51,7 +53,6 @@ document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchRes
   const unanswered = error || await brokenOff(fetchResponse) ? "submission_lost" : edgeAnswer(fetchResponse)
   if (unanswered) {
     say(unanswered)
-    notice.removeAttribute("data-turbo-temporary")
     notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
   } else if (behind) catchUp()
 })

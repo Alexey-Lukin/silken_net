@@ -59,6 +59,16 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
   end
 
+  # Підписку сервер підтвердить, лише коли приклад закриє чергу.
+  def hold_subscriptions
+    Queue.new.tap do |gate|
+      allow_any_instance_of(Turbo::StreamsChannel).to receive(:subscribed).and_wrap_original do |subscribe|
+        gate.pop
+        subscribe.call
+      end
+    end
+  end
+
   # Годинник сторінки йде вперед, а приклад не чекає.
   def pass(time) = page.execute_script("const now = Date.now; Date.now = () => now() + #{time.in_milliseconds}")
 
@@ -150,11 +160,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
   # Список відкрито, а сокет підключитись не встиг: телефон уже в кишені. Підписка на ньому перша, тож ознаки розриву немає.
   it "перечитує сторінку, чия підписка запізнилась" do
-    subscriptions = Queue.new
-    allow_any_instance_of(Turbo::StreamsChannel).to receive(:subscribed).and_wrap_original do |subscribe|
-      subscriptions.pop
-      subscribe.call
-    end
+    subscriptions = hold_subscriptions
     visit_ok "/alerts"
 
     missed = fire
@@ -318,6 +324,40 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
       missed = fire
       signal
+      expect(page).to have_css(row_of(missed))
+    end
+
+    # Сторінку, яку людина вже відкривала, Turbo на початку перечитування знімає в кеш, кадром пізніше, і прибирає з неї
+    # тимчасове. Без звʼязку воно падає швидше за кадр — тож слово, щойно сказане, зникало, і ніхто його не бачив.
+    it "лишає слово на екрані й тоді, коли перечитування впало одразу" do
+      read = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{read.id}']").click
+      settle_on("/alerts/#{read.id}")
+
+      offline do
+        page.execute_script("const frame = window.requestAnimationFrame; window.requestAnimationFrame = (paint) => frame(() => setTimeout(paint, 200))")
+        page.go_back
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+        sleep 0.5
+        expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      end
+    end
+
+    # Перечитування впало, а підписка підключилась уже після нього: звʼязок є, тож чекати наступного сигналу нема чого.
+    it "доганяє, щойно підключилась підписка" do
+      read = fire
+      open_live "/alerts"
+      find("a[href='/alerts/#{read.id}']").click
+      settle_on("/alerts/#{read.id}")
+
+      missed = fire
+      subscriptions = hold_subscriptions
+      next_answer_in_pieces(%r{\A/alerts\z}) { raise IOError }
+      page.go_back
+      expect(page).to have_css("#flash_assertive", text: /could not be refreshed/i)
+      subscriptions.close
+
       expect(page).to have_css(row_of(missed))
     end
 
