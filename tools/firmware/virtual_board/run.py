@@ -458,13 +458,18 @@ def scene_boot(d: Path, build: Path) -> list[str]:
 
 def scene_radio(d: Path, build: Path) -> list[str]:
     """Образ дня першого кадру (RUNBOOK 2.1a): кожен RST — кадр CCM і зойк 0x56; з пасткою чи без ключа кластера — тиша."""
-    # Радіо модель не знає, тож кожна функція його HAL вертає «вдалося» (movs r0, #0 · bx lr): судимо, що вузол віддає в
-    # ефір, а не ефір. Кадр CCM видно з лічильника кадрів у DR15, зойк — із sync_request_ever, а чи дійшло до радіо — зі
-    # свідка, якого читає й сам день: FFFF — ні
+    # Радіо модель не знає, тож кожна функція його HAL вертає «вдалося» (movs r0, #0 · bx lr), а дві ще й дописують байт у
+    # поле ErrorCode дескриптора: WriteBuffer — довжину кадру, ExecSetCmd — команду передачі SetTx (0x83). Отже 1e831083 —
+    # це 30 байтів і передача, тоді 16 і передача. Судимо саме це: лічильник кадрів CCM (DR15) і sync_request_ever ростуть
+    # і тоді, коли радіо не дістало нічого. Свідок, якого читає й сам день: FFFF — до радіо не дійшло
     elf, bad = ElfImage(build / f"{RADIO}.elf"), []
+    ok = (0x2000, 0x4770)
+    trace = {"WriteBuffer": (0x6881, 0x0209, 0x4319, 0x6081, *ok),                 # ErrorCode = ErrorCode << 8 | Size
+             "ExecSetCmd": (0x2983, 0xD103, 0x6882, 0x0212, 0x430A, 0x6082, *ok)}  # те саме з Command, лише за 0x83
     for name, (at, _) in elf.sym.items():
-        if re.fullmatch(r"HAL_SUBGHZ_(Init|ExecSetCmd|ExecGetCmd|(Read|Write)(Buffer|Registers?))", name):
-            struct.pack_into("<2H", elf.raw, elf.offset(at & ~1), 0x2000, 0x4770)
+        if m := re.fullmatch(r"HAL_SUBGHZ_(Init|ExecSetCmd|ExecGetCmd|(?:Read|Write)(?:Buffer|Registers?))", name):
+            code = trace.get(m[1], ok)
+            struct.pack_into(f"<{len(code)}H", elf.raw, elf.offset(at & ~1), *code)
     trap = elf.offset(elf.sym["lora_e5_radio_facts_verified"][0])
     if elf.raw[trap]:
         bad.append("пастку фактів модуля знято в самому дереві, а не на час збірки дня (RUNBOOK §0)")
@@ -482,11 +487,13 @@ def scene_radio(d: Path, build: Path) -> list[str]:
                 b.cmd("nrst")
                 b.run(3)
                 sent.append((int(b.cmd("r32 4000b13c").split()[-1], 16) & 0xFFFFFF, b.word(elf, "sync_request_ever") & 1,
+                             b.cmd(f"r32 {elf.sym['hsubghz'][0] + 8:x}").split()[-1].decode(),
                              f"{b.word(elf, 'lora_e5_radio_dev_errors') & 0xFFFF:04X}"))
             claims = done(b)
         fc, ready = sent[0][0], lifted and keyb
-        if sent != ([(fc, 1, "0000"), (fc + 1, 1, "0000")] if ready else [(0, 0, "FFFF")] * 2) or (ready and not fc):
-            claims.append(f"(лічильник кадрів CCM, зойк, свідок радіо) після двох RST — {sent}")
+        want = [(fc + i, 1, "1e831083", "0000") if ready else (0, 0, "00000000", "FFFF") for i in range(2)]
+        if sent != want or (ready and not fc):
+            claims.append(f"(лічильник кадрів CCM, зойк, віддано радіо, свідок радіо) після двох RST — {sent}")
         bad += [f"{what}: {x}" for x in claims]
     return bad
 
