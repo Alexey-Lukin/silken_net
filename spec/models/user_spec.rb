@@ -614,6 +614,11 @@ RSpec.describe User, type: :model do
       expect(Session.where(id: logins)).to be_empty
     end
 
+    # Вкладка, що спала, з новим входом підключилась би знову — на імена стрімів старої організації.
+    it "take the old organization's stream address with them, so a new login cannot revive an old tab" do
+      expect { person.update!(organization: create(:organization)) }.to change { TurboStreams::Name.org(:telemetry, old_home.reload) }
+    end
+
     # Журнал іде через Redis, і рядок про роль теж: виняток до оператора дійде, але вже після всього, що замикає людину.
     it "are cut off even while the audit queue is down" do
       create(:user, :super_admin, email_address: described_class::ORACLE_EXECUTIONER_EMAIL)
@@ -623,6 +628,7 @@ RSpec.describe User, type: :model do
       expect {
         expect { person.update!(role: :admin, organization: create(:organization)) }.to raise_error(RedisClient::CannotConnectError)
       }.to have_broadcasted_to("action_cable/#{login.to_gid_param}").with(type: "disconnect", reconnect: false)
+      expect(old_home.reload.stream_epoch).to eq(2)
     end
   end
 
@@ -786,10 +792,13 @@ RSpec.describe User, type: :model do
       AuditLogWorker.jobs.map { |job| job["args"].first.values_at("action", "organization_id", "auditable_id", "metadata") }
     end
 
+    # Стара організація ще й кидає адресу своїх стрімів.
+    def abandoned = [ "stream_epoch_rotated", old_home.id, old_home.id, { "from" => 1, "to" => 2 } ]
+
     it "leaves a row in the journal of each organization, naming neither to the other" do
       person.update!(organization: new_home)
 
-      expect(trail).to contain_exactly([ "user_left_organization", old_home.id, person.id, {} ],
+      expect(trail).to contain_exactly(abandoned, [ "user_left_organization", old_home.id, person.id, {} ],
                                        [ "user_joined_organization", new_home.id, person.id, {} ])
     end
 
@@ -807,7 +816,7 @@ RSpec.describe User, type: :model do
       person.update!(organization: nil)
       person.update!(organization: new_home)
 
-      expect(trail).to eq([ [ "user_left_organization", old_home.id, person.id, {} ],
+      expect(trail).to eq([ abandoned, [ "user_left_organization", old_home.id, person.id, {} ],
                             [ "user_joined_organization", new_home.id, person.id, {} ] ])
     end
 

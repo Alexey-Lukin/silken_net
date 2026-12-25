@@ -310,6 +310,15 @@ RSpec.describe Organization, type: :model do
         .with("telemetry_stream_org_#{org.id}_e#{org.stream_epoch}")
     end
 
+    # Епоху рухає й перенесення людини, тож обʼєкт, що лежить у консолі, її вже не знає.
+    it "leaves the address the database holds, not the one this object remembers" do
+      described_class.find(org.id).rotate_stream_epoch!
+      org.rotate_stream_epoch!
+
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_to).with("telemetry_stream_org_#{org.id}_e2")
+      expect(org.stream_epoch).to eq(org.reload.stream_epoch)
+    end
+
     # `:map` виключено СВІДОМО (підстава — `TOMBSTONE_KINDS`): якщо хтось «полагодить» перелік, додавши її, це
     # почервоніє.
     it "never tombstones the map stream — the dashboard re-reads itself through :alerts" do

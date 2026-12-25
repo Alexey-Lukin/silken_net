@@ -39,8 +39,8 @@ class User < ApplicationRecord
   after_update :release_alerts!, if: -> { saved_change_to_role?(to: "subscriber") }
 
   # [ARCH.57] Перенесення й зміна ролі — привілейовані акти → audit-ланцюг. Стирання (лише воно лишає людину без пароля) має
-  # власний рядок.
-  after_update :record_transfer_audit, if: -> { saved_change_to_organization_id? && password_digest? }
+  # власний рядок, а нового входу після нього не буває.
+  after_update :finish_transfer, if: -> { saved_change_to_organization_id? && password_digest? }
   after_update :record_role_change_audit, if: :saved_change_to_role?
 
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
@@ -377,10 +377,13 @@ class User < ApplicationRecord
     end
   end
 
-  # Номера другої організації рядок не несе: він не переписується, а чужого тенанта в журналі не буває [SEC.36].
-  def record_transfer_audit
+  # Увійшовши наново, людина оживила б і вкладку, що спала: cookie вже чинний, а імена стрімів на ній ті самі. Тож стара
+  # організація кидає саму адресу. Номера другої організації рядок журналу не несе: він не переписується, а чужого тенанта в
+  # журналі не буває [SEC.36].
+  def finish_transfer
     from, to = saved_change_to_organization_id
     self.class.current_transaction.after_commit do
+      Organization.find_by(id: from)&.rotate_stream_epoch!
       record_audit_trail!(action: "user_left_organization", organization_id: from) if from
       record_audit_trail!(action: "user_joined_organization", organization_id: to) if to
     end
