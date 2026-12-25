@@ -795,16 +795,21 @@ TEST(test_fw2_ccm_slot_stores_air_tail_and_fmt) {
 }
 
 /* У CCM-ері DID відкритий, а MIC звіряє лише Rails, тож чужого кадру Королева не впізнає: інший хвіст того самого DID
- * лягає поруч, і почутий раніше їде цілим. Той самий кадр — це ввесь хвіст: FC і шифротекст підробка скопіює. */
+ * лягає поруч, і почутий раніше їде цілим. Той самий кадр — це КОЖЕН байт ефіру, DID і хвіст: підробка — копія почутого
+ * зі зміною саме там, куди кеш не дивиться. */
 TEST(test_fw2_foreign_tail_lies_beside_the_heard_frame) {
-    reset_cache();
     uint8_t heard[EDGE_SLOT_PAYLOAD_MAX], forged[EDGE_SLOT_PAYLOAD_MAX];
     memset(heard, 0x5A, sizeof heard);
-    memcpy(forged, heard, sizeof heard);
-    forged[sizeof forged - 1u] ^= 1u;                      /* різниться лише останній байт MIC */
-    Process_And_Cache_Data_Fmt(0x77, heard, -90, 0, EDGE_FMT_CCM_AIR);
-    Process_And_Cache_Data_Fmt(0x77, forged, -40, 0, EDGE_FMT_CCM_AIR);
-    ASSERT_EQ(cache_count, 2);
+    for (unsigned k = 0; k < FW2_CCM_AIR_PACKET_LEN; k++) {
+        uint32_t did = 0x77;
+        memcpy(forged, heard, sizeof heard);
+        if (k < 4u) did ^= 1u << (8u * k);
+        else        forged[k - 4u] ^= 1u;
+        reset_cache();
+        Process_And_Cache_Data_Fmt(0x77, heard, -90, 0, EDGE_FMT_CCM_AIR);
+        Process_And_Cache_Data_Fmt(did, forged, -40, 0, EDGE_FMT_CCM_AIR);
+        ASSERT_EQ(cache_count, 2);
+    }
 
     /* Той самий кадр удруге — хоч котрий із двох — слота не бере. */
     Process_And_Cache_Data_Fmt(0x77, heard, -88, 0, EDGE_FMT_CCM_AIR);
