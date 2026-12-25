@@ -51,7 +51,7 @@ class Gateway < ApplicationRecord
   has_many :qatt_envelopes, dependent: :restrict_with_error
 
   has_many :actuators, dependent: :destroy
-  has_many :actuator_commands, through: :actuators
+  has_many :actuator_commands, through: :actuators, source: :commands
 
   # --- СТАНИ (The Sovereign States) ---
   enum :state, {
@@ -131,12 +131,8 @@ class Gateway < ApplicationRecord
 
   # Переведену в новому кластері ще не чув ніхто, а міткою живості судять, чи чують КЛАСТЕР: з чужою глухий здавався б
   # чутним, і повістку діставало б кожне його дерево. Доти, доки не озветься, вона тут — щойно поставлена.
-  # Кампанію [SEC.20] теж наказували не їй тутешній: лишена, вона пакувалась би під печаткою нового кластера, де її ніхто
-  # не видавав. Сервіс і несправність переїзд не лікує, тож знімаємо лише `updating`.
-  before_update(if: :will_save_change_to_cluster_id?) do
-    self.last_seen_at = self.pending_firmware_id = self.ota_started_at = nil
-    self.state = :idle if updating?
-  end
+  before_update(if: :will_save_change_to_cluster_id?) { self.last_seen_at = nil }
+  after_update :leave_old_cluster_orders_behind, if: :saved_change_to_cluster_id?
 
   # --- СКОУПИ (The Watchers) ---
   # [ВИПРАВЛЕНО]: Індексоване обчислення порогу (make_interval замість string-concat).
@@ -304,6 +300,16 @@ class Gateway < ApplicationRecord
     mark_seen!(new_ip: new_ip, at: at)
     GatewayStalenessSweepWorker.return_to_service!(self) if self.class.declared_silent.exists?(id)
   end
+
+  # [SEC.20] Кампанію й накази видавали попередньому кластеру: лишена, кампанія пакувалась би під печаткою нового, а перший же
+  # poll відкрив би клапан, якого тут ніхто не просив. SQL-ем, бо диспетчер і poll пишуть повз завантажений рядок. Сервіс і
+  # несправність переїзд не лікує, а «Стоп» береже сам пристрій, тож вони лишаються.
+  def leave_old_cluster_orders_behind
+    self.class.where(id: id).update_all([ "pending_firmware_id = NULL, ota_started_at = NULL, state = CASE state WHEN ? THEN ? ELSE state END",
+                                          self.class.states[:updating], self.class.states[:idle] ])
+    actuator_commands.pending.not_priority_override.find_each { |order| order.fail!("Королеву переведено в інший кластер") }
+  end
+  private :leave_old_cluster_orders_behind
 
   # Тривогу про мовчанку людина закрила, коли кластера вже не чув ніхто, — кінчає мовчанку перший голос по тому, чий би
   # він не був: замінену Королеву чує наступниця. Без цього дні, коли слухати не було кому, лягали деревам у тишу, і

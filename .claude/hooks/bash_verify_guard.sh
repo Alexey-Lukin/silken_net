@@ -76,7 +76,7 @@ if [[ "${1:-}" == "--selftest" ]]; then
   # throwaway state; the K block points both at fixtures for its own arms.
   export BASHGUARD_GIANT_TRACKER="$TMPDIR/no-such-tracker" BASHGUARD_GIANT_STATE="$TMPDIR/giant-default-base"
   trap 'rm -rf "$TMPDIR"' EXIT
-  self="$0"; fails=0; n=0
+  self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"; fails=0; n=0  # absolute: rule D runs from its own repo
   # 4th arg = the `run_in_background` flag (default false). It exists because
   # rule F is the one detector whose verdict turns on CONTEXT, not on text: the
   # SAME command must stay silent in the foreground and warn in the background,
@@ -435,10 +435,12 @@ body with `01_02:177` inside"'
   # battery would be green for the wrong reason. The fixture therefore makes a
   # genuinely dirty tracked path — `git add -N` registers intent-to-add, so
   # `git diff --numstat` reports lines against an empty index entry, and no
-  # commit is involved. `trap` guarantees removal even if a case aborts.
+  # commit is involved. The repo is the battery's own, inside its TMPDIR: until 2026-12-25 the
+  # file went into the author's tree and real index, and the docs band runs its steps side by side.
   dfix=".bashguard_selftest_dirty.tmp"
-  if git rev-parse --git-dir >/dev/null 2>&1; then
-    trap 'git rm --cached -q "$dfix" 2>/dev/null; rm -f "$dfix"; rm -rf "$TMPDIR"' EXIT
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # a git hook exports them, and `init` would obey
+  if droot=$(mktemp -d) && git -C "$droot" init -q 2>/dev/null; then
+    pushd "$droot" >/dev/null || return 1
     printf 'a\nb\n' > "$dfix"
     git add -N "$dfix" 2>/dev/null
     t "D: checkout of a DIRTY tracked file denies" deny \
@@ -455,9 +457,7 @@ body with `01_02:177` inside"'
       "cp /tmp/f.bak $dfix && git checkout $dfix"
     t "D: behind a queued A warning still denies [OPS.45]" deny \
       "bin/rspec spec/x_spec.rb 2>&1 | tail -3; git checkout $dfix"
-    git rm --cached -q "$dfix" 2>/dev/null
-    rm -f "$dfix"
-    trap 'rm -rf "$TMPDIR"' EXIT  # back to the battery's own trap, not to none
+    popd >/dev/null || return 1
     # The false-positive arm: a path with NO uncommitted lines must never deny,
     # or every legitimate revert becomes blocked work. The path is FOUND clean at run
     # time, never named: a fixed `README.md` went red whenever the author's own tree had

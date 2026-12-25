@@ -528,10 +528,12 @@ class EwsAlert < ApplicationRecord
 
   # Піднімає алерт, якщо для пари ще не висить активний. Повертає алерт або nil (дубль).
   def self.oracle_balance_low!(network:, signer:, **params)
-    return nil if active_oracle_balance_low(network, signer).exists?
+    tell_once(nil) do # кластера в неї немає: замок — спільний для всіх таких
+      next if active_oracle_balance_low(network, signer).exists?
 
-    create!(alert_type: :system_fault, severity: :critical, message_key: ORACLE_BALANCE_LOW_KEY,
-            message_params: { network: network, signer: signer, **params })
+      create!(alert_type: :system_fault, severity: :critical, message_key: ORACLE_BALANCE_LOW_KEY,
+              message_params: { network: network, signer: signer, **params })
+    end
   end
 
   # Закриває активний алерт пари. ⛔ Кликати лише на ВИМІРЯНОМУ балансі над порогом:
@@ -640,7 +642,7 @@ class EwsAlert < ApplicationRecord
     self.resolution_log = Array(resolution_log) + [ entry ]
   end
 
-  # Рендер для читачів (хроніка, майбутній UI): text-записи як є, key-записи —
+  # Рендер для читачів (сторінка тривоги бере всі, хроніка — по одному): text-записи як є, key-записи —
   # локаллю глядача, fail-open на `humanize` (той самий контракт, що `#message`).
   def resolution_texts = Array(resolution_log).map { |entry| resolution_text(entry) }
 

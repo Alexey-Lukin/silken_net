@@ -43,6 +43,19 @@ RSpec.describe "StrongMigrations initializer" do # rubocop:disable RSpec/Describ
     end
   end
 
+  # `SET NOT NULL` не дочекався чужої транзакції: обмеження вже чинне, а прибрати його міграція не встигла.
+  describe "обмеження, яке обірвана міграція лишила чинним" do
+    before { connection.execute("ALTER TABLE trees ADD CONSTRAINT trees_status_present CHECK (status IS NOT NULL)") }
+    after { connection.execute("ALTER TABLE trees DROP CONSTRAINT IF EXISTS trees_status_present") }
+
+    it "повтору не спиняє й прибирається" do
+      require Rails.root.glob("db/migrate/*_forbid_empty_states.rb").sole
+
+      expect { ForbidEmptyStates.new.migrate(:up) }
+        .to change { connection.check_constraint_exists?(:trees, name: "trees_status_present") }.from(true).to(false)
+    end
+  end
+
   # Контейнер убито посеред побудови: сервер бази індекс добудовує, а версію в `schema_migrations` записати вже нікому.
   # Тестова база для цих міграцій саме така.
   describe "індекс, який сервер добудував без міграції" do

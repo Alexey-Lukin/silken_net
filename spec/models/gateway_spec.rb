@@ -201,6 +201,31 @@ RSpec.describe Gateway, type: :model do
         expect(broken.reload).to have_attributes(pending_firmware_id: nil, ota_started_at: nil, state: "faulty")
       end
 
+      # Диспетчер пише ціль повз завантажений рядок: людина в консолі тримає копію, де кампанії ще немає.
+      it "leaves behind even a campaign ordered after the row was loaded" do
+        queen = create(:gateway, state: :idle)
+        described_class.where(id: queen.id).update_all(state: described_class.states[:updating], ota_started_at: Time.current,
+                                               pending_firmware_id: create(:bio_contract_firmware).id)
+
+        queen.update!(cluster: cluster)
+
+        expect(queen.reload).to have_attributes(pending_firmware_id: nil, ota_started_at: nil, state: "idle")
+      end
+
+      # Відкрити клапан просили на попередній ділянці. А «Стоп» береже пристрій, де б він не був.
+      it "does not carry the orders of the old cluster into the new one, except a STOP" do
+        valve = create(:actuator, gateway: create(:gateway))
+        waiting = create(:actuator_command, actuator: valve)
+        stop = create(:actuator_command, actuator: valve, command_payload: "STOP", priority: :override)
+        waiting.update_columns(status: ActuatorCommand.statuses[:issued])
+
+        valve.gateway.update!(cluster: cluster)
+
+        expect(waiting.reload).to be_status_failed
+        expect(waiting.error_message).to be_present
+        expect(stop.reload).to be_status_issued
+      end
+
       it "stays the closure when a neighbour could hear the cluster then" do
         create(:gateway, cluster: cluster, last_seen_at: 1.minute.ago)
 

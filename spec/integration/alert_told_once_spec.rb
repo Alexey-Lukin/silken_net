@@ -73,6 +73,15 @@ RSpec.describe "Two threads with the same thing to tell" do
     expect(EwsAlert.alert_type_queen_uplink_lost.count).to eq(1)
   end
 
+  # Семплер іде кожні 15 хв найнижчою чергою: за довгої пожежі стають два й біжать разом.
+  it "says once that the anchor wallet runs dry, though two samplers read it at the same time" do
+    dry = -> { EwsAlert.oracle_balance_low!(network: "ethereum", signer: "anchor", balance: "0.001", threshold: "0.009") }
+
+    tell_with_a_rival(dry, dry)
+
+    expect(EwsAlert.where(message_key: EwsAlert::ORACLE_BALANCE_LOW_KEY).count).to eq(1)
+  end
+
   it "says once that a Queen hears the network badly, though a late pulse is handled beside a newer one" do
     queen = create(:gateway, cluster: cluster, last_seen_at: 1.hour.ago)
     pulse = lambda do |at|

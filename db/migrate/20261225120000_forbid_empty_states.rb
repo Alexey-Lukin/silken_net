@@ -14,7 +14,8 @@
 # його нулем означало б сховати, хто його написав.
 #
 # Поза транзакцією: перевірка наявних рядків іде без замка на запис, а вже перевірене обмеження дає `SET NOT NULL` не
-# читати таблицю вдруге. Перерваний прогін повторюється безпечно.
+# читати таблицю вдруге. Перерваний прогін повторюється: обмеження шукаємо за самим іменем, бо `if_not_exists` разом із
+# `validate: false` уже чинного не впізнає, і повтор падав би на дублі імені щостарту контейнера.
 class ForbidEmptyStates < ActiveRecord::Migration[8.1]
   disable_ddl_transaction!
 
@@ -23,7 +24,9 @@ class ForbidEmptyStates < ActiveRecord::Migration[8.1]
   def up
     COLUMNS.each do |table, column|
       name = "#{table}_#{column}_present"
-      add_check_constraint table, "#{column} IS NOT NULL", name: name, validate: false, if_not_exists: true
+      unless check_constraint_exists?(table, name: name)
+        add_check_constraint table, "#{column} IS NOT NULL", name: name, validate: false
+      end
       validate_check_constraint table, name: name
       change_column_null table, column, false
       remove_check_constraint table, name: name
