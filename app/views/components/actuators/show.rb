@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 module Actuators
   class Show < ApplicationComponent
-    # @param commands [Array<ActuatorCommand>] найновіші накази, до стелі журналу
-    # @param commands_total [Integer] скільки їх Є [UI.4]
-    def initialize(actuator:, commands:, commands_total:)
+    # @param commands [Enumerable<ActuatorCommand>] сторінка журналу, найновіші — перші
+    # @param last_command [ActuatorCommand, nil] найновіший наказ пристрою, хоч яку сторінку журналу відкрито
+    def initialize(actuator:, commands:, pagy:, last_command:)
       @actuator = actuator
       @commands = commands
-      @commands_total = commands_total
+      @pagy = pagy
+      @last_command = last_command
     end
 
     def view_template
@@ -20,15 +21,14 @@ module Actuators
         div(class: "grid grid-cols-1 lg:grid-cols-3 gap-8") do
           # Головна картка стану
           div(class: "lg:col-span-1") do
-            # `@commands` уже впорядковані `created_at DESC` контролером, тож
-            # найновіша — перша; окремий запит із картки більше не летить.
-            render Actuators::Card.new(actuator: @actuator, last_command: @commands.first)
+            render Actuators::Card.new(actuator: @actuator, last_command: @last_command)
           end
 
           # Реєстр команд
           div(class: "lg:col-span-2 space-y-4") do
-            panel_heading(t(".log_title"), @commands.size, @commands_total)
+            panel_heading(t(".log_title"), @pagy.in, @pagy.count)
             render_command_table
+            render Views::Shared::UI::Pagination.new(pagy: @pagy, url_helper: ->(page:) { actuator_path(@actuator, page: page) })
           end
         end
       end

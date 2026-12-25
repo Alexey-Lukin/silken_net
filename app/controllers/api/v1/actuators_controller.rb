@@ -43,11 +43,12 @@ module Api
 
       # --- ДЕТАЛЬНИЙ АУДИТ ВУЗЛА ---
       def show
+        # Журнал гортають, бо іншого списку наказів у застосунку немає: чому клапан відкрили тиждень тому, питають тут.
+        log = @actuator.commands.order(created_at: :desc, id: :desc)
         # [UI.3] `includes(:user)` — сторінка друкує автора КОЖНОЇ з двадцяти
         # команд (`cmd.user`), тож без прелоаду це двадцять запитів;
         # виміряно 2026-08-19: чотири команди давали пʼять `SELECT users`.
-        @commands, commands_total =
-          shown_and_total(@actuator.commands.includes(:user).order(created_at: :desc, id: :desc), 20)
+        @pagy, @commands = pagy(log.includes(:user))
 
         respond_to do |format|
           # [SEC.36 2026-09-06] `history` доти віддавав СИРІ моделі — усі 17 колонок
@@ -79,13 +80,13 @@ module Api
                   expires_at: cmd.expires_at
                 }
               end,
-              history_total: commands_total
+              pagy: pagy_metadata(@pagy)
             }
           end
           format.html do
             render_dashboard(
               title: I18n.t("actuators.show_title", device_type: @actuator.device_type_label.upcase),
-              component: Actuators::Show.new(actuator: @actuator, commands: @commands, commands_total: commands_total)
+              component: Actuators::Show.new(actuator: @actuator, commands: @commands, pagy: @pagy, last_command: log.first)
             )
           end
         end

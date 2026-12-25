@@ -16,12 +16,14 @@ RSpec.describe "Сторінка актуатора наживо", :js do
     sign_in_as(create(:user, :forester, organization: cluster.organization, password: password), password: password)
   end
 
-  def watch
-    visit_ok "/actuators/#{siren.id}"
+  def watch(**query)
+    visit_ok "/actuators/#{siren.id}?#{query.to_query}"
     expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
   end
 
   def card(...) = find("#actuator_#{siren.id}", ...)
+
+  def region = find("[data-command-announcer-target=region]")
 
   def poll(query = {}) = Downlink::PendingQueueService.poll_reply(gateway: gateway, query: query)
 
@@ -48,7 +50,6 @@ RSpec.describe "Сторінка актуатора наживо", :js do
   it "каже скрінрідерові про кожен наказ, що скінчився, і мовчить про решту" do
     orders = create_list(:actuator_command, 2, actuator: siren)
     watch
-    region = find("[data-command-announcer-target=region]")
 
     poll
     expect(page).to have_css("tbody [data-command-state=sent]")
@@ -60,5 +61,17 @@ RSpec.describe "Сторінка актуатора наживо", :js do
 
     stop.fail!("шлюз не прийшов")
     expect(region).to have_text("Command ##{stop.id}: failed", exact: true)
+  end
+
+  # Новий наказ зсуває журнал, і на другу сторінку приходить рядок, що скінчився давно: оголосити його — сказати неправду.
+  it "лишає людину на її сторінці журналу й не каже про кінець, який на неї лише зсунувся" do
+    create_list(:actuator_command, 21, actuator: siren, status: :confirmed)
+    watch(page: 2)
+
+    create(:actuator_command, actuator: siren)
+
+    expect(page).to have_css("tbody tr", count: 2)
+    card.assert_selector("[data-command-state=issued]")
+    expect(region).to have_no_text(/command/i)
   end
 end

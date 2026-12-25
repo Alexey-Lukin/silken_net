@@ -82,16 +82,27 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(row.keys).not_to include("idempotency_token", "ews_alert_id", "organization_id")
     end
 
-    # Зрізаний журнал читався б як повний: двадцять наказів під заголовком і жодного слова про решту.
-    it "says how many commands the log does not show, on the page and in JSON" do
-      Prosopite.pause { create_list(:actuator_command, 21, actuator: own_actuator, status: :confirmed) }
+    # Чому клапан відкрили тиждень тому, питають після зливи наказів: журнал обривався на двадцятому, а дороги далі не було.
+    # Картка каже про пристрій, не про сторінку журналу, — останній наказ на ній найновіший на кожній.
+    it "leads to the oldest order of the log, and keeps the newest one on the card", :aggregate_failures do
+      oldest = create(:actuator_command, actuator: own_actuator, status: :confirmed, created_at: 1.week.ago)
+      Prosopite.pause { create_list(:actuator_command, 19, actuator: own_actuator, status: :confirmed) }
+      newest = create(:actuator_command, actuator: own_actuator)
+      page = headers.merge("Accept" => "text/html")
 
-      get "/actuators/#{own_actuator.id}", headers: headers.merge("Accept" => "text/html")
-      expect(response.body).to include("20 of 21 shown")
+      get "/actuators/#{own_actuator.id}", headers: page
+      first = Nokogiri::HTML5(response.body)
+      expect(first.css("tbody tr").pluck("id").first).to eq("actuator_command_#{newest.id}")
+      expect(first.at_css("#actuator_command_#{oldest.id}")).to be_nil
 
-      get "/actuators/#{own_actuator.id}", headers: headers, as: :json
-      expect(response.parsed_body["history"].size).to eq(20)
-      expect(response.parsed_body["history_total"]).to eq(21)
+      get first.at_css("a[rel=next]")["href"], headers: page
+      second = Nokogiri::HTML5(response.body)
+      expect(second.css("tbody tr").pluck("id")).to eq([ "actuator_command_#{oldest.id}" ])
+      expect(second.at_css("#actuator_#{own_actuator.id} [data-command-state=issued]")).to be_present
+
+      get "/actuators/#{own_actuator.id}?page=2", headers: headers, as: :json
+      expect(response.parsed_body["history"].pluck("id")).to eq([ oldest.id ])
+      expect(response.parsed_body["pagy"]).to eq("page" => 2, "limit" => 20, "count" => 21, "pages" => 2)
     end
 
     # [SEC.36 ⚖️ founder 2026-09-07] Сестра піна вище на ДРУГОМУ ключі того ж

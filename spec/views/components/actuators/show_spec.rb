@@ -22,8 +22,8 @@ RSpec.describe Actuators::Show do
                         completed_at: completed_at, user: user)
   end
 
-  # Журнал, що поміщається цілком, — звичайний випадок файлу.
-  def render_component(commands:, commands_total: commands.size, **options)
+  # Журнал на одну сторінку — звичайний випадок файлу.
+  def render_component(commands:, pagy: mock_pagy(count: commands.size, last: 1), last_command: commands.first, **options)
     super
   end
 
@@ -89,6 +89,12 @@ RSpec.describe Actuators::Show do
     it "renders with role=table for accessibility" do
       expect(html).to include('role="table"')
     end
+  end
+
+  it "says how much of the log this page shows" do
+    html = render_component(actuator: build_actuator, commands: [ build_command ], pagy: mock_pagy(count: 21, page: 21, last: 21))
+
+    expect(html).to include("1 of 21 shown")
   end
 
   # Найновіший наказ стоїть і в картці, і в журналі. Повторений `id` морф відкидає, і новий наказ сідав би в рядок попереднього.
