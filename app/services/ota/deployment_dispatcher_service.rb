@@ -177,8 +177,7 @@ module Ota
 
     # У робочому стані відсіяти могла лише адреса.
     def skipped_gateway(gateway)
-      reason = gateway.state.in?(Gateway::COMMAND_REFUSING_STATES) ? gateway.state : "no_address"
-      SkippedGateway.new(gateway.uid, gateway.cluster_id, reason)
+      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "no_address" : gateway.state)
     end
 
     # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,

@@ -680,7 +680,6 @@ RSpec.describe Downlink::PendingQueueService do
     # новішу версію. Закриття старої без звірки стерло б нову мовчки: версію кластера спалено, цілі немає, сторож не бачить.
     it "луна старої кампанії не стирає новішої, яку диспетчер видав тим часом, і той самий poll уже несе її hint" do
       dispatch!(firmware)
-      says(0)
       read_before = Gateway.find(gateway.id)
       newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64)
       expect(dispatch!(newer).retargeted_gateways).to eq([ gateway.uid ])

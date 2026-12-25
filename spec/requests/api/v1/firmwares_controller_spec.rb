@@ -598,10 +598,9 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
         .to eq([ { "uid" => faulty.uid, "cluster_id" => cluster.id, "reason" => "faulty" } ])
     end
 
-    # ⚖️ [SEC.20 — врізка 04_03 §5.7] Перемкнуті зі старішої версії — окремим рядком: дерева, що вже почали збирати її,
-    # можуть лишитись без обох, а «отримали наказ» цього не каже.
+    # [SEC.20] Перемкнуті зі старішої версії — окремим рядком: «отримали наказ» не каже, що попередній скасовано.
     it "names apart the Queens it takes over from an older version, on the page and in JSON" do
-      busy = create(:gateway, cluster: cluster, state: :updating, pending_firmware_id: firmware.id)
+      busy = create(:gateway, cluster: cluster, pending_firmware_id: firmware.id)
       free = create(:gateway, cluster: cluster)
       [ busy, free ].each { |queen| create(:gateway_telemetry_log, gateway: queen) }
 

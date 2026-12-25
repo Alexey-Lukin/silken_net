@@ -163,27 +163,18 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect(gateway.firmware_version).not_to eq(firmware.version)
   end
 
-  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Виправлена версія застала Королеву посеред старішої. На дроті це 4.04 на чанк старої —
-  # докачка гасне (`Coap_Reply_Client_Error`), — а далі hint із новим `fw`, з якого прошивка починає з чистого буфера
-  # (`Ota_Hint_Starts_Campaign`). Луна старої, яку вона таки зібрала, нової не закриває.
-  it "a newer version takes over a Queen halfway through an older one" do
+  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Виправлена версія застала Королеву посеред старішої: та дотягує своє, а кластеру,
+  # де вона одна, наказ відмовляє й версії не палить.
+  it "a newer version leaves alone a Queen halfway through an older one" do
     newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64)
     deploy!
     poll(fw: 0, mid: 0x1001)
-    expect(fetch_chunk(0).getbyte(1)).to eq(0x45)
 
     post "/firmwares/#{newer.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
-    expect(response.parsed_body).to include("dispatched_gateways" => 1, "retargeted_gateways" => [ gateway.uid ])
 
-    expect(fetch_chunk(1).getbyte(1)).to eq(0x84)
-    expect(unwrap(poll(fw: firmware.id, mid: 0x1002)).unpack("CN")).to eq([ 0x9F, newer.id ])
-    expect(gateway.reload).to have_attributes(pending_firmware_id: newer.id, state: "updating")
-    # Кожна кампанія починає бар зі своїх 0 %: інакше на відкритій сторінці висів би лічильник чанків старої.
-    expect(Turbo::StreamsChannel).to have_received(:broadcast_replace_to)
-      .with(anything, hash_including(html: include("width: 0%"))).twice
-
-    poll(fw: newer.id, mid: 0x1003)
-    expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: newer.version)
+    expect(response.parsed_body["skipped_clusters"].pluck("reason")).to eq([ "no_gateways" ])
+    expect(cluster.reload.ota_version_hiwater).to eq(firmware.id)
+    expect(fetch_chunk(0).getbyte(1)).to eq(0x45)
   end
 
   # 🔴 [FW.68 · SEC.38] MAC свіжості не несе: перехоплений справжній poll можна слати знову байт у байт, скільки завгодно.
