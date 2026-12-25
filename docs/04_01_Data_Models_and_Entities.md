@@ -8,7 +8,7 @@
 
 ## ✅ Статус
 
-- **Поточний TRL:** TRL 8 — Схема БД затверджена, міграції написані, поліморфні зв'язки та індекси оптимізовані для planetary-scale highload. Відкрите: data-шар беклог → [`00_07 §04`](00_07_Action_Plan_Tracker); §12 doc↔schema синхронність — enforced `model_doc_sync`-гейтом ([`00_06 §3`](00_06_SSOT_Documentation_Standard)), не ручний моніторинг.
+- **Поточний TRL:** TRL 5 (⚖️ founder 2026-12-25, [`00_03 §1`](00_03_TRL_Matrix_HIL_and_Beyond); доти — 8). Схема БД затверджена, міграції написані, поліморфні зв'язки та індекси оптимізовані для planetary-scale highload. Відкрите: data-шар беклог → [`00_07 §04`](00_07_Action_Plan_Tracker); §12 doc↔schema синхронність — enforced `model_doc_sync`-гейтом ([`00_06 §3`](00_06_SSOT_Documentation_Standard)), не ручний моніторинг.
 
 ---
 
