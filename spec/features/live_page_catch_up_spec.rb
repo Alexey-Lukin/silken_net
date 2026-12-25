@@ -51,8 +51,6 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     wait_until("!!window.arrive")
   end
 
-  def wait_until(js) = Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script(js) }
-
   def arrive = page.execute_script("window.arrive()")
 
   def acknowledge(alert)

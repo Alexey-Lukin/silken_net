@@ -103,11 +103,54 @@ RSpec.describe "Причина відмови видима у справжньо
       document.addEventListener("turbo:load", () => { window.reread = true }, { once: true })
       Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
     JS
-    Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script("window.reread") }
+    wait_until("window.reread")
     expect(page).to have_css("#flash_assertive", text: /not accepted/i)
     within(next_row) { click_button(type: "submit") }
     expect(page).to have_no_css("#{next_row} button")
     expect(page).to have_no_css("#flash_assertive > div")
+  end
+
+  # Turbo судить форму за заголовками: кнопка вже ввімкнена, а сторінка ще їде — і, доїхавши, скасовувала все, що летить.
+  describe "коли на дію вже відповіли, а її сторінка ще їде" do
+    let(:tree) { create(:tree, cluster: create(:cluster, organization: organization)) }
+    let(:rest) { Queue.new }
+
+    before do
+      sign_in_as(admin, password: password)
+      visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+      select MaintenanceRecord.action_type_label("inspection"), from: "maintenance_record[action_type]"
+      fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+      next_answer_in_pieces(%r{\A/maintenance_records/\d+\z}) { rest.pop }
+      await_answer { save }
+      hold_next_form
+    end
+
+    after { rest.close }
+
+    def save = within("main") { click_button(type: "submit") }
+
+    def let_the_page_arrive
+      rest.close
+      settle_on("/maintenance_records/#{tree.maintenance_records.sole.id}")
+    end
+
+    it "не приймає іншої — і каже про це й на тій сторінці" do
+      select "UA · Українська", from: "locale"
+      let_the_page_arrive
+
+      expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+    end
+
+    # Поле могли встигнути виправити, тож мовчки не спиняємо й тієї самої кнопки. А сторінка, яку вона принесла, — уже
+    # зроблене: кликати там повторити — просити дубля.
+    it "не шле тієї самої вдруге, а на її сторінці повторити не кличе" do
+      save
+      expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+      expect(page.evaluate_script("window.heldForms")).to be_nil
+      let_the_page_arrive
+
+      expect(page).to have_no_css("#flash_assertive > div")
+    end
   end
 
   # Дія вже відбулась, а відповідь обірвалась посеред тіла. Turbo судить за заголовками й рахував таку форму успішною:
