@@ -2427,6 +2427,54 @@ end
           expect(orders).to be_empty
         end
 
+        # Судить ОСТАННІЙ вимір, а не холодний десь посередині: найновіший кадр знову гарячий, тож горить і досі. Доки бэклог
+        # не доїхав, той кадр читався старим вогнем — і тиші за собою лишити не сміє.
+        it "calls the protocol when the newest measured frame is hot again" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(120, temp: 82), after: 10.minutes)
+          batch(air(105, temp: 12), air(112, temp: 12), after: 11.minutes)
+          batch(air(110, temp: 81), after: 12.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 10.minutes)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Конверт після обриву: хвіст вогню, про який давно сказано, холодний кадр — і горить зараз. Хвіст не сміє ні
+        # поставити тиші, ні вичерпати межі SEC.10.
+        it "is not hidden by the tail of the old fire that came in the same batch" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          tail = (101..106).map { |fc| air(fc, temp: 79) }
+
+          batch(*tail, air(107, temp: 12), air(120, temp: 82), after: 10.hours)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 10.hours)
+          expect(fires.sole.answered_steps).to contain_exactly("fire_siren", "water_valve")
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Перший кадр вогню перечекав відмову бази, і сирена спізнилась: добирає її кадр, що горить зараз, а не бэклог.
+        it "leaves the late steps of a fire already told about to a live frame of it" do
+          batch(air(100, temp: 80), after: 0.minutes, processed: 1.hour)
+          batch(air(120, temp: 12), after: 61.minutes)
+
+          expect { batch(air(110, temp: 81), after: 62.minutes) }.not_to change { orders }.from("OPEN_VALVE" => 4)
+        end
+
+        it "finishes the late steps itself while that fire still burns" do
+          batch(air(100, temp: 80), after: 0.minutes, processed: 1.hour)
+
+          expect { batch(air(101, temp: 81), after: 61.minutes) }.to change { orders["ACTIVATE_SIREN"] }.from(nil).to(1)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
+        end
+
+        # Кадр прийнято ще до того, як людина закрила тривогу, а розібрано після: він живий і гарячий, тож кличемо знову.
+        it "calls anew when it is live and the last fire alert is closed, even if closed after its reception" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          travel_to(start + 10.minutes) { fires.sole.resolve!(user: create(:user, :forester)) }
+
+          expect { batch(air(101, temp: 81), after: 9.minutes, processed: 11.minutes) }.to change(fires, :count).by(1)
+        end
+
         # Новіше за все, що сервер знав до конверта, — живе, хоч сусід по конверту вже холодний і лежить у ранішому слоті.
         it "is live when only its own batch is newer, whatever slot it took" do
           batch(air(42, temp: 12), air(41, temp: 80), after: 0.minutes)

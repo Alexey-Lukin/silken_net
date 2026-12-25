@@ -112,9 +112,14 @@ class AlertDispatchService
       heat = { temperature_c: telemetry_log.temperature_c, fire_limit: fire_limit,
                crossed_at: crossed_at.utc.iso8601, frame: frame }.compact
 
-      # Бэклог везе той самий вогонь кадр за кадром, і тривогу про нього могли вже закрити: сказане не повторюємо.
-      told = tree.ews_alerts.alert_type_fire_detected.latest_first.first if overtaken
-      return if told && !new_fire?(telemetry_log, told, heat)
+      # Чи про цей вогонь уже сказано, на CCM видно з номера — ще ДО тиші типу й межі SEC.10: дубль ставив би тишу, і новий
+      # вогонь, що їде тим самим бэклогом слідом, лишався б без листа й сирени. Обігнаний кадр не повторює і сказаного в
+      # закритій тривозі; живий після закритої кличе нову.
+      told = tree.ews_alerts.alert_type_fire_detected.latest_first.first if frame
+      if told && (overtaken || told.status_active?) && !new_fire?(telemetry_log, told, heat)
+        finish_fire_response!(told, heat) unless overtaken
+        return
+      end
 
       create_and_dispatch_alert!(
         cluster: cluster, tree: tree,
@@ -330,13 +335,17 @@ class AlertDispatchService
       EmergencyResponseService.call(alert) unless cooled
       alert.dispatch_notifications!
     elsif !cooled
-      # Той самий вогонь, але горить він ЗАРАЗ. Крок, що спізнився (кадр перечекав відмову бази) чи обірвався на
-      # півдорозі, добирає цей кадр — від власного прийому. Доти він читався дублем, і сирени не було до кінця горіння.
-      # Кадр, старший за саму тривогу, вікна не вкорочує.
-      EmergencyResponseService.call(alert, since: [ Time.zone.iso8601(heat[:crossed_at]), alert.occurred_at ].max)
+      finish_fire_response!(alert, heat)
     end
 
     :unfinished if EmergencyResponseService.unfinished?(alert)
+  end
+
+  # Той самий вогонь, але горить він ЗАРАЗ. Крок, що спізнився (кадр перечекав відмову бази) чи обірвався на півдорозі,
+  # добирає цей кадр — від власного прийому. Доти він читався дублем, і сирени не було до кінця горіння. Кадр, старший за
+  # саму тривогу, вікна не вкорочує.
+  private_class_method def self.finish_fire_response!(alert, heat)
+    EmergencyResponseService.call(alert, since: [ Time.zone.iso8601(heat[:crossed_at]), alert.occurred_at ].max)
   end
 
   # Чи каже цей кадр про вогонь, про який ще не сказано. `told` — остання тривога, з бази: кадр, з яким її оголосили, лежить
