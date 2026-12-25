@@ -135,8 +135,14 @@ module SilkenNet
 
     # [SEC.25] Писач Solid Cable асинхронний (`config/cable.yml`), а `rails runner` завершується
     # одразу за своїм кодом, тож незлита черга гинула б разом із процесом. Саме так оператор замикає
-    # людину з живого слота — і її відкрита вкладка тягла б телеметрію далі.
-    runner { at_exit { ActionCable.server.pubsub.shutdown } }
+    # людину з живого слота — і її відкрита вкладка тягла б телеметрію далі. Сигнал «перечитай себе»
+    # Turbo ще й притримує у фоновій нитці перед чергою джоб — спершу дочікуємось його.
+    runner do
+      at_exit do
+        Thread.current.keys.grep(/\Aturbo-refresh-debouncer/) { |key| Thread.current[key]&.wait }
+        ActionCable.server.pubsub.shutdown
+      end
+    end
 
     # Use RSpec and FactoryBot for generators
     config.generators do |g|
