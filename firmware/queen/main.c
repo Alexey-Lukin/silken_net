@@ -1171,8 +1171,9 @@ int main(void)
     // =========================================================================
     // Q2Q backhaul у прошивці ще не існує (ARCH.10 🟡) — умова канону
     // «сусіди недоступні» істинна порожньо. [transitional] fill-джерело =
-    // дедуплікований CIFO (стеля: кластер < 25 Солдатів не набере 50% —
-    // чесний fill дасть ARCH.35-ринг, він append-only; → 00_07 ARCH.34).
+    // CIFO (стеля ECB-ери: слот один на DID, тож кластер < 25 Солдатів не набере
+    // 50 %; у CCM-ері слот має кожен кадр. Чесний fill дасть ARCH.35-ринг, він
+    // append-only; → 00_07 ARCH.34).
     {
         const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
         uint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);
@@ -1646,7 +1647,8 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     g_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
 
     // [FW.51] Слоти звільняє лише підтверджена доставка, і лише свої: решта кеша їде наступним
-    // батчем, а після відмови — наступним флашем (дедуплікація тим часом оновить ті самі DID).
+    // батчем, а після відмови — наступним флашем (новіше слово тих самих дерев тим часом лягає
+    // поверх старого, а в CCM-ері — поруч).
     const uint8_t from_ring = Cifo_Release_Batch(forest_cache, &cache_count, packed_count);
 #if ARCH35_RING_ENABLED
     // [ARCH.35] Durable-списуємо рівно ті ring-записи, що поїхали цим батчем (consume лише
@@ -2455,7 +2457,7 @@ static void MX_CRYP_Init(void)
 //
 // Монотонність FC тут НЕ перевіряється: повтор відкидає Rails — ковзне вікно на
 // (DID, епоха ключа) без строку давності (`CcmReplayWindow`, docs/00_07 SEC.40).
-// Queen-side dedup через `recent_mesh_dids` — майбутня ітерація при LoRa-штормах.
+// Дубль на Королеві — той самий кадр цілком (cifo_cache.h); за самим DID не можна: він відкритий.
 int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
                                 uint32_t *out_did, uint32_t *out_fc,
                                 uint8_t out_sensor[FW2_CCM_PLAINTEXT_LEN])

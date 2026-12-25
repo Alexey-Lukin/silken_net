@@ -35,7 +35,7 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 ## Модель навантаження (звірено з firmware + canon)
 
 - Queens = **N/100** (50-200 Soldiers/Queen, `02_05 §2.1`); records/s = **N/3600**
-  (~1 пакет/Soldier/год, енергобюджет). CIFO **дедуплікує за DID** (latest-wins),
+  (~1 пакет/Soldier/год, енергобюджет). CIFO **дедуплікує за DID** (latest-wins, ECB-ера),
   тригер flush `≥45 entries` або `1h TTL`; **Flash Ring OFF** → mass-reconnect =
   тонкі батчі + backlog-loss, не fat-drain.
 - **report-interval Soldier'а = головна свіп-вісь** (firmware TX-гейт не
