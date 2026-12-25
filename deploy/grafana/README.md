@@ -106,7 +106,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-sidekiq-latency | queue latency > 300s | warning | 5m |
 | sn-alert-sidekiq-deadset | sidekiq_dead_set_size > 0 | warning | 5m |
 | sn-alert-qatt-bad-signature | coap_packets_received (attest_bad_signature · attest_bad_stored_key · device_event_rejected) increase[1h] > 0 — підпис Королеви не пройшов або подію вузла відкинуто | warning | 5m |
-| sn-alert-ccm-fc-replay | ccm_fc_replay_rejected rate[15m] > 0 — кадр відкинуло вікно анти-повтору (SEC.40); на великій ділянці спершу перевір повтор самої Королеви — ознака в описі правила | warning | 5m |
+| sn-alert-ccm-fc-replay | ccm_fc_replay_rejected rate[15m] > 0 — кадр відкинуло вікно анти-повтору (SEC.40); спершу перевір повтор самої Королеви — ознака в описі правила | warning | 5m |
 | sn-alert-gp-conformance-mismatch | gp_conformance_mismatch increase[1h] > 0 — бали, які заявило дерево, не збіглися з перерахунком (FW.66) | warning | 5m |
 | sn-alert-fw2-fc-degraded | fw2_fc_degraded_reports increase[1h] > 0 — Flash дерева не бере межі лічильника кадрів | warning | 5m |
 | sn-alert-unattested-rejects | fraud + ccm_mic_fail + panic_replay (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
