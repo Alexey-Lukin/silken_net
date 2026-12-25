@@ -190,14 +190,15 @@ class UnpackTelemetryWorker
       return
     end
 
-    # [ARCH.59] Жорстка зупинка Sidekiq (`:timeout:`) вертає джобу в чергу з початку, а дедупу кадрів на ECB немає: те,
-    # що вже лягло, подвоїло б рядки й удруге крокнуло б ланцюг Лоренца. Дотискаємо лише решту — Королева батча вже не
-    # тримає. ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож він лягає ще раз.
-    landed = @resumed && qatt_envelope_sha256 && !TelemetryUnpackerService.replay_safe? ? landed_rows(qatt_envelope_sha256) : []
+    # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
+    # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
+    # Дедупу кадрів на ECB немає: ті, що лягли, подвоїлись би, і ланцюг Лоренца крокнув би по них удруге, тож там
+    # дотискаємо лише решту — Королева батча вже не тримає.
+    # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож на ECB він лягає ще раз.
+    landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256) : []
     if landed.any?
-      decrypted_data = records_not_landed(decrypted_data, landed)
-      # Останній рядок міг лягти без тривоги: тред убито між ними. Ту, що вже є, сервіс упізнає сам.
-      after_unpack { AlertDispatchService.analyze_and_trigger!(landed.last, received_at: @received_at) }
+      judge_again(landed.last)
+      decrypted_data = records_not_landed(decrypted_data, landed) unless TelemetryUnpackerService.replay_safe?
     end
 
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
@@ -268,6 +269,15 @@ class UnpackTelemetryWorker
   def landed_rows(envelope_sha256)
     TelemetryLog.includes(:tree).where(qatt_envelope_sha256: envelope_sha256,
                                        created_at: ((@received_at || Time.current) - 1.day)..).order(:id).to_a
+  end
+
+  # Тривогу, що вже є, сервіс упізнає сам. Збій тут решти кадрів не спиняє — як і в розпакувальнику.
+  def judge_again(row)
+    id_mask = TelemetryUnpackerService.ccm_enabled? ? TelemetryLog::FW_REPORT_CCM_ID_MASK : TelemetryLog::FW_REPORT_ID_MASK
+    AlertDispatchService.analyze_and_trigger!(row, fw_report_id_mask: id_mask, received_at: @received_at)
+  rescue StandardError => e
+    Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
+    SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })
   end
 
   # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.
