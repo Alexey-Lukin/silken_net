@@ -46,7 +46,7 @@ module Gdpr
     def perform
       ActiveRecord::Base.transaction do
         record_anonymization_trail!
-        @user.sessions.destroy_all
+        @user.sessions.reload.destroy_all # обʼєкт із консолі міг завантажити їх раніше
         @user.release_alerts!
         scrub_user_row!
         shred_audit_pii_key!

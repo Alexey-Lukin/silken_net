@@ -31,6 +31,16 @@ RSpec.describe Gdpr::AnonymizeUserService do
         .to change { user.sessions.count }.from(1).to(0)
     end
 
+    # Консоль: на входи вже дивились, і людина увійшла знову. Субʼєкт без організації, тож хук її зміни тут мовчить.
+    it "destroys the sessions opened since this very object last looked" do
+      subject = create(:user, :super_admin, organization: nil).tap { |person| person.sessions.load }
+      create(:session, user: User.find(subject.id))
+
+      described_class.call(subject)
+
+      expect(Session.where(user_id: subject.id)).to be_empty
+    end
+
     # Стертого виконавця екран пише «Невідомий», а колезі тривога відповідає «вже взяв інший». Другий субʼєкт організації не
     # мав, тож зміна організації про нього мовчить.
     it "returns the active alerts the subject has taken to nobody" do

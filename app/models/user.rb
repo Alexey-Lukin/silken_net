@@ -22,17 +22,14 @@ class User < ApplicationRecord
   has_many :maintenance_records, dependent: :restrict_with_error
   has_many :audit_logs, dependent: :restrict_with_error
 
-  # [ARCH.57] Зміна ролі = привілейований RBAC-акт → audit-ланцюг. Хук на моделі
-  # ловить УСІ шляхи запису (role-контролера сьогодні не існує — console-only).
+  # Хуки стоять на моделі, бо ловлять УСІ шляхи запису: контролера ролей і організацій немає, це роблять із консолі, і
+  # пароль міняють теж звідти, замикаючи людину зовні. Роботу після коміту вони реєструють у самій транзакції
+  # (`current_transaction.after_commit`): `after_update_commit` знав би лише про останнє збереження. Порядок несучий:
+  # журнал іде через Redis, тож стоїть останнім — виняток, коли Redis мовчить, забрав би решту й лишив вкладку відкритою.
   include Auditable
-  after_update_commit :record_role_change_audit, if: :saved_change_to_role?
-  # Перенесення міняє доступ сильніше за роль: одну організацію забирає, іншу відкриває. Стирання (лише воно лишає людину
-  # без пароля) має власний рядок.
-  after_update_commit :record_transfer_audit, if: -> { saved_change_to_organization_id? && password_digest? }
 
-  # Нову сіль бачить наступний запит, а відкритий сокет наступного запиту не має. Хук — на моделі, бо пароль міняють і з
-  # консолі, замикаючи людину зовні.
-  after_update_commit :close_sockets, if: :saved_change_to_password_digest?
+  # Нову сіль бачить наступний запит, а відкритий сокет наступного запиту не має.
+  after_update :close_sockets, if: :saved_change_to_password_digest?
 
   # Перенесли людину чи забрали super_admin, який дивиться будь-яку організацію, — гаснуть і самі входи. Розірвати сокети тут
   # замало: вкладка, що спала, підключиться знову сама — cookie чинний, а імена стрімів на ній старої організації.
@@ -40,6 +37,11 @@ class User < ApplicationRecord
 
   # Читач узяту тривогу бачить, але відпустити вже не має права.
   after_update :release_alerts!, if: -> { saved_change_to_role?(to: "subscriber") }
+
+  # [ARCH.57] Перенесення й зміна ролі — привілейовані акти → audit-ланцюг. Стирання (лише воно лишає людину без пароля) має
+  # власний рядок.
+  after_update :record_transfer_audit, if: -> { saved_change_to_organization_id? && password_digest? }
+  after_update :record_role_change_audit, if: :saved_change_to_role?
 
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
@@ -347,12 +349,13 @@ class User < ApplicationRecord
 
   private
 
+  # `reload` тут і нижче: у консолі той самий обʼєкт міняють і вдруге, а входів, відкритих відтоді, його кеш не бачить.
   def close_sockets
-    sessions.each(&:close_sockets)
+    self.class.current_transaction.after_commit { sessions.reload.each(&:close_sockets) }
   end
 
   def leave_organization
-    sessions.destroy_all
+    sessions.reload.destroy_all
     release_alerts!
   end
 
@@ -365,17 +368,21 @@ class User < ApplicationRecord
   # джерело авторства (`04_01 §5`).
   def record_role_change_audit
     from, to = saved_change_to_role
-    record_audit_trail!(
-      action: "user_role_changed",
-      organization_id: organization_id,
-      metadata: { from: from.to_s, to: to.to_s }
-    )
+    self.class.current_transaction.after_commit do
+      record_audit_trail!(
+        action: "user_role_changed",
+        organization_id: organization_id,
+        metadata: { from: from.to_s, to: to.to_s }
+      )
+    end
   end
 
   # Номера другої організації рядок не несе: він не переписується, а чужого тенанта в журналі не буває [SEC.36].
   def record_transfer_audit
     from, to = saved_change_to_organization_id
-    record_audit_trail!(action: "user_left_organization", organization_id: from) if from
-    record_audit_trail!(action: "user_joined_organization", organization_id: to) if to
+    self.class.current_transaction.after_commit do
+      record_audit_trail!(action: "user_left_organization", organization_id: from) if from
+      record_audit_trail!(action: "user_joined_organization", organization_id: to) if to
+    end
   end
 end

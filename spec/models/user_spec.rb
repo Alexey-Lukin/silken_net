@@ -580,6 +580,50 @@ RSpec.describe User, type: :model do
       expect { user.update!(password: "brand-new-password-123") }
         .to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
     end
+
+    # Після коміту `saved_change_to_*` памʼятає лише останнє збереження транзакції.
+    it "closes them when the same transaction saves the person again" do
+      expect {
+        described_class.transaction do
+          user.update!(password: "brand-new-password-123")
+          user.update!(first_name: "Olena")
+        end
+      }.to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+    end
+
+    it "closes the ones opened since this very object last looked" do
+      user.sessions.load
+      later = create(:session, user: described_class.find(user.id))
+
+      expect { user.update!(password: "brand-new-password-123") }.to have_broadcasted_to("action_cable/#{later.to_gid_param}")
+    end
+  end
+
+  # Що гасне після перенесення — `credential_revocation_matrix_spec`. Тут — чого матриця не бачить: вона робить кожну подію
+  # один раз, свіжим обʼєктом і при живому Redis.
+  describe "logins on a transfer" do
+    let(:old_home) { create(:organization) }
+    let(:person)   { create(:user, :forester, organization: old_home) }
+
+    def new_login = create(:session, user: described_class.find(person.id))
+
+    # Оператор помилився організацією, людина тим часом увійшла наново, і він виправляє тим самим обʼєктом.
+    it "end every time, even when one object is moved twice" do
+      logins = Array.new(2) { new_login.tap { person.update!(organization: create(:organization)) } }
+
+      expect(Session.where(id: logins)).to be_empty
+    end
+
+    # Журнал іде через Redis, і рядок про роль теж: виняток до оператора дійде, але вже після всього, що замикає людину.
+    it "are cut off even while the audit queue is down" do
+      create(:user, :super_admin, email_address: described_class::ORACLE_EXECUTIONER_EMAIL)
+      login = new_login
+      allow(AuditLogWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      expect {
+        expect { person.update!(role: :admin, organization: create(:organization)) }.to raise_error(RedisClient::CannotConnectError)
+      }.to have_broadcasted_to("action_cable/#{login.to_gid_param}").with(type: "disconnect", reconnect: false)
+    end
   end
 
   # [E.20] Виконавця, який тривоги вже не бачить чи не має права відпустити, посунути нікому: колезі вона відповідає
@@ -747,6 +791,16 @@ RSpec.describe User, type: :model do
 
       expect(trail).to contain_exactly([ "user_left_organization", old_home.id, person.id, {} ],
                                        [ "user_joined_organization", new_home.id, person.id, {} ])
+    end
+
+    # Після коміту `saved_change_to_*` памʼятає лише останнє збереження транзакції.
+    it "keeps the rows when the same transaction saves the person again" do
+      described_class.transaction do
+        person.update!(organization: new_home, role: :admin)
+        person.update!(first_name: "Olena")
+      end
+
+      expect(trail.map(&:first)).to include("user_left_organization", "user_joined_organization", "user_role_changed")
     end
 
     it "leaves one row when there is no other organization" do
