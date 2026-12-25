@@ -248,7 +248,7 @@ module Maintenance
     # COST BREAKDOWN (OpEx)
     # =========================================================================
     def render_cost_breakdown
-      div(class: "p-6 border border-gaia-border bg-gaia-surface-sunken") do
+      div(class: "@container p-6 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted mb-6") { t(".cost.heading") }
 
         # 🔴 [ARCH.103] Асиметрія стояла в ОДНОМУ РЯДКУ, і саме тому пережила всі
@@ -259,7 +259,7 @@ module Maintenance
         # вимір «безкоштовний візит», тож глушити його не можна; підставлений `0`
         # на порожньому полі — фабрикація. Розрізняє їх лише `nil`, тому всі три
         # картки читають саме його, а не «чи значення додатне».
-        div(class: "grid grid-cols-3 gap-6") do
+        div(class: "grid grid-cols-1 @xl:grid-cols-3 gap-6") do
           cost_card(
             t(".cost.labor_label"),
             @record.labor_hours ? "#{@record.labor_hours}h × $#{MaintenanceRecord::LABOR_RATE_PER_HOUR}" : t("ui.measurement.not_measured"),

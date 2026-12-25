@@ -17,8 +17,6 @@ class ResetActuatorStateWorker
     end
 
     actuator = command.actuator
-    # Ланцюг gateway→cluster→organization більше не потрібен: стрім тепер вузький
-    # (`[actuator, :commands]`, UI.4), тож організацію обчислювати нема для чого.
 
     # [ARCH.58] Закриваємо актуатор ЛИШЕ якщо цей наказ і володіє поточним
     # вікном. Інакше перший же Reset гасив чужу, ПІЗНІШУ команду: під
@@ -49,9 +47,6 @@ class ResetActuatorStateWorker
       # Ми все одно маркуємо команду як завершену, навіть якщо стан змінився ззовні
       confirm_command!(command)
     end
-
-    # ⚡ [СИНХРОНІЗАЦІЯ З UI]: Відправляємо фінальний імпульс Архітектору
-    broadcast_final_state(command)
   end
 
   private
@@ -88,24 +83,5 @@ class ResetActuatorStateWorker
            .where.not(id: command.id)
            .where.not(sent_at: nil)
            .any? { |other| other.window_start_at > command.window_start_at }
-  end
-
-  # Оновлюємо статус самої команди. Друга половина — заміна великої картки
-  # актуатора — знята (UI.4): вона цілила в `actuator_card_{id}`, а `Actuators::Card`
-  # рендерить `actuator_{id}`, тож ціль не існувала ніде. І сам фікс рядка був би
-  # пасткою: `Card#render_controls` має гард на відсутність request-контексту, тож
-  # картка з воркера приходить БЕЗ кнопок Execute — регресія у вигляді фічі.
-  #
-  # Реюз статичного методу свідомий: до 2026-07-27 тут жила ДРУГА, незалежна
-  # реалізація того самого броадкасту (з іншим обчисленням organization), тож
-  # будь-яка правка форми мусила лягати у два місця й одного разу не лягла б.
-  # Тепер стрім, ціль і payload описані рівно один раз.
-  #
-  # ⚠️ Разом із формою успадковано й rescue-ізоляцію — і це ЗМІНА ПОВЕДІНКИ, не
-  # лише дедуп: раніше збій cable тут піднімався в Sidekiq і джоба ретраїлась,
-  # чесно повторюючи пульс (perform ідемпотентний). Тепер збій лише логується.
-  # Обґрунтування — у самому `broadcast_command_state_static`.
-  def broadcast_final_state(command)
-    ActuatorCommandWorker.broadcast_command_state_static(command)
   end
 end

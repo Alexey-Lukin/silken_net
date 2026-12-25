@@ -203,6 +203,26 @@ RSpec.describe Actuator, type: :model do
     end
   end
 
+  # [ARCH.58] Стан і остання дія стоять на картці, а міняють їх шлюз, сторож і ремонт — не той, хто на неї дивиться.
+  describe "signal to the device page" do
+    it "tells the page to read itself again when the device changes" do
+      actuator = create(:actuator, state: :active)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to)
+
+      actuator.mark_idle!
+
+      expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_to).with([ actuator, :commands ])
+    end
+
+    it "does not let a dead cable take the change with it" do
+      actuator = create(:actuator, state: :active)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to).and_raise(StandardError, "cable down")
+
+      expect { actuator.mark_idle! }.not_to raise_error
+      expect(actuator.reload).to be_idle
+    end
+  end
+
   describe "#require_maintenance!" do
     it "changes state to maintenance_needed" do
       actuator = create(:actuator, state: :active)

@@ -327,7 +327,6 @@ class GatewayStalenessSweepWorker
       next if awaiting_our_database?(command.actuator.gateway) # `fail!` незворотний, а мовчить тут наша база
 
       fail_undeliverable!(command)
-      ActuatorCommandWorker.broadcast_command_state_static(command)
       count += 1
     rescue ActiveRecord::ActiveRecordError, AASM::InvalidTransition => e
       # Rescue НА ЗАПИС (дзеркало ніг 1 і 4): один проблемний наказ не сміє

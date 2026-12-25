@@ -317,7 +317,7 @@ Cross-ref: [`00_07`](00_07_Action_Plan_Tracker) SEC.22, §5.2 (rotation entangle
 1. **Detection:** сесії/дії без відповідних login-подій (session-forge) · валідні `generates_token_for`-токени, яких ніхто не видавав · Sentry CSRF-аномалії.
 2. **Containment — два ключі, дві половини:**
    - Re-encrypt vault: `bin/rails credentials:edit` з новим master (commit нового `.enc`) — закриває ЧИТАННЯ vault'а, але **НЕ** revoke: той самий `secret_key_base` лишається → session/token-forge триває.
-   - Справжній revoke = **ротація `secret_key_base`** (інжект нового `SECRET_KEY_BASE` у deploy-ENV — механіка Phase-2 §5.7) = one-shot інвалідація **всіх**: dashboard-сесій · `password_reset` (15 хв) · `email_verification` (24 год) · **`api_access` (30 днів — усі API-клієнти re-issue)** · **`m2m_access` (30 днів, [SEC.16] — НАЙДОРОЖЧИЙ хвіст: кожна польова Королева мусить перевидати токен через Ed25519-підпис, і зробити це може лише сама)** · CSRF · ActiveStorage signed IDs.
+   - Справжній revoke = **ротація `secret_key_base`** (інжект нового `SECRET_KEY_BASE` у deploy-ENV — механіка Phase-2 §5.7) = one-shot інвалідація **всіх**: dashboard-сесій · `password_reset` (15 хв) · **`api_access` (30 днів — усі API-клієнти re-issue)** · **`m2m_access` (30 днів, [SEC.16] — НАЙДОРОЖЧИЙ хвіст: кожна польова Королева мусить перевидати токен через Ed25519-підпис, і зробити це може лише сама)** · CSRF · ActiveStorage signed IDs.
 3. **Recovery:** користувачі re-login (очікуваний support-сплеск), API-інтеграції перевипускають токени; даних не втрачено (AR-encryption ключі — ОКРЕМІ ENV-секрети §5.7, цим інцидентом не зачеплені).
 4. **Post-Incident:** як A.4; у процесах деплою `RAILS_MASTER_KEY` немає з 2026-09-02 (Phase-2, §5.7), тож витік із живого процесу — це `SECRET_KEY_BASE`: його й ротувати (крок 2).
 
@@ -346,7 +346,7 @@ org.rotate_stream_epoch!   # bump → tombstone у покинуту адресу
 org.broadcast_stream_tombstone!(org.stream_epoch - 1)   # ідемпотентно, епохи не рухає
 ```
 
-**Крок 4: Post-incident.** Слід уже в ланцюгу (`action: "stream_epoch_rotated"`, metadata `from`/`to`) — звірити з `AuditLog.verify_chain_integrity(org.id)`. ⚠️ Якщо витік стосувався **record-form стріму**, епоха його НЕ накриває — але спершу з'ясуй, ЩО саме витекло, бо даних не несе жодна з трьох таких адрес: `[cluster, :alerts]` — чистий сигнал без payload'а, `[actuator, :commands]` — заглушка, чий `src` ре-авторизується org-скоупленим `find`, `ota_channel_{uid}` — прогрес поверх `uid`, який уже в самому імені. Важіль для них є, і він **вужчий за `secret_key_base`** — ротація `TURBO_SIGNED_STREAM_KEY` (нижче), яка знецінює всі видані імена стрімів, не чіпаючи сесій, `api_access`, CSRF і ActiveStorage.
+**Крок 4: Post-incident.** Слід уже в ланцюгу (`action: "stream_epoch_rotated"`, metadata `from`/`to`) — звірити з `AuditLog.verify_chain_integrity(org.id)`. ⚠️ Якщо витік стосувався **record-form стріму**, епоха його НЕ накриває — але спершу з'ясуй, ЩО саме витекло, бо даних не несе жодна з трьох таких адрес: `[cluster, :alerts]` — чистий сигнал без payload'а, `[actuator, :commands]` — теж, `ota_channel_{uid}` — прогрес поверх `uid`, який уже в самому імені. Важіль для них є, і він **вужчий за `secret_key_base`** — ротація `TURBO_SIGNED_STREAM_KEY` (нижче), яка знецінює всі видані імена стрімів, не чіпаючи сесій, `api_access`, CSRF і ActiveStorage.
 
 **Крок 4б: ротація stream-ключа** (коли витекла record-form адреса, або коли невідомо, що саме витекло).
 

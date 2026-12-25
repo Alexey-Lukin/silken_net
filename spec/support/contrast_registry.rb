@@ -32,7 +32,8 @@
 # `actuators#command_status` і `users#me` віддають HTML через `respond_to`, а
 # `wallets#transaction_status`, `blockchain_transactions#on_chain` і
 # `maintenance_records#photos` — HTML-фрагменти для Turbo (п'ять із семи сайтів
-# знято зрізом W1 разом із гаманцем і леджером — DOC-T.131; урок лишається). Справді JSON-only
+# знято зрізом W1 разом із гаманцем і леджером — DOC-T.131, а HTML-гілку `command_status` —
+# разом із фреймом, якому вона відповідала; урок лишається). Справді JSON-only
 # лише чотири. Тобто «очевидно машинний» тут = сім поверхонь, тихо вилучених із
 # контуру назавжди. Класифікуючи новий маршрут, ВІДКРИЙ екшен.
 #
@@ -188,6 +189,7 @@ module ContrastRegistry
         api/v1/telemetry#gateway_history
         api/v1/account_security#data_export
         api/v1/maintenance_record_photos#show
+        api/v1/actuators#command_status
         readiness#show
       ]
     },
@@ -238,7 +240,6 @@ module ContrastRegistry
       back: :none,
       routes: %w[
         api/v1/maintenance_records#photos
-        api/v1/actuators#command_status
         api/v1/trees#chronicle
       ]
     },

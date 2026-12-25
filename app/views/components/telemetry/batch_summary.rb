@@ -72,7 +72,7 @@ module Telemetry
     end
 
     def view_template
-      tr(class: "hover:bg-gaia-surface-sunken md:border-b md:border-gaia-border group") do
+      tr(class: "hover:bg-gaia-surface-sunken border-b border-gaia-border group") do
         td(class: "p-3 text-gaia-text-muted font-mono text-mini") { moment_label(@timestamp, zone: @gateway&.cluster&.time_zone, seconds: true) }
 
         td(class: "p-3") do

@@ -357,6 +357,12 @@ RSpec.describe GatewayTelemetryLog, type: :model do
         expect(pulse(ago: 0.hours, uptime: 1.hour, failures: 2).failed_flushes_last_day).to eq(6 + 4 + 2)
       end
 
+      it "does not count the first minute of a boot twice" do
+        pulse(ago: 3640.seconds, uptime: 10.seconds, failures: 2)
+
+        expect(pulse(ago: 0.seconds, uptime: 3650.seconds, failures: 5).failed_flushes_last_day).to eq(5)
+      end
+
       # За який час набігло, невідомо: «за добу» було б вигадкою.
       it "claims nothing on an old boot nobody heard for a day" do
         pulse(ago: 3.days, uptime: 2.days, failures: 0)
@@ -441,6 +447,33 @@ RSpec.describe GatewayTelemetryLog, type: :model do
 
       expect(pulse(ago: 0.minutes, uptime: 2.minutes, flags: 0x80).reset_fault_since?(first)).to be true
       expect(pulse(ago: 0.minutes, uptime: 9.minutes, flags: 0x80).reset_fault_since?(first)).to be true # аптайм уже переріс
+    end
+
+    # Аптайм їде цілими хвилинами вниз: пульс 30-ї секунди життя несе нуль, 3650-ї — шістдесят, і старт, порахований від нього,
+    # опинявся ПІСЛЯ першого пульсу. Тривога про ребут, яку людина закрила між ними, верталась ще раз.
+    it "takes no two pulses of one boot for two boots, whatever second of its first minute the first came at" do
+      booted_at = now - 2.hours
+      at = ->(second) { build(:gateway_telemetry_log, gateway: gateway, created_at: booted_at + second, uptime_min: second / 60, health_flags: 0x80) }
+
+      reborn = [ 5, 30, 59 ].product([ 40, 61, 119, 170, 3650, 3659 ]).select { |first, later| later > first && at.(later).booted_since?(at.(first)) }
+
+      expect(reborn).to be_empty
+    end
+
+    # Королеву щойно ввімкнули, і в ту саму хвилину її вкусив пес: двох життів годинник тут не розрізнить, а причина — так.
+    it "sees a bite within the very minute the Queen was switched on" do
+      switched_on = pulse(ago: 40.seconds, uptime: 30.seconds, flags: 0x20)
+
+      expect(pulse(ago: 0.seconds, uptime: 25.seconds, flags: 0x80).reset_fault_since?(switched_on)).to be true
+    end
+
+    # Ціна допуску. Перший флаш чекає щонайбільше хвилину джиттера, тож у швидкому крешлупі два життя з тією самою
+    # причиною лежать ближче за хвилину й читаються одним. Дальший пульс тієї самої петлі ребут уже видає.
+    it "reads two bites closer than a minute as one life, and the next one further away as a reboot" do
+      first = pulse(ago: 100.seconds, uptime: 35.seconds, flags: 0xC0)
+
+      expect(pulse(ago: 55.seconds, uptime: 40.seconds, flags: 0xC0).reset_fault_since?(first)).to be false
+      expect(pulse(ago: 30.seconds, uptime: 40.seconds, flags: 0xC0).reset_fault_since?(first)).to be true
     end
   end
 

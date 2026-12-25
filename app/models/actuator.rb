@@ -74,6 +74,8 @@ class Actuator < ApplicationRecord
   # Energy Budget: орієнтовна витрата енергії за одну активацію (мДж)
   validates :estimated_mj_per_action, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
 
+  after_update_commit :broadcast_commands_signal
+
   # --- СКОУПИ ---
   scope :operational, -> { where(state: :idle) }
 
@@ -156,6 +158,16 @@ class Actuator < ApplicationRecord
     # ні, `updating` так. Доти було дзеркально навпаки — обслуговування приймалось,
     # оновлення відкидалось. `reachable?`, не `online?`: наказ забирає poll (ARCH.109).
     gateway.reachable? && !gateway.refuses_commands?
+  end
+
+  # Стан, остання дія й рядок нового наказу міняються на сторінці пристрою разом, тож сигнал один: вона перечитує себе сама
+  # ([`04_04 §8.1б`]). Хто пише повз колбеки (`insert_all`, `update_columns`), кличе його сам.
+  # Одразу, а не `_later_`: джоба Turbo чекала б за беклогом `uplink` — якраз у пожежу.
+  # Прикраса не сміє забрати діло в того, хто її кличе: відповідь Королеві на poll, попередження про вже записану сирену.
+  def broadcast_commands_signal
+    Turbo::StreamsChannel.broadcast_refresh_to([ self, :commands ])
+  rescue StandardError => e
+    Rails.logger.warn "📡 [UI.4] broadcast_commands_signal ##{id}: #{e.message}"
   end
 
   # Backward-compatible wrappers для існуючих Workers

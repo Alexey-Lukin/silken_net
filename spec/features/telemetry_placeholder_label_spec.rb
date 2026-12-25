@@ -22,7 +22,7 @@ RSpec.describe "Телеметрія: плейсхолдер на мобільн
   let(:password)     { "placeholder-probe-1" }
   let!(:admin)       { create(:user, :admin, organization: organization, password: password) }
 
-  # Нижче 768px — саме там живе `@media screen and (max-width: 767px)` з card-flip.
+  # Тут таблиці тісно, і вона стає картками (`04_04 §17.3`).
   def mobile_width = 390
 
   it "не малює мітки колонки над спінером, і лишає його центрованим блоком" do
@@ -40,16 +40,16 @@ RSpec.describe "Телеметрія: плейсхолдер на мобільн
           content: before.content,
           justify: getComputedStyle(td).justifyContent,
           colspan: td.getAttribute('colspan'),
-          width: window.innerWidth
+          display: getComputedStyle(td).display
         });
       })()
     JS
 
     parsed = JSON.parse(measured)
 
-    # Ліхтарі: без них приклад був би зелений і на десктопній ширині, де
-    # card-flip не вмикається взагалі, і на розмітці без colspan.
-    expect(parsed["width"]).to be < 768
+    # Ліхтарі: без них приклад був би зелений і там, де рядок лишається рядком
+    # таблиці, і на розмітці без colspan.
+    expect(parsed["display"]).to eq("flex")
     expect(parsed["colspan"]).to eq("4")
 
     expect(parsed["content"]).not_to include("Timestamp")

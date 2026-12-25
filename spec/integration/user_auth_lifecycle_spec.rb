@@ -25,9 +25,15 @@ RSpec.describe "User authentication and session lifecycle" do
       expect(found).to eq(user)
     end
 
-    it "generates email_verification token" do
-      token = user.generate_token_for(:email_verification)
-      expect(token).to be_present
+    # Токен, якого ніхто не видає чи не приймає, — двері, про які забудуть: строк і прив'язку йому вигадали наперед.
+    it "declares only the tokens the app both issues and accepts" do
+      code = Rails.root.glob("app/**/*.rb").map(&:read).join
+
+      idle = User.token_definitions.keys.reject do |purpose|
+        code.match?(/generate_token_for\([^)]*:#{purpose}\b/) && code.match?(/find_by_token_for\(:#{purpose}\b/)
+      end
+
+      expect(idle).to be_empty
     end
   end
 

@@ -79,7 +79,7 @@ module Maintenance
     end
 
     def records_table
-      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+      div(class: "border border-gaia-border bg-gaia-surface w-full") do
         table(class: "gaia-responsive-table w-full text-left font-mono text-compact", role: "table") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
             tr do

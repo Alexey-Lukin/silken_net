@@ -22,7 +22,7 @@ module Organizations
       div(class: "space-y-8") do
         header_section
 
-        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        div(class: "border border-gaia-border bg-gaia-surface w-full") do
           table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do

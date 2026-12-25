@@ -28,10 +28,6 @@ RSpec.describe Views::Shared::UI::Skeleton do
       expect(render_component(lines: 4).scan(/class="([^"]*animate-pulse[^"]*)"/).flatten)
         .to all(include("max-w-full"))
     end
-
-    it "shares one vocabulary with the broadcast stubs that cannot render the component" do
-      expect(render_component).to include(described_class::BONE)
-    end
   end
 
   describe "розмір оголошує виклик" do
@@ -48,18 +44,6 @@ RSpec.describe Views::Shared::UI::Skeleton do
 
       expect(html).to include('role="status"')
       expect(html).to include("Loading")
-    end
-
-    # Клас 2 (`04_04 §8.1а`): payload броадкасту мусить бути однаковим у будь-якій
-    # локалі — тож декоративний режим не сміє кликати `t()` узагалі.
-    it "renders byte-identically in every locale when decorative" do
-      renders = I18n.available_locales.map do |locale|
-        I18n.with_locale(locale) { described_class.new(lines: 4, decorative: true).call }
-      end
-
-      expect(renders.uniq.size).to eq(1)
-      expect(renders.first).to include('aria-hidden="true"')
-      expect(renders.first).not_to include("role=")
     end
   end
 end

@@ -82,16 +82,27 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       expect(row.keys).not_to include("idempotency_token", "ews_alert_id", "organization_id")
     end
 
-    # Зрізаний журнал читався б як повний: двадцять наказів під заголовком і жодного слова про решту.
-    it "says how many commands the log does not show, on the page and in JSON" do
-      Prosopite.pause { create_list(:actuator_command, 21, actuator: own_actuator, status: :confirmed) }
+    # Чому клапан відкрили тиждень тому, питають після зливи наказів: журнал обривався на двадцятому, а дороги далі не було.
+    # Картка каже про пристрій, не про сторінку журналу, — останній наказ на ній найновіший на кожній.
+    it "leads to the oldest order of the log, and keeps the newest one on the card", :aggregate_failures do
+      oldest = create(:actuator_command, actuator: own_actuator, status: :confirmed, created_at: 1.week.ago)
+      Prosopite.pause { create_list(:actuator_command, 19, actuator: own_actuator, status: :confirmed) }
+      newest = create(:actuator_command, actuator: own_actuator)
+      page = headers.merge("Accept" => "text/html")
 
-      get "/actuators/#{own_actuator.id}", headers: headers.merge("Accept" => "text/html")
-      expect(response.body).to include("20 of 21 shown")
+      get "/actuators/#{own_actuator.id}", headers: page
+      first = Nokogiri::HTML5(response.body)
+      expect(first.css("tbody tr").pluck("id").first).to eq("actuator_command_#{newest.id}")
+      expect(first.at_css("#actuator_command_#{oldest.id}")).to be_nil
 
-      get "/actuators/#{own_actuator.id}", headers: headers, as: :json
-      expect(response.parsed_body["history"].size).to eq(20)
-      expect(response.parsed_body["history_total"]).to eq(21)
+      get first.at_css("a[rel=next]")["href"], headers: page
+      second = Nokogiri::HTML5(response.body)
+      expect(second.css("tbody tr").pluck("id")).to eq([ "actuator_command_#{oldest.id}" ])
+      expect(second.at_css("#actuator_#{own_actuator.id} [data-command-state=issued]")).to be_present
+
+      get "/actuators/#{own_actuator.id}?page=2", headers: headers, as: :json
+      expect(response.parsed_body["history"].pluck("id")).to eq([ oldest.id ])
+      expect(response.parsed_body["pagy"]).to eq("page" => 2, "limit" => 20, "count" => 21, "pages" => 2)
     end
 
     # [SEC.36 ⚖️ founder 2026-09-07] Сестра піна вище на ДРУГОМУ ключі того ж
@@ -535,40 +546,10 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
           headers: { "Authorization" => "Bearer #{token}" }, as: :json
       expect(response).to have_http_status(:forbidden)
     end
-
-    # [I18N.2 · клас 2] HTML-гілки тут не існувало взагалі — запит із
-    # `Accept: text/html` (а саме такий шле `<turbo-frame src=...>`) падав у
-    # `UnknownFormat`. Це друга половина контракту: броадкаст несе locale-вільну
-    # заглушку, і саме цей ендпоінт віддає кожному глядачеві фрагмент ЙОГО мовою.
-    describe "html branch (turbo-frame pull)" do
-      # Без `src`, бо self-referencing src Turbo не зациклює, а ГАСИТЬ: пише
-      # `references itself` у консоль і лишає фрейм порожнім. Симптом тихий.
-      it "renders the frame WITHOUT src" do
-        get "/actuator_commands/#{own_command.id}", headers: headers
-
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("command_status_frame_#{own_command.id}")
-        expect(response.body).not_to include("src=")
-      end
-
-      it "renders the badge in the VIEWER's locale, not the producer's" do
-        get "/actuator_commands/#{own_command.id}?locale=uk", headers: headers
-
-        expect(response.body).to include("видано")
-      end
-
-      # Той самий org-scope, що й у JSON-гілці: обидві їдуть через `set_command`.
-      it "keeps the tenant guard on the html branch too" do
-        get "/actuator_commands/#{other_command.id}", headers: headers
-
-        expect(response).to have_http_status(:not_found)
-      end
-    end
   end
 
-  # Кнопку натискає Turbo, і приймає він охочіше стрім: доки відповіддю була одна картка, рядка нового наказу на сторінці
-  # не було, живі стани летіли в неіснуючий фрейм, і екран назавжди лишався з «Видано». Долю наказу наживо тримає
-  # `emergency_stop_spec`.
+  # Кнопку натискає Turbo, і приймає він охочіше стрім: доки відповіддю була одна картка, рядка нового наказу в журналі не
+  # було. Долю наказу наживо тримає `emergency_stop_spec`.
   context "when Turbo submits the button" do
     before do
       sign_in_via_form(user, password: "password12345")
@@ -584,12 +565,11 @@ RSpec.describe Api::V1::ActuatorsController, type: :request do
       Nokogiri::HTML5(response.body)
     end
 
-    it "lands on the device page, where the new command has a row and a frame for its live states" do
+    it "lands on the device page, where the new command has a row in the log and a state on the card" do
       page = press_stop
 
-      frame = "turbo-frame##{Actuators::CommandStatusFrame.dom_id(own_actuator.commands.last.id)}"
-      expect(page.css("tbody #{frame}").size).to eq(1)
-      expect(page.css("#actuator_#{own_actuator.id} #{frame}").size).to eq(1)
+      expect(page.at_css("tbody #actuator_command_#{own_actuator.commands.last.id} [data-command-state=issued]")).to be_present
+      expect(page.at_css("#actuator_#{own_actuator.id} [data-command-state=issued]")).to be_present
     end
 
     # Протокол реагування може поставити новий наказ за хвилину після зупинки — кнопка мусить

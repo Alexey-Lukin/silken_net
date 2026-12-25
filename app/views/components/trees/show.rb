@@ -112,7 +112,7 @@ module Trees
       div(class: "p-8 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-muted mb-10") { t(".headings.biometrics") }
 
-        div(class: "grid grid-cols-1 md:grid-cols-2 gap-12 items-center") do
+        div(class: "grid grid-cols-1 lg:grid-cols-2 gap-12 items-center") do
           div(class: "relative h-56 w-56 mx-auto") do
             render_radial_svg
             div(class: "absolute inset-0 flex flex-col items-center justify-center") do
@@ -164,7 +164,7 @@ module Trees
       div(class: "space-y-4") do
         panel_heading(t(".headings.maintenance"), @maintenance_history.size, @maintenance_total)
 
-        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        div(class: "border border-gaia-border bg-gaia-surface w-full") do
           table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-tiny") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro") do
               tr do

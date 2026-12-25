@@ -28,15 +28,7 @@ RSpec.describe Actuators::Card do
     actuator
   end
 
-  # 🔴 [TEST.12] `id` тут НЕСУЧИЙ, а не косметика: `CommandStatusFrame` будує з нього
-  # `id="command_status_frame_{id}"`, і саме ця адреса є broadcast-таргетом
-  # (`actuator_command_worker`). Мок без `id` давав би її без суфікса —
-  # тобто спека пінила б адресу, у яку жодне живе оновлення не влучить. У проді
-  # недосяжно (`last_command` завжди persisted), але саме тому пін мусить стояти на
-  # формі, яку прод справді дає.
-  def build_command(id: 7, status: :confirmed)
-    ActuatorCommand.new(id: id, status: status)
-  end
+  def build_command(status: :confirmed) = ActuatorCommand.new(status: status)
 
   describe "rendering" do
     let(:html) { render_component(actuator: build_actuator) }
@@ -102,14 +94,6 @@ RSpec.describe Actuators::Card do
     it "displays last command status" do
       html = render_component(actuator: build_actuator, last_command: build_command(status: "confirmed"))
       expect(html).to include("confirmed")
-    end
-
-    # Стан наказу на картці мусить бути живим: броадкаст цілить у фрейм, і голий бейдж лишався б «Видано» назавжди.
-    it "renders the status inside the frame the broadcast actually targets" do
-      html = render_component(actuator: build_actuator, last_command: build_command(id: 7))
-
-      frame = Nokogiri::HTML5.fragment(html).at_css("turbo-frame##{Actuators::CommandStatusFrame.dom_id(7)}")
-      expect(frame.at_css("#command_status_7")).to be_present
     end
 
     it "displays IDLE when no last command" do

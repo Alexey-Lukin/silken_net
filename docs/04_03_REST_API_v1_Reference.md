@@ -580,7 +580,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | 37 | GET | `/gateways/:id/telemetry` | `telemetry#gateway_history` | 🔑 Auth | **Читання** збереженої телеметрії Gateway (Dashboard). ⚠️ **[ARCH.77]** Той самий шлях, інший метод: `POST` цього ж `/gateways/:id/telemetry` — машинний HTTP-uplink, §4.2 row 38. |
 | 39 | GET | `/telemetry/live` | `telemetry#live` | 🔑 Auth | Live-стрім телеметрії (HTML/Turbo) |
 | **⚙️ Актуатори** | | | | | |
-| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + 20 останніх наказів; JSON — `history`, а скільки їх усього — `history_total` |
+| 47 | GET | `/actuators/:id` | `actuators#show` | 🌿 Forester | Деталі актуатора + журнал наказів, найновіші — перші, сторінками (`page`, §2.3); JSON — `history` поруч із `pagy` |
 | 48 | POST | `/actuators/:id/execute` | `actuators#execute` | 🌿 Forester | Виконати команду на актуаторі |
 | 49 | GET | `/actuator_commands/:id` | `actuators#command_status` | 🌿 Forester | Статус команди актуатора. Скоупиться через `actuator → gateway → cluster` до org caller-а (404 для чужої команди). Повертає `id`, `actuator_id`, `status`, `priority`, `command_payload`, `duration_seconds`, `issued_at`, `sent_at`, `executed_at`, `error_message`, `expires_at`. |
 | **🚀 Прошивка (OTA)** | | | | | |

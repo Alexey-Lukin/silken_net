@@ -52,8 +52,6 @@ RSpec.describe Downlink::PendingQueueService do
     let(:actuator) { create(:actuator, gateway: gateway) }
     let!(:command) { create(:actuator_command, actuator: actuator) }
 
-    before { allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static) }
-
     def echo(token) = poll({ "cmd" => token })
 
     # Рядки одного кроку ERS ділять `created_at`, тож порядок видачі в межах кроку тримає
@@ -264,12 +262,15 @@ RSpec.describe Downlink::PendingQueueService do
         expect { poll }.not_to raise_error
       end
 
-      it "виносить невалідний наказ із черги як failed із причиною" do
+      it "виносить невалідний наказ із черги як failed із причиною — і каже про це його сторінці" do
+        allow(Turbo::StreamsChannel).to receive(:broadcast_refresh_to)
+
         poll
 
         bad = capped.commands.sole
         expect(bad.reload.status).to eq("failed")
         expect(bad.error_message).to include("не проходить власну валідацію")
+        expect(Turbo::StreamsChannel).to have_received(:broadcast_refresh_to).with([ capped, :commands ])
       end
 
       it "не блокує видачу ВАЛІДНОГО наказу того ж шлюза" do
@@ -524,7 +525,6 @@ RSpec.describe Downlink::PendingQueueService do
     it "CMD пріоритетніший за OTA-hint" do
       actuator = create(:actuator, gateway: gateway)
       create(:actuator_command, actuator: actuator)
-      allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static)
 
       expect(decrypt_inner(poll).byteslice(0, 4)).to eq("CMD:")
     end
@@ -884,8 +884,6 @@ RSpec.describe Downlink::PendingQueueService do
   describe "протермінований аварійний наказ [FW.64]" do
     let(:actuator) { create(:actuator, gateway: gateway) }
     let(:fire) { create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster)) }
-
-    before { allow(ActuatorCommandWorker).to receive(:broadcast_command_state_static) }
 
     def expired_alerts = EwsAlert.alert_type_emergency_response_undeliverable
                                  .where(message_key: "emergency_response_expired")

@@ -157,7 +157,7 @@ class GatewayTelemetryLog < ApplicationRecord
     seen_from_zero = first.booted_at > created_at - 1.day ? first.failures : 0
 
     seen_from_zero + pulses_of_the_day.each_cons(2).sum do |earlier, later|
-      later.booted_at > earlier.at ? later.failures : new_failures(earlier, later)
+      later.booted_since?(earlier) ? later.failures : new_failures(earlier, later)
     end
   end
 
@@ -185,18 +185,31 @@ class GatewayTelemetryLog < ApplicationRecord
   end
 
   # Королева стартувала ПІСЛЯ попереднього пульсу. Порівняти аптайми замало: крешлуп, що встигає один пульс на boot,
-  # щоразу приносить той самий.
+  # щоразу приносить той самий. Інша причина — інший boot і без годинника: вона стала на весь boot.
   def booted_since?(previous)
-    previous.nil? || created_at - uptime_min.to_i.minutes > previous.created_at
+    previous.nil? || reset_cause != previous.reset_cause || pulse.booted_since?(previous.pulse)
   end
 
   # [FW.59] Пес чи HardFault поклали вузол ПІСЛЯ попереднього пульсу. Сама причина стоїть увесь boot,
   # тож без переходу закрита людиною тривога верталась би кожним пульсом.
   def reset_fault_since?(previous) = reset_fault? && booted_since?(previous)
 
+  protected
+
+  def pulse = Pulse.new(at: created_at, uptime_min: uptime_min.to_i, failures: coap_fail_count.to_i, csq: cellular_signal_csq)
+
   private
 
-  Pulse = Data.define(:at, :booted_at, :failures, :csq)
+  Pulse = Data.define(:at, :uptime_min, :failures, :csq) do
+    def booted_at = at - uptime_min.minutes
+
+    # Аптайм їде цілими хвилинами вниз, тож порахований старт пізніший за справжній на час до хвилини, і пульс із першої
+    # хвилини життя опинявся «до старту» власного boot — рівно стільки йому й допуску. Старшим він не потрібен: їхній
+    # власний вік більший за хвилину. ⚠️ Ціна: ребут із тією самою причиною менш ніж за хвилину після такого пульсу
+    # здебільшого читається тим самим життям. У швидкому крешлупі це буденність, бо перший флаш чекає щонайбільше хвилину
+    # джиттера: тривога, яку людина закрила посеред нього, вертається не з кожним укусом, а за лічені хвилини.
+    def booted_since?(earlier) = booted_at > earlier.at + (earlier.uptime_min.zero? ? 1.minute : 0)
+  end
   private_constant :Pulse
 
   # Приріст за одним boot, по колу. Понад пів кола — не приріст, а пульс не за порядком: стільки флашів за добу не
@@ -215,7 +228,7 @@ class GatewayTelemetryLog < ApplicationRecord
   def pulses_of_the_day
     @pulses_of_the_day ||= self.class.where(queen_uid: queen_uid, created_at: (created_at - 1.day)...created_at)
                                .order(:created_at).pluck(:created_at, :uptime_min, :coap_fail_count, :cellular_signal_csq)
-                               .push([ created_at, uptime_min, coap_fail_count, cellular_signal_csq ])
-                               .map { |at, uptime, failures, csq| Pulse.new(at:, booted_at: at - uptime.to_i.minutes, failures: failures.to_i, csq:) }
+                               .map { |at, uptime, failures, csq| Pulse.new(at:, uptime_min: uptime.to_i, failures: failures.to_i, csq:) }
+                               .push(pulse)
   end
 end

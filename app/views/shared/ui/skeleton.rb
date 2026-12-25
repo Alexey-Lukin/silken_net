@@ -15,35 +15,23 @@ module Views
       # гаманця) · −58 (хроніка — картка В картці власника), фон `surface` там, де
       # вміст `sunken`. Носій збігу — `spec/features/skeleton_box_spec.rb`.
       class Skeleton < ApplicationComponent
-        # Один словник кістки на весь сайт: ним фарбують і locale-вільні стаби
-        # броадкастів, яким сам компонент недоступний. `max-w-full` несучий — кістка
-        # фіксованої ширини (`w-64`) інакше виходить за вузьку колонку.
+        # `max-w-full` несучий — кістка фіксованої ширини (`w-64`) інакше виходить за вузьку колонку.
         BONE = "rounded bg-gaia-border animate-pulse max-w-full"
 
         # ⊕ [DOC-T.131 · W1] Варіант `:balance` (форма `Wallets::BalanceDisplay`) знято разом із гаманцем.
 
-        # `decorative: true` — для broadcast-стабів класу 2 (`04_04 §8.1а`): без
-        # `t()`, тож payload побайтово однаковий у кожній локалі; про очікування
-        # асистивним технологіям каже сам фрейм (`aria-busy`, ставить Turbo).
-        def initialize(lines: 3, decorative: false, **attrs)
+        def initialize(lines: 3, **attrs)
           @lines = lines
-          @decorative = decorative
           @extra_class = attrs[:class]
         end
 
         def view_template
-          div(class: tokens("space-y-4", @extra_class), **a11y_attrs) do
+          div(class: tokens("space-y-4", @extra_class), role: "status", aria_label: t("ui.skeleton.loading")) do
             bones.each { |height, width| div(class: tokens(BONE, height, width)) }
           end
         end
 
         private
-
-        def a11y_attrs
-          return { aria_hidden: "true" } if @decorative
-
-          { role: "status", aria_label: t("ui.skeleton.loading") }
-        end
 
         # Перший рядок вужчий — заголовок; далі чергуються довгий і короткий, як у
         # парі «мітка → значення» чи рядку стрічки.

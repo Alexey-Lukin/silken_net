@@ -4,7 +4,7 @@
 require "rails_helper"
 
 # [ARCH.58] «Аварійна зупинка» — фізична дія, і людина мусить бачити її долю там, де натиснула. Нижче браузера цього не
-# видно: стрім і броадкаст кожен окремо здорові, а цілі для нового наказу на сторінці могло й не бути.
+# видно: стрім і сигнал кожен окремо здорові, а сторінка могла б і не перечитатись.
 RSpec.describe "Аварійна зупинка у справжньому браузері", :js do
   let(:organization) { create(:organization) }
   let(:actuator) { create(:actuator, gateway: create(:gateway, cluster: create(:cluster, organization: organization))) }
@@ -25,8 +25,7 @@ RSpec.describe "Аварійна зупинка у справжньому бра
     expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
     command = press_stop
 
-    command.update_columns(status: ActuatorCommand.statuses[:failed])
-    ActuatorCommandWorker.broadcast_command_state_static(command)
+    command.fail!("наказ протух")
 
     expect(page).to have_no_css("[data-command-state=issued]")
     expect(page).to have_css("[data-command-state=failed]", count: 2) # картка й журнал
@@ -38,7 +37,7 @@ RSpec.describe "Аварійна зупинка у справжньому бра
     command = press_stop
 
     expect(page).to have_current_path("/actuators/#{actuator.id}")
-    expect(page).to have_css("tbody #command_status_frame_#{command.id}")
+    expect(page).to have_css("tbody #actuator_command_#{command.id}")
   end
 
   # Два пристрої зупиняють один за одним, а канал повільний: другий «Стоп» мовчки скасовував перший. Перший веде на свою

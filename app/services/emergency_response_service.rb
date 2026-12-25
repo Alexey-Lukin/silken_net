@@ -234,6 +234,7 @@ class EmergencyResponseService
       return
     end
 
+    deliverable.each(&:broadcast_commands_signal)
     warn_if_not_guaranteed(deliverable, deadline - now, alert)
   end
 
