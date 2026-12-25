@@ -1159,7 +1159,8 @@ Soldier — relayed
 // Лічильники SRAM (переживають STOP2, гинуть з VBAT — grace перезапускається).
 #define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS 1440u     // ≈12 год без beacon → panic
 #define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u     // ≈1 год між зойками
-#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u      // ≈10 хв cold-boot grace (ARCH.41-C)
+#define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u      // ≈10 хв cold-boot grace (ARCH.41-C); образ дня першого
+                                                    // кадру ставить 0 — маяка в той день немає (RUNBOOK 2.1a)
 #define SOLDIER_NOMINAL_CYCLE_S          30u        // wire-конверсія wakeups→сек (0x56 поле, ±20%)
 ```
 

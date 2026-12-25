@@ -237,7 +237,9 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
  * на wall-мітки — 00_07 FW.54. */
 #define TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS  1440u   /* ≈12 год без beacon'а → панікуємо */
 #define TIME_SYNC_REQUEST_COOLDOWN_WAKEUPS 120u    /* ≈1 год між повторними зойками */
+#ifndef TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS          /* 0 — лише образ дня першого кадру (firmware/CMakeLists.txt) */
 #define TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS  20u     /* ≈10 хв після boot перш ніж панікувати */
+#endif
 #define SOLDIER_NOMINAL_CYCLE_S            30u     /* номінал циклу для wire-конверсії wakeups→сек */
 
 /* Grace холодного старту: маяка ще не чули (sync_ts == 0), і вікно не вийшло — летить hello. */
