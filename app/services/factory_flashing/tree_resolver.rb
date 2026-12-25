@@ -8,7 +8,8 @@
 # `trees.did`. Чотири долі:
 #   • дерева нема → create! — потрібні cluster_id + tree_family_id
 #     (family = NOT NULL у БД; без cluster `OtaSealKeyService.public_key_hex_for`
-#     впаде на ключі печатки OTA). Координати лишаються польовому register-ритуалу.
+#     впаде на ключі печатки OTA). Координати й пробудження лишаються польовому register-ритуалу:
+#     доти дерево спить, бо в лісі плати ще немає (⚖️ 2026-12-25, 04_01 §2).
 #   • є, паспорт порожній → bind: legacy-дерево всиновлює свій чип.
 #   • є, паспорт == uid → re-flash того самого чипа (ідемпотентний no-op).
 #   • є, паспорт інший → CollisionError: birthday-колізія 32-біт DID або
@@ -35,7 +36,7 @@ module FactoryFlashing
                 "Tree #{did} не існує — для створення потрібні CLUSTER_ID і TREE_FAMILY_ID " \
                 "(tree_family = NOT NULL; без cluster не деривується ключ печатки OTA, FW.23)"
         end
-        return Tree.create!(did: did, silicon_uid_hex: uid,
+        return Tree.create!(did: did, silicon_uid_hex: uid, status: :dormant,
                             cluster_id: cluster_id, tree_family_id: tree_family_id)
       end
 

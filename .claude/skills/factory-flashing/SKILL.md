@@ -21,7 +21,8 @@ Navigation aid — the **SSOT is the code + docs below**; this skill points, it 
 Entry: **`lib/tasks/factory.rake`** → **[FW.54] one-pass UID→DID at `factory:flash`**:
 for a Tree the `device_uid` arg = **24-hex silicon UID** (NOT a DID) →
 `SilkenNet::DidDerivation.wire_did_from_uid_hex` → `TreeResolver.resolve!`
-(create with `CLUSTER_ID`+`TREE_FAMILY_ID` env / re-flash / bind legacy /
+(create with `CLUSTER_ID`+`TREE_FAMILY_ID` env — born `dormant`, only the field form wakes it,
+⚖️ 2026-12-25 `04_01 §2` / re-flash / bind legacy /
 DID-collision → `CollisionError` = **quarantine**, `03_01 §7`; a device already in the DB
 whose cluster disagrees with `CLUSTER_ID`, or a removed/deceased tree → `PlacementError`,
 gotcha #10); the session's

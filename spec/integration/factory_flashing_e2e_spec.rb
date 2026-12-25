@@ -86,7 +86,7 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
        .and change(Tree, :count).by(1)
 
     expect(Tree.find_by!(did: "SNET-80B12004"))
-      .to have_attributes(silicon_uid_hex: g1_uid, cluster_id: cluster.id)
+      .to have_attributes(silicon_uid_hex: g1_uid, cluster_id: cluster.id, status: "dormant")
 
     session = ProvisioningSession.order(:id).last
     expect(session).to have_attributes(state: "pending", device_uid: "SNET-80B12004")
@@ -153,8 +153,8 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     end
   end
 
-  # [SEC.3] Дерево й сесія — одна транзакція: відхилена сесія не лишає дерева-привида, яке
-  # вже ввійшло б у число активних (лічильник кластера, leaf0 тижневого якоря).
+  # [SEC.3] Дерево й сесія — одна транзакція: рядок-привид тримав би плату в кластері хибного запуску, а між
+  # кластерами вона не переноситься.
   it "відхилена сесія не лишає по собі дерева" do
     allow($stdout).to receive(:puts)
     cluster = create(:cluster)
@@ -167,7 +167,6 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
     }.to raise_error(ActiveRecord::RecordInvalid)
 
     expect(Tree.find_by(did: "SNET-80B12004")).to be_nil
-    expect(cluster.reload.active_trees_count).to eq(0)
   end
 
   # [SEC.3] CLUSTER_ID виставляють на всю партію, а ключі пішли б від кластера з бази: розбіжність —

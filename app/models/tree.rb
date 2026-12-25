@@ -55,6 +55,8 @@ class Tree < ApplicationRecord
   DEVICE_DEFAULT_LORENZ_BAND = { min: GLOBAL_LORENZ_Z_MIN, max: GLOBAL_LORENZ_Z_MAX }.freeze
 
   # --- СТАН (The Lifecycle) ---
+  # ⚠️ `dormant` каже дві речі, і розводять їх координати: із ними — сон, який оголосила людина, без них — плата із
+  # заводу, якої в лісі ще немає (⚖️ 2026-12-25, `04_01 §2`).
   enum :status, { active: 0, dormant: 1, removed: 2, deceased: 3 }, default: :active
 
   # =========================================================================
@@ -71,7 +73,7 @@ class Tree < ApplicationRecord
       transitions from: :active, to: :dormant
     end
 
-    # Пробудження після зимового сну / відновлення
+    # Пробудження після зимового сну / відновлення; плату із заводу будить реєстрація біля дерева
     event :reactivate do
       transitions from: :dormant, to: :active
     end
@@ -152,10 +154,10 @@ class Tree < ApplicationRecord
   # [SILENCE-1] Аномальна тиша: active-дерево, що ВЖЕ виходило в ефір, але мовчить
   # довше порога. Поза скоупом свідомо: last_seen_at NULL («мовчання ненародженого» —
   # beginless range робить SQL-відкидання NULL семантикою, не випадковістю), dormant
-  # (свідомо приспане) і removed/deceased (легітимно мовчазні — інакше sweeper ганяв би
-  # Field Audit на кладовище). Рантайм-поріг веде TreeStalenessSweepWorker через
-  # SystemParameter; дефолт 24h [transitional] до періоду WUT, з якого
-  # поріг деривуватиметься (00_07 FW.49 · SILENCE-1; 06_08 §1.3). Стеля: індексу на
+  # (свідомо приспане або плата, якої в лісі ще немає) і removed/deceased (легітимно мовчазні —
+  # інакше sweeper ганяв би Field Audit на кладовище). Рантайм-поріг веде
+  # TreeStalenessSweepWorker через SystemParameter; дефолт 24h [transitional] до періоду WUT, з
+  # якого поріг деривуватиметься (00_07 FW.49 · SILENCE-1; 06_08 §1.3). Стеля: індексу на
   # last_seen_at нема — на тисячах рядків seq-scan дешевий, scale → індекс.
   scope :silent, ->(threshold = SILENCE_THRESHOLD) { active.where(last_seen_at: ...threshold.ago) }
   # [FW.17] SQL-двійник `#fresh_signal?` — та сама межа (`>=`) і той самий NULL (ненароджений

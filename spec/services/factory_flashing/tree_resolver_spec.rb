@@ -20,6 +20,16 @@ RSpec.describe FactoryFlashing::TreeResolver do
       expect(tree.tree_family_id).to eq(family.id)
     end
 
+    # ⚖️ Плата зі столу — ще не дерево в лісі: перевірена й вимкнена, вона мовчить законно, а число активних іде в якір L1.
+    it "народжує дерево сплячим: ні в числі активних, ні під сторожем тиші" do
+      tree = described_class.resolve!(uid_hex: uid, cluster_id: cluster.id, tree_family_id: family.id)
+      tree.mark_seen!(at: 2.days.ago)
+
+      expect(tree.reload).to be_dormant
+      expect(cluster.reload.active_trees_count).to eq(0)
+      expect(Tree.silent).to be_empty
+    end
+
     it "відмовляє create без cluster/family (ключ печатки OTA + NOT NULL передумови)" do
       expect { described_class.resolve!(uid_hex: uid) }
         .to raise_error(described_class::MissingAttributesError, /CLUSTER_ID/)
@@ -42,7 +52,7 @@ RSpec.describe FactoryFlashing::TreeResolver do
       tree = create(:tree, did: did, silicon_uid_hex: uid)
 
       expect(described_class.resolve!(uid_hex: uid)).to eq(tree)
-      expect(tree.reload.silicon_uid_hex).to eq(uid)
+      expect(tree.reload).to have_attributes(silicon_uid_hex: uid, status: "active") # зняте з дерева на джиг — не нове
     end
 
     it "чужий чип під тим самим DID → CollisionError (quarantine, без записів)" do

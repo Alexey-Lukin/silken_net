@@ -344,6 +344,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
 
     it "gets its coordinates and species from the field form, keeping the flashed key" do
       flash_board!
+      expect(factory_tree.reload).to be_dormant # прошито — ще не в лісі
       key = HardwareKey.find_by!(device_uid: did)
 
       expect { register(as: :json) }
@@ -356,6 +357,27 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(HardwareKey.find_by!(device_uid: did).aes_key_hex).to eq(key.aes_key_hex)
       expect(MaintenanceRecord.last).to have_attributes(maintainable: factory_tree, user: forester,
                                                         system_generated: true, hardware_verified: false)
+    end
+
+    # Перевірена на столі й вимкнена плата мовчить від тієї перевірки: мітка звідти підняла б «дерево мовчить» у день
+    # монтажу. З міткою йде й напруга: її дав стіл, а не елемент біля дерева.
+    it "wakes the board and forgets when the desk heard it" do
+      factory_tree.mark_seen!(3290, at: 2.days.ago)
+
+      expect { register(as: :json) }.to change { cluster.reload.active_trees_count }.from(0).to(1)
+
+      expect(response.parsed_body["device"]).to include("status" => "active")
+      expect(factory_tree.reload).to have_attributes(status: "active", last_seen_at: nil, latest_voltage_mv: nil)
+      expect { TreeStalenessSweepWorker.new.perform }.not_to change(EwsAlert, :count)
+    end
+
+    # Дерево, яке вже в строю, але без координат (повернене після відкату бази, `06_06 §5.8`), сторож уже веде.
+    it "keeps the last voice of a tree that was already in service" do
+      factory_tree.update!(status: :active)
+      factory_tree.mark_seen!(at: 1.hour.ago)
+
+      expect { register(as: :json) }.not_to(change { factory_tree.reload.last_seen_at })
+      expect(factory_tree).to be_active.and be_geolocated
     end
 
     # Другий клік бачить координати — звичайна повторна відправка, а не новий монтаж.
@@ -387,10 +409,11 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
 
     it "refuses blank coordinates — that would leave only an empty installation record" do
       flash_board!
+      factory_tree.mark_seen!
 
       expect { register({ latitude: "" }, as: :json) }.not_to change(MaintenanceRecord, :count)
       expect(response).to have_http_status(:unprocessable_content)
-      expect(factory_tree.reload.longitude).to be_nil
+      expect(factory_tree.reload).to have_attributes(longitude: nil, status: "dormant", last_seen_at: be_present)
     end
 
     { "empty" => "", "absent from the payload" => nil }.each do |kind, family_id|
