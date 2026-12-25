@@ -28,7 +28,8 @@ RSpec.describe "Матриця: що перестає працювати піс�
                              [ *browsers, *tokens, "недороблений вхід" ] ],
     # Ключ лишається, а права читають із рядка людини щоразу (приклад нижче).
     "пониження ролі" => [ ->(here) { person.update!(role: :subscriber) && here }, [ *browsers, *tokens, *factors ] ],
-    "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here }, [ *browsers, *tokens, *factors ] ],
+    # Королева лишається в старій організації, а її токен стоїть на людині, яка пішла.
+    "перенесення в іншу організацію" => [ ->(here) { person.update!(organization: elsewhere) && here }, [ *browsers, *tokens, *factors ] - [ "токен Королеви" ] ],
     "стирання акаунта" => [ ->(here) { browse(here) { delete "/account_security/erase", params: step_up } }, [] ]
   }
 
