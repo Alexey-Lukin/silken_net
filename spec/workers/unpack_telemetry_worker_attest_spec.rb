@@ -36,7 +36,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
   # невидимо, бо споживач у цьому файлі заглушений, а residue той самий.
   def encrypt_body(data, key) = encrypt_queen_batch(data, key: key)
 
-  # Підписаний конверт v2 РІВНО як Flush_Cache_To_Rails ([ARCH.54]):
+  # Підписаний конверт v2 РІВНО як Queen_Send_Batch ([ARCH.54]):
   # [ver:1][ts:4 BE][seq:4 BE][health:8][IV][ct][sig:64];
   # message = TAG ‖ uid_len ‖ uid ‖ <усе без хвостового sig>.
   # Health-дефолти = golden-входи C-дзеркала (test_queen_attest.c); `ts` — поточний, бо старий живості не доводить
@@ -194,6 +194,44 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       expect(GatewayTelemetryWorker).to have_received(:perform_async)
         .with(gateway.uid, hash_including("uptime_min" => 5310), kind_of(String))
       expect(gateway.reload.last_attested_at).to be_present
+    end
+
+    # [FW.2] Повний CCM-кеш їде кількома конвертами одного флашу (`Queen_Send_Batch`): seq, IV і підпис у кожного свої, а
+    # лічильники Королеви ті самі. Тож другий конверт — не повтор першого, а його пульс — не друга подія.
+    describe "два конверти одного флашу" do
+      let(:frames) do
+        %w[0000ABCD 0000ABCE].map do |did|
+          key = create(:hardware_key, device_uid: create(:tree, did: "SNET-#{did}", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
+          build_ccm_chunk(did_hex: did, key: key.binary_key, rssi: -70, vcap: 3300, temp: 20, dt: 100, status: 0, ttl: 3)
+        end
+      end
+      # Пес поклав Королеву ще до попереднього пульсу, антена квола, а провалів до порога бракує двох.
+      let(:health) { ccm_health.merge(uptime_min: 65, csq: 3, coap_fail: 8, flags: GatewayTelemetryLog::HFLAG_CCM_ERA | 0x80) }
+
+      before do
+        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
+        allow(TelemetryUnpackerService).to receive(:call).and_call_original
+      end
+
+      # Мітка прийому має крок секунди: конверти приходять під однією міткою або під сусідніми.
+      [ 0, 1 ].each do |gap|
+        it "лягають обидва, а провалів, ребутів і тривог від цього не більшає (мітки прийому різняться на #{gap} с)" do
+          received = Time.current.utc.change(usec: 0)
+          create(:gateway_telemetry_log, gateway: gateway, created_at: received - 1.hour, uptime_min: 5, health_flags: health[:flags])
+
+          frames.each_with_index do |frame, index|
+            envelope = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, seq: 7 + index, health: health,
+                                            iv_ct: encrypt_body(frame, key_record.binary_key))
+            described_class.new.perform(Base64.strict_encode64(envelope), "10.0.0.1", gateway.uid, (received + (index * gap)).iso8601)
+          end
+          GatewayTelemetryWorker.drain
+
+          expect(TelemetryLog.count).to eq(2)
+          expect(QattEnvelope.where.not(unpacked_at: nil).count).to eq(2)
+          expect(gateway.gateway_telemetry_logs.where(created_at: received..).map(&:failed_flushes_last_day)).to eq([ 8, 8 ])
+          expect(EwsAlert.pluck(:message_key)).to eq([ "gateway_weak_signal" ])
+        end
+      end
     end
 
     # 🔴 [ARCH.75] Постановка пульсу — похід у Redis ДО розпакування, і саме на підписаному, тобто польовому, шляху. Її

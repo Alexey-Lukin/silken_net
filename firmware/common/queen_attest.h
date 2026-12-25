@@ -16,11 +16,12 @@
 //   випадкового IV. ct = 0 легальний (empty-flush heartbeat: конверт
 //   без записів — пульс за тихої години; residue-математика та сама).
 //
-// Health-блок (8 байт, [ARCH.54 Шар 1] — раз на flush, ПІДПИСАНИЙ разом з
+// Health-блок (8 байт, [ARCH.54 Шар 1] — у кожному конверті, ПІДПИСАНИЙ разом з
 // усім конвертом → masking-attack закритий, той самий L1-рунг, що батч):
 //   [0..2] uptime_min u24 BE   — sw-extended лічильник хвилин (НЕ tick/60000:
 //                                 tick вмирає на 49.7d — лічильник живе роками)
-//   [3]    cifo_fill  u8       — cache_count на момент flush (0..50)
+//   [3]    cifo_fill  u8       — cache_count у мить збирання (0..50): записи цього конверта
+//                                 й ті, що ще чекають наступного того самого флашу
 //   [4]    lora_rx_drops u8    — сатурований лічильник переповнень RX-рингу
 //   [5]    coap_fail  u8       — лічильник провалених flush-розмов по колу (mod 256)
 //   [6]    csq        u8       — 3GPP 0..31 | 99=no-signal | 0xFF=не читали
@@ -73,7 +74,7 @@
 
 #define QATT_VERSION_2       0x02u
 #define QATT_HEALTH_LEN      8u
-#define QATT_HEADER_LEN      17u   /* [ver:1][unix_ts:4][flush_seq:4][health:8] */
+#define QATT_HEADER_LEN      17u   /* [ver:1][unix_ts:4][flush_seq:4][health:8]; flush_seq лічить конверти, не флаші */
 #define QATT_IV_LEN          16u
 #define QATT_SIG_LEN         64u   /* Ed25519 detached signature */
 

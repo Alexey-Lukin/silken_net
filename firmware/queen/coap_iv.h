@@ -19,7 +19,7 @@
  *                the CBC encryption, domain-separated by the label string).
  *   uid_hash  -> per-DEVICE (djb2 of queen_uid / STM32 HW UID).
  *   unix_ts   -> cross-REBOOT (server-synced wall-clock).
- *   flush_seq -> cross-FLUSH (monotonic per boot).
+ *   flush_seq -> per-ENVELOPE (monotonic per boot; one flush may send several).
  *   tick      -> sub-second variation.
  *
  * [SEC.12] Supersedes the earlier XOR-mix fallback (`coap_fallback_iv_word`),

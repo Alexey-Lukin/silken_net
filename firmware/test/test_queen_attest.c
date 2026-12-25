@@ -7,7 +7,7 @@
  *   2. Crypto-parity: Monocypher (прошивка) ↔ OpenSSL EVP (незалежна
  *      реалізація) — той самий seed → той самий pubkey; детермінований
  *      Ed25519 → байт-у-байт той самий підпис; крос-верифікація.
- *   3. End-to-end конверт: збірка РІВНО як у Flush_Cache_To_Rails →
+ *   3. End-to-end конверт: збірка РІВНО як у Queen_Send_Batch →
  *      розбір РІВНО як у бекенда (UnpackTelemetryWorker) → verify.
  *      Golden-KAT константи дзеркаляться у RSpec
  *      (spec/workers/unpack_telemetry_worker_attest_spec.rb) — третя
@@ -152,7 +152,7 @@ static int openssl_ed25519_pub(uint8_t pub[32], const uint8_t seed[32])
     return ok;
 }
 
-/* Збірка конверта РІВНО як Flush_Cache_To_Rails: спільний буфер,
+/* Збірка конверта РІВНО як Queen_Send_Batch: спільний буфер,
  * право-вирівняний префікс, підпис хвостом. Повертає payload-вікно. */
 static uint16_t build_signed_payload(uint8_t *buf /* QATT_BUFFER_SIZE */,
                                      const uint8_t seed[32], const char *uid,

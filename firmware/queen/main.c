@@ -85,8 +85,8 @@
 #define OTA_HEADER_SIZE       5      // LoRa-шар (Queen→Soldier): [0x99][index:2][total:2]
 #define AES_BLOCK_SIZE        16     // AES block size (128-bit fixed; рівне для AES-128 і AES-256)
 
-// [FW.60] Poll-після-флашу (LwM2M Queue-Mode): Королева сама питає свій
-// downlink одразу після send_success — push із Rails фізично не долітає
+// [FW.60] Poll-після-флашу (LwM2M Queue-Mode): Королева сама питає свій downlink одразу
+// після флашу, з якого сервер узяв хоч один батч, — push із Rails фізично не долітає
 // (CGNAT-egress; CASERVER мережево мертвий — 03_02 §4 [FW.60]-банер).
 #define OTA_FETCH_HINT_MARKER      0x9F  // [0x9F][firmware_id:4 BE][total:2 BE]
 #define OTA_FETCH_HINT_LEN         7
@@ -141,7 +141,7 @@
 // [PLAN 2.11 → FW.3] Бюджети й межі тиші розмов із модемом — sim7070_coap.h, один дім
 // для прошивки й host-тестів. Двигун (at_engine.h) — early-exit: латентність дорівнює
 // реальній відповіді, межі лише страхують тишу.
-#define COAP_MAX_RETRIES         3       // [FW.9] Maximum CoAP send retry attempts
+#define COAP_MAX_RETRIES         3       // [FW.9] Спроб CoAP на весь флаш, скільки б батчів він не віз
 #define COAP_SERVER_HOST  "api.silkennet.com"  // [FW.56] CDNSGIP цього хоста → IP для CAOPEN
 #define COAP_SERVER_PORT  5683
 
@@ -329,7 +329,7 @@ static UartRxRing        uart_rx_ring;
 static volatile uint32_t uart_rx_wraps;   // TC-переривання = повний оберт кільця
 static DMA_HandleTypeDef hdma_usart1_rx;
 static char     coap_server_ip[16];     // [FW.56] CDNSGIP-кеш адреси для CAOPEN
-static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, де сервер не відповів → re-resolve
+static uint8_t  coap_consec_fail;       // [FW.58] флаші ПІДРЯД, що скінчились без відповіді сервера → re-resolve
 static uint16_t coap_mid;               // [FW.56] CoAP Message-ID наших PUT'ів
 
 // =========================================================================
@@ -355,7 +355,7 @@ uint8_t cache_count = 0;
 // board-freeze (.ioc: MX_SPI1_Init + CS-пін) + bench; збірка при фліпі:
 // + ../common/flash_ring.c (як test_flash_ring). ⛔ У поле — лише разом із CCM: бэклог їде
 // після живих кадрів, а порядок серверові дає тільки FC (02_05 §2.1). Драйвер слотує
-// 21-байтний wire-запис батча БІТОВО як Flush_Cache_To_Rails — спіл/дрейн
+// 21-байтний wire-запис батча БІТОВО як Cifo_Pack_Batch — спіл/дрейн
 // не перекодовують. Семантика at-least-once: power-cut може повторити
 // доставку (бекенд толерує дубль), але не губить.
 #include "../common/flash_ring.h"
@@ -456,10 +456,10 @@ static uint8_t   queen_ring_mounted = 0;
 // доставки (consume — лише після send_success: power-cut → дубль, не втрата).
 static uint8_t   ring_inflight = 0;
 
-// Слот CIFO → wire-запис (бітове дзеркало пакувальника Flush_Cache_To_Rails:
+// Слот CIFO → wire-запис (бітове дзеркало пакувальника Cifo_Pack_Batch:
 // DID:4 BE + |RSSI| + payload:16 = 21B у ECB-ері).
 // ⚠️ [FW.2/ARCH.35] На спільному фліпі з CCM запис росте до air+1 (= QUEEN_CCM_RECORD_LEN,
-// rev2.1 = 31B; rx_route.h Queen_Ccm_Build_Record_From_Cache) → ring потребує RE-LAYOUT
+// rev2.1 = 31B; Cifo_Pack_Batch, cifo_cache.h) → ring потребує RE-LAYOUT
 // ДО фліпа: FLASH_RING_RECORD_SIZE 21→31 + FLASH_RING_SLOTS_PER_SECTOR (192×31 не влазить
 // у 4096-сектор → ~130) + Serialize fmt-aware. Compile-time _Static_assert тут НЕ ставити:
 // hal_check_ccm фліпає обидва гейти для coverage БЕЗ ring-31-layout → assert падав би
@@ -490,6 +490,10 @@ static void Ring_Deserialize_Slot(const uint8_t rec[FLASH_RING_RECORD_SIZE], Edg
 // Замість 8192 байтів текстового JSON використовуємо компактний бінарний буфер
 // 50 записів по 21 байту = всього 1050 байтів.
 uint8_t binary_batch_buffer[2048];
+_Static_assert(FLUSH_PDU_MAX <= sizeof(binary_batch_buffer) && FLUSH_PDU_MAX <= SIM7070_CASEND_MAX,
+               "FW.56: батч мусить уміститись у буфер і в один AT+CASEND");
+_Static_assert((CACHE_MAX_ENTRIES - 1u) / FLUSH_BATCH_RECORDS(QUEEN_CCM_RECORD_LEN) + 1u < COAP_MAX_RETRIES,
+               "FW.2: повний кеш мусить лишати флашу хоч одну запасну спробу");
 
 // =========================================================================
 // === 1.6. ДЕДУПЛІКАЦІЯ КОМАНД АКТУАТОРІВ (Idempotency Ring Buffer) ===
@@ -512,13 +516,13 @@ uint8_t cmd_decrypt_buf[CMD_DECRYPT_BUF_SIZE];
 uint8_t ota_is_active = 0;
 uint16_t current_ota_chunk_idx = 0;
 
-// [HRNG-IV] Monotonic per-boot CoAP-flush counter — mixed into the HRNG-fallback
-// CBC IV (coap_fallback_iv) so successive fallback IVs stay unique within a
-// boot even if HAL_GetTick() barely advances between flushes.
+// [HRNG-IV] Monotonic per-boot counter of envelopes (one flush may send several) —
+// mixed into the HRNG-fallback CBC IV (coap_fallback_iv) so successive fallback IVs
+// stay unique within a boot even if HAL_GetTick() barely advances between them.
 static uint32_t coap_flush_seq = 0;
 
 // =========================================================================
-// [ARCH.54 Шар 1] Health-джерела конверта QATT-v2 (раз на flush, підписані)
+// [ARCH.54 Шар 1] Health-джерела конверта QATT-v2 (у кожному, підписані)
 // =========================================================================
 // Пульс Королеви живе у header'і підписаного конверта — НЕ фальшивим
 // деревом DID=0 у батчі (та милиця вбита: контрол-плейн маскувався під
@@ -734,7 +738,7 @@ static void Queen_Init_Transact(void *ctx, const char *cmd)
 }
 void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,
                             uint8_t fmt);
-uint8_t Flush_Cache_To_Rails(void);
+uint8_t Flush_Cache_To_Rails(uint8_t fails);
 // [FW.61] Базлайн модуляції — ОДИН шов на два виклики (boot + повернення вух),
 // бо два незалежні набори аргументів розходяться мовчки.
 static void Queen_Apply_Lora_Baseline(void);
@@ -1182,8 +1186,7 @@ int main(void)
     // legacy-конверт без підпису не несе health — пульс без цінності).
     if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {
         if (cache_count > 0 || ed25519_ready) {
-            if (Flush_Cache_To_Rails()) flush_fails = 0u;
-            else if (flush_fails < 255u) flush_fails++;
+            flush_fails = Flush_Cache_To_Rails(flush_fails);
             last_flush_time = HAL_GetTick(); // Оновлюємо таймер
 
             // [FIX: Thundering Herd] Перегенеровуємо джиттер після кожного flush,
@@ -1522,71 +1525,16 @@ static void SIM7070_Transact(const char* command, uint32_t budget_ms)
 // =========================================================================
 // ПАКЕТНЕ ВІДПРАВЛЕННЯ ЧЕРЕЗ CoAP (Бінарний масив поверх UDP)
 // =========================================================================
-// 1 — батч доставлено (або везти нічого), 0 — провал: слоти живі (FW.51), і
-// викликач тримає паузу (Flush_Due).
-uint8_t Flush_Cache_To_Rails(void)
+// [FW.2 · FW.56] Один батч: перші слоти кеша, скільки везе один PDU (cifo_cache.h), — під власними IV,
+// seq, підписом і MID. 1 — сервер підтвердив, і саме ці слоти звільнено; 0 — слоти живі (FW.51).
+// Мережу підняв викликач. `attempts` лічить спроби всього ФЛАШУ, не батча: тривалість флашу, на
+// якій стоять вікна сервера (FLUSH_SESSION_BUDGET_S у Rails), від поділу не росте.
+static uint8_t Queen_Send_Batch(uint8_t *attempts)
 {
-    uint16_t offset = 0;
-    uint8_t  packed_count = 0;   // [FW.51] скільки слотів увійшло в цей батч
-
-    // Пакуємо весь кеш у щільний бінарний масив (21 байт на запис).
-    // [FW.51] Слоти тут НЕ звільняємо — лише рахуємо; кеш чистимо аж після
-    // підтвердженого send (наприкінці). Інакше провал CoAP (LTE-діра, retry
-    // вичерпано) мовчки знищив би вже-зібрану телеметрію лісу: слоти вільні,
-    // а дані ще нікуди не дійшли.
-    for(int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if(forest_cache[i].is_active) {
-#if FW2_CCM_ENABLED
-            // [FW.2] CCM-ера: батч ОДНОРІДНИЙ 31B (Rails тримає один stride
-            // на весь буфер — process_ccm_chunk). Не-CCM слот тут неможливий
-            // за конструкцією (health skip, legacy-телеметрія дропнута до
-            // кешу); defensive-гілка звільняє слот замість вічного клину:
-            // такий запис не буде відправлений НІКОЛИ, а лишений active він
-            // збив би FW.51-очистку (клірились би чужі слоти замість нього).
-            if (forest_cache[i].fmt != EDGE_FMT_CCM_AIR) {
-                forest_cache[i].is_active = 0;
-                cache_count--;
-                continue;
-            }
-            // ⚠️ [FW.2] Межа тут — буфер, а не модем: повний CCM-батч довший за один
-            // AT+CASEND (SIM7070_CASEND_MAX, sim7070_udp.h), і розмова його не візьме —
-            // слоти житимуть, а uplink стоятиме. Поділ батча — ДО фліпу (03_02 §3).
-            if ((size_t)(offset + QUEEN_CCM_RECORD_LEN) > sizeof(binary_batch_buffer)) break;
-            // Запис air+1 (rev2.1 = 31B): DID ‖ |RSSI| ‖ опаковий air-хвіст
-            // (rx_route.h — той самий білдер, що host-тести звіряють golden'ом).
-            Queen_Ccm_Build_Record_From_Cache(forest_cache[i].uid,
-                                              forest_cache[i].payload,
-                                              forest_cache[i].rssi,
-                                              &binary_batch_buffer[offset]);
-            offset += QUEEN_CCM_RECORD_LEN;
-            packed_count++;  // [FW.51] слот лишається активним до успіху send
-#else
-            if ((size_t)(offset + 21) > sizeof(binary_batch_buffer)) break;
-            // Копіюємо 4 байти DID (великоендіанний формат мережі)
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 24);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 16);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid >> 8);
-            binary_batch_buffer[offset++] = (uint8_t)(forest_cache[i].uid & 0xFF);
-
-            // Копіюємо 1 байт RSSI. Інвертуємо знак (наприклад, -85 дБм стає 85).
-            // [FIX: AUDIT] Використовуємо (int16_t) приведення для запобігання UB
-            // при rssi == -128 (abs(-128) не вміщується в int8_t).
-            binary_batch_buffer[offset++] = (uint8_t)(-(int16_t)forest_cache[i].rssi);
-
-            // Копіюємо 16 байтів розшифрованого фізичного Payload'у
-            memcpy(&binary_batch_buffer[offset], forest_cache[i].payload, 16);
-            offset += 16;
-
-            packed_count++;  // [FW.51] слот лишається активним до успіху send
-#endif
-        }
-    }
-
-    // [ARCH.54 Шар 1] Порожній батч = empty-flush heartbeat: підписаний
-    // конверт без записів (ct=0) несе пульс за тихої години. Легальний
-    // ЛИШЕ для QATT-Королеви — legacy-[IV][0×ct] не несе нічого, крім
-    // спалених DC (викликач гейтить на ed25519_ready; це друга лінія).
-    if (offset == 0 && !ed25519_ready) return 1u;
+    uint8_t        packed_count = 0;
+    const uint16_t offset = Cifo_Pack_Batch(forest_cache, &cache_count,
+                                            FW2_CCM_ENABLED ? EDGE_FMT_CCM_AIR : EDGE_FMT_ECB16,
+                                            binary_batch_buffer, &packed_count);
 
     // =========================================================================
     // ШИФРУВАННЯ БАТЧА AES-256-CBC
@@ -1597,7 +1545,6 @@ uint8_t Flush_Cache_To_Rails(void)
     // 1. Вирівнювання до розміру AES-блоку (16 байт) нульовим padding.
     //    Сервер (TelemetryUnpackerService) ігнорує неповні 21-байтні чанки.
     uint16_t padded_size = ((offset + 15) / 16) * 16;
-    if (padded_size > sizeof(binary_batch_buffer)) padded_size = sizeof(binary_batch_buffer);
     memset(binary_batch_buffer + offset, 0, padded_size - offset);
 
     // 2. Генеруємо криптографічно безпечний IV через апаратний RNG (HRNG).
@@ -1607,8 +1554,8 @@ uint8_t Flush_Cache_To_Rails(void)
     //    зберігаючи мінімальне енергоспоживання для автономної роботи в лісі.
     uint32_t batch_iv[4];
 
-    // [HRNG-IV] Bump the per-boot flush counter so a HRNG-fallback IV (below) is
-    // unique across flushes; queen_unix_ts adds cross-reboot uniqueness.
+    // [HRNG-IV] Bump the per-boot envelope counter so a HRNG-fallback IV (below) is
+    // unique across envelopes; queen_unix_ts adds cross-reboot uniqueness.
     coap_flush_seq++;
 
     hrng.Instance = RNG;
@@ -1655,21 +1602,7 @@ uint8_t Flush_Cache_To_Rails(void)
     // модемна розмова попереду довга, а вікно чужого CRYP-режиму має бути
     // нульовим — інакше наступні HAL_CRYP_Decrypt() LoRa-пакетів жували б CBC.
     Restore_ECB_Mode();
-    if (cbc_status != HAL_OK) {
-        // У конверті — шифротекст МИНУЛОГО батча: під свіжий підпис він не сміє.
-        g_coap_fail_count++;
-        return 0u; // [FW.51] слоти живі — наступний флеш повторить
-    }
-
-    // [ARCH.54 Шар 1] Свіжий CSQ — раз на flush, ДО побудови header'а: одна
-    // коротка AT-транзакція. Провал (модем мовчить) → тримаємо попереднє
-    // значення (сентинель 0xFF до першого успіху — бекенд пише NULL, не бреше нулем).
-    {
-        UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);
-        Sim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };
-        Uart_Rx_Drain_Stale();
-        (void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);
-    }
+    if (cbc_status != HAL_OK) return 0u; // у конверті — шифротекст МИНУЛОГО батча: під свіжий підпис він не сміє
 
     // [L1 QATT] Голос Королеви: header → право-вирівняний префікс домену+UID →
     // Ed25519 над prefix‖header‖IV‖ct (encrypt-then-sign), підпис лягає хвостом.
@@ -1726,6 +1659,82 @@ uint8_t Flush_Cache_To_Rails(void)
     // Доставка = відповідь сервера 2.xx, для ACK — з нашим MID, — НЕ транспортний OK.
     // Уся розмова — pure-оркестратор sim7070_udp.h, host-тестований на
     // скриптованому модемі, той самий, що й у poll'а нижче.
+    static uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];
+    coap_mid++;
+    uint16_t pdu_len = Coap_Build_Put(coap_pdu_buf, sizeof coap_pdu_buf, coap_mid,
+                                      "telemetry", "batch", queen_uid,
+                                      coap_payload, total_size);
+    if (pdu_len == 0u) return 0u; // не зібрався PDU — слоти живі (FW.51)
+
+    uint8_t send_success = 0;
+    for (; *attempts < COAP_MAX_RETRIES && !send_success; (*attempts)++) {
+        HAL_IWDG_Refresh(&hiwdg);
+        UartAtIo io = AT_LIMITS_NET(HAL_GetTick());
+        Sim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };
+        send_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,
+                                                 coap_server_ip, COAP_SERVER_PORT,
+                                                 coap_pdu_buf, pdu_len, coap_mid);
+        // [HW.41] Перед наступною спробою — чи жива APP-мережа. Після CAOPEN із кодом ≠ 0
+        // (21 — мережа неактивна) бюджет цієї розмови майже цілий: на активацію йде він, а
+        // не бюджет наступної. Після тиші сервера це одна коротка відповідь «активна».
+        // Вердикту не беремо: його дасть сокет.
+        if (!send_success && *attempts + 1u < COAP_MAX_RETRIES) {
+            (void)Sim7070_Ensure_Pdp(&m, &at_engine_state);
+        }
+    }
+
+    if (!send_success) {
+        // [FW.58] N провалів ПІДРЯД на резольвленому IP → мертвий → інвалідуємо
+        // CDNSGIP-кеш → наступний flush ре-резолвить (A-запис flip = zero-infra
+        // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі чи без спроб
+        // сюди не доходить: про IP він нічого не каже.
+        if (Coap_Reresolve_Due(++coap_consec_fail)) {
+            coap_server_ip[0] = '\0';
+            coap_consec_fail  = 0;
+        }
+        return 0u;
+    }
+
+    coap_consec_fail = 0;   // [FW.58] стрік «N ПІДРЯД» скидається живим uplink'ом
+    // [ARCH.34] Живий uplink — SOS-годинник назад на нуль.
+    g_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
+
+    // [FW.51] Слоти звільняє лише підтверджена доставка, і лише свої: решта кеша їде наступним
+    // батчем, а після відмови — наступним флашем (дедуплікація тим часом оновить ті самі DID).
+    const uint8_t from_ring = Cifo_Release_Batch(forest_cache, &cache_count, packed_count);
+#if ARCH35_RING_ENABLED
+    // [ARCH.35] Durable-списуємо рівно ті ring-записи, що поїхали цим батчем (consume лише
+    // після підтвердження — power-cut дає дубль, не втрату).
+    if (queen_ring_mounted && from_ring > 0u) {
+        (void)FlashRing_Consume(&queen_ring, from_ring);
+        ring_inflight = (uint8_t)(ring_inflight - from_ring);
+    }
+#else
+    (void)from_ring;
+#endif
+    return 1u;
+}
+
+// Бере й вертає лічбу провалів, за якою викликач тримає паузу (Flush_Due); 0 — усе доставлено
+// або везти нічого. Недоставлені слоти живі (FW.51).
+uint8_t Flush_Cache_To_Rails(uint8_t fails)
+{
+    // [ARCH.54 Шар 1] Порожній кеш = empty-flush heartbeat: підписаний
+    // конверт без записів (ct=0) несе пульс за тихої години. Легальний
+    // ЛИШЕ для QATT-Королеви — legacy-[IV][0×ct] не несе нічого, крім
+    // спалених DC (викликач гейтить на ed25519_ready; це друга лінія).
+    if (cache_count == 0u && !ed25519_ready) return 0u;
+
+    // [ARCH.54 Шар 1] Свіжий CSQ — раз на flush, ДО побудови header'ів: одна
+    // коротка AT-транзакція. Провал (модем мовчить) → тримаємо попереднє
+    // значення (сентинель 0xFF до першого успіху — бекенд пише NULL, не бреше нулем).
+    {
+        UartAtIo csq_io = AT_LIMITS_LOCAL(HAL_GetTick(), 1u);
+        Sim7070Io csq_m = { Uart_At_Source, Uart_At_Sink, &csq_io };
+        Uart_Rx_Drain_Stale();
+        (void)Sim7070_Read_Csq(&csq_m, &at_engine_state, &g_last_csq);
+    }
+
     // [FW.3] Один drain на флеш: хвости минулих розмов геть.
     Uart_Rx_Drain_Stale();
 
@@ -1750,44 +1759,20 @@ uint8_t Flush_Cache_To_Rails(void)
                                                  coap_server_ip, sizeof coap_server_ip)));
     }
 
-    static uint8_t coap_pdu_buf[sizeof(batch_attest_buffer) + 64];
-    coap_mid++;
-    uint16_t pdu_len = Coap_Build_Put(coap_pdu_buf, sizeof coap_pdu_buf, coap_mid,
-                                      "telemetry", "batch", queen_uid,
-                                      coap_payload, total_size);
-    if (pdu_len == 0u) return 0u; // не зібрався PDU — слоти живі (FW.51)
-
-    // Без мережі спроб немає, а далі — той самий провал: лічильник, спіл у ринг (ARCH.35).
-    uint8_t send_success = 0;
-    for (uint8_t retry = 0; net_ok && retry < COAP_MAX_RETRIES && !send_success; retry++) {
-        HAL_IWDG_Refresh(&hiwdg);
-        UartAtIo io = AT_LIMITS_NET(HAL_GetTick());
-        Sim7070Io m = { Uart_At_Source, Uart_At_Sink, &io };
-        send_success = (uint8_t)Sim7070_Coap_Put(&m, &at_engine_state,
-                                                 coap_server_ip, COAP_SERVER_PORT,
-                                                 coap_pdu_buf, pdu_len, coap_mid);
-        // [HW.41] Перед наступною спробою — чи жива APP-мережа. Після CAOPEN із кодом ≠ 0
-        // (21 — мережа неактивна) бюджет цієї розмови майже цілий: на активацію йде він, а
-        // не бюджет наступної. Після тиші сервера це одна коротка відповідь «активна».
-        // Вердикту не беремо: його дасть сокет.
-        if (!send_success && retry + 1u < COAP_MAX_RETRIES) {
-            (void)Sim7070_Ensure_Pdp(&m, &at_engine_state);
-        }
-    }
+    // [FW.2 · FW.56] Батч за батчем, доки кеш не порожній; перша відмова спиняє флаш. Без мережі
+    // чи коли спроби забрав попередній батч, наступного немає зовсім — ні підпису, ні seq, — а далі
+    // той самий провал: лічильник, спіл у ринг (ARCH.35).
+    uint8_t delivered = 0;
+    uint8_t send_success;
+    uint8_t attempts = 0;
+    do {
+        send_success = (uint8_t)(net_ok && attempts < COAP_MAX_RETRIES && Queen_Send_Batch(&attempts));
+        if (send_success) delivered++;
+    } while (send_success && cache_count > 0u);
 
     // [ARCH.54 Шар 1] Слід провалу — у НАСТУПНИЙ health-блок (цей конверт
     // уже підписаний): лічильник недоставлених флашів, по колу.
-    if (!send_success) {
-        g_coap_fail_count++;
-        // [FW.58] N провалів ПІДРЯД на резольвленому IP → мертвий → інвалідуємо
-        // CDNSGIP-кеш → наступний flush ре-резолвить (A-запис flip = zero-infra
-        // failover, інакше довбли б мертвий IP до IWDG-ребута). Флаш без мережі про IP
-        // нічого не каже, тож сюди не лічиться.
-        if (net_ok && Coap_Reresolve_Due(++coap_consec_fail)) {
-            coap_server_ip[0] = '\0';
-            coap_consec_fail  = 0;
-        }
-    }
+    if (!send_success) g_coap_fail_count++;
 
     // [SEC.21 L1] Device-event хвіст: підписаний конверт device/event/<uid>
     // ПІСЛЯ вдалого основного flush'у (модем уже в розмові, IP резольвлено).
@@ -1846,59 +1831,28 @@ uint8_t Flush_Cache_To_Rails(void)
         }
     }
 
-    // [FW.51] Звільняємо кеш ЛИШЕ після підтвердженого send. Якщо всі retry
-    // впали — слоти лишаються активними, наступний флеш повторить спробу
-    // (дедуплікація Process_And_Cache_Data оновить ті самі DID найсвіжішими
-    // даними, тож лишок не застаріє). Чистимо лише запаковані слоти (перші
-    // packed_count активних): якщо пакування обірвалось по місткості буфера,
-    // решта мусить пережити флеш.
-    if (send_success) {
-        coap_consec_fail = 0;   // [FW.58] стрік «N ПІДРЯД» скидається живим uplink'ом
-        // [ARCH.34] Живий uplink — SOS-годинник назад на нуль.
-        g_uplink_ok_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
-        uint8_t cleared = 0;
-        for (int i = 0; i < CACHE_MAX_ENTRIES && cleared < packed_count; i++) {
-            if (forest_cache[i].is_active) {
-                forest_cache[i].is_active = 0;
-                cleared++;
-            }
-        }
-        cache_count -= cleared;
-
 #if ARCH35_RING_ENABLED
-        // [ARCH.35] Uplink живий: (1) durable-списуємо ring-записи, що
-        // були перелиті в ЦЕЙ доставлений батч (consume лише після
-        // send_success — power-cut дає дубль, не втрату); (2) drain-refill:
-        // тягнемо найстаріші недоставлені у звільнені слоти CIFO — наступний
-        // flush повезе їх існуючою машинерією (FW.51-семантика збережена).
-        // Слоти — за зростанням, як записи: на цьому стоїть вибір жертви (Cifo_Pick_Victim).
-        if (queen_ring_mounted) {
-            if (ring_inflight > 0u) {
-                (void)FlashRing_Consume(&queen_ring, ring_inflight);
-                ring_inflight = 0;
-            }
-            uint8_t rec[FLASH_RING_RECORD_SIZE];
-            while (cache_count < CACHE_MAX_ENTRIES &&
-                   FlashRing_Count(&queen_ring) > ring_inflight &&
-                   FlashRing_Read_Tail(&queen_ring, ring_inflight, rec)) {
-                for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-                    if (!forest_cache[i].is_active) {
-                        Ring_Deserialize_Slot(rec, &forest_cache[i]);
-                        cache_count++;
-                        ring_inflight++;
-                        break;
-                    }
+    if (queen_ring_mounted && send_success) {
+        // [ARCH.35] Uplink живий — drain-refill: тягнемо найстаріші недоставлені
+        // у порожній CIFO — наступний flush повезе їх існуючою машинерією (FW.51-
+        // семантика збережена). ⛔ Не між батчами: флаш, що доливає сам себе, дренував би
+        // весь бэклог, не слухаючи лісу.
+        // Слоти — за зростанням, як записи: на цьому стоять вибір жертви (Cifo_Pick_Victim)
+        // і списання доставленого (Cifo_Release_Batch).
+        uint8_t rec[FLASH_RING_RECORD_SIZE];
+        while (cache_count < CACHE_MAX_ENTRIES &&
+               FlashRing_Count(&queen_ring) > ring_inflight &&
+               FlashRing_Read_Tail(&queen_ring, ring_inflight, rec)) {
+            for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
+                if (!forest_cache[i].is_active) {
+                    Ring_Deserialize_Slot(rec, &forest_cache[i]);
+                    cache_count++;
+                    ring_inflight++;
+                    break;
                 }
             }
         }
-#endif
-
-        // [FW.60] Poll-після-флашу — ПЕРШИЙ (і єдиний) call-site усього
-        // inbound-тракту: звідси оживає Handle_CoAP_Command (CMD/OTA/hint).
-        Queen_Poll_Downlink();
-    }
-#if ARCH35_RING_ENABLED
-    else if (queen_ring_mounted) {
+    } else if (queen_ring_mounted) {
         // [ARCH.35] Не доставлено (мережі немає чи retry вичерпано): спіл свіжих записів у ring
         // звільняє RAM під нову годину телеметрії — дані чекають у флеші
         // (раніше FW.51 тримав їх у RAM, і евікшни губили нове). Перелиті
@@ -1922,7 +1876,12 @@ uint8_t Flush_Cache_To_Rails(void)
         ring_inflight = 0;
     }
 #endif
-    return send_success;
+
+    // [FW.60] Poll-після-флашу — єдиний call-site усього inbound-тракту: звідси оживає
+    // Handle_CoAP_Command (CMD/OTA/hint). Досить одного взятого батча: канал живий, а наказ, час і
+    // OTA решти кеша чекати не мусять.
+    if (delivered > 0u) Queen_Poll_Downlink();
+    return Flush_Fails_Next(fails, delivered, send_success);
 }
 
 // =========================================================================
@@ -2306,7 +2265,7 @@ static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t 
 // =========================================================================
 // [FW.60] POLL-ПІСЛЯ-ФЛАШУ — Королева сама питає свій downlink
 // =========================================================================
-// LwM2M Queue-Mode: одразу після send_success модем теплий, IP резольвлений,
+// LwM2M Queue-Mode: одразу після доставки модем теплий, IP резольвлений,
 // NAT-pinhole свіжий — єдине живе вікно доставки Rails→Queen (CASERVER
 // мертвий за CGNAT, push із Rails фізично не долітає — 03_02 §4 [FW.60]).
 // Розмова — та сама, що у флаша (sim7070_udp.h): сирий UDP, лічене читання
@@ -2584,11 +2543,11 @@ static void MX_CRYP_Init(void)
   hcryp.Init.DataType = SILKEN_CRYP_DATATYPE;   // байтопотік, як OpenSSL на сервері — cryp_hal.h
   // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
   // CoAP-канал (Queen→Rails) залишається AES-256-CBC — динамічна re-init в
-  // Flush_Cache_To_Rails на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
+  // Queen_Send_Batch на CRYP_KEYSIZE_256B + coap_key, потім restore назад.
   hcryp.Init.KeySize = CRYP_KEYSIZE_128B;
   hcryp.Init.pKey = aes_key;              // LoRa AES-128 (4 × uint32_t = 16 bytes)
   // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки).
-  // Батч до сервера шифрується CBC динамічно в Flush_Cache_To_Rails (з coap_key),
+  // Батч до сервера шифрується CBC динамічно в Queen_Send_Batch (з coap_key),
   // команди від сервера дешифруються CBC динамічно в Handle_CoAP_Command (з coap_key),
   // після чого CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
   // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).
