@@ -1422,8 +1422,7 @@ CREATE TABLE public.tree_families (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     biological_properties jsonb,
-    scientific_name character varying,
-    trees_count integer DEFAULT 0 NOT NULL
+    scientific_name character varying
 );
 
 
@@ -3462,6 +3461,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261225010000'),
 ('20261224170000'),
 ('20261224160000'),
 ('20261224152100'),

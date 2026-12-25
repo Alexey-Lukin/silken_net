@@ -27,6 +27,14 @@ RSpec.describe TreeFamily, type: :model do
 
       expect { family.destroy }.to change(described_class, :count).by(-1)
     end
+
+    # Лічильник на рядку породи ставив паралельне заведення дерев у чергу за одним замком. `ctid` міняє кожен UPDATE.
+    it "is not rewritten when a tree is planted" do
+      family = create(:tree_family)
+
+      expect { create(:tree, tree_family: family) }
+        .not_to change { described_class.where(id: family.id).pick(Arel.sql("ctid::text")) }
+    end
   end
 
   # =========================================================================

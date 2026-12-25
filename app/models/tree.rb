@@ -15,7 +15,7 @@ class Tree < ApplicationRecord
   # --- ЗВ'ЯЗКИ (The Fabric of the Forest) ---
   belongs_to :cluster, optional: true
   belongs_to :tiny_ml_model, optional: true
-  belongs_to :tree_family, counter_cache: true
+  belongs_to :tree_family
 
   # Zero-Trust: DID дерева є ключем до його апаратного шифру
   has_one :hardware_key, foreign_key: :device_uid, primary_key: :did, dependent: :destroy

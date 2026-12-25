@@ -12,7 +12,7 @@
 #
 # ⚖️ Стеля — те, що ВЖЕ друкує HTML (прецедент `AiInsightBlueprint`, ⚖️ 2026-09-07):
 # `TreeFamilies::Index` — `name` · `scientific_name` · `trees_count` (живі дерева породи в лісі глядача, їх подає
-# контролер: лічильник самої породи — по всій платформі, тобто з чужим парком); `TreeFamilies::Show` —
+# контролер: `family.trees` — по всій платформі, тобто з чужим парком); `TreeFamilies::Show` —
 # `name` · `scientific_name` · `bark_thickness` · `foliage_density` · `fire_resistance_rating`
 # (коефіцієнт секвестрації знято зрізом W1 разом із гаманцем). Мутації редиректять на сторінку показу,
 # тож їхній JSON — вигляд `:show`.
