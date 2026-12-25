@@ -461,7 +461,7 @@ static void MX_CRYP_Init(void)
 | BW | 125 кГц | `bandwidth = 0` |
 | CR | 4/5 | `coderate = 1` |
 | Преамбула | 8 символів | `preambleLen = 8` |
-| CRC | увімкнено | `crcOn = true` |
+| CRC | увімкнено | `crcOn = true`; битий кадр викидає `OnRxDone` обох вузлів (`Lora_Phy_Rx_Crc_Failed`) — сам драйвер його не відсіює ([`03_02 §1`](03_02_Queen_Gateway_Firmware)) |
 | Заголовок | explicit | `fixLen = false` |
 | Sync word | приватне (LoRa PRIVATE 0x1424); LoRaWAN-детур Королеви лишає в регістрі публічне 0x3444, тож `Lora_Phy_Apply_Sync_Word()` кличуть ПЕРШИМ — у boot-і й після кожного детуру ([`02_05 §6.1`](02_05_Queen_Hardware_and_Starlink)) | `Radio.SetPublicNetwork(false)` |
 | Потужність TX Солдата | +14 дБм (Сценарій C, [`02_03 §9.8`](02_03_BQ25570_MPPT_Nano_Power)) | `power = 14` |
@@ -963,7 +963,7 @@ Device Memory → Option Bytes → Read Out Protection → RDP: Level 1 (або 
 - [ ] **[SEC.15] IWDG заморожено у STOP2/STANDBY** (`IWDG_SW=1 IWDG_STOP=0 IWDG_STDBY=0`), і дамп `-ob displ` це показує: без заморозки LSI-пес ресетить Солдата посеред кожного багатогодинного сну, а L2 зафіксував би це назавжди. Конвеєр `factory:execute` пише цей крок сам, перед RDP ([`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning), STEP 2 d).
 - [ ] **[FW.59] `SRAM_RST` = 1 у тому ж `-ob` ДО RDP** (`FLASH_OPTR` біт 25): нуль стирає SRAM1+2 на кожному системному скиді разом із маркером HardFault у `.noinit`, і причина скиду мовчки читається як `software` — після L2 option bytes уже не виправити. Імʼя поля для CLI звіряє дамп `-ob displ` на стенді (RUNBOOK §1.2), і тоді ж константу `IWDG_FREEZE_OPTION_BYTES` перейменовують — вона нестиме вже не лише пса ([`00_07`](00_07_Action_Plan_Tracker) FW.59).
 - [ ] **[SEC.15] Армінг RTC-WUT — закоммічена ревʼюйована функція (не регенерований `.ioc`) і bench-verified багатогодинне пробудження** (RUNBOOK §4.6): після L2 заморожений пес робить WUT ЄДИНИМ backstop живучості, тож вузол, що не прокидається, — цегла без recovery ([`03_01 §1.10`](03_01_Firmware_Lifecycle_and_DMA)).
-- [ ] **WRP ключових сторінок виставлено — ПО ЧІПУ:** Солдат — 124–125; Королева — 124 (`WRP1A`) і 127 (`WRP1B` — її ім'я `QUID`: рантайм туди не пише, а після L2 стерте ім'я вже не відновити). Двома зонами, бо 125 між ними є OTA-SHA-дзеркалом, яке прошивка стирає й пише в рантаймі (FW.52, `firmware/queen/ota_sha_guard.h`), тож WRP там мовчки вбив би перезапит OTA назавжди ([`03_06`](03_06_Factory_Flashing_and_Key_Provisioning), «Захист Flash Key Sector (WRPROT)»). Після self-test, ДО L2 (порядок — врізка «Порядок паління…» у §3.3).
+- [ ] **WRP ключових сторінок виставлено — ПО ЧІПУ:** Солдат — 124–125; Королева — 124–127 (ключі на 124, її ім'я `QUID` на 127: після L2 стерте вже не відновити; 125–126 порожні, рантайм жодної з чотирьох не пише). Обом вистачає однієї зони, `WRP1A` ([`03_06`](03_06_Factory_Flashing_and_Key_Provisioning), «Захист Flash Key Sector (WRPROT)»). Після self-test, ДО L2 (порядок — врізка «Порядок паління…» у §3.3).
 - [ ] **Роль вузла записано ДО WRP**, якщо юніт не звичайний Солдат: `FLASH_ROLE_ADDR` лежить на стор. 124, конвеєр її не пише, і прошивка без неї бере роль SOLDIER — після WRP й L2 назавжди. Пишеться цілим doubleword'ом `0x0803E038` (друге слово — `0xFFFFFFFF`: Flash WL половини doubleword'а не приймає), і лише після конвеєра — той стирає стор. 124 перед записом ключів ([`03_06`](03_06_Factory_Flashing_and_Key_Provisioning), «[ARCH.27] Node Role»).
 - [ ] **`BOOT_LOCK`: рішення ухвалено** ([`00_07` — SEC.24](00_07_Action_Plan_Tracker), чи палити взагалі) і, якщо «палити», спалено між WRP і L2: він відрубує системний бутлоадер, тож SEC.3-флоу мусить завершитись до нього.
 - [ ] Final firmware version task-snapshot задокументовано git tag `vX.Y.Z` (backend-release у Sentry Kamal несе сам — `KAMAL_VERSION`, [`06_03 §1.2`](06_03_Prometheus_Observability); `RELEASE_VERSION` — лише оверрайд для не-Kamal процесів, не носій прошивки).
@@ -996,9 +996,8 @@ EXECUTE=1 bin/rails "factory:execute[<session_id>]"
 #    checklist вище). Плата ще на L0, тож провалений self-test перепрошивається як є
 
 # 5. WRP ключових сторінок — ПІСЛЯ self-test, ДО L2 (після L2 option bytes read-only):
-#    Солдат — стор. 124–125 (WRP1A 0x7C–0x7D); Королева — 124 (WRP1A 0x7C–0x7C) і 127
-#    (WRP1B 0x7F–0x7F, її ім'я): 125 між ними — OTA-SHA, пишеться в рантаймі.
-#    Поля — WRP1A_STRT / WRP1A_END і WRP1B_STRT / WRP1B_END, номер сторінки (база
+#    Солдат — стор. 124–125 (WRP1A 0x7C–0x7D); Королева — 124–127 (WRP1A 0x7C–0x7F:
+#    ключі й її ім'я). Поля — WRP1A_STRT / WRP1A_END, номер сторінки (база
 #    CubeProgrammer 2.24.0 ≡ CMSIS WL).
 #    ⚠️ Запису на кремнії ще не звірено — спершу жертовний чип, потім серія.
 

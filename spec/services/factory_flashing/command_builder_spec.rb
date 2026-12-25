@@ -365,7 +365,7 @@ RSpec.describe FactoryFlashing::CommandBuilder do
       end
     end
 
-    it "стирає ДО запису рівно сторінки ключів — Королевину 125 (рантайм-OTA-SHA, FW.52) ніколи" do
+    it "стирає ДО запису рівно сторінки ключів — Королевині 122–123 (рантайм-журнал) ніколи" do
       expect(transcripts[:tree].grep(/ -e /)).to eq([ "STM32_Programmer_CLI -c port=SWD mode=UR -e 124 125" ])
       expect(transcripts.values_at(:queen, :queen_voice).map { |c| c.grep(/ -e /) })
         .to all(eq([ "STM32_Programmer_CLI -c port=SWD mode=UR -e 124 127" ]))

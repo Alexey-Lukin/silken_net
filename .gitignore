@@ -111,7 +111,6 @@ coverage/
 /firmware/test/test_flash_ring
 /firmware/test/test_queen_attest
 /firmware/test/test_flash_ota
-/firmware/test/test_ota_sha_guard
 /firmware/test/test_pull_mac
 /firmware/test/test_key_ratchet
 /firmware/test/test_soldier_cmd_queue

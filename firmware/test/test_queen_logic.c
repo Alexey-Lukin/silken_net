@@ -165,7 +165,7 @@ static uint8_t Ring_Pop16(uint8_t *out_payload, int8_t *out_rssi, int8_t *out_sn
     return LoRa_Rx_Ring_Pop(out_payload, &len, out_rssi, out_snr, &heard_ms);
 }
 
-/* Тіло OnRxDone, крім годинника. */
+/* Тіло OnRxDone, крім годинника й перевірки CRC (її судить test_lora_phy.c). */
 static void Simulate_OnRxDone(const uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 {
     LoRa_Rx_Accept(payload, size, rssi, snr, 0u);
@@ -1988,56 +1988,31 @@ TEST(test_queen_time_is_forgotten_before_it_lies) {
  * віддає його рефлекс-пострілом на наступний почутий кадр того ж DID, по блоку
  * за раз (⚖️ FW.68, 03_02 §5.1.3). Тест кличе ті самі pure-функції, що
  * queen/main.c, а не їхню копію (гоча firmware #19):
- *   - тіло — лише з того самого буфера (вікно живе або SHA-256 збігся, FW.52)
- *     і з тим самим total; печатка — лише коли трейлер тримається цілком;
+ *   - тіло — лише зібране ціле (Ota_Body_Complete) і з тим самим total, хоч би вікно вже
+ *     відлунало; печатка — лише коли трейлер тримається цілком;
  *   - дедупу немає: повтор зойку після втраченої відповіді — знову борг.
  * ════════════════════════════════════════════════════════════════════ */
 
-/* [FW.52] Pure header — same code firmware/queen/main.c compiles against
- * (Ota_Sha_Persist/Verify). RAM-mock FlashKvOps mirrors test_flash_ota.c's
- * pattern: erase = memset 0xFF (erased-flash semantics), program/read are
- * direct dw-indexed RAM access — no fault-injection needed here, that
- * discipline is already proven standalone in test_ota_sha_guard.c. */
-#include "../queen/ota_sha_guard.h"
 #include "../queen/ota_rerequest_table.h"
-
-#define Q_SHA_FLASH_DWS 8u
-static uint64_t g_sha_flash_mem[Q_SHA_FLASH_DWS];
-
-static uint64_t q_sha_read(void *io, uint32_t byte_off)
-{
-    (void)io;
-    return g_sha_flash_mem[byte_off / 8u];
-}
-static int q_sha_program(void *io, uint32_t byte_off, uint64_t v)
-{
-    (void)io;
-    g_sha_flash_mem[byte_off / 8u] = v;
-    return 1;
-}
-static int q_sha_erase(void *io, uint8_t page)
-{
-    (void)io; (void)page;
-    memset(g_sha_flash_mem, 0xFF, sizeof g_sha_flash_mem);
-    return 1;
-}
-static const FlashKvOps q_sha_ops = { q_sha_read, q_sha_program, q_sha_erase };
-
-static void reset_sha_flash(void)
-{
-    memset(g_sha_flash_mem, 0xFF, sizeof g_sha_flash_mem);  /* erased-flash state */
-}
 
 static OtaRrTable q_rr;
 
-/* Допуск тим самим ланцюгом, що в обробнику 0x55 queen/main.c (його рядки — пін цілі queen). */
-static uint8_t Test_Admit(const uint8_t* req, uint16_t pending_size,
-                          uint8_t ota_active, uint16_t seal_total_held)
+/* Допуск тим самим ланцюгом, що в обробнику 0x55 queen/main.c (його рядки — пін цілі queen). Про вікно він не питає. */
+static uint8_t Test_Admit(const uint8_t* req, uint16_t seal_total_held)
 {
-    uint16_t body_total = (uint16_t)((pending_size + 10u) / 11u);
-    uint8_t  same = Ota_Rr_Body_Buffer_Same(&q_sha_ops, NULL, pending_ota_bytecode,
-                                            pending_size, ota_active);
-    return Ota_Rr_Admissible(req, body_total, same, seal_total_held);
+    const uint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);
+    return Ota_Rr_Admissible(req, body_total,
+                             Ota_Body_Complete(pending_ota_size, ota_chunk_bitmap, ota_chunks_received),
+                             seal_total_held);
+}
+
+/* Чанк тіла — справжнім прийманням: len байтів fill. */
+static OtaChunkOutcome take_chunk(uint16_t index, uint16_t total, uint16_t len, uint8_t fill)
+{
+    static uint8_t data[MAX_OTA_CHUNK_PAYLOAD], pkt[528];
+    memset(data, fill, len);
+    (void)Build_CoAP_OTA_Frame(index, total, data, len, pkt, sizeof(pkt));
+    return Ota_Body_Accept(pkt, sizeof(pkt));
 }
 
 /* Зойк про тіло: чанки, яких бракує, — перелічені в missing[]. */
@@ -2050,96 +2025,61 @@ static void body_req(uint32_t did, uint16_t total, const uint16_t* missing,
     (void)Ota_Req_Build_Body(did, total, got, sizeof got, out);
 }
 
-TEST(test_rereq_body_admitted_while_window_open) {
-    reset_sha_flash();
+TEST(test_rereq_body_admitted_only_once_whole) {
+    ota_assembly_reset();
     uint16_t miss[] = {0, 3};
     uint8_t req[16];
-    body_req(0xDEADBEEFu, 8, miss, 2, req);           /* 88 Б → total 8 */
-    ASSERT_EQ(Test_Admit(req, 88, 1, 0), 1);
+    ASSERT_EQ(take_chunk(0, 2, 512, 0x10), OTA_CHUNK_STORED);
+    body_req(0xDEADBEEFu, 47, miss, 2, req);          /* 512 Б → 47 блоків: total збігся б, та тіло ще не прошивка */
+    ASSERT_EQ(Test_Admit(req, 0), 0);
+    ASSERT_EQ(take_chunk(1, 2, 25, 0x20), OTA_CHUNK_COMPLETED);
+    body_req(0xDEADBEEFu, 49, miss, 2, req);          /* 537 Б → 49 */
+    ASSERT_EQ(Test_Admit(req, 0), 1);
 }
 
-TEST(test_rereq_drops_when_pending_empty) {
+TEST(test_rereq_body_stays_whole_until_the_next_dawn) {
+    /* Після завершення буфера не міняє ніхто: повторний, ба й чужий пакет — дубль. Тож відповідь на зойк не залежить
+     * ні від вікна, ні від Flash: доти її давав SHA-256 зі сторінки 125, і мертва сторінка робила Королеву німою. */
+    ota_assembly_reset();
+    static uint8_t before[sizeof(pending_ota_bytecode)];
     uint16_t miss[] = {0};
     uint8_t req[16];
-    body_req(0x1u, 8, miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, 0, 1, 0), 0);
+    ASSERT_EQ(take_chunk(0, 1, 88, 0x5A), OTA_CHUNK_COMPLETED);
+    memcpy(before, pending_ota_bytecode, sizeof(before));
+    ASSERT_EQ(take_chunk(0, 1, 88, 0xA5), OTA_CHUNK_DUPLICATE);
+    ASSERT_EQ(take_chunk(1, 2, 512, 0xA5), OTA_CHUNK_DUPLICATE);
+    ASSERT_EQ(memcmp(before, pending_ota_bytecode, sizeof(before)), 0);
+    body_req(0xABCDEFu, 8, miss, 1, req);             /* 88 Б → 8 */
+    ASSERT_EQ(Test_Admit(req, 0), 1);
+    ota_assembly_reset();                             /* світанок наступної кампанії або ребут: розмір — нуль */
+    ASSERT_EQ(Test_Admit(req, 0), 0);
 }
 
 TEST(test_rereq_drops_when_total_mismatch) {
     /* Солдат тримає total=8, а в Королеви 11 Б ⇒ total=1: інша прошивка. */
+    ota_assembly_reset();
+    ASSERT_EQ(take_chunk(0, 1, 11, 0x5A), OTA_CHUNK_COMPLETED);
     uint16_t miss[] = {0};
     uint8_t req[16];
     body_req(0x1u, 8, miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, 11, 1, 0), 0);
+    ASSERT_EQ(Test_Admit(req, 0), 0);
 }
 
 TEST(test_rereq_drops_non_rerequest_marker) {
-    uint8_t req[16] = {0};
-    req[0] = 0x99;
-    ASSERT_EQ(Test_Admit(req, 88, 1, 1), 0);
-}
-
-TEST(test_rereq_drops_when_window_closed_and_nothing_persisted) {
-    /* [FW.52] Вікно закрите й нічого не персистовано — буфер не доведено тим
-     * самим, тож борг не записується (fail-closed). */
-    reset_sha_flash();
+    ota_assembly_reset();
+    ASSERT_EQ(take_chunk(0, 1, 88, 0x5A), OTA_CHUNK_COMPLETED);
     uint16_t miss[] = {0};
     uint8_t req[16];
     body_req(0x1u, 8, miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, 88, 0, 0), 0);
-}
-
-/* ── [FW.52] SHA-256 cross-check on a re-request after the window closed ──
- * After ota_is_active=0 the buffer may be overwritten by the next CoAP push; a
- * persisted SHA-256 tells the SAFE case (buffer untouched since receipt) from
- * the DANGEROUS one (buffer mid-overwrite by a different OTA). */
-TEST(test_fw52_sha_persist_then_verify_roundtrip) {
-    reset_sha_flash();
-    memcpy(pending_ota_bytecode, ota_test_data, sizeof(ota_test_data));
-    uint16_t size = (uint16_t)sizeof(ota_test_data);
-    ASSERT_TRUE(Ota_Sha_Persist(&q_sha_ops, NULL, pending_ota_bytecode, size));
-    ASSERT_TRUE(Ota_Sha_Verify(&q_sha_ops, NULL, pending_ota_bytecode, size));
-}
-
-TEST(test_fw52_rerequest_admitted_after_window_closed_same_ota) {
-    reset_sha_flash();
-    memcpy(pending_ota_bytecode, ota_test_data, sizeof(ota_test_data));
-    uint16_t size = (uint16_t)sizeof(ota_test_data);
-    ASSERT_TRUE(Ota_Sha_Persist(&q_sha_ops, NULL, pending_ota_bytecode, size));
-    uint16_t miss[] = {0};
-    uint8_t req[16];
-    body_req(0xABCDEFu, (uint16_t)((size + 10) / 11), miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, size, 0, 0), 1);
-}
-
-TEST(test_fw52_rerequest_rejected_after_window_closed_buffer_overwritten) {
-    reset_sha_flash();
-    memcpy(pending_ota_bytecode, ota_test_data, sizeof(ota_test_data));
-    uint16_t size = (uint16_t)sizeof(ota_test_data);
-    ASSERT_TRUE(Ota_Sha_Persist(&q_sha_ops, NULL, pending_ota_bytecode, size));
-    pending_ota_bytecode[0] ^= 0xFFu;   /* новий CoAP-push уже пише зверху */
-    uint16_t miss[] = {0};
-    uint8_t req[16];
-    body_req(0xABCDEFu, (uint16_t)((size + 10) / 11), miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, size, 0, 0), 0);
-}
-
-TEST(test_fw52_rerequest_admitted_while_window_open_nothing_persisted) {
-    /* Живе вікно — дешевий шлях без хешу: буфер свіжий за побудовою. */
-    reset_sha_flash();
-    memcpy(pending_ota_bytecode, ota_test_data, sizeof(ota_test_data));
-    uint16_t size = (uint16_t)sizeof(ota_test_data);
-    uint16_t miss[] = {0};
-    uint8_t req[16];
-    body_req(0xABCDEFu, (uint16_t)((size + 10) / 11), miss, 1, req);
-    ASSERT_EQ(Test_Admit(req, size, 1, 0), 1);
+    req[0] = 0x99;
+    ASSERT_EQ(Test_Admit(req, 1), 0);
 }
 
 TEST(test_rereq_seal_sentinel_admitted_only_when_trailer_held) {
     uint8_t req[16];
     ASSERT_EQ(Ota_Req_Build_Seal(0x77u, 0x7Cu /* бракує seg 1, 2 */, 90u, req), 1);
-    ASSERT_EQ(Test_Admit(req, 88, 1, 0), 0);    /* трейлера немає — мовчимо */
-    ASSERT_EQ(Test_Admit(req, 0, 0, 90), 1);    /* тримаємо трейлер ЦІЄЇ кампанії */
+    ASSERT_EQ(Test_Admit(req, 0), 0);           /* трейлера немає — мовчимо */
+    ASSERT_EQ(Test_Admit(req, 90), 1);          /* тримаємо трейлер ЦІЄЇ кампанії */
 }
 
 TEST(test_rereq_seal_of_foreign_campaign_not_admitted) {
@@ -2148,7 +2088,7 @@ TEST(test_rereq_seal_of_foreign_campaign_not_admitted) {
      * сім блоків, які дерево відкине, — щоп'ять хвилин, доки не прийде світанок. */
     uint8_t req[16];
     ASSERT_EQ(Ota_Req_Build_Seal(0x77u, 0x00u, 90u, req), 1);
-    ASSERT_EQ(Test_Admit(req, 0, 0, 91), 0);
+    ASSERT_EQ(Test_Admit(req, 91), 0);
 }
 
 TEST(test_rereq_debt_paid_one_block_per_heard_frame) {
@@ -2913,16 +2853,11 @@ int main(void)
     RUN(test_time_envelope_absent_leaves_the_clock_alone);
     RUN(test_queen_time_is_forgotten_before_it_lies);
 
-    printf("\n  Magic Re-Request — борг рефлексом (FW.27-B · FW.68, FW.52 SHA):\n");
-    RUN(test_rereq_body_admitted_while_window_open);
-    RUN(test_rereq_drops_when_pending_empty);
+    printf("\n  Magic Re-Request — борг рефлексом (FW.27-B · FW.68):\n");
+    RUN(test_rereq_body_admitted_only_once_whole);
+    RUN(test_rereq_body_stays_whole_until_the_next_dawn);
     RUN(test_rereq_drops_when_total_mismatch);
     RUN(test_rereq_drops_non_rerequest_marker);
-    RUN(test_rereq_drops_when_window_closed_and_nothing_persisted);
-    RUN(test_fw52_sha_persist_then_verify_roundtrip);
-    RUN(test_fw52_rerequest_admitted_after_window_closed_same_ota);
-    RUN(test_fw52_rerequest_rejected_after_window_closed_buffer_overwritten);
-    RUN(test_fw52_rerequest_admitted_while_window_open_nothing_persisted);
     RUN(test_rereq_seal_sentinel_admitted_only_when_trailer_held);
     RUN(test_rereq_seal_of_foreign_campaign_not_admitted);
     RUN(test_rereq_debt_paid_one_block_per_heard_frame);

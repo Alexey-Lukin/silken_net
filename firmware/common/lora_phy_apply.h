@@ -129,4 +129,19 @@ static inline void Lora_Phy_Listen(uint32_t timeout_ms)
     Radio.Rx(timeout_ms);
 }
 
+/*
+ * Перше, що питає `OnRxDone`: 1 — CRC щойно прийнятого кадру не зійшовся, і його слід викинути. Сам драйвер цього не
+ * робить: обробник HAL ставить прапорець помилки, але однаково кличе `RxDone`, а `RxError` — аж після нього
+ * (stm32wlxx_hal_subghz.c, HAL_SUBGHZ_IRQHandler); перевірити CRC велить приймачеві й RM0461 (Rev 11 §4.9.2, крок 9).
+ * Без цього два дерева, що заговорили разом, давали сміття під підписом Королеви, і MIC, що не зійшовся, будив людину.
+ * Прапорець гасимо тут же: сам HAL скидає його лише в Init, а Королева кличе той раз на старт — після першого битого
+ * кадру вона глухла б і до справних.
+ */
+static inline bool Lora_Phy_Rx_Crc_Failed(volatile uint32_t *hal_error)
+{
+    if ((*hal_error & HAL_SUBGHZ_ERROR_CRC_MISMATCH) == 0u) return false;
+    *hal_error &= ~HAL_SUBGHZ_ERROR_CRC_MISMATCH;
+    return true;
+}
+
 #endif /* SILKEN_LORA_PHY_APPLY_H */

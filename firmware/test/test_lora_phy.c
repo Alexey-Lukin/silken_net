@@ -26,6 +26,7 @@
 
 #include "radio.h"
 #include "../common/lora_phy.h"
+#define HAL_SUBGHZ_ERROR_CRC_MISMATCH 0x00000004U   /* stm32wlxx_hal_subghz.h: на host вендорного HAL немає */
 #include "../common/lora_phy_apply.h"
 
 static int g_tests_run = 0;
@@ -522,6 +523,37 @@ static void test_listening_after_own_frame_takes_the_longest_one(void)
     ASSERT_EQ(strcmp(g_order, "W"), 0);
 }
 
+/* 🔴 Драйвер ST віддає в RxDone і кадр, у якого радіо само виявило битий CRC: HAL_SUBGHZ_IRQHandler ставить прапорець,
+ * кличе колбек прийому й лише потім — колбек помилки (stm32wlxx_hal_subghz.c). Гасить прапорець тільки Init, тож без
+ * власного гасіння після першого битого кадру вузол глухнув би й до справних. */
+static volatile uint32_t g_hal_error;
+static int g_heard;
+
+static void rx_done(void)               /* початок OnRxDone обох main.c — місце виклику тримають піни цілей queen · soldier */
+{
+    if (Lora_Phy_Rx_Crc_Failed(&g_hal_error)) return;
+    g_heard++;
+}
+
+static void radio_irq(bool crc_bad)     /* порядок вендорного обробника */
+{
+    if (crc_bad) g_hal_error |= HAL_SUBGHZ_ERROR_CRC_MISMATCH;
+    rx_done();
+}
+
+static void test_a_frame_with_a_bad_crc_is_dropped_and_the_next_one_is_heard(void)
+{
+    g_hal_error = 0x1u;                 /* HAL_SUBGHZ_ERROR_TIMEOUT: чужа помилка кадру не бракує і лишається HAL-ові */
+    g_heard = 0;
+    radio_irq(false);
+    ASSERT_EQ(g_heard, 1);
+    radio_irq(true);
+    ASSERT_EQ(g_heard, 1);
+    radio_irq(false);
+    ASSERT_EQ(g_heard, 2);
+    ASSERT_EQ(g_hal_error, 0x1u);
+}
+
 int main(void)
 {
     printf("── test_lora_phy: FW.61 базлайн модуляції raw-LoRa P2P ──\n");
@@ -540,6 +572,8 @@ int main(void)
     printf("test_send_returns_air_plus_guard\n");     test_send_returns_air_plus_guard();
     printf("test_panic_wait_uses_panic_preamble\n");  test_panic_wait_uses_panic_preamble();
     printf("test_listening_after_own_frame_takes_the_longest_one\n"); test_listening_after_own_frame_takes_the_longest_one();
+    printf("test_a_frame_with_a_bad_crc_is_dropped_and_the_next_one_is_heard\n");
+    test_a_frame_with_a_bad_crc_is_dropped_and_the_next_one_is_heard();
 
     printf("──────────────────────────────────────────────────────────\n");
     printf("PASS: %d  FAIL: %d\n", g_tests_run - g_tests_failed, g_tests_failed);

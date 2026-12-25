@@ -19,7 +19,6 @@
 #include <stdint.h>
 #include <string.h>
 #include "../common/ota_rerequest_wire.h"
-#include "ota_sha_guard.h"
 
 #define OTA_RR_SLOTS 8u
 
@@ -37,12 +36,13 @@ typedef struct {
 
 static inline void Ota_Rr_Clear(OtaRrTable *t) { memset(t, 0, sizeof *t); }
 
-/* Чи зойк узагалі можна обслужити. Тіло — лише з того самого буфера (вікно живе або
- * SHA-256 збігся, FW.52) і з тим самим total; печатка — лише коли Королева тримає
+/* Чи зойк узагалі можна обслужити. Тіло — лише зібране ціле (Ota_Body_Complete, ota_window.h)
+ * і з тим самим total: від завершення до світанку наступної кампанії буфера не міняє ніхто,
+ * тож вікно на ту мить може бути вже закрите; печатка — лише коли Королева тримає
  * трейлер цілком (seal_total_held ≠ 0 — total, вшитий у її блоки) і саме тієї
  * кампанії, до якої перепитують: чужий трейлер Солдат однаково відкине. */
 static inline uint8_t Ota_Rr_Admissible(const uint8_t req[OTA_REQ_PACKET_SIZE],
-                                        uint16_t body_total, uint8_t body_buffer_same,
+                                        uint16_t body_total, uint8_t body_complete,
                                         uint16_t seal_total_held)
 {
     if (req[0] != OTA_REQ_MARKER) return 0;
@@ -50,17 +50,7 @@ static inline uint8_t Ota_Rr_Admissible(const uint8_t req[OTA_REQ_PACKET_SIZE],
     if (total == OTA_REQ_SEAL_SENTINEL) {
         return (uint8_t)(seal_total_held != 0u && Ota_Req_Seal_Total(req) == seal_total_held);
     }
-    return (uint8_t)(body_total != 0u && body_buffer_same && total == body_total);
-}
-
-/* Чи буфер тіла досі той, з якого Солдат збирав: вікно живе (буфер свіжий за
- * побудовою) або SHA-256 поточного вмісту = персистованому при прийомі (FW.52). */
-static inline uint8_t Ota_Rr_Body_Buffer_Same(const FlashKvOps *ops, void *io,
-                                              const uint8_t *bytecode, uint16_t size,
-                                              uint8_t window_active)
-{
-    return (uint8_t)(size > 0u &&
-                     (window_active || Ota_Sha_Verify(ops, io, bytecode, size)));
+    return (uint8_t)(body_total != 0u && body_complete && total == body_total);
 }
 
 static inline int Ota_Rr_Find(const OtaRrTable *t, uint32_t did)
