@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * cifo_cache.h — [FW.3 · E.8 · FW.2] ядро edge-кешу Королеви: дедуп DID,
- *                вставка у вільний слот, priority-aware витіснення (CIFO),
+ * cifo_cache.h — [FW.3 · E.8 · FW.2] ядро edge-кешу Королеви: дедуп (ECB — за DID,
+ *                CCM — за цілим кадром), вставка у вільний слот, priority-aware витіснення (CIFO),
  *                батчі флашу: що їде одним PDU і які слоти він звільняє.
  *
  * Pure header (без HAL): цей самий код компілюють main.c і host-тести
@@ -76,15 +76,16 @@ static inline uint8_t Cifo_Bio_Status(const EdgeCache *s)
     return (s->fmt == EDGE_FMT_ECB16) ? (uint8_t)((s->payload[10] >> 5) & 0x03u) : 0u;
 }
 
-/* Дедуп — лише зі свіжим слотом. Перелитий (2) — копія запису кільця: якби живий кадр
- * ліг поверх, після доставки списався б запис, якого сервер не бачив, а після провалу
- * зник би сам кадр — слот чистять як уже збережений у флеші.
- * ⚠️ [FW.2] У CCM-ері DID відкритий, і чужий кадр із ним стирає справжній — стеля й ціна
- * ліку в 03_02 §2. */
-static inline int Cifo_Find(const EdgeCache c[CACHE_MAX_ENTRIES], uint32_t uid)
+/* Свіжий слот дерева — останній за індексом: слоти заповнюють за зростанням, тож із кількох
+ * (CCM-ера) це зазвичай найновіший. З `tail` — лише той, де лежить цей самий кадр.
+ * Перелитий (2) не годиться — він копія запису кільця: якби живий кадр ліг поверх, після
+ * доставки списався б запис, якого сервер не бачив, а після провалу зник би сам кадр — слот
+ * чистять як уже збережений у флеші. */
+static inline int Cifo_Find(const EdgeCache c[CACHE_MAX_ENTRIES], uint32_t uid, const uint8_t *tail)
 {
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (c[i].is_active == 1u && c[i].uid == uid) return i;
+    for (int i = CACHE_MAX_ENTRIES - 1; i >= 0; i--)
+        if (c[i].is_active == 1u && c[i].uid == uid &&
+            (tail == NULL || memcmp(c[i].payload, tail, sizeof c[i].payload) == 0)) return i;
     return -1;
 }
 
@@ -93,14 +94,17 @@ static inline int Cifo_Find(const EdgeCache c[CACHE_MAX_ENTRIES], uint32_t uid)
  * FlashRing_Consume(n). Його копія ціла в кільці. ⛔ Не навпаки: у щойно долитому кеші
  * свіжий слот один, і кожен новий голос виганяв би попередній, навіть критичний, у хвіст
  * кільця — за весь бэклог.
- * Перелитих немає — некритичне (status 0) дерево з найгіршим RSSI, бо
+ * Перелитих немає, а дерево вже має слот (`own`, лише CCM-ера) — він, останній із його
+ * слотів: сусідів кадри цього DID не виганяють, а почуте раніше лишається.
+ * Інакше — некритичне (status 0) дерево з найгіршим RSSI, бо
  * дерево з найгіршим RSSI може стояти на межі пожежі; якщо критичні ВСІ —
  * абсолютно найгірший RSSI. [E.8] При рівному RSSI виграє нижчий SNR
  * (шумніший канал). Неактивні слоти не порівнюються (їхній RSSI — сміття). */
-static inline int Cifo_Pick_Victim(const EdgeCache c[CACHE_MAX_ENTRIES])
+static inline int Cifo_Pick_Victim(const EdgeCache c[CACHE_MAX_ENTRIES], int own)
 {
     for (int i = CACHE_MAX_ENTRIES - 1; i >= 0; i--)
         if (c[i].is_active == 2u) return i;
+    if (own >= 0) return own;
 
     int best = -1, fallback = 0;
     int8_t best_rssi = 127, best_snr = 127, fb_rssi = 127, fb_snr = 127;
@@ -130,11 +134,13 @@ static inline uint8_t Cifo_Count_Active(const EdgeCache c[CACHE_MAX_ENTRIES])
     return n;
 }
 
-/* Голос дерева → кеш. Дедуп оновлює і байти, і fmt (перепрошите дерево
- * міняє формат між пробудженнями); вставка шукає вільний слот незалежно від
- * лічильника; витіснення спершу віддає жертву хуку (spill може бути NULL) і
- * лише тоді перезаписує. Після виклику слот завжди свіжий (is_active = 1),
- * навіть на місці перелитого: інакше fail-спіл «почистив би» його як уже
+/* Голос дерева → кеш. В ECB-ері DID знято ключем кластера, тож новіше слово дерева лягає
+ * поверх старішого. [FW.2] У CCM-ері DID відкритий, а MIC звіряє лише Rails: дубль — це той
+ * самий DID з УСІМ хвостом (FC підробка скопіює), а інший хвіст може бути й чужим, тож бере
+ * вільний слот і почутого не стирає (межі — 03_02 §2).
+ * Вставка шукає вільний слот незалежно від лічильника; витіснення спершу віддає жертву хуку
+ * (spill може бути NULL) і лише тоді перезаписує. Після виклику слот завжди свіжий
+ * (is_active = 1), навіть на місці перелитого: інакше fail-спіл «почистив би» його як уже
  * збережений у флеші. */
 static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count,
                                       uint32_t uid, const uint8_t *payload,
@@ -142,7 +148,8 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
                                       CifoSpillFn spill)
 {
     CifoOutcome out = CIFO_DEDUP;
-    int i = Cifo_Find(c, uid);
+    const int own = Cifo_Find(c, uid, NULL);
+    int i = (fmt == EDGE_FMT_CCM_AIR) ? Cifo_Find(c, uid, payload) : own;
 
     if (i < 0) {
         for (int k = 0; k < CACHE_MAX_ENTRIES; k++) {
@@ -150,7 +157,7 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
         }
     }
     if (i < 0) {
-        i = Cifo_Pick_Victim(c);
+        i = Cifo_Pick_Victim(c, own);
         out = CIFO_EVICT;
         if (spill) spill(&c[i]);
     }

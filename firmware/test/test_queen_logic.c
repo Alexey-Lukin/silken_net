@@ -676,7 +676,7 @@ TEST(test_fw2_ccm_evict_writes_full_tail_and_fmt) {
     for (unsigned k = 0; k < sizeof tail; k++) tail[k] = (uint8_t)(0xC0u + k);
     ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0xCC9u, tail, -40, 0,
                           EDGE_FMT_CCM_AIR, NULL), CIFO_EVICT);
-    int j = Cifo_Find(forest_cache, 0xCC9u);
+    int j = Cifo_Find(forest_cache, 0xCC9u, NULL);
     ASSERT_TRUE(j >= 0);
     ASSERT_EQ(forest_cache[j].fmt, EDGE_FMT_CCM_AIR);
     ASSERT_EQ(memcmp(forest_cache[j].payload, tail, sizeof tail), 0);
@@ -686,10 +686,12 @@ TEST(test_fw2_ccm_evict_writes_full_tail_and_fmt) {
 /* [ARCH.35] Хук спілу бачить жертву ДО перезапису (інакше ring зберіг би вже
  * новий голос замість витісненого); вставка й дедуп його не кличуть. */
 static uint32_t g_spilled_uid;
+static uint8_t  g_spilled_byte0;
 static uint8_t  g_spilled_calls;
 static void Test_Spill_Capture(EdgeCache *victim)
 {
     g_spilled_uid = victim->uid;
+    g_spilled_byte0 = victim->payload[0];
     g_spilled_calls++;
 }
 
@@ -760,7 +762,7 @@ TEST(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh) {
         ASSERT_EQ(forest_cache[i].uid, 0x5000u + i);
     }
     /* Критичний кадр їде найближчим флашем, а не в хвіст кільця за весь бэклог. */
-    ASSERT_TRUE(Cifo_Find(forest_cache, 0x6000u) >= 0);
+    ASSERT_TRUE(Cifo_Find(forest_cache, 0x6000u, NULL) >= 0);
 }
 
 /* Списання з флешу — рівно стільки, скільки записів кільця поїхало САМЕ цим батчем: решта перелитих чекає свого
@@ -792,18 +794,28 @@ TEST(test_fw2_ccm_slot_stores_air_tail_and_fmt) {
     ASSERT_EQ(memcmp(forest_cache[0].payload, tail, sizeof tail), 0);
 }
 
-TEST(test_fw2_ccm_dedup_can_flip_format) {
-    /* Перепрошитий Солдат: ECB-запис учора, CCM-запис сьогодні — дедуп
-     * оновлює і байти, і fmt (інакше flush пакував би CCM-хвіст як ECB). */
+/* У CCM-ері DID відкритий, а MIC звіряє лише Rails, тож чужого кадру Королева не впізнає: інший хвіст того самого DID
+ * лягає поруч, і почутий раніше їде цілим. Той самий кадр — це ввесь хвіст: FC і шифротекст підробка скопіює. */
+TEST(test_fw2_foreign_tail_lies_beside_the_heard_frame) {
     reset_cache();
-    uint8_t ecb[16] = {0};
-    uint8_t tail[EDGE_SLOT_PAYLOAD_MAX] = {0xAA};
-    Process_And_Cache_Data_Fmt(0x77, ecb, -50, 0, EDGE_FMT_ECB16);
-    ASSERT_EQ(forest_cache[0].fmt, EDGE_FMT_ECB16);
-    Process_And_Cache_Data_Fmt(0x77, tail, -48, 0, EDGE_FMT_CCM_AIR);
-    ASSERT_EQ(cache_count, 1);
-    ASSERT_EQ(forest_cache[0].fmt, EDGE_FMT_CCM_AIR);
-    ASSERT_EQ(forest_cache[0].payload[0], 0xAA);
+    uint8_t heard[EDGE_SLOT_PAYLOAD_MAX], forged[EDGE_SLOT_PAYLOAD_MAX];
+    memset(heard, 0x5A, sizeof heard);
+    memcpy(forged, heard, sizeof heard);
+    forged[sizeof forged - 1u] ^= 1u;                      /* різниться лише останній байт MIC */
+    Process_And_Cache_Data_Fmt(0x77, heard, -90, 0, EDGE_FMT_CCM_AIR);
+    Process_And_Cache_Data_Fmt(0x77, forged, -40, 0, EDGE_FMT_CCM_AIR);
+    ASSERT_EQ(cache_count, 2);
+
+    /* Той самий кадр удруге — хоч котрий із двох — слота не бере. */
+    Process_And_Cache_Data_Fmt(0x77, heard, -88, 0, EDGE_FMT_CCM_AIR);
+    Process_And_Cache_Data_Fmt(0x77, forged, -41, 0, EDGE_FMT_CCM_AIR);
+    ASSERT_EQ(cache_count, 2);
+    ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
+
+    ASSERT_EQ(Pack_Batch_Fmt(EDGE_FMT_CCM_AIR), 2 * 31);
+    ASSERT_EQ(binary_batch_buffer[4], 88);
+    ASSERT_EQ(memcmp(&binary_batch_buffer[5], heard, sizeof heard), 0);
+    ASSERT_EQ(memcmp(&binary_batch_buffer[31 + 5], forged, sizeof forged), 0);
 }
 
 /* [FW.2] Повний CCM-кеш довший за один PDU: флаш везе його кількома повними батчами, і кожне дерево їде рівно раз. */
@@ -847,7 +859,7 @@ TEST(test_fw2_refused_batch_leaves_only_the_rest) {
     ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES - FLUSH_BATCH_RECORDS(31u));
     ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
     for (uint8_t i = 1; i <= CACHE_MAX_ENTRIES; i++)
-        ASSERT_EQ(Cifo_Find(forest_cache, i) >= 0, i > FLUSH_BATCH_RECORDS(31u));
+        ASSERT_EQ(Cifo_Find(forest_cache, i, NULL) >= 0, i > FLUSH_BATCH_RECORDS(31u));
 
     ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
     ASSERT_EQ(cache_count, 0);
@@ -881,6 +893,161 @@ TEST(test_fw2_foreign_format_never_enters_the_batch) {
     (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
     ASSERT_EQ(cache_count, 0);
     ASSERT_EQ(Cifo_Count_Active(forest_cache), 0);
+}
+
+static CifoOutcome Hear_Ccm(uint32_t did, uint8_t mark, int8_t rssi)
+{
+    uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
+    memset(tail, mark, sizeof tail);
+    return Cifo_Upsert(forest_cache, &cache_count, did, tail, rssi, 0, EDGE_FMT_CCM_AIR, Test_Spill_Capture);
+}
+
+static uint8_t Cached_Ccm(uint32_t did, uint8_t mark)
+{
+    uint8_t n = 0;
+    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
+        n += forest_cache[i].is_active && forest_cache[i].uid == did && forest_cache[i].payload[0] == mark;
+    return n;
+}
+
+/* Вільного слота немає — новий хвіст лягає поверх НАЙНОВІШОГО кадру свого ж дерева: ні сусід, ні почутий першим не гинуть.
+ * Витіснений кадр бачить хук, тож із кільцем не гине й він. */
+TEST(test_fw2_full_cache_foreign_tail_takes_only_the_newest_own_slot) {
+    fill_ccm_cache(CACHE_MAX_ENTRIES - 2u);
+    ASSERT_EQ(Hear_Ccm(7, 0xA1, -40), CIFO_INSERT);
+    ASSERT_EQ(Hear_Ccm(7, 0xA2, -40), CIFO_INSERT);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
+
+    g_spilled_calls = 0;
+    ASSERT_EQ(Hear_Ccm(7, 0xA3, -40), CIFO_EVICT);
+    ASSERT_EQ(g_spilled_calls, 1);
+    ASSERT_EQ(g_spilled_uid, 7);
+    ASSERT_EQ(g_spilled_byte0, 0xA2);
+    ASSERT_EQ(Cached_Ccm(7, 0xA1), 1);
+    ASSERT_EQ(Cached_Ccm(7, 0xA3), 1);
+    for (uint8_t did = 1; did <= CACHE_MAX_ENTRIES - 2u; did++) ASSERT_EQ(Cached_Ccm(did, did), 1);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
+    ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
+}
+
+/* [ARCH.35] Після обриву кеш повний перелитих, і вільного слота немає весь дренаж. Поступаються вони — їхні копії в кільці, —
+ * а живий кадр, що ліг щойно, чужий хвіст не накриває. */
+TEST(test_arch35_refilled_yields_before_the_live_frame_of_same_tree) {
+    Refill_Slots(CACHE_MAX_ENTRIES);
+    ASSERT_EQ(Hear_Ccm(0x9001u, 0xB1, -90), CIFO_EVICT);
+    ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 1u);
+    ASSERT_EQ(Hear_Ccm(0x9001u, 0xB2, -40), CIFO_EVICT);
+    ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 2u);
+    ASSERT_EQ(Cached_Ccm(0x9001u, 0xB1), 1);
+    ASSERT_EQ(Cached_Ccm(0x9001u, 0xB2), 1);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
+}
+
+/* ── Ліс під нападником ──────────────────────────────────────────────────
+ * Справжні Cifo_Upsert, Flush_Due і батчі; крок — хвилина. Дерево говорить раз на 88–97 хв, а за кожним його кадром, через
+ * 1–11 хв, летить чужий: той самий DID, інші байти, гучніше. LTE лежить `outage` хвилин із шостої години, далі ще доба.
+ * Справжній кадр позначає нульовий байт хвоста — мітка моделі, Королева її не читає. Межі й відкинуті форми — 03_02 §2. */
+typedef struct {
+    uint32_t said, landed;   /* справжніх кадрів: сказано · доїхало */
+    uint32_t waiting;        /* ще в кеші на кінець прогону */
+    uint32_t mute;           /* дерев без справжнього кадру в першому доставленому флаші після обриву */
+} ForestRun;
+#define FOREST_SEEDS 20u
+
+static uint32_t forest_rng;
+static uint32_t Forest_Rnd(uint32_t n)
+{
+    forest_rng ^= forest_rng << 13;
+    forest_rng ^= forest_rng >> 17;
+    forest_rng ^= forest_rng << 5;
+    return forest_rng % n;
+}
+
+static void Forest_Say(uint32_t did, uint8_t genuine, int8_t rssi)
+{
+    uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
+    for (unsigned k = 0; k < sizeof tail; k++) tail[k] = (uint8_t)Forest_Rnd(256u);
+    tail[0] = genuine;
+    Process_And_Cache_Data_Fmt(did, tail, rssi, 0, EDGE_FMT_CCM_AIR);
+}
+
+static ForestRun Forest_Sim(uint8_t trees, uint32_t outage, uint8_t spoofed)
+{
+    ForestRun run = { 0, 0, 0, 0 };
+    const uint32_t down = 6u * 60u, up = down + outage;
+
+    for (uint32_t seed = 1; seed <= FOREST_SEEDS; seed++) {
+        uint32_t speaks[100], forged[100] = {0}, last = 0;
+        int8_t   rssi[100];
+        uint8_t  arrived[100] = {0}, fails = 0, recovered = 0;
+        reset_cache();
+        forest_rng = seed * 2654435761u;
+        for (uint8_t i = 0; i < trees; i++) {
+            speaks[i] = 1u + Forest_Rnd(92u);
+            rssi[i]   = (int8_t)(-60 - (int)Forest_Rnd(50u));
+        }
+        for (uint32_t t = 1; t < up + 24u * 60u; t++) {
+            for (uint8_t i = 0; i < trees; i++) {
+                if (t == speaks[i]) {
+                    Forest_Say(i + 1u, 1u, rssi[i]);
+                    run.said++;
+                    speaks[i] = t + 88u + Forest_Rnd(10u);
+                    if (spoofed) forged[i] = t + 1u + Forest_Rnd(11u);
+                } else if (t == forged[i]) {
+                    Forest_Say(i + 1u, 0u, -40);
+                }
+
+                /* main.c питає про флаш після кожного дренажу рингу */
+                if (cache_count == 0u || !Flush_Due(cache_count, fails, (t - last) * 60000u, 3630000u)) continue;
+                last = t;
+                if (t >= down && t < up) {
+                    fails = Flush_Fails_Next(fails, 0, 0);
+                    continue;
+                }
+                fails = 0;
+                while (Pack_Batch_Fmt(EDGE_FMT_CCM_AIR) != 0u) {   /* не cache_count: збитий лічильник має червоніти, не висіти */
+                    for (uint8_t r = 0; r < packed_slots; r++) {
+                        const uint8_t *rec = &binary_batch_buffer[r * 31];
+                        if (rec[5] != 1u) continue;
+                        run.landed++;
+                        if (t >= up && !recovered) arrived[rec[3] - 1u] = 1;
+                    }
+                    (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
+                }
+                if (t >= up) recovered = 1;
+            }
+        }
+        for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
+            run.waiting += forest_cache[i].is_active && forest_cache[i].payload[0] == 1u;
+        for (uint8_t i = 0; i < trees; i++) run.mute += !arrived[i];
+    }
+    return run;
+}
+
+/* LTE живий: не гине жоден справжній кадр — решта до 100 % ще чекає флашу. Червоне друкує частку у відсотках. */
+TEST(test_fw2_forest_reaches_the_server_under_a_spoofer) {
+    static const uint8_t trees[] = { 10, 40, 100 };
+    for (unsigned i = 0; i < sizeof trees; i++) {
+        const ForestRun run = Forest_Sim(trees[i], 0, 1);
+        const uint32_t share = run.landed * 100u / run.said;
+        ASSERT_EQ(share < 97u ? share : 97u, 97u);
+        ASSERT_EQ(run.landed + run.waiting, run.said);
+    }
+}
+
+/* Доба обриву без нападника: кадри, що лягли поруч, не коштують голосу жодному дереву — без кадру лишаються ті самі, кому не
+ * вистачило слотів і тоді, коли слот був один на дерево. */
+TEST(test_fw2_outage_history_silences_no_tree) {
+    static const uint8_t trees[] = { 10, 40, 100 };
+    for (unsigned i = 0; i < sizeof trees; i++)
+        ASSERT_EQ(Forest_Sim(trees[i], 24u * 60u, 0).mute,
+                  FOREST_SEEDS * (trees[i] > CACHE_MAX_ENTRIES ? trees[i] - CACHE_MAX_ENTRIES : 0));
+}
+
+/* Доба обриву разом із нападником: доки на дерево припадає два слоти, справжній кадр має кожне. */
+TEST(test_fw2_spoofed_outage_still_carries_every_tree) {
+    ASSERT_EQ(Forest_Sim(10, 24u * 60u, 1).mute, 0);
+    ASSERT_EQ(Forest_Sim(20, 24u * 60u, 1).mute, 0);
 }
 
 TEST(test_fw2_ccm_offset10_not_read_as_status) {
@@ -1211,8 +1378,9 @@ TEST(test_batch_reinsert_after_pack) {
  * Before FW.51, Flush_Cache_To_Rails freed CIFO slots DURING packing — before
  * the CoAP send was confirmed. If every retry failed (LTE hole), an hour of
  * forest telemetry vanished silently. Now slots are freed only after a
- * confirmed send; a failed flush keeps the cache for the next cycle, and
- * dedup refreshes held entries so the retry carries the freshest reading.
+ * confirmed send; a failed flush keeps the cache for the next cycle, and in
+ * the ECB era dedup refreshes held entries so the retry carries the freshest
+ * reading (a CCM frame lies beside the held one instead).
  * ════════════════════════════════════════════════════════════════════ */
 
 TEST(test_fw51_failed_send_keeps_cache) {
@@ -2646,11 +2814,16 @@ int main(void)
 
     printf("\n  CIFO fmt-aware (FW.2 CCM air-хвіст):\n");
     RUN(test_fw2_ccm_slot_stores_air_tail_and_fmt);
-    RUN(test_fw2_ccm_dedup_can_flip_format);
+    RUN(test_fw2_foreign_tail_lies_beside_the_heard_frame);
     RUN(test_fw2_full_ccm_cache_splits_into_whole_batches);
     RUN(test_fw2_refused_batch_leaves_only_the_rest);
     RUN(test_fw2_partly_delivered_flush_restarts_the_pause);
     RUN(test_fw2_foreign_format_never_enters_the_batch);
+    RUN(test_fw2_full_cache_foreign_tail_takes_only_the_newest_own_slot);
+    RUN(test_arch35_refilled_yields_before_the_live_frame_of_same_tree);
+    RUN(test_fw2_forest_reaches_the_server_under_a_spoofer);
+    RUN(test_fw2_outage_history_silences_no_tree);
+    RUN(test_fw2_spoofed_outage_still_carries_every_tree);
     RUN(test_fw2_ccm_offset10_not_read_as_status);
     RUN(test_fw2_ecb_critical_still_protected_beside_ccm);
     RUN(test_cache_rssi_minus128);
