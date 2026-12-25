@@ -38,6 +38,9 @@ module FrameBridge
   def run(journal, keys: Rails.root.join("tmp/kadr-keys.txt"), io: $stdout)
     raise Refusal, "Міст працює лише на власному Mac, а тут #{Rails.env}." unless Rails.env.local?
 
+    missing = [ journal, keys ].find { |path| !File.file?(path) }
+    raise Refusal, "Немає файла «#{missing}»." if missing
+
     key = File.read(keys).scan(/^K=(\h{32});/).flatten.last
     raise Refusal, "У #{keys} немає рядка «K=…; KB=…» — його пише крок (4)." unless key
 

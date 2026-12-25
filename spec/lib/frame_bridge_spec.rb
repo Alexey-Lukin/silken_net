@@ -222,7 +222,9 @@ RSpec.describe FrameBridge do
       expect(CoapGate).not_to have_received(:puts)
     end
 
-    it "файл без рядка ключів" do
+    it "немає файла ключів або рядка в ньому" do
+      expect { described_class.run(__FILE__, keys: "немає/kadr-keys.txt", io: io) }
+        .to raise_error(described_class::Refusal, "Немає файла «немає/kadr-keys.txt».")
       expect { bridge(heard(frame), keys: []) }.to raise_error(described_class::Refusal, /немає рядка «K=…; KB=…»/)
     end
 
