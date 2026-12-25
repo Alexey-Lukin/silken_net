@@ -110,6 +110,7 @@ import datetime as dt
 import io
 import re
 import resource
+import subprocess
 import sys
 import tempfile
 import time
@@ -1682,8 +1683,11 @@ def selftest() -> int:
                                      "виліт стрижня, смола", "--compare tree_set_2.csv", "Елемент міняти лише ПІСЛЯ г", " judge install.txt", "дві копії",
                                      "не прочитано обидві")]
     assert order == sorted(order) and "мінят" not in PLAN[order[1]:order[4]], order
+    for wrong in ("--prot", "--wait=2хв"):               # описка в ключі чи не число — «аргументи», а не «плата відповіла помилкою»
+        got = subprocess.run([sys.executable, "-B", __file__, "capture", wrong], capture_output=True, text=True)
+        assert got.returncode == 1 and got.stderr.startswith("❌ "), (wrong, got)
     print("✅ selftest: мапа й extrap, шов візитів і розрив, межі присуду, доказ якоря парою, межі епох, гейт швидкості, візит із двох "
-          "захоплень, обрізаний дамп, джерело годинника з `#S`, «показ стрибає» й нагадування візиту")
+          "захоплень, обрізаний дамп, джерело годинника з `#S`, «показ стрибає», нагадування візиту й описка в ключі")
     return 0
 
 
@@ -1691,6 +1695,7 @@ def selftest() -> int:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.error = lambda said: sys.exit(f"❌ {said} — усі ключі: --help")       # код 1; сам argparse вийшов би з 2, а це «плата відповіла помилкою» чи «не обчислено»
     p.add_argument("mode", nargs="?", choices=("capture", "map", "judge"))
     p.add_argument("files", nargs="*", help="map · judge: файли захоплень у порядку часу")
     p.add_argument("--port")

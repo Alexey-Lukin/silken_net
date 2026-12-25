@@ -53,6 +53,7 @@ import itertools
 import math
 import random
 import re
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -661,14 +662,20 @@ def selftest() -> int:
         check("коди виходу: добре 0 · масштаб, файл, форма, години не ті 1 · одна ніч 2 · founder 3 · більше 4", got == [0] + [1] * 7 + [2, 3, 4], got)
         with contextlib.redirect_stdout(io.StringIO()):
             check("  без ключів — теж 1", main([]) == 1)
+        whole = ["--logger", str(box / "good.csv"), "--um-per-reading", "0.15", "--from", "2026-04-06T00:00+03:00"]
+        ran = [subprocess.run([sys.executable, "-B", __file__, *(swap.get(x, x) for x in whole)], capture_output=True, text=True)
+               for swap in ({}, {"0.15": "0,15"}, {"0.15": "сто"}, {"--from": "--form"})]
+        check("  десяткова кома в масштабі — теж число, а не число чи описка в ключі — 1 і «❌», а не 2", [p.returncode for p in ran] == [0, 0, 1, 1]
+              and ran[0].stdout == ran[1].stdout and all(p.stderr.startswith("❌ ") for p in ran[2:]), [(p.returncode, p.stderr[-200:]) for p in ran])
     print(f"{'✗ ' + str(len(bad)) + ' не пройшло' if bad else 'самотест: усе пройшло'}")
     return 1 if bad else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.error = lambda said: sys.exit(f"❌ {said} — усі ключі: --help")       # код 1; сам argparse вийшов би з 2, а це «НЕ МІРЯВ»
     p.add_argument("--logger", type=Path, help="CSV режиму `map` скрипта 08_logger_readout.py, з усіх зчитувань від install.txt")
-    p.add_argument("--um-per-reading", type=float, help="мкм росту на відлік, зі знаком (стенд KTR) — те саме число, що для 11_tomst_rhythm.py")
+    p.add_argument("--um-per-reading", type=tomst.number, help="мкм росту на відлік, зі знаком (стенд KTR) — те саме число, що для 11_tomst_rhythm.py")
     p.add_argument("--from", dest="since", help="коли рами востаннє торкнулись, за годинником у кімнаті: 2027-03-21T18:00")
     p.add_argument("--sun", action="append", default=[], metavar="ДЕНЬ,ВІД,ДО", help="коли дашок стояв на сонці, від повороту до повороту: 2027-04-03,09:00,13:00")
     p.add_argument("--selftest", action="store_true")
