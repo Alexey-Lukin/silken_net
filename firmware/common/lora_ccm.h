@@ -38,9 +38,9 @@
  *   ┌─ AAD (cleartext, MIC-protected) ─────────────────────────────┐
  *   │ Byte 0..3 : DID (uint32 BE)                                  │
  *   │ Byte 4    : gossip_ts_lsb (= unix_ts & 0xFF; 0 = час         │
- *   │             невідомий). Cleartext НАВМИСНО: сусіди-Солдати   │
- *   │             читають його без per-Soldier ключа (FW.20-S2 #5  │
- *   │             gossip переживає CCM); бекенд верифікує MIC'ом.  │
+ *   │             невідомий). Cleartext НАВМИСНО — для сусідів, що │
+ *   │             цього ключа не мають (FW.20-S2 #5); читача на    │
+ *   │             Солдатах немає (wall_time.h), бекенд — лише MIC. │
  *   │ Byte 5..7 : Frame Counter (24-bit BE — справжня ширина FC;   │
  *   │             старший байт старого FC32-поля був завжди 0x00)  │
  *   ├─ Ciphertext (encrypted sensor payload) ──────────────────────┤
@@ -157,9 +157,7 @@
 /* ----- pure-bit helpers (no HAL dependency, host-testable directly) ----- */
 
 /* AAD (wire bytes 0..7): DID || gossip_ts_lsb || FC 24-bit BE.
- * Gossip-байт автентифікується MIC'ом — бекенд відкине підробку;
- * сусід-Солдат читає його без ключа як НЕдовірене уточнення (та сама
- * довіра, що у ECB-piggyback — FW.20-S2 #5). */
+ * Gossip-байт автентифікується MIC'ом — бекенд відкине підробку. */
 static inline void Build_CCM_AAD(uint32_t did, uint8_t gossip_ts_lsb,
                                  uint32_t frame_counter,
                                  uint8_t aad[FW2_CCM_AAD_LEN]) {

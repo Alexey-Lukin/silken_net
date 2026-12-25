@@ -3167,8 +3167,7 @@ static void Save_Frame_Counter(uint32_t fc_24bit)
 // спільний із Ruby) і panic-літерали пінить host-сюїта (скіл firmware #19 · #25). ⚠️ Яке
 // живе значення лягає в який аргумент телеметричного виклику, тримає лише дослівний пін цілі
 // soldier (firmware/test/Makefile): сусідні uint8_t-аргументи (diag ⟷ vpd) збірка переставляє мовчки.
-//   gossip_ts_lsb — Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts): їде у
-//                cleartext-AAD, сусіди читають без ключа (FW.20-S2 #5)
+//   gossip_ts_lsb — Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts): їде у cleartext-AAD (FW.20-S2 #5)
 int Soldier_Build_CCM_LoRa_Packet(
     uint32_t did, const uint8_t pt[FW2_CCM_PLAINTEXT_LEN], uint8_t gossip_ts_lsb,
     uint8_t out_packet[FW2_CCM_AIR_PACKET_LEN])

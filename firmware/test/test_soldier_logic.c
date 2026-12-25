@@ -3386,36 +3386,17 @@ TEST(test_fw20s2_mesh_dedup_gen_bucket_boundary) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.20-S2 #5] Gossip-Piggyback (wall_time.h)
- * ════════════════════════════════════════════════════════════════════
- * Pack кладе байт у CCM-кадр; Apply — freeze-contract, викликача ще не має. */
+ * [FW.20-S2 #5] Байт часу, який CCM-кадр несе відкрито (wall_time.h)
+ * ════════════════════════════════════════════════════════════════════ */
 TEST(test_fw20s2_gossip_pack_zero_ts_returns_zero) {
-    /* Cold-boot Solider не знає часу → пакує 0 → бекенд інтерпретує як
-     * «no fresh gossip». */
+    /* Часу вузол ще не чув — байт 0. */
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0u), 0);
 }
 
 TEST(test_fw20s2_gossip_pack_extracts_low_byte) {
-    /* unix_ts = 1714000000 → 0x66225180 → low byte = 0x80 */
+    /* 1714000000 = 0x66299080 */
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(1714000000u), 0x80);
     ASSERT_EQ(Soldier_Pack_Gossip_Ts_Byte(0xDEADBEEFu), 0xEF);
-}
-
-TEST(test_fw20s2_gossip_apply_cold_boot_returns_zero) {
-    /* local_ts == 0 → freeze-contract: gossip недостатньо для cold-start */
-    ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(0, 0x42), 0);
-}
-
-TEST(test_fw20s2_gossip_recovers_any_drift_inside_the_window) {
-    /* Байт сусіда повертає його час за будь-якого дрейфу до ±127 с, зокрема через межу 256-секундного
-     * вікна в обидва боки; рівно 128 с двозначні (назад чи вперед), тож лишається свій час. */
-    for (uint32_t local = 1714000000u; local < 1714000000u + 256u; local++) {
-        for (int32_t drift = -127; drift <= 127; drift++) {
-            const uint32_t theirs = local + (uint32_t)drift;
-            ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(theirs)), theirs);
-        }
-        ASSERT_EQ(Soldier_Try_Apply_Gossip_Ts(local, Soldier_Pack_Gossip_Ts_Byte(local + 128u)), local);
-    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4268,11 +4249,9 @@ int main(void)
     RUN(test_arch41_real_0xfe_clamped_never_impersonates_sentinel);
     RUN(test_arch41_normal_acoustic_passthrough_incl_saturation);
 
-    printf("\n  Gossip-Piggyback (FW.20-S2 #5, freeze-contract):\n");
+    printf("\n  Байт часу в CCM-кадрі (FW.20-S2 #5):\n");
     RUN(test_fw20s2_gossip_pack_zero_ts_returns_zero);
     RUN(test_fw20s2_gossip_pack_extracts_low_byte);
-    RUN(test_fw20s2_gossip_apply_cold_boot_returns_zero);
-    RUN(test_fw20s2_gossip_recovers_any_drift_inside_the_window);
 
     printf("\n  FW.29 Follow-ups (StatusByte + panic boundary):\n");
     RUN(test_fw29_status_byte_panic_with_max_growth_points);
