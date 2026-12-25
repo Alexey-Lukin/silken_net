@@ -45,8 +45,8 @@ jobs:
   # gate, and v0.6.0 and older still carry a job that runs `terraform apply -auto-approve`
   # (v0.3.0 and older — outside any Environment). Each of them dies at its own
   # `verify-secrets` only because secrets are missing; for v0.4.0–v0.6.0 those are the production
-  # set and RAILS_MASTER_KEY, which was deleted from GitHub on purpose — do not re-add it while
-  # the WIF ref condition is not applied (docs/06_04 §1.1, 00_07 DEPLOY-1).
+  # set and RAILS_MASTER_KEY, which was deleted from GitHub on purpose — do not re-add it:
+  # nothing reads it. Since 2026-12-25 the WIF ref condition refuses those tags too (docs/06_04 §1.1).
   # ⛔ Never dispatch a ref older than this gate — a stale branch runs its own old workflow too.
   # ⚠️ A skipped release is NOT replayed: once the stack is raised, the wanted tag is deployed
   # by dispatch. And the posture is committed INTENT — `terraform apply` is founder-local, so

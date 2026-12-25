@@ -665,7 +665,7 @@ Starlink Mini — компактний термінал LEO-супутника �
                     Helium LNS / Console
                           │
                           ▼ HTTP Integration webhook
-                    api.silkennet.com/api/v1/telemetry/helium (HMAC-signed)
+                    silkennet.app/api/v1/telemetry/helium (HMAC-signed)
 ```
 
 ### Чому LoRaWAN живе тільки на Queen
@@ -734,7 +734,7 @@ if (Helium_Sos_Should_Fire(uptime_min - g_uplink_ok_min, uptime_min - g_helium_s
 | Owned-обв'язка + wire + тригер | ✅ 2026-07-04: `helium_sos.h` (pure, host-tested) + `queen_helium_lorawan_uplink()` hard-rule скелет | `firmware/queen/` |
 | LoRaWAN MAC-stack | ✅ Завендорено (наш форк `v2.6.2-silken.1`, [`03_01 §12.5`](03_01_Firmware_Lifecycle_and_DMA)) — ST-форк LoRaMac-node submodule@v2.6.2 (⚠️ `subghz-phy/lorawan/` — то LBM radio-шар, НЕ MAC; пін і upstream-статус — [`03_01 §12.5`](03_01_Firmware_Lifecycle_and_DMA)) + adapter-TU `Helium_Mac_SendSos` | `firmware/extern/stm32-mw-lorawan` |
 | DevEUI / AppEUI / AppKey | Зареєструвати **кожну Queen** (не Soldier!) у [Helium Console](https://console.helium.com/) | Helium |
-| HTTP Integration | Налаштувати webhook → `https://api.silkennet.com/api/v1/telemetry/helium` | Helium Console |
+| HTTP Integration | Налаштувати webhook → `https://silkennet.app/api/v1/telemetry/helium` (не `api.` — то анкер, а його 80/443 з 2026-12-25 пускають лише Cloudflare, [`06_01 §Firewall`](06_01_Deployment_Kamal_Terraform)) | Helium Console |
 | Rails endpoint | `POST /api/v1/telemetry/helium` → `HeliumSosWorker` (HMAC `X-Helium-Signature`) | ✅ Rails API (ARCH.34 backend-half, 2026-07-03) |
 | dev_eui-мапінг | `gateways.helium_dev_eui` (unique) + cross-check `queen_did` у кадрі проти hex-частини uid | ✅ Backend; повна `GatewayLoraWanCredentials` (AppKey, AR Encryption) — при живій Console-інтеграції (YAGNI зараз) |
 | OTAA join state | ✅ DevNonce survives reboot (сесія ефемерна — fresh join щоепізоду, FCntUp з нуля): MIB_NVM_CTXS → Queen `flash_kv` ключ 0x30 (сторінки 122-123, дзеркало Soldier-KV); повну сторінку ущільнює сам писач перед записом — `FlashKv_Put32` цього не робить, а іншої фази під це у Королеви немає (`devnonce_persist`, під ефіром JoinRequest); mount + `Helium_Mac_Bind_Nvm` за гейтом `ARCH34_HELIUM_ENABLED`; носій static — Bind тримає вказівник назавжди (ASan-контракт) | `firmware/queen/main.c` |

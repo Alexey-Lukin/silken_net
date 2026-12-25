@@ -113,8 +113,8 @@ end
 # kamal-proxy forwards X-Forwarded-For (`proxy.forward_headers` in config/deploy.yml).
 # Any request sent straight to the anchor's public IP — a plain one, nothing forged —
 # carries the anchor's PRIVATE address, and the second rule below exempts it from every
-# throttle and ban. The cure is the firewall (`allow_web`, terraform/vpc.tf), not this
-# file. ⛔ Do not copy the hop count that guards `/metrics` (PrometheusCollector): in the
+# throttle and ban. The cure is the firewall (`allow_web`, terraform/vpc.tf: Cloudflare
+# only), not this file. ⛔ Do not copy the hop count that guards `/metrics` (PrometheusCollector): in the
 # TLS-fallback without Cloudflare every visitor looks like that, and one shared
 # 300 / 5 min bucket would take the site down.
 # ---------------------------------------------------------------------------

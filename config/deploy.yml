@@ -143,11 +143,11 @@ proxy:
   #    while the /login limit can no longer tell an attacker's network from the owner's. Measured
   #    2026-12-24 through the pinned proxy; canopy inherits it by deep_merge. Pinned by
   #    `spec/deploy/kamal_config_validity_spec.rb`.
-  # ⚠️ It covers the path THROUGH CLOUDFLARE and nothing else. Any request sent straight to the anchor's
-  #    public IP — a plain one, no forged header needed — still arrives under the anchor's private
-  #    address, so no Rack::Attack limit sees it (`/metrics` refuses it by itself, PrometheusCollector),
-  #    and `allow_web` (terraform/vpc.tf) still admits 0.0.0.0/0. Narrowing it to Cloudflare is the
-  #    founder's call — the ratified TLS-fallback (06_01 §TLS) rides on that direct path.
+  # ⚠️ It covers the path THROUGH CLOUDFLARE and nothing else. A request sent straight to the anchor's
+  #    public IP — a plain one, no forged header needed — would arrive under the anchor's private
+  #    address, and no Rack::Attack limit would see it (`/metrics` refuses it by itself,
+  #    PrometheusCollector). `allow_web` (terraform/vpc.tf) closes that path: Cloudflare only, since
+  #    2026-12-25. The TLS-fallback (06_01 §TLS) opens it again for the time of the incident.
   # ⚠️ The client's X-Forwarded-Host comes through as well; only RAILS_ALLOWED_HOSTS stops it, and in
   #    production that value is set by the operator.
   forward_headers: true

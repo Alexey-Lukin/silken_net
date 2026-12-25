@@ -198,8 +198,9 @@
   поновлення раз на 90 днів ішли б крізь чужий проксі й ламались мовчки — `ssl: true` лишається
   шляхом TLS-fallback БЕЗ CF. 🔴 **`Full (strict)` НЕ означає «CF ходить на origin лише по HTTPS»** —
   так тут стояло до 2026-12-24, і це хибне: режим іде схемою запиту відвідувача, тож `http://` приходить
-  на :80 (виміряно: 522 від краю при зупиненому стеку; `Always Use HTTPS` вимкнено). Маршрут і фаєрвол
-  анкера рахуй на ОБИДВА порти. ✅ Лік — **Cloudflare Origin CA** (15 років, `Full (strict)`
+  на :80 (виміряно: 522 від краю при зупиненому стеку). З 2026-12-25 на `silkennet.app` увімкнено `Always Use
+  HTTPS` — :80 до origin не доходить, доки Cloudflare попереду; у TLS-fallback маршрут рахуй на ОБИДВА порти,
+  і першим відкрий фаєрвол: `allow_web` пускає лише Cloudflare (`06_01 §TLS-fallback`, крок 2). ✅ Лік — **Cloudflare Origin CA** (15 років, `Full (strict)`
   приймає за визначенням), один wildcard `silkennet.app` + `*.silkennet.app` на обидва слоти;
   kamal 2.12 бере пару як **імена kamal-секретів** у `proxy.ssl.{certificate_pem,private_key_pem}`,
   не шляхи. Ланцюг пари (`.kamal/secrets-common` + `env:` обох воркфлоу) записано над `proxy.ssl` у
@@ -264,7 +265,7 @@
   GCP STS → impersonated deploy-SA). Provider+SA email = repo **Variables** (presence = deploy-gate).
   **Keyless БЕЗ винятків** — `GCP_SA_KEY_BASE64` не існує ніде (`OPS.37` зняв єдиний виняток
   разом із платформою, що його вимагала). **Механіка/case-safety → `06_07 §1a`**
-  (`attribute_condition` owner-рівня ОБОВʼЯЗКОВИЙ + owner-case нормалізовано `lowerAscii()`);
+  (`attribute_condition` owner-рівня ОБОВʼЯЗКОВИЙ + owner-case нормалізовано `lowerAscii()` + ref: `main` і теги від `v0.12.0`, 2026-12-25);
   реєстр самого секрету → `06_04 §1.1`.
 23. 🔴 **Додав boot-гард на ENV — мусиш пройти фан-аут поверхонь нижче і ДВА процеси, інакше ти
   щойно зробив деплой неможливим** (2026-08-14; ⛔ НЕ цитуй сюди tracker-ID: цей наратив стояв під `ARCH.60`, а той пункт 2026-08-21 поглинув інші й тепер цілком про доставку сповіщень — ID резолвився, тож жоден гейт не почервонів. Механізм живе в каноні: `03_05 §3.1` (3.1а) boot-guard, `03_06 §5` fail-closed, `04_02 §Security::WeakKeyDetector` інвокери, `06_04 §5.7` coap-виняток). Поверхні: `config/deploy.yml` **env.clear**

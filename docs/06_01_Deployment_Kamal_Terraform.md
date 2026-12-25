@@ -494,10 +494,12 @@ terraform/
 |---------|-------|---------|
 | `allow-iap-ssh` | TCP 22 | `35.235.240.0/20` (Google IAP — канонічний SSH-шлях, INF.20 (в): keyless, доступ = `iap_admin_members`) |
 | `allow-ssh` | TCP 22 | `ssh_source_ranges` (break-glass-only; normally `[]` → правило не створюється) |
-| `allow-web` | TCP 80, 443 | `0.0.0.0/0` |
+| `allow-web` | TCP 80, 443 | лише Cloudflare — 15 діапазонів [cloudflare.com/ips-v4](https://www.cloudflare.com/ips-v4), `local.cloudflare_ipv4` у `terraform/vpc.tf` (⚖️ ↓) |
 | `allow-coap` | UDP 5683 | `0.0.0.0/0` |
 | `allow-internal` | Усі | `10.0.0.0/20` |
 | `deny-all-ingress` | Усі | `0.0.0.0/0` (priority 65534) |
+
+⚖️ **80/443 анкера — лише з Cloudflare (founder 2026-12-25, «Так, разом із terraform (Recommended)» — на подання закритим списком у чаті; застосовано того ж дня, `terraform apply` на його слово).** Подане дослівно: «Закриваємо веб-вхід нашого сервера для всіх, крім Cloudflare?» *Підстава:* «Зараз адреса сервера публічна, і зайти можна повз щит. […] станції в лісі ходять іншим входом.» *Ціна:* «грошей нуль»; «якщо Cloudflare колись ляже, додасться крок «тимчасово відкрити вхід усім»» — кроки 2 і 6 §TLS-fallback. *Найслабша ланка:* «це сито, не замок, бо адреси Cloudflare спільні для всіх його клієнтів». Машинне, не частина присуду (ширша підстава й ланка — картка 1 колоди рішень 2026-12-25, корпус естафет): гостя на прямому шляху наші обмеження не бачать, а список адрес, коли зміниться, дасть частині гостей помилку; виміряно 2026-12-24 локально — на прямому шляху підроблений `X-Forwarded-For` ротацією адрес обходить і ліміт входу, а підробивши адресу контори, одна машина тримає її сторінку входу під баном (шістнадцять мертвих шляхів — бан на пів години) і вичерпує ліміт входу на відому пошту з цієї адреси; того, хто вже ввійшов, це не зачіпає. Свої машини говорять між собою правилом `allow-internal`, цього не потребують; список читано 2026-12-25 і сам він не оновлюється — помилка 522 у частини відвідувачів при живому сервері означає звірити його з адресою в таблиці. Сторож — `spec/deploy/terraform_perimeter_spec.rb`.
 
 ### IAM
 
@@ -595,10 +597,10 @@ Stage 3: final         — COPY gems + app, USER rails:1000, CMD: thrust ./bin/r
 🔴 **Два твердження цього рецепта протухли 2026-08-31, і обидва саме тим боком, що робить його
 НЕВИКОНУВАНИМ у день інциденту** — а це єдиний день, коли його відкривають. (1) «прямий A-запис
 на **app-хост**»: у того немає зовнішньої IP за побудовою, тож запис можливий лише на анкер.
-(2) «`config/deploy.yml` тримає **закоментований** `proxy:`-блок» + крок 3 «**розкоментувати**
+(2) «`config/deploy.yml` тримає **закоментований** `proxy:`-блок» + крок 4 (тоді 3) «**розкоментувати**
 блок»: блок УВІМКНЕНО (`fc4083c5`), і `ssl: true` більше не існує в дереві ніде — його замінила
 пара Origin CA, тобто ІНШИЙ механізм, а не інше значення. **Найдорожче тут не «крок no-op», а
-те, що станеться, якщо зробити лише кроки 1–2:** origin віддаватиме браузерам **Cloudflare
+те, що станеться, якщо зробити лише кроки 1–3:** origin віддаватиме браузерам **Cloudflare
 Origin CA** — CA, якого немає в жодному публічному сховищі довіри, — тож кожен відвідувач
 дістане повносторінкову інтерстиційну помилку замість сайту.
 
@@ -616,24 +618,34 @@ Origin CA** — CA, якого немає в жодному публічному
    провайдера; інакше в оператора неспростовна умова зупинки посеред інциденту.
    ⊕ Заводячи нову зону: пару NS звіряй **у самій зоні**, не за аналогією з сусідньою —
    Cloudflare не гарантує однакову пару для різних зон одного акаунта.
-2. **A-записи напряму:** `silkennet.app → <ingress_ip>` · `canopy.silkennet.app → <ingress_ip>`
+2. **Відкрити 80/443 анкера всім — ДО A-записів і ACME** (з 2026-12-25 вхід пускає лише Cloudflare, §Firewall): без цього кожен відвідувач дістане таймаут, а Let's Encrypt не дійде до :80.
+   ```bash
+   gcloud compute firewall-rules update silken-net-allow-web --source-ranges=0.0.0.0/0 --project silkennet
+   ```
+   ⛔ Доти жодного `terraform apply`: він мовчки закриє вхід назад. І запиши собі крок 6: `Ops · TF Drift`
+   почервоніє аж найближчого вівторка, до тижня вхід стояв би відкритим мовчки.
+3. **A-записи напряму:** `silkennet.app → <ingress_ip>` · `canopy.silkennet.app → <ingress_ip>`
    · `api.silkennet.com → <ingress_ip>` (CoAP і так ішов повз CF — його цей інцидент не чіпає).
    ⚠️ Усі три на анкер: він єдиний має зовнішню адресу, 80/443 доходять його HAProxy (`mode tcp`).
    🔴 **І ЗВІДКИ міряти — несуче (2026-09-02):** ноутбук із корпоративним TLS-перехопленням (Zscaler)
    підміняє сертифікат і резолвить хост сам, тож `curl --resolve`/`nc`/`openssl` на IP анкера НЕ є
    прямими пробами origin (`nc :443` «успішний» рукостисканням проксі). Чесні виміри — лише з VM
    (`gcloud compute ssh --tunnel-through-iap`) або з CI.
-3. **Замінити Origin CA на ACME:** у `config/deploy.yml` замінити блок
+4. **Замінити Origin CA на ACME:** у `config/deploy.yml` замінити блок
    `proxy.ssl: {certificate_pem: …, private_key_pem: …}` на `proxy.ssl: true` (значення `host:`
-   не чіпати — воно з ⚖️ INF.25) → `kamal deploy` → HTTP-01 видає публічно довірений сертифікат.
+   не чіпати — воно з ⚖️ INF.25) → `kamal deploy` (з `main`: з іншої гілки auth відмовить, [`06_04 §1.1`](06_04_Secrets_Checklist)) → HTTP-01 видає публічно довірений сертифікат.
    🔑 Чому ACME годиться саме тут: **без CF у шляху** :80 і :443 доходять напряму крізь HAProxy,
    тож видача не залежить від чужого краю, а пара Origin CA без Cloudflare нікому не довірена.
    Саме тому це заміна, а не увімкнення. (Чому не ACME, поки CF у шляху, — §Сертифікат НА ORIGIN.)
-4. Втрачається на час інциденту: CDN/WAF/DDoS-щит Cloudflare — прийнято як ціна fallback'у.
+5. Втрачається на час інциденту: CDN/WAF/DDoS-щит Cloudflare — прийнято як ціна fallback'у.
    ⊕ Виміряно 2026-12-24, у прийняту ціну не входило: разом із ним зникають і наші обмежувачі. Кожен
    відвідувач приходить із приватної адреси анкера, тож Rack::Attack не лімітує нікого. Ліміт входу
    лишається — він на обліковий запис, — але мережа в його ключі тепер одна на всіх: п'ять хибних спроб
    будь-кого за хвилину закривають вхід цій людині.
+6. **Назад, коли Cloudflare ожив** (порядок виведено, не прогнано): NS → Cloudflare → дочекатись, доки ДВА
+   публічні резолвери віддають адреси Cloudflare, і ще години на чужі кеші (крок 1) → `proxy.ssl` назад на пару
+   Origin CA й `kamal deploy` → аж тоді `terraform -chdir=terraform apply`: він закриє вхід на список Cloudflare.
+   Закрити раніше — усі, хто ще йде прямо, дістануть таймаут.
 
 🔴 **Передумова, без якої кроку 1 не існує: реєстратор доменів ≠ Cloudflare Registrar.**
 CF Registrar не дозволяє чужі NS — домен, куплений там, у CF-інцидент перемкнути нікуди.
@@ -686,7 +698,7 @@ Browser / API client                Queen Gateway (LoRa→CoAP)
 ⊕ [2026-12-24] Підставу замінено, присуд стоїть. Доти тут було «під `Full (strict)` Cloudflare
 ходить на origin лише по HTTPS, тож HTTP-01 на :80 не доставляється ніколи» — це хибне:
 `Full (strict)` іде схемою запиту відвідувача, HTTP на :80 і HTTPS на :443 (документація
-Cloudflare; і виміряно — `http://` при зупиненому стеку дав 522 від краю). Лише HTTPS дає режим
+Cloudflare; і виміряно — `http://` при зупиненому стеку дав 522 від краю; з 2026-12-25 — 301, `Always Use HTTPS`). Лише HTTPS дає режим
 `Strict (SSL-Only Origin Pull)`, він для Enterprise. Чи видав би Let's Encrypt сертифікат крізь CF
 насправді, не міряно.
 
@@ -763,6 +775,10 @@ Kamal 2.12 бере обидві половини як **імена kamal-сек
       ⚠️ Зона активна ≠ трафік ходить: доки записів нуль,
       Active означає лише «CF відповідає за зону». ✅ **Три A-записи заведено 2026-09-01**,
       тож стан пройдено — перевіряй його `dig`-ом, не дашбордом (форма нижче).
+- [x] **`Always Use HTTPS` на зоні `silkennet.app`** (⚖️ founder 2026-12-25, «Так, увімкни (Recommended)»; увімкнено того ж дня) — доти запит по `http://` ішов від Cloudflare до
+      анкера відкритим текстом, і переспрямовував його вже Rails; за добу до того таких було 47 із 80 (панель
+      «Traffic Served Over TLS»). Петлі не дає: режим нижче — `Full (strict)`. Браузерів не стосується (`.app` у
+      HSTS-preload), лише ботів, `curl` і моніторів. Відкат — той самий перемикач (SSL/TLS → Edge Certificates).
 - [x] **SSL/TLS режим `Full (strict)`** — Cloudflare→origin вимагає валідного сертифіката на
       origin. ⚠️ `Flexible` (CF→origin по HTTP) дає grade B-C на SSL Labs і фальшиве відчуття TLS.
       ✅ Виставлено на обох зонах 2026-08-30 і **переперевірено 2026-08-31** (обидві зони
@@ -817,44 +833,45 @@ Kamal 2.12 бере обидві половини як **імена kamal-сек
       (2026-12-24; canopy успадковує). Без нього kamal-proxy, термінуючи TLS, відкидає `X-Forwarded-For`
       від Cloudflare, і кожен запит приходить із приватної адреси анкера: Rack::Attack її пропускає,
       а ліміт входу перестає розрізняти, хто саме перебирає пароль. Виміряно крізь kamal-proxy v0.10.5.
-      🔴 Діє це лише на шляху крізь Cloudflare. `allow-web` (§Firewall) пускає `0.0.0.0/0`, а HAProxy анкера —
-      `mode tcp`, тож будь-який прямий запит на анкер, навіть звичайний, без жодного підробленого заголовка,
-      приходить із його приватної адреси, і жоден ліміт Rack::Attack його не бачить; у TLS-fallback вище
-      так ходитимуть усі. `/metrics` такому запиту відмовляє сам
-      ([`06_03 §2.2`](06_03_Prometheus_Observability)). Звуження до діапазонів Cloudflare чекає ⚖️, бо на цей
-      прямий шлях спирається TLS-fallback.
+      🔴 Діє це лише на шляху крізь Cloudflare: HAProxy анкера — `mode tcp`, тож будь-який прямий запит на
+      анкер, навіть звичайний, без жодного підробленого заголовка, прийшов би з його приватної адреси, і жоден
+      ліміт Rack::Attack його не бачив би. Прямий шлях закрито 2026-12-25 — `allow-web` пускає лише Cloudflare
+      (⚖️ §Firewall); у TLS-fallback вище, коли його відкрито всім, так ходитимуть усі. `/metrics` такому
+      запиту відмовляє сам ([`06_03 §2.2`](06_03_Prometheus_Observability)).
       ⚠️ Той самий ключ пропускає й клієнтський `X-Forwarded-Host` (виміряно: редирект веде на чужий
       хост). Відсікає його лише `RAILS_ALLOWED_HOSTS` — на canopy він у маніфесті, на production його
       ставить оператор (Фаза 5), тож без нього production не піднімати.
 
 **Verification commands (виконати після deploy):**
 
-> ⚠️ **Кроки 1 і 5 чесні ЛИШЕ з VM або з CI** (`gcloud compute ssh … --tunnel-through-iap`, або джоба): з ноутбука за корпоративним TLS-перехоплювачем (Zscaler — §TLS-fallback крок 2) `openssl s_client` показує сертифікат проксі, а «direct hit blocked» не відрізняється від «проксі не пустив». TLS-ярус із ноутбука неміряний ЗА ПОБУДОВОЮ — не читай його зелень як вердикт (INF.4).
+> ⚠️ **Кроки 1 і 5 чесні ЛИШЕ з VM або з CI** (`gcloud compute ssh … --tunnel-through-iap`, або джоба): з ноутбука за корпоративним TLS-перехоплювачем (Zscaler — §TLS-fallback крок 3) `openssl s_client` показує сертифікат проксі, а «direct hit blocked» не відрізняється від «проксі не пустив». TLS-ярус із ноутбука неміряний ЗА ПОБУДОВОЮ — не читай його зелень як вердикт (INF.4).
 
 ```bash
 # 1. TLS handshake через Cloudflare → перевірити SNI, ALPN, версію TLS
 openssl s_client -connect silkennet.app:443 -servername silkennet.app -alpn h2,http/1.1 -brief </dev/null
 # Очікуємо: "Protocol  : TLSv1.3", "Cipher    : TLS_AES_256_GCM_SHA384", "ALPN protocol: h2"
 
-# 2. HSTS header + Cloudflare присутній + Rails redirect HTTP→HTTPS
+# 2. HSTS header + Cloudflare присутній
 curl -sI https://silkennet.app/up | head -15
 # Очікуємо: HTTP/2 200, strict-transport-security: max-age=…, server: cloudflare,
 #           cf-ray: <id>, x-frame-options: SAMEORIGIN
 
-# 3. HTTP має бути redirected на HTTPS (Rails force_ssl)
+# 3. HTTP переспрямовує на HTTPS сам Cloudflare (`Always Use HTTPS`, з 2026-12-25) — навіть при зупиненому стеку
 curl -sI http://silkennet.app/up | head -5
-# Очікуємо: HTTP/1.1 301 Moved Permanently або 308, location: https://silkennet.app/up
+# Очікуємо: HTTP/1.1 301 Moved Permanently, location: https://silkennet.app/up, server: cloudflare
 
 # 4. Cloudflare proxy ACTIVE (cf-ray header має бути)
 curl -sI https://silkennet.app/ | grep -i "cf-ray\|server"
 # Очікуємо обидва: server: cloudflare + cf-ray header
 
-# 5. Origin напряму ДОСЯЖНИЙ за побудовою: `allow-web` відкриває 80/443 на 0.0.0.0/0, звуження до
-# діапазонів Cloudflare не заведено. Адреса — з terraform: `dig` за помаранчевою хмаркою віддає
-# адреси Cloudflare, не origin. Прямий TLS-запит мусить віддати сертифікат Cloudflare Origin CA:
-openssl s_client -connect "$(terraform -chdir=terraform output -raw ingress_ip):443" -servername silkennet.app </dev/null 2>/dev/null \
-  | openssl x509 -noout -issuer
-# ⚠️ Поки `allow-web` = 0.0.0.0/0, прямий запит ПРОЙДЕ — це відомий стан, а не збій перевірки.
+# 5. Origin напряму НЕ досяжний: `allow-web` пускає 80/443 лише з Cloudflare (⚖️ 2026-12-25, §Firewall).
+# Адреса — з terraform: `dig` за помаранчевою хмаркою віддає адреси Cloudflare, не origin. ⚠️ Судити лише при
+# ПІДНЯТОМУ стеку (зупинений анкер мовчить так само) і не з ноутбука за Zscaler; відповідь тут — збій перевірки.
+# App-хост виходить у світ через NAT, тобто не з адрес Cloudflare:
+gcloud compute ssh silken-net-app --tunnel-through-iap --zone europe-west1-d --project silkennet \
+  --command 'curl -sk -m 10 -o /dev/null https://<ingress_ip>/; echo $?'   # очікуємо 28 — таймаут
+# Який сертифікат віддає origin — із app-хоста, приватною адресою анкера (`terraform output -raw ingress_private_ip`):
+openssl s_client -connect <ingress_private_ip>:443 -servername silkennet.app </dev/null 2>/dev/null | openssl x509 -noout -issuer   # Cloudflare Origin CA
 # Заразом — що застосунок бачить відвідувача, а не анкер (`proxy.forward_headers`). Свідок — ліміт входу:
 # /metrics віддає 403 в обох випадках, а бан на 404 замкнув би вашу власну адресу на 30 хв.
 for i in $(seq 21); do curl -s -o /dev/null -w '%{http_code} ' -d '' https://silkennet.app/login; done; echo
@@ -886,7 +903,8 @@ bin/coap_smoke --host $INGRESS_IP
 |---------|------------------|-------------|
 | `curl https://… → 525 SSL handshake failed` | Cloudflare→origin не може встановити TLS. ⚠️ **Спершу спитай, ЯКИЙ хост:** apex `silkennet.app` віддає 525 ОЧІКУВАНО, доки base-маніфест не рендерився (kamal-proxy має `host:` лише для `canopy.silkennet.app`; виміряно 2026-09-02) — це не сертифікат і не привід чіпати режим. ⊕ 525 на одному з двох імен ПІСЛЯ production-рендера — теж не сертифікат: анкер веде його на іншу машину (Фаза 5, крок 3) | Лише якщо 525 на ЖИВОМУ хості: перевірити, що origin має валідний сертифікат (пара Origin CA, збіг МОДУЛЯ). ⛔ **`Full (strict)` НЕ знижувати до `Full`** — ратифікований ⚖️, і саме його CF-автомат «Automatic SSL/TLS mode» уміє переобрати сам; діагностику веди з VM (`openssl s_client` на origin), не режимом |
 | `curl https://… → 521 Web server is down` (без 525) | Cloudflare не дістає origin ВЗАГАЛІ — не сертифікат: анкер без HAProxy (startup-script помер — Pre-Flight крок 10) або мертвий бекенд `10.0.0.3:443`; виміряно 2026-09-02 при заведеній парі Origin CA | `gcloud compute ssh silken-net-ingress --tunnel-through-iap …` → `systemctl is-active haproxy` + `journalctl -u google-startup-scripts -b`; origin з ноутбука не пробити (Zscaler/CF) — міряти з VM або CI |
-| `301 → http://...` нескінченний loop | Rails бачить `X-Forwarded-Proto: http`, hot-redirect-loop | CF — має бути `Always Use HTTPS` (SSL/TLS → Edge Certificates; ⚠️ виміряно 2026-12-24: на обох іменах вимкнено, переспрямовує сам Rails). У Rails нічого не міняти: `force_ssl` і виняток probe-шляхів (`/up`, `/ready`, `/metrics`) уже в `config/environments/production.rb` |
+| `522` у частини відвідувачів, а сервер живий | Cloudflare додав адреси, яких наше правило не знає | звірити `local.cloudflare_ipv4` (`terraform/vpc.tf`) з [ips-v4](https://www.cloudflare.com/ips-v4) → `terraform apply` |
+| `301 → http://...` нескінченний loop | Rails бачить `X-Forwarded-Proto: http`, hot-redirect-loop | CF — режим SSL мусить бути `Full (strict)`, не `Flexible` (`Always Use HTTPS` на `silkennet.app` увімкнено 2026-12-25; петлю він дає лише з `Flexible`). У Rails нічого не міняти: `force_ssl` і виняток probe-шляхів (`/up`, `/ready`, `/metrics`) уже в `config/environments/production.rb` |
 | WebSocket падає одразу | ⛔ **НЕ план** — «CF Free лімітує WebSocket» спростовано 2026-09-01 (Pre-Flight #3: доки CF кажуть «supported on all plans»). Дивись на plan-незалежні причини: idle timeout без heartbeat · рестарт CF-серверів рве сокети · увімкнений **Argo Smart Routing** (документовано НЕсумісний із WebSockets) · `/cable` не проходить проксі анкера | Heartbeat/реконект на клієнті; вимкнути Argo, якщо вмикали; перевірити 101 крізь проксі кроком 6 вище. ⛔ Апгрейд плану тут не лік — він не купує нічого з переліченого |
 | CoAP запити від Queen не доходять | A-запис `api.silkennet.com` став CF-proxied (UDP крізь CF не проходить) АБО Королева тримає застарілий DNS-пін | Повернути запис у DNS-only → Ingress-IP; Королева підхопить сама після N=3 flush-провалів підряд ([FW.58], [`03_02 §4`](03_02_Queen_Gateway_Firmware)) або post-reboot |
 | TLS grade B-C на SSL Labs | CF SSL/TLS режим = `Flexible` (CF→origin по HTTP) | Перемкнути на `Full (strict)`; примусово вимкнути TLS 1.0/1.1 в CF Edge Certificates |
@@ -1311,7 +1329,7 @@ Sentry release (S5.2) · **mailer = reset-лінк реально долітає
    tcp-request content accept if { req.ssl_hello_type 1 }
    use_backend canopy_https if { req.ssl_sni -i canopy.silkennet.app }
    ```
-   :80 — теж, за `Host`: `use_backend canopy_http if { req.hdr(host) -i canopy.silkennet.app }` (виміряно там само) і `mode http` у фронтенді й в ОБОХ бекендах :80 — HTTP-фронтенд із TCP-бекендом HAProxy відкидає разом з усім конфігом (за документацією, не виконувалось). ⚠️ Незаданий ключ canopy скрипт мусить читати як `app-host-ip`, тобто поводитись як сьогодні: гард сентинела судить лише `app-host-ip`, а з порожньою адресою HAProxy не стартує зовсім, і 80 з 443 лягають в обох слотів — ще до дня розділення, з першим `reset`. Порядок дня: `terraform apply` → обидва ключі метаданих → `reset`. Cloudflare іде на origin схемою запиту, а `Always Use HTTPS` на обох іменах вимкнено (виміряно 2026-12-24: `http://` при зупиненому стеку дав 522, а не 301), тож без цього `http://canopy.silkennet.app` потрапить на production. Або ввімкнути той тумблер у Cloudflare — тоді :80 до origin не доходить. Браузерів це не стосується: зона `.app` уся в HSTS-preload; стосується ботів, `curl` і моніторів. Скрипт анкера перечитує `reset`, тож інтейк переживе перезапуск.
+   :80 — теж, за `Host`: `use_backend canopy_http if { req.hdr(host) -i canopy.silkennet.app }` (виміряно там само) і `mode http` у фронтенді й в ОБОХ бекендах :80 — HTTP-фронтенд із TCP-бекендом HAProxy відкидає разом з усім конфігом (за документацією, не виконувалось). ⚠️ Незаданий ключ canopy скрипт мусить читати як `app-host-ip`, тобто поводитись як сьогодні: гард сентинела судить лише `app-host-ip`, а з порожньою адресою HAProxy не стартує зовсім, і 80 з 443 лягають в обох слотів — ще до дня розділення, з першим `reset`. Порядок дня: `terraform apply` → обидва ключі метаданих → `reset`. ⊕ 2026-12-25: `Always Use HTTPS` на зоні `silkennet.app` увімкнено (⚖️ founder), тож крізь Cloudflare :80 до origin більше не доходить (виміряно того дня: `http://` на обох іменах дає 301 при зупиненому стеку) і розводити :80 треба лише на випадок TLS-fallback — тоді без цього `http://canopy.silkennet.app` потрапить на production. Скрипт анкера перечитує `reset`, тож інтейк переживе перезапуск.
 4. **Окремий Alloy на кожній машині — одним комітом із кроком 2.** Агент бачить лише docker-мережу свого хоста, тож чужі таргети в ньому — вічний `up=0`. `config/deploy.canopy.yml` дістає власний `accessories.alloy`: хост `silken-net-app`, свій файл таргетів, мітка canopy. Без нього deep_merge віддає canopy агента production разом із його хостом, і кожен `kamal … -d canopy`, що бере замок (`proxy reboot`, `accessory boot redis`), іде по SSH на машину production; лежить та — падає деплой canopy. Canopy-воркфлоу бутить свого агента з `-d canopy`. Старий контейнер `silken_net-alloy` на машині canopy не зупиняти, а замінити: `accessory boot` пропускає й зупинений, тож перший пуск — `reboot` (вхід `alloy=reboot`). Інваріант ONE-Alloy в `alloy_scrape_topology_spec` тоді переписати; `deployment_slot_axis_spec` на двох машинах сам вимагає цього перевизначення.
 5. **Власний важіль зупинки.** `compute_desired_status` один на всі VM, і його ж читають гейти постави обох деплой-воркфлоу. Машині canopy потрібна своя змінна, а гейту в `deploy.yml` — читати її; інакше мета розділення, «зупинити canopy, не зупиняючи production», не досягнута.
 
@@ -1406,7 +1424,7 @@ done
 ruby scripts/audit_deploy_secret_scope.rb    # exit 0 — імен, що озброюють старі ref-и, серед секретів немає
 ```
 
-Тестовий гаманець підписанта якоря ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1) поповнюють тут же: мережа від стеку не залежить, а cron якоря стартує разом із job-роллю на кроці 5 (cron мінту в новому образі немає — знято зрізом W1; у старому образі він є, див. несучий принцип вище). Новий testnet-якір canopy — теж до цього дня: контракт деплоїться без стека, а його адреса (`ETHEREUM_ANCHOR_CONTRACT` у `config/deploy.canopy.yml`) мусить бути на `main` раніше за крок 5, інакше перший понеділковий cron якоря (03:00 UTC) запише корінь у контракт старої розводки. ⛔ Умову WIF за ref ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1) у день підйому не вносять — її `apply` окремий рух до або після: надто вузька умова проявилась би відмовою auth уже після знесення баз.
+Тестовий гаманець підписанта якоря ([`00_07`](00_07_Action_Plan_Tracker) DEPLOY-1) поповнюють тут же: мережа від стеку не залежить, а cron якоря стартує разом із job-роллю на кроці 5 (cron мінту в новому образі немає — знято зрізом W1; у старому образі він є, див. несучий принцип вище). Новий testnet-якір canopy — теж до цього дня: контракт деплоїться без стека, а його адреса (`ETHEREUM_ANCHOR_CONTRACT` у `config/deploy.canopy.yml`) мусить бути на `main` раніше за крок 5, інакше перший понеділковий cron якоря (03:00 UTC) запише корінь у контракт старої розводки. Умова WIF за ref стоїть з 2026-12-25 ([`06_04 §1.1`](06_04_Secrets_Checklist)): викат іде з `main` або з релізу від `v0.12.0`, з іншого ref-а auth відмовить.
 
 **1. VM без бази.** У `terraform/posture.auto.tfvars` — локально, без коміту.
 
@@ -1415,7 +1433,7 @@ ruby scripts/audit_deploy_secret_scope.rb    # exit 0 — імен, що озб�
 #   coap_daemon_image      = "<пін із кроку 0>"
 #   duty_cycle_review_by   = ""
 #   db_activation_policy   лишається "NEVER"
-terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого (фільтр логів `exclude_info_logs` і `log_config` підмережі — якщо правок 2026-12-24 і 2026-12-25 ще не застосовано)
+terraform -chdir=terraform plan     # очікувано: обидві VM → RUNNING і startup-script анкера з новим піном; у Cloud SQL — нічого (правки 2026-12-24 і 2026-12-25 застосовано 2026-12-25)
 terraform -chdir=terraform apply
 gcloud compute instances list --project silkennet --format='value(name,status)'    # обидві RUNNING; apply упав на нестачі ресурсів зони — повторити, далі не йти
 ```

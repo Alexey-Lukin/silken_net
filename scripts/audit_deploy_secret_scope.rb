@@ -60,7 +60,7 @@ RETIRED    = %w[ORACLE_PRIVATE_KEY].freeze                                # INF.
 # a zombie is clutter, this is a trigger.
 # 🔒 Ceiling: guards the ABSENCE OF NAMES, only when someone runs the script, and only the names
 # measured — not the class (deploy skill, gotcha 31). The structural cure for WIF-authenticated refs
-# is the WIF ref condition (00_07 DEPLOY-1); refs that authenticate with an SA key are held by that
+# is the WIF ref condition (terraform/wif.tf, applied 2026-12-25); refs that authenticate with an SA key are held by that
 # key not existing, which a list of secret names cannot see.
 ARMS_FROZEN_WORKFLOWS = %w[RAILS_MASTER_KEY GCP_SA_KEY].freeze
 WIF_VARS   = %w[GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT].freeze # repo Variables, not Secrets

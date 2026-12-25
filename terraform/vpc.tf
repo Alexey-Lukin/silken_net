@@ -95,18 +95,43 @@ resource "google_compute_firewall" "allow_iap_ssh" {
   }
 }
 
-# Firewall: Allow HTTP/HTTPS (ports 80, 443)
+# Firewall: Allow HTTP/HTTPS (ports 80, 443) — from Cloudflare only (founder, 2026-12-25).
+# A request that comes straight to the anchor reaches Rails from the anchor's PRIVATE address, and no
+# Rack::Attack limit sees such a visitor. It is a sieve, not a lock: the ranges are shared by every
+# Cloudflare customer. TLS-fallback without Cloudflare (docs/06_01 §TLS) = back to 0.0.0.0/0 for the
+# time of the incident. Machines of the subnet talk through `allow_internal`, not through this rule.
+locals {
+  # https://www.cloudflare.com/ips-v4 — read 2026-12-25. IPv4 only: the anchor has no IPv6 address.
+  cloudflare_ipv4 = [
+    "173.245.48.0/20",
+    "103.21.244.0/22",
+    "103.22.200.0/22",
+    "103.31.4.0/22",
+    "141.101.64.0/18",
+    "108.162.192.0/18",
+    "190.93.240.0/20",
+    "188.114.96.0/20",
+    "197.234.240.0/22",
+    "198.41.128.0/17",
+    "162.158.0.0/15",
+    "104.16.0.0/13",
+    "104.24.0.0/14",
+    "172.64.0.0/13",
+    "131.0.72.0/22",
+  ]
+}
+
 resource "google_compute_firewall" "allow_web" {
   name        = "silken-net-allow-web"
   network     = google_compute_network.silken_net_vpc.name
-  description = "Allow HTTP/HTTPS traffic from the internet to web nodes"
+  description = "Allow HTTP/HTTPS from Cloudflare to web nodes"
 
   allow {
     protocol = "tcp"
     ports    = ["80", "443"]
   }
 
-  source_ranges = ["0.0.0.0/0"]
+  source_ranges = local.cloudflare_ipv4
   target_tags   = ["web-nodes"]
 
   log_config {

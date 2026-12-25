@@ -58,6 +58,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "google.subject"             = "assertion.sub"
     "attribute.repository"       = "assertion.repository.lowerAscii()"
     "attribute.repository_owner" = "assertion.repository_owner.lowerAscii()"
+    "attribute.ref"              = "assertion.ref"
   }
 
   # Owner-scoped gate: WITHOUT attribute_condition the provider trusts ANY GitHub
@@ -70,7 +71,16 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   # immutable repository_owner_id. For a solo personal account the name-squatting
   # vector (owner deleted → someone re-registers "Alexey-Lukin" + "silken_net" →
   # inherits trust) is negligible; harden to numeric *_id if the repo ever changes hands.
-  attribute_condition = "assertion.repository_owner.lowerAscii() == '${lower(split("/", var.github_repository)[0])}'"
+  #
+  # Ref-scoped gate (founder 2026-12-03, when and from which release — delegated 2026-12-24):
+  # `main` and release tags from v0.12.0 on. A workflow file comes from the ref of the EVENT, so
+  # an old tag or a stale branch runs its OWN old jobs — v0.4.0…v0.6.0 carry `terraform apply` and
+  # could mint a deploy token until this line (v0.1.0…v0.3.0 carry it too, but log in with an SA key
+  # this condition never sees — docs/06_04 §1.1). v0.12.0 is the first release that
+  # does not deploy into a stopped stack. Pre-release tags (v0.13.0-rc1) are refused too.
+  # Ceiling: it judges the NAME of the ref, not its code — a holder of write access can still
+  # move `main` or cut a tag.
+  attribute_condition = "assertion.repository_owner.lowerAscii() == '${lower(split("/", var.github_repository)[0])}' && (assertion.ref == 'refs/heads/main' || assertion.ref.matches('^refs/tags/v(0[.](1[2-9]|[2-9][0-9]|[1-9][0-9][0-9]+)|[1-9][0-9]*[.][0-9]+)[.][0-9]+$'))"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
