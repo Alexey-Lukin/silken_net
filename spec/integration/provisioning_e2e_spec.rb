@@ -405,7 +405,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect(voltages.call).to eq([ 3310 ] * 3)
     end
 
-    # Дерево, яке вже в строю, але без координат (повернене після відкату бази, `06_06 §5.8`), сторож уже веде.
+    # У строю без координат — дерево JSON-клієнта, який їх пропустив: сторож його вже веде.
     it "keeps the last voice of a tree that was already in service" do
       factory_tree.update!(status: :active)
       factory_tree.mark_seen!(at: 1.hour.ago)
