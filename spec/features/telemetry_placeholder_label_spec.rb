@@ -22,7 +22,7 @@ RSpec.describe "Телеметрія: плейсхолдер на мобільн
   let(:password)     { "placeholder-probe-1" }
   let!(:admin)       { create(:user, :admin, organization: organization, password: password) }
 
-  # Нижче 768px — саме там живе `@media (max-width: 767px)` з card-flip.
+  # Нижче 768px — саме там живе `@media screen and (max-width: 767px)` з card-flip.
   def mobile_width = 390
 
   it "не малює мітки колонки над спінером, і лишає його центрованим блоком" do

@@ -22,8 +22,8 @@ module Organizations
       div(class: "space-y-8") do
         header_section
 
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-          table(role: "table", class: "w-full text-left font-mono text-compact") do
+        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
                 th(scope: "col", class: "p-4") { t(".columns.name") }
@@ -49,15 +49,15 @@ module Organizations
 
     def render_org_row(org)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4 text-gaia-text font-bold") { org.name }
-        td(class: "p-4 text-gaia-text-subtle") { org.total_clusters }
+        td(class: "p-4 text-gaia-text font-bold", data_label: t(".columns.name")) { org.name }
+        td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.sectors")) { org.total_clusters }
         td(class: "p-4 text-right") do
           a(href: organization_path(org), class: "text-gaia-primary-strong hover:text-gaia-text-strong transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong") do
             plain t(".view_profile")
             span(class: "sr-only") { " #{org.name}" }
           end
         end
-        td(class: "p-4 text-right") { render_context_cell(org) }
+        td(class: "p-4 text-right", data_label: t(".columns.context")) { render_context_cell(org) }
       end
     end
 

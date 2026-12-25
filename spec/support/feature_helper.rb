@@ -88,8 +88,10 @@ module FeatureHelper
   # замість кешу приклад міряв би свіжу сторінку з сервера.
   def settle_on(path)
     expect(page).to have_current_path(path)
-    Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script("!Turbo.navigator.currentVisit") }
+    wait_until("!Turbo.navigator.currentVisit")
   end
+
+  def wait_until(js) = Timeout.timeout(Capybara.default_max_wait_time) { sleep 0.05 until page.evaluate_script(js) }
 
   # Звʼязок обривається для всього, що браузер шле всередині блоку.
   def offline
@@ -129,6 +131,31 @@ module FeatureHelper
       body.close
       [ status, headers.except("content-length"), Enumerator.new { |out| out << html[0, 100]; yield; out << html[100..] } ]
     end
+  end
+
+  # Запит наступної форми застряг у браузері: `release_form` пускає той, що застряг першим; скасований — уже ні.
+  def hold_next_form
+    page.execute_script(<<~JS)
+      const fetch = window.fetch
+      window.fetch = (url, options) => {
+        if (options.method.toUpperCase() === "GET") return fetch(url, options)
+
+        window.fetch = fetch
+        return new Promise((resolve, reject) => {
+          (window.heldForms ??= []).push(() => fetch(url, options).then(resolve, reject))
+          options.signal.addEventListener("abort", () => reject(options.signal.reason))
+        })
+      }
+    JS
+  end
+
+  def release_form = page.execute_script("window.heldForms.shift()()")
+
+  # Сервер на форму вже відповів, а тіло відповіді, буває, ще їде: Turbo судить за заголовками.
+  def await_answer
+    page.execute_script("window.answered = false; document.addEventListener('turbo:submit-end', () => { window.answered = true }, { once: true })")
+    yield
+    wait_until("window.answered")
   end
 
   # [UI.3] Візит із перевіркою, що сторінка справді відкрилась. Прямий `visit` цього

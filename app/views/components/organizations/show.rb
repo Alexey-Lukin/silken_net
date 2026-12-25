@@ -110,8 +110,8 @@ module Organizations
       div(class: "space-y-4") do
         h3(class: "text-tiny uppercase tracking-widest text-gaia-text-muted") { t(".clusters.title") }
 
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-          table(role: "table", class: "w-full text-left font-mono text-compact") do
+        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
                 th(scope: "col", class: "p-4") { t(".clusters.sector_name") }
@@ -124,8 +124,8 @@ module Organizations
             tbody(class: "divide-y divide-gaia-border") do
               @clusters.each do |cluster|
                 tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-                  td(class: "p-4 text-gaia-text-strong") { cluster.name }
-                  td(class: "p-4") do
+                  td(class: "p-4 text-gaia-text-strong", data_label: t(".clusters.sector_name")) { cluster.name }
+                  td(class: "p-4", data_label: t(".clusters.vitality")) do
                     div(class: "flex items-center gap-2") do
                       # [ARCH.84] Невиміряний кластер НЕ отримує смуги взагалі. Тире сюди
                       # покласти неможливо — це CSS-довжина, — а нульова ширина читалась би
@@ -143,7 +143,7 @@ module Organizations
                       end
                     end
                   end
-                  td(class: "p-4 text-gaia-text-subtle") { t(".clusters.soldiers_count", count: cluster.total_active_trees) }
+                  td(class: "p-4 text-gaia-text-subtle", data_label: t(".clusters.population")) { t(".clusters.soldiers_count", count: cluster.total_active_trees) }
                   next unless acting_here?
 
                   td(class: "p-4 text-right") do

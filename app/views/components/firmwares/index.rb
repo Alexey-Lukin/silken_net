@@ -96,8 +96,8 @@ module Firmwares
           end
         end
 
-        div(class: "overflow-x-auto w-full border border-gaia-border bg-gaia-surface") do
-          table(role: "table", class: "w-full text-left font-mono text-xs") do
+        div(class: "md:overflow-x-auto w-full border border-gaia-border bg-gaia-surface") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-xs") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
                 th(scope: "col", class: "p-4") { t(".columns.version") }
@@ -122,10 +122,10 @@ module Firmwares
 
     def render_firmware_row(firmware)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4 text-gaia-text-strong font-bold font-mono") { t("firmwares.row.version", version: firmware.version) }
-        td(class: "p-4 text-gaia-primary-strong uppercase font-mono text-tiny") { firmware.target_hardware_type }
-        td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { firmware.binary_sha256&.first(16) || t("firmwares.row.not_available") }
-        td(class: "p-4 text-gaia-text-muted font-mono text-tiny") { moment_label(firmware.created_at) }
+        td(class: "p-4 text-gaia-text-strong font-bold font-mono", data_label: t(".columns.version")) { t("firmwares.row.version", version: firmware.version) }
+        td(class: "p-4 text-gaia-primary-strong uppercase font-mono text-tiny", data_label: t(".columns.target_hardware")) { firmware.target_hardware_type }
+        td(class: "p-4 text-gaia-text-muted font-mono text-tiny", data_label: t(".columns.checksum")) { firmware.binary_sha256&.first(16) || t("firmwares.row.not_available") }
+        td(class: "p-4 text-gaia-text-muted font-mono text-tiny", data_label: t(".columns.uploaded")) { moment_label(firmware.created_at) }
 
         td(class: "p-4 text-right") do
           if (reason = Ota::DeploymentDispatcherService.firmware_rejection(firmware))

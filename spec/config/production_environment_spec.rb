@@ -38,6 +38,15 @@ RSpec.describe "config/environments/production.rb" do # rubocop:disable RSpec/De
     end
   end
 
+  # Виняток вартості в Cloud Logging — `severity < WARNING` (`terraform/main.tf`): слова `WARN` там немає, і попередження
+  # зникало б мовчки.
+  it "names the severity in the words of Cloud Logging" do
+    formatter = production_config.logger.formatter
+    words = %w[DEBUG INFO WARN ERROR FATAL].map { |level| JSON.parse(formatter.call(level, Time.current, nil, "рядок"))["severity"] }
+
+    expect(words).to eq(%w[DEBUG INFO WARNING ERROR CRITICAL])
+  end
+
   # [S2.4] Форматер будує майстер Puma (`preload_app!`), а рядки пишуть воркери: номер, узятий раз, у всіх був би
   # майстрів, і рядки завислого воркера від рядків здорового було б не відрізнити.
   it "stamps a log line with the process that wrote it, not the one that built the logger" do

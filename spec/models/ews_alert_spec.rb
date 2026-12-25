@@ -997,6 +997,21 @@ RSpec.describe EwsAlert, type: :model do
 
         expect(old).not_to be_superseded
       end
+
+      # Сирена й клапан стоять на одному шлюзі, а в кроку протоколу, якому нема пристрою, шлюзу немає зовсім.
+      { actuator_id: [ 7, 8 ], device_type: %w[fire_siren water_valve] }.each do |subject, (this, other)|
+        it "tells two alerts apart by #{subject}" do
+          old, = [ [ this, :resolved ], [ other, :active ] ].map do |value, status|
+            create(:ews_alert, cluster: cluster, tree: nil, alert_type: :emergency_response_undeliverable, status: status,
+                               message_key: "emergency_response_gateway_silent", message_params: { subject => value })
+          end
+          expect(old).not_to be_superseded
+
+          create(:ews_alert, cluster: cluster, tree: nil, alert_type: :emergency_response_undeliverable,
+                             message_key: "emergency_response_gateway_silent", message_params: { subject => this })
+          expect(old).to be_superseded
+        end
+      end
     end
 
     describe "may_ query methods" do

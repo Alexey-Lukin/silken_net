@@ -17,7 +17,7 @@ uk:
         one: "%{count} подія"
         other: "%{count} подій"
       heading: Цифровий хронограф
-      older_not_shown: 'Старіших тривог, записів обслуговування й добових звітів не показано: %{count}'
+      older_not_shown: 'Старіших добових звітів не показано: %{count}'
       templates:
         alert:
           fallback_description: Спрацювала тривога

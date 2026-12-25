@@ -73,8 +73,8 @@ module Actuators
     end
 
     def render_command_table_inner
-      div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-        table(class: "w-full text-left font-mono text-tiny min-w-[640px]", role: "table") do
+      div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+        table(class: "gaia-responsive-table w-full text-left font-mono text-tiny", role: "table") do
           thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-micro tracking-widest") do
             tr do
               th(scope: "col", class: "p-4") { t(".columns.id") }
@@ -92,14 +92,14 @@ module Actuators
           tbody(class: "divide-y divide-gaia-border") do
             @commands.each do |cmd|
               tr(class: "hover:bg-gaia-surface-sunken") do
-                td(class: "p-4 text-gaia-text-subtle") { "##{cmd.id}" }
-                td(class: "p-4 text-gaia-text") { operator_name(cmd.user) }
-                td(class: "p-4 font-bold text-gaia-text-strong") { cmd.command_payload }
-                td(class: "p-4") do
+                td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.id")) { "##{cmd.id}" }
+                td(class: "p-4 text-gaia-text", data_label: t(".columns.operator")) { operator_name(cmd.user) }
+                td(class: "p-4 font-bold text-gaia-text-strong", data_label: t(".columns.payload")) { cmd.command_payload }
+                td(class: "p-4", data_label: t(".columns.status")) do
                   render Actuators::CommandStatusFrame.new(command: cmd)
                 end
-                td(class: "p-4 text-right text-gaia-text-muted") { command_moment(cmd.executed_at) }
-                td(class: "p-4 text-right text-gaia-text-muted") { command_moment(cmd.completed_at) }
+                td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".columns.executed_at")) { command_moment(cmd.executed_at) }
+                td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".columns.completed_at")) { command_moment(cmd.completed_at) }
               end
             end
           end

@@ -81,6 +81,78 @@ RSpec.describe "Причина відмови видима у справжньо
     expect(page).to have_no_css("#flash_assertive", text: /connection was lost/i)
   end
 
+  # Лісник закриває тривоги одну за одною, а канал повільний. Turbo тримає одну форму на сторінку, тож друге натискання
+  # скасовувало запит першого: та тривога лишалась активною — без жодного слова.
+  it "не дає другій дії скасувати першу, що ще летить, і каже про це", :aggregate_failures do
+    first, second = create_list(:ews_alert, 2, cluster: create(:cluster, organization: organization), tree: nil)
+    row, next_row = [ first, second ].map { |alert| "#ews_alert_#{alert.id}" }
+    sign_in_as(admin, password: password)
+    visit_ok "/alerts"
+    page.execute_script("window.confirm = () => true")
+    hold_next_form
+
+    [ row, next_row, next_row ].each { |alert| within(alert) { click_button(type: "submit") } }
+    expect(page).to have_css("#flash_assertive > div", text: /not accepted/i, count: 1)
+
+    release_form
+    expect(page).to have_no_css("#{row} button")
+    expect([ first, second ].map { |alert| alert.reload.status }).to eq(%w[resolved active])
+
+    # Перша завершилась, і жива сторінка перечитала себе, а слово про другу лишається, доки її не повторять.
+    page.execute_script(<<~JS)
+      document.addEventListener("turbo:load", () => { window.reread = true }, { once: true })
+      Turbo.renderStreamMessage('<turbo-stream action="refresh"></turbo-stream>')
+    JS
+    wait_until("window.reread")
+    expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+    within(next_row) { click_button(type: "submit") }
+    expect(page).to have_no_css("#{next_row} button")
+    expect(page).to have_no_css("#flash_assertive > div")
+  end
+
+  # Turbo судить форму за заголовками: кнопка вже ввімкнена, а сторінка ще їде — і, доїхавши, скасовувала все, що летить.
+  describe "коли на дію вже відповіли, а її сторінка ще їде" do
+    let(:tree) { create(:tree, cluster: create(:cluster, organization: organization)) }
+    let(:rest) { Queue.new }
+
+    before do
+      sign_in_as(admin, password: password)
+      visit_ok "/maintenance_records/new?maintainable_type=Tree&maintainable_id=#{tree.id}"
+      select MaintenanceRecord.action_type_label("inspection"), from: "maintenance_record[action_type]"
+      fill_in "maintenance_record[notes]", with: "Bark intact, sensor head reseated."
+      next_answer_in_pieces(%r{\A/maintenance_records/\d+\z}) { rest.pop }
+      await_answer { save }
+      hold_next_form
+    end
+
+    after { rest.close }
+
+    def save = within("main") { click_button(type: "submit") }
+
+    def let_the_page_arrive
+      rest.close
+      settle_on("/maintenance_records/#{tree.maintenance_records.sole.id}")
+    end
+
+    it "не приймає іншої — і каже про це й на тій сторінці" do
+      select "UA · Українська", from: "locale"
+      let_the_page_arrive
+
+      expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+    end
+
+    # Поле могли встигнути виправити, тож мовчки не спиняємо й тієї самої кнопки. А сторінка, яку вона принесла, — уже
+    # зроблене: кликати там повторити — просити дубля.
+    it "не шле тієї самої вдруге, а на її сторінці повторити не кличе" do
+      save
+      expect(page).to have_css("#flash_assertive", text: /not accepted/i)
+      expect(page.evaluate_script("window.heldForms")).to be_nil
+      let_the_page_arrive
+
+      expect(page).to have_no_css("#flash_assertive > div")
+    end
+  end
+
   # Дія вже відбулась, а відповідь обірвалась посеред тіла. Turbo судить за заголовками й рахував таку форму успішною:
   # сторінка не ворухнулась, і слова не було жодного.
   it "каже й про відповідь, що обірвалась посередині" do
@@ -179,9 +251,7 @@ RSpec.describe "Причина відмови видима у справжньо
   }.each do |answer, (happens, shown)|
     it "показує #{answer}" do
       tree = create(:tree, cluster: create(:cluster, organization: organization))
-      # Двадцять одна подія — одною більше за сторінку; самих робіт хроніка бере не більш як двадцять.
-      create(:ews_alert, cluster: tree.cluster, tree: tree)
-      create_list(:maintenance_record, 20, maintainable: tree, user: admin)
+      create_list(:maintenance_record, 21, maintainable: tree, user: admin) # одною подією більше за сторінку
       sign_in_as(admin, password: password)
       visit_ok "/trees/#{tree.id}"
       page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")

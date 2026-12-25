@@ -73,9 +73,11 @@ Rails.application.configure do
     # change inside a process, and re-reading ENV per log line is a hot-path cost. `pid` stays
     # inside: Puma's master builds this formatter and forked workers inherit it (Ruby caches the number).
     current_slot = SilkenNet::DeploymentSlot.current
+    # Ruby каже WARN і FATAL, а виняток вартості (`severity < WARNING`, `terraform/main.tf`) знає лише слова LogSeverity.
+    cloud_severity = { "WARN" => "WARNING", "FATAL" => "CRITICAL" }
     json_logger.formatter = proc do |severity, timestamp, progname, msg|
       payload = {
-        severity: severity,
+        severity: cloud_severity.fetch(severity, severity),
         timestamp: timestamp.utc.iso8601(3),
         message: msg.is_a?(String) ? msg : msg.inspect,
         service: "silken_net",

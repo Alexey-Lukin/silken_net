@@ -242,7 +242,7 @@ normalize_identifier :device_uid  # HardwareKey
 | Зв'язок | Тип | Опис |
 |---------|-----|------|
 | `cluster` | `belongs_to, optional` | Геосектор |
-| `tree_family` | `belongs_to, counter_cache` | Геном (порода) |
+| `tree_family` | `belongs_to` | Геном (порода) |
 | `tiny_ml_model` | `belongs_to, optional` | Активна ML-модель |
 | ⚫ *знято* | — | `wallet` (`has_one`, вуглецевий гаманець) — знято зрізом W1 разом із моделлю `Wallet` (§6) |
 | `hardware_key` | `has_one` via `did/device_uid` | AES-128 ключ |

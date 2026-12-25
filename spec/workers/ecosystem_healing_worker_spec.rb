@@ -270,6 +270,24 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
       end
     end
 
+    # Лагодили клапан, а номер вписали сусідньої сирени. Тривоги писав сам актуатор, тож `uid` і ключ у них ті самі.
+    context "when the corrected record names the other actuator of the same gateway" do
+      it "opens the alert about the siren again" do
+        gateway = create(:gateway)
+        siren, valve = %i[fire_siren water_valve].map do |device|
+          create(:actuator, gateway: gateway, device_type: device).require_maintenance!("CoAP timeout")
+          EwsAlert.last
+        end
+        record = create(:maintenance_record, maintainable: gateway, ews_alert: siren)
+        described_class.new.perform(record.id)
+
+        record.update!(ews_alert: valve)
+        described_class.new.perform(record.id)
+
+        expect([ siren, valve ].map { |alert| alert.reload.status }).to eq(%w[active resolved])
+      end
+    end
+
     context "when alert is already resolved" do
       it "does not re-resolve" do
         tree = create(:tree)

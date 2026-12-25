@@ -126,7 +126,8 @@ class Actuator < ApplicationRecord
             # Дефолт `reason` — теж проза, тож окремий ключ замість українського
             # літерала «Невідома помилка CoAP», що їхав би в будь-яку локаль.
             message_key: reason.present? ? "actuator_fault" : "actuator_fault_unknown",
-            message_params: { uid: gateway.uid, name: name, endpoint: endpoint, reason: reason }
+            # `actuator_id` текст не друкує: він каже, котрий із пристроїв шлюзу (`EwsAlert#superseded?`).
+            message_params: { uid: gateway.uid, name: name, endpoint: endpoint, reason: reason, actuator_id: id }
           )
         end
         Rails.logger.error "🛠️ [ACTUATOR] #{name} ВИЙШОВ З ЛАДУ. Система EWS сповіщена."

@@ -12,8 +12,8 @@ module Users
       div(class: "space-y-8") do
         header_section
 
-        div(class: "border border-gaia-border bg-gaia-surface overflow-x-auto w-full") do
-          table(role: "table", class: "w-full text-left font-mono text-compact") do
+        div(class: "border border-gaia-border bg-gaia-surface md:overflow-x-auto w-full") do
+          table(role: "table", class: "gaia-responsive-table w-full text-left font-mono text-compact") do
             thead(class: "bg-gaia-surface-sunken text-gaia-text-subtle uppercase text-mini tracking-widest") do
               tr do
                 th(scope: "col", class: "p-4") { t(".table.identity") }
@@ -50,7 +50,7 @@ module Users
 
     def render_user_row(user)
       tr(class: "hover:bg-gaia-surface-sunken transition-colors group") do
-        td(class: "p-4") do
+        td(class: "p-4", data_label: t(".table.identity")) do
           div(class: "flex items-center gap-3") do
             div(class: "h-8 w-8 rounded-full bg-gaia-surface-sunken border border-gaia-primary flex items-center justify-center text-gaia-primary-strong font-bold") { user.first_name&.first || user.email_address.first }
             a(
@@ -60,10 +60,10 @@ module Users
             ) { user.full_name }
           end
         end
-        td(class: "p-4") do
+        td(class: "p-4", data_label: t(".table.role_access")) do
           span(class: tokens("px-2 py-0.5 rounded-sm text-mini font-bold uppercase", role_color(user.role))) { user.role_label }
         end
-        td(class: "p-4 text-gaia-text-muted") do
+        td(class: "p-4 text-gaia-text-muted", data_label: t(".table.neural_link")) do
            if user.last_seen_at
              render Views::Shared::UI::RelativeTime.new(
                datetime: user.last_seen_at,

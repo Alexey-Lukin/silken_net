@@ -29,6 +29,7 @@ en:
       filtered: Filtered view
     flash_messages:
       refresh_lost: This page could not be refreshed — what you see may be out of date.
+      submission_held: This action was not accepted — the previous one had not finished yet. Send it again in a moment.
       submission_lost: The connection was lost — it is not known whether the request got through. Check the result and, if it is not there, send it again.
       submission_refused: Too many requests came from here — this one was not accepted. Send it again later.
     measurement:

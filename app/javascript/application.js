@@ -21,12 +21,33 @@ document.addEventListener("change", ({ target }) => {
 
 // Слова, яких сервер сказати не може: він про обрив не знає. Текст і тон готує він (`FlashMessages`), тут — показ.
 // Не тимчасовий: таке Turbo прибирає ще й на початку перечитування, тож слово про те, що одразу впало, зникло б за кадр.
+// Слово про натискання перечитування не змиває зовсім (`lasts`): відповіді на нього в перечитаній сторінці немає.
 let notice
-function say(template) {
+function say(template, lasts = false) {
+  notice?.remove()
   notice = document.getElementById(template).content.firstElementChild.cloneNode(true)
   notice.removeAttribute("data-turbo-temporary")
+  if (lasts) notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
   document.getElementById("flash_assertive").append(notice)
 }
+
+// Turbo тримає одну форму на сторінку чи фрейм: друга скасовує запит першої, а сторінка, яку принесла відповідь першої, —
+// запит другої, і та дія пропадає без слова. Тож доки відповідь першої не на екрані, другої не пускаємо — разом із її
+// запитанням «точно?», бо скасовує вже саме натискання. «Стоп» актуатора не чекає нікого [ARCH.58], крім іншого «Стопа», на
+// який ще не відповіли: той пропав би так само.
+const STOP = "[action*='action_payload=STOP']"
+let flying // надсилання, чия відповідь ще не на екрані
+let held = false // слово про спинену дію їде й на сторінку, яку принесе відповідь першої
+
+document.addEventListener("submit", (event) => {
+  const first = flying?.formElement
+  if (!first?.isConnected) return // нічого не летить, або ту сторінку вже покинули
+  if (event.target.matches(STOP) && (!first.matches(STOP) || flying.result?.success)) return
+
+  event.preventDefault()
+  held ||= event.submitter !== flying.submitter // на сторінці, яку принесе та сама кнопка, повторювати нічого
+  say("submission_held", true)
+}, true)
 
 // Відповів не застосунок, а край перед ним: проксі не дочекався сервера або ліміт запитів чи бан адреси просить
 // повторити згодом (`Retry-After`). Сторінка там чужа — Turbo на неї міняє нашу або перезавантажує її, і введене зникає.
@@ -44,27 +65,24 @@ document.addEventListener("turbo:before-fetch-response", (event) => {
 const brokenOff = (response) => response?.responseHTML.then(() => false, ({ name }) => name !== "AbortError")
 
 // Запит форми не дійшов або відповідь обірвалась: Turbo щонайбільше пише в консоль і знову вмикає кнопку, тож людина
-// йшла, вважаючи дію виконаною, або тиснула наосліп. Перечитування сторінки цієї плашки не змиває — відповіді на
-// натискання в ній немає; знімає її наступна форма або відхід зі сторінки.
+// йшла, вважаючи дію виконаною, або тиснула наосліп. Знімає цю плашку наступна форма або відхід зі сторінки.
 // ⛔ Не `turbo:fetch-request-error`: та подія летить і на передзавантаження посилання під курсором.
-document.addEventListener("turbo:submit-end", async ({ detail: { error, fetchResponse } }) => {
-  submitting = false
-  notice?.remove()
+document.addEventListener("turbo:submit-end", async ({ detail: { formSubmission, error, fetchResponse } }) => {
   const unanswered = error || await brokenOff(fetchResponse) ? "submission_lost" : edgeAnswer(fetchResponse)
-  if (unanswered) {
-    say(unanswered)
-    notice.addEventListener("turbo:before-morph-element", (event) => event.preventDefault())
-  } else if (behind) catchUp()
+  if (formSubmission === flying) flying = null
+  if (unanswered) say(unanswered, true)
+  else if (behind) catchUp()
 })
 
 // На дію у фреймі сервер буває відповідає сторінкою без нього — протухла сесія, застаріла форма, 500.
 // Turbo стирав вміст фрейма й писав «Content missing»; показуємо саму сторінку. А про фрейм, що вантажиться
-// сам (`loading`), ніхто не просив: відкритої сторінки він забирати не сміє, тож про нього лише кажемо.
+// сам (`loading`), ніхто не просив: відкритої сторінки він забирати не сміє, тож про нього лише кажемо. Не забирає її й
+// фрейм сторінки, яку вже покинули: його немає, і подія летить на корінь.
 document.addEventListener("turbo:frame-missing", (event) => {
   if (event.target.hasAttribute("loading")) return refreshLost(event)
 
   event.preventDefault()
-  event.detail.visit(event.detail.response)
+  if (event.target.matches("turbo-frame")) event.detail.visit(event.detail.response)
 })
 
 // А завантажився — і далі в ньому тисне людина (гортання хроніки), тож мітку знімаємо. Другого запиту це
@@ -78,7 +96,6 @@ document.addEventListener("turbo:frame-load", ({ target }) => target.removeAttri
 // підключення довіряє — тривога цих кількох секунд, між її збиранням і підпискою, чекає наступного сигналу.
 let behind = false
 let visiting = false
-let submitting = false
 let asked = performance.timeOrigin // коли про сторінку питали сервера
 
 // Лише там, де сервер уміє віддати сторінку наново цілком (`catch_up` на її стрімі): стрічки телеметрії й смуги OTA
@@ -104,11 +121,14 @@ document.addEventListener("turbo:before-fetch-request", ({ target, detail: { fet
 
 document.addEventListener("turbo:visit", () => {
   visiting = true
-  if (!Turbo.navigator.currentVisit.isPageRefresh) notice?.remove()
+  const { isPageRefresh, response } = Turbo.navigator.currentVisit
+  if (!isPageRefresh) notice?.remove()
+  held &&= !!response // людина пішла сама, а не за відповіддю форми: повторювати там нічого
 })
 
 document.addEventListener("turbo:load", ({ detail: { timing } }) => {
   visiting = false
+  if (held) say("submission_held", true)
   // Сервера не питали: «Назад» узяв знімок Turbo, а вкладку, яку телефон вивантажив із памʼяті, браузер — зі свого диска.
   behind ||= timing.visitStart ? !timing.requestStart : !performance.getEntriesByType("navigation")[0].transferSize
   if (behind) catchUp()
@@ -116,14 +136,17 @@ document.addEventListener("turbo:load", ({ detail: { timing } }) => {
 
 // Перечитування й форма обривають одне одного: Turbo скасовує запит, що летить, і людина не дізнається, чи її дія
 // відбулась. Форма важливіша, перечитування чекає її кінця; обірване — нею чи її відповіддю — доганяємо.
-document.addEventListener("turbo:submit-start", () => {
-  submitting = true
+document.addEventListener("turbo:submit-start", ({ detail: { formSubmission } }) => {
+  if (flying?.result?.success) flying.fetchRequest.cancel() // її сторінка, доїхавши, скасувала б цю форму
+  flying = formSubmission
+  held = false
+  notice?.remove()
   behind ||= visiting
 })
 
 document.addEventListener("turbo:before-visit", (event) => {
   behind ||= visiting
-  if (!submitting || event.detail.url !== document.baseURI) return
+  if (!flying?.formElement.isConnected || flying.result || event.detail.url !== document.baseURI) return
 
   event.preventDefault()
   behind = true
