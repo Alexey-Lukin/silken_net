@@ -281,6 +281,9 @@ env:
     # namespace declared a separator it did not provide, and both slots defaulted to the SAME
     # Active Storage bucket. Reader One-Home: `config/deployment_slot.rb`.
     DEPLOYMENT_SLOT: production
+    # One access log, not two: kamal-proxy writes the same line (visitor address, path, user agent), and
+    # it is personal data (docs/06_03 §3.2). Reader: Thruster. Price: its response time and cache field.
+    LOG_REQUESTS: "0"
     # 🛡️ CSP — report-only ⊥ enforce. Delivered here (NOT a secret) so Фаза 5 is ONE
     # token, not «wire the chain PLUS flip» under time pressure: before 2026-09-07 this
     # var was wired on ZERO of the five delivery surfaces while three docs described the
