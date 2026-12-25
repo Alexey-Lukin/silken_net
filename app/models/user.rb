@@ -349,14 +349,15 @@ class User < ApplicationRecord
 
   private
 
-  # `reload` тут і нижче: у консолі той самий обʼєкт міняють і вдруге, а входів, відкритих відтоді, його кеш не бачить.
+  # Входи тут і нижче — запитом, а не з асоціації: у консолі той самий обʼєкт міняють і вдруге, а відкритих відтоді його кеш
+  # не бачить.
   def close_sockets
-    self.class.current_transaction.after_commit { sessions.reload.each(&:close_sockets) }
+    self.class.current_transaction.after_commit { Session.where(user_id: id).find_each(&:close_sockets) }
   end
 
   # Тривоги своєї організації людина веде й далі, а super_admin — будь-чиї.
   def leave_organization
-    sessions.reload.destroy_all
+    Session.where(user_id: id).destroy_all
     release_alerts!(EwsAlert.where.not(cluster: organization&.clusters)) unless role_super_admin?
   end
 
