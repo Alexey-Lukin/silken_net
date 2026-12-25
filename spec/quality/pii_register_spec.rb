@@ -94,4 +94,15 @@ RSpec.describe "[SEC.18] PII-реєстр повний", type: :model do
       (клас може бути й «НЕ PII» — гейт судить наявність рішення, не його зміст).
     MSG
   end
+
+  # Друга ознака персональних даних — не імʼя колонки, а те, що вона ВКАЗУЄ на людину: `resolved_by` чи `operator_id`
+  # патерн вище не впізнає. Судимо рядок таблиці, а не секцію: `user_id` стоїть у багатьох.
+  it "кожен зовнішній ключ на users має рядок у реєстрі" do
+    traces = schema_path.read.scan(/ALTER TABLE ONLY public\.(\w+)\n\s+ADD CONSTRAINT \S+ FOREIGN KEY \((\w+)\) REFERENCES public\.users\b/)
+    rows   = registered.lines.grep(/^\|/)
+    missing = traces.reject { |table, column| rows.any? { |row| row.include?("`#{table}`") && row.include?("`#{column}`") } }
+
+    expect(traces.size).to be >= 10
+    expect(missing).to be_empty, "на людину вказують, а рядка в `04_01 §11` не мають: #{missing.map { it.join('.') }.join(', ')}"
+  end
 end

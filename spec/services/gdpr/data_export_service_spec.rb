@@ -94,6 +94,92 @@ RSpec.describe Gdpr::DataExportService do
       expect(JSON.generate(records)).not_to include("fake-jpeg-bytes")
     end
 
+    describe "сліди людини поза її власними рядками" do
+      let(:colleague) { create(:user, :forester, organization: organization, first_name: "Чужа", last_name: "Людина") }
+      let(:tree)      { create(:tree, cluster: create(:cluster, organization: organization)) }
+
+      it "віддає координати, години, вартість і час другого підпису власного запису, а хто підписав — ні" do
+        create(:maintenance_record, maintainable: tree, user: user, action_type: :inspection, notes: "Огляд без зауважень, усе гаразд.",
+                                    latitude: 49.4285, longitude: 32.062, labor_hours: 1.5, parts_cost: 120,
+                                    attested_by_id: colleague.id, attested_at: Time.utc(2026, 12, 1, 9))
+
+        record = export[:maintenance_records].sole
+        expect(record).to include(latitude: 49.4285, longitude: 32.062, labor_hours: 1.5, parts_cost: 120,
+                                  attested_at: "2026-12-01T09:00:00Z")
+        expect(record.keys).not_to include(:attested_by_id, :edited_by_ids)
+        expect(JSON.generate(export)).not_to include("Чужа")
+      end
+
+      it "про чужий запис, який людина засвідчила чи правила, каже факт і час, а змісту автора не несе" do
+        signed = create(:maintenance_record, maintainable: tree, user: colleague, action_type: :inspection, performed_at: 3.days.ago,
+                                             notes: "Нотатка чужої людини, не ваша.", attested_by_id: user.id,
+                                             attested_at: Time.utc(2026, 12, 2, 10))
+        edited = create(:maintenance_record, maintainable: tree, user: colleague, action_type: :inspection, performed_at: 2.days.ago,
+                                             notes: "Ще одна нотатка чужої людини.", edited_by_ids: [ user.id ])
+        edited.update_column(:performed_at, nil) # колонка nullable без backstop, як і у власних записах
+        create(:maintenance_record, maintainable: tree, user: colleague, action_type: :inspection)
+
+        expect(export[:records_of_others]).to match([
+          a_hash_including(id: signed.id, edited_by_you: false, attested_by_you_at: "2026-12-02T10:00:00Z"),
+          a_hash_including(id: edited.id, performed_at: nil, edited_by_you: true, attested_by_you_at: nil)
+        ])
+        expect(JSON.generate(export)).not_to include("чужої людини")
+      end
+
+      it "віддає тривоги, які людина взяла чи закрила, разом із її нотаткою" do
+        taken  = create(:ews_alert, tree: tree, cluster: tree.cluster).tap { |alert| alert.claim!(user) }
+        closed = create(:ews_alert, :fire, tree: tree, cluster: tree.cluster).tap { |alert| alert.resolve!(user: user, notes: "Дим із мангала.") }
+        create(:ews_alert, tree: create(:tree), assigned_to_id: colleague.id, assigned_at: Time.current)
+
+        expect(export[:alerts]).to contain_exactly(
+          a_hash_including(id: taken.id, taken_at: a_kind_of(String), closed_at: nil, closing_note: nil),
+          a_hash_including(id: closed.id, taken_at: nil, closed_at: a_kind_of(String), closing_note: "Дим із мангала.")
+        )
+      end
+
+      it "нотатку колеги, що закрив узяту людиною тривогу, не віддає" do
+        alert = create(:ews_alert, tree: tree, cluster: tree.cluster)
+        alert.claim!(user)
+        alert.resolve!(user: colleague, notes: "Слова колеги.")
+
+        expect(export[:alerts].sole).to include(closed_at: nil, closing_note: nil)
+      end
+
+      it "віддає команди, які людина дала пристроям, зі змістом і тривалістю" do
+        create(:actuator_command, user: user, command_payload: "OPEN", duration_seconds: 90)
+        create(:actuator_command, user: colleague)
+
+        expect(export[:device_commands].sole).to include(command: "OPEN", duration_seconds: 90, status: "issued")
+      end
+
+      it "віддає прошивання — і ті, що людина вела, і ті, що погодила другим підписом" do
+        led      = create(:provisioning_session, operator: user, supervisor: nil)
+        approved = create(:provisioning_session, :supervisor_approved, supervisor: user, completed_at: Time.current)
+        create(:provisioning_session)
+
+        expect(export[:flashing_sessions]).to match([
+          a_hash_including(id: led.id, your_role: "operator", state: "pending", approved_at: nil),
+          a_hash_including(id: approved.id, your_role: "supervisor", approved_at: a_kind_of(String))
+        ])
+      end
+
+      it "віддає рядки журналу про людину, де діяли не вона, — без того, хто діяв" do
+        AuditLog.create!(user_id: colleague.id, organization_id: organization.id, action: "user_role_changed",
+                         auditable_type: "User", auditable_id: user.id, metadata: { from: "investor", to: "forester" },
+                         ip_address: "192.0.2.55", user_agent: "ColleagueBrowser")
+
+        expect(export[:audit_trail]).to be_empty
+        expect(export[:audit_trail_about_you].sole)
+          .to match(action: "user_role_changed", metadata: { "from" => "investor", "to" => "forester" }, created_at: a_kind_of(String))
+      end
+
+      it "віддає час останнього коду 2FA" do
+        user.update_column(:otp_last_used_at, Time.utc(2026, 12, 3, 8))
+
+        expect(export[:user]).to include(otp_last_used_at: "2026-12-03T08:00:00Z")
+      end
+    end
+
     # Гілковий хвіст nullable-поля: org відсутня (анонімізований сусід/безорговий
     # актор) — `&.` живий, не декоративний.
     it "serializes a user without an organization" do
@@ -148,6 +234,33 @@ RSpec.describe Gdpr::DataExportService do
       unaccounted = pii_columns - exported_keys - declared_credentials
       expect(unaccounted).to be_empty,
         "PII-колонки users поза DSAR-експортом і поза оголошеними виключеннями: #{unaccounted.inspect}"
+    end
+
+    # Людину впізнають не лише за іменем колонки: кожен зовнішній ключ на `users` — її слід. Новий без місця тут означає,
+    # що база памʼятає про людину те, чого кнопка «мої дані» не віддасть.
+    it "кожен зовнішній ключ на users має свій розділ" do
+      connection = ActiveRecord::Base.connection
+      traces = connection.tables.flat_map do |table|
+        connection.foreign_keys(table).select { |key| key.to_table == "users" }.map { |key| "#{table}.#{key.column}" }
+      end
+
+      expect(traces).to match_array(section_of.keys)
+      expect(described_class.call(user).keys).to include(*section_of.values)
+    end
+
+    def section_of
+      {
+        "sessions.user_id" => :sessions,
+        "audit_logs.user_id" => :audit_trail,
+        "system_parameters.updated_by_id" => :audit_trail, # зміну параметра журнал пише від імені того, хто її зробив
+        "maintenance_records.user_id" => :maintenance_records,
+        "maintenance_records.attested_by_id" => :records_of_others,
+        "ews_alerts.assigned_to_id" => :alerts,
+        "ews_alerts.resolved_by" => :alerts,
+        "actuator_commands.user_id" => :device_commands,
+        "provisioning_sessions.operator_id" => :flashing_sessions,
+        "provisioning_sessions.supervisor_id" => :flashing_sessions
+      }
     end
   end
 end

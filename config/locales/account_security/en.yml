@@ -35,7 +35,7 @@ en:
       data_export:
         button: Export my data
         heading: Your data
-        hint: Download every personal record we hold about you as machine-readable JSON (GDPR Art. 15 and 20).
+        hint: Download the records our database keeps about you — account, sign-ins, actions and work — as machine-readable JSON (GDPR Art. 15 and 20).
       erasure:
         current_label: Confirm with your password
         heading: Erase account

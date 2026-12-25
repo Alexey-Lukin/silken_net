@@ -35,7 +35,7 @@ lt:
       data_export:
         button: Eksportuoti mano duomenis
         heading: Jūsų duomenys
-        hint: Atsisiųskite visus jūsų asmens duomenų įrašus, kuriuos saugome, mašininiu būdu nuskaitomu JSON formatu (BDAR 15 ir 20 str.).
+        hint: Atsisiųskite mūsų duomenų bazėje saugomus įrašus apie jus – paskyrą, prisijungimus, veiksmus ir darbus – mašininiu būdu nuskaitomu JSON formatu (BDAR 15 ir 20 str.).
       erasure:
         current_label: Patvirtinkite slaptažodžiu
         heading: Paskyros ištrynimas
