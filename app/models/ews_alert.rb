@@ -695,11 +695,15 @@ class EwsAlert < ApplicationRecord
   # Чи каже вже те саме інша тривога — активна (повертати стару поруч нічого, а унікальність двох і не
   # пустить) або новіша `named`, яку тепер називає запис: пояснивши її, він пояснює й стару, і це не міняється
   # від того, що новішу він уже закрив. Тривога дерева унікальна за деревом (кластер міг змінитись), решта —
-  # за ключем у кластері; `uid` — бо дві його Королеви кричать тим самим ключем.
+  # за ключем у кластері й тим, про кого вона: тим самим ключем кричать дві його Королеви, сирена й клапан одного
+  # шлюзу, а крок протоколу, якому нема пристрою, називає лише рід.
   def superseded?(named = nil)
     same = self.class.where.not(id: id).where(alert_type: alert_type, tree_id: tree_id)
-    same = same.where(cluster_id: cluster_id, message_key: message_key)
-               .where("message_params ->> 'uid' IS NOT DISTINCT FROM ?", message_params["uid"]) unless tree_id
+    unless tree_id
+      same = %w[uid actuator_id device_type].reduce(same.where(cluster_id: cluster_id, message_key: message_key)) do |alerts, whom|
+        alerts.where("message_params ->> ? IS NOT DISTINCT FROM ?", whom, message_params[whom]&.to_s)
+      end
+    end
     same.status_active.or(same.where(id: named, created_at: created_at..)).exists?
   end
 
