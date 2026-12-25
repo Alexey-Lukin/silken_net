@@ -60,7 +60,7 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # відмова HRNG: IV батча й nonce poll-у — з ключа (coap_iv.h, його судить test_encryption), а не з тіка ·
 # блок AES стоїть у LoRa з ключем кластера — на старті й після CBC, в обох спробах (саму конфігурацію судить
 # sym_selftest, що вертають її одразу — пін цілі ccm) ·
-# ключі на старті — до CRYP, і тіло кожного завантажувача (сам читач слота — flash_keys.h, його судить тест).
+# на старті канарка — до вух модема, ключі — до CRYP, і тіло кожного завантажувача (сам читач слота — flash_keys.h, його судить тест).
 # Окремо: перед КОЖНОЮ розмовою з мережею годують пса, а рефлекс кличуть рівно з двох місць.
 # Викинув виклик, дав воротам мережеву тишу, поставив DNS перед мережею чи взяв ворота в «#if 0» або
 # багаторядковий коментар — червоне. Змінив такий рядок свідомо — онови послідовність тим самим комітом.
@@ -113,7 +113,8 @@ queen: $(BINDIR)/test_queen
 	        need("uint8_t hrng_ok = 1U;\nfor (uint8_t i = 0U; i < 4U; i++) {\nif (HAL_RNG_GenerateRandomNumber(&hrng, &batch_iv[i]) != HAL_OK) {\nhrng_ok = 0U;\nbreak;\n}\n}\nif (!hrng_ok) {\ncoap_fallback_iv((uint8_t *)batch_iv,\n(const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, coap_flush_seq);\n}"); \
 	        need("if (!ok) {\ncoap_poll_nonce_seq++;\ncoap_fallback_iv((uint8_t *)w, (const uint8_t *)coap_key, sizeof(coap_key),\nHAL_GetTick(), djb2_hash(queen_uid, strlen(queen_uid)),\nqueen_unix_ts, 0x80000000u | coap_poll_nonce_seq);\n}"); \
 	        need("static void MX_CRYP_Init(void)\n{\nhcryp.Instance = AES;\n(void)Silken_Ecb128_Init(&hcryp, aes_key);\n}"); \
-	        need("Load_AES_Key();\nLoad_CoAP_Key();\nLoad_Ed25519_Seed();\nMX_CRYP_Init();"); \
+	        need("SystemClock_Config();\n{\nuint32_t canary_r = 0;\nhrng.Instance = RNG;"); \
+	        need("MX_SUBGHZ_Init();\nMX_USART1_RX_DMA_Init();\nLoad_AES_Key();\nLoad_CoAP_Key();\nLoad_Ed25519_Seed();\nMX_CRYP_Init();\nMX_IWDG_Init();"); \
 	        need("static void Load_AES_Key(void)\n{\nif (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();\n}"); \
 	        need("static void Load_CoAP_Key(void)\n{\n(void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);\n}"); \
 	        need("static void Load_Ed25519_Seed(void)\n{\nuint8_t seed[32];\nif (!Flash_Key_Read_Bytes((const uint32_t *)FLASH_ED25519_SEED_ADDR, FLASH_ED25519_SEED_MAGIC,\nseed, FLASH_ED25519_SEED_WORDS)) return;\ncrypto_ed25519_key_pair(ed25519_secret, ed25519_pub, seed);\ned25519_ready = 1;\n}"); \
@@ -207,6 +208,26 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "Pack_FW2_Diag(soldier_reset_cause, time_uncertain,\n0u , fc_degraded),"); \
 	        need(1, "const uint8_t fc_degraded = Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted,\nLoad_Frame_Counter() + 1u, &fc_hiwater_cache);\nPack_CCM_Panic_Payload(Fw_Report_To_Ccm7(fw_contract_report), panic_mesh_ctrl,\nPack_FW2_Diag(soldier_reset_cause,\n(soldier_unix_ts == 0u) ? 1u : 0u,\n0u , fc_degraded),\npanic_pt);\nint panic_built = Soldier_Build_CCM_LoRa_Packet(tree_did, panic_pt,"); \
 	        exit bad }' ../soldier/main.c
+# [FW.46] Регенерація .ioc зберігає лише свої мітки USER CODE, решту main.c пише наново — тож кожна мітка парна й відома
+# генераторові, а поза ними стоїть лише те, що він відтворить сам: дескриптори, прототипи й виклики MX_*_Init, кістяк
+# main(), Error_Handler. Тіла, які він додасть за main(), пропускаємо цілком. Стеля: форма імені — рукописний
+# MX_<ПЕРИФЕРІЯ>_Init пройде.
+	@awk 'BEGIN { G = "(SystemClock_Config|PeriphCommonClock_Config|MX_[A-Z0-9]+(_UART)?_Init)"; \
+	              K = "^(Header|Includes|PTD|PD|PM|PV|PFP|Init|SysInit|WHILE|[0-4]|6|Error_Handler_Debug|[A-Za-z0-9_]+_Init[ _][0-2])$$" } \
+	  FNR == 1 { u = ""; b = m = 0 } \
+	  /USER CODE (BEGIN|END) / { n = $$0; sub(/.*USER CODE (BEGIN|END) /, "", n); sub("[ \t]*[*]/.*", "", n); e = $$0 ~ /USER CODE END /; \
+	    if (e ? n != u : (u != "" || n !~ K)) { print "FAIL [FW.46]: мітка USER CODE без пари або невідома генераторові, " FILENAME ":" FNR ": " n; bad = 1 } \
+	    u = e ? "" : n; next } \
+	  u != "" { next } \
+	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
+	  m { if (index(c, "*/")) m = 0; next } substr(c, 1, 2) == "/*" { m = 1; next } \
+	  b { if ($$0 ~ /^}/) b = 0; next } \
+	  c ~ "^(static )?void " G "[(]void[)]$$" || c ~ /^void assert_failed[(]/ { b = 1; next } \
+	  c == "" || c == "{" || c == "}" || c == "#include \"main.h\"" || c == "#ifdef USE_FULL_ASSERT" || c == "#endif" { next } \
+	  c == "int main(void)" || c == "void Error_Handler(void)" || c == "HAL_Init();" || c ~ "^" G "[(][)];$$" { next } \
+	  c ~ /^[A-Z0-9]+_HandleTypeDef h[a-z0-9_]+;$$/ || c ~ "^(static )?void " G "[(]void[)];$$" { next } \
+	  { print "FAIL [FW.46]: код поза мітками USER CODE — регенерація .ioc його зітре, " FILENAME ":" FNR ": " c; bad = 1 } \
+	  END { exit bad }' ../soldier/main.c ../queen/main.c
 
 ota_seal: $(BINDIR)/test_ota_seal
 	@./$(BINDIR)/test_ota_seal
@@ -444,8 +465,8 @@ tx_duty: $(BINDIR)/test_tx_duty
 # регістри календаря застигли — RM0461 §30, RSF); далі у вікні до його `#endif` — безумовно, без
 # розгалужень і радіо до MX_SUBGHZ_Init: RNG,
 # AES-такт ДО HAL_CRYP_Init (з READY MspInit не біжить), CRYP, SUBGHZ (з ручки в READY — SPI радіо
-# без скиду радіо) і шина BME280 під `#if BME280_GLUE_ENABLED`; одразу після MX_RTC_Init на старті —
-# теж Silken_Rtc_Resync, тіло якого пінене дослівно; у PVD-колбеку, що будить і зі STOP2,
+# без скиду радіо) і шина BME280 під `#if BME280_GLUE_ENABLED`; на старті перше за
+# MX_*_Init, що йдуть за MX_RTC_Init, — теж Silken_Rtc_Resync, тіло якого пінене дослівно; у PVD-колбеку, що будить і зі STOP2,
 # рядок одразу перед Radio.Standby — безумовний MX_SUBGHZ_Init. АЦП вертає дужка Фази 1. ⚠️ Стеля: інвентар названо руками —
 # нова периферія в циклі приходить сюди разом зі своїм рядком; читає лише main.c, тож сон циклу
 # логера, якщо він житиме поза ним, цей пін не судить (його обов'язки — нога циклу 00_07 FW.70).
@@ -539,7 +560,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  rb == 1 { if ($$0 ~ /^}/) { if (rs != 3) { print "FAIL [FW.49]: тіло Silken_Rtc_Resync — не рівно WRITEPROTECTION_DISABLE → HAL_RTC_WaitForSynchro → WRITEPROTECTION_ENABLE, рядок " NR; bad = 1 } rb = 2; next } \
 	            if (c ~ /^[ \t]*[{]?[ \t]*$$/) next; \
 	            if (rs < 3 && c ~ R[rs]) rs++; else { print "FAIL [FW.49]: зайвий оператор у тілі Silken_Rtc_Resync, рядок " NR ": " $$0; bad = 1 } next } \
-	  bootrtc == 1 && c !~ /^[ \t]*$$/ { if (c !~ /^[ \t]*Silken_Rtc_Resync\(\);/) { print "FAIL [FW.49]: одразу після MX_RTC_Init() немає Silken_Rtc_Resync() — після скиду тіньові регістри календаря скинуті, рядок " NR; bad = 1 } bootrtc = 2 } \
+	  bootrtc == 1 && c !~ /^[ \t]*(MX_[A-Z0-9]+(_UART)?_Init\(\);[ \t]*)?$$/ { if (c !~ /^[ \t]*Silken_Rtc_Resync\(\);/) { print "FAIL [FW.49]: перше за MX_*_Init() після MX_RTC_Init() — не Silken_Rtc_Resync(): після скиду тіньові регістри календаря скинуті, рядок " NR; bad = 1 } bootrtc = 2 } \
 	  c ~ /^[ \t]*MX_RTC_Init\(\);/ { bootrtc = 1; nb++ } \
 	  /^void HAL_PWR_PVDCallback/ { p = 1; p1 = ""; p2 = "" } \
 	  p == 1 && c ~ /^[ \t]*Radio\.Standby\(\);/ { if (p1 !~ /^[ \t]*MX_SUBGHZ_Init\(\);[ \t]*$$/ || p2 ~ /^[ \t]*#[ \t]*(if|ifdef|ifndef|else|elif)/ || p2 ~ B) { print "FAIL [FW.54]: у PVD-колбеку рядок перед Radio.Standby() — не безумовний MX_SUBGHZ_Init() (PVD будить і зі STOP2), рядок " NR; bad = 1 } else pv = 1; p = 2 } \

@@ -672,9 +672,9 @@ static void MX_USART1_UART_Init(void);
 static void MX_SUBGHZ_Init(void);
 static void MX_CRYP_Init(void); // Ініціалізація шифрування
 static void MX_IWDG_Init(void); // [PLAN 2.6] Independent Watchdog — auto-recovery from HardFault
-static void MX_USART1_RX_DMA_Init(void); // [FW.3] circular-DMA вухо модема
 
 /* USER CODE BEGIN PFP */
+static void MX_USART1_RX_DMA_Init(void); // [FW.3] circular-DMA вухо модема
 // Функції-обгортки для роботи з модемом та транзитом
 static void SIM7070_Transact(const char* command, uint32_t budget_ms);
 // [HW.41] Адаптер для Sim7070_Init_Run (sim7070_init.h): одна init-розмова з її бюджетом.
@@ -820,9 +820,7 @@ int main(void)
   HAL_Init();
   SystemClock_Config();
 
-  /* Initialize all configured peripherals */
-  MX_GPIO_Init();
-
+  /* USER CODE BEGIN SysInit */
   // [SEC.21] Сіємо вартову канарку ДО відкриття вух: DMA-кільце (нижче)
   // слухає модем з першої секунди, AT-токенайзер жує untrusted байти в
   // сирому C. "Wu-Wei" RNG (Init→сів→DeInit, як flush-jitter); main() не
@@ -846,17 +844,21 @@ int main(void)
 #if SEC21_MPU_ENABLED
   Silken_Mpu_Apply(); // [SEC.21] NX-stack + RO-code (draft; активація bench)
 #endif
+  /* USER CODE END SysInit */
 
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
   MX_USART1_UART_Init(); // UART для розмови з SIM7070G (115200 baud)
-  MX_USART1_RX_DMA_Init(); // [FW.3] кільце слухає модем з першої секунди
   MX_SUBGHZ_Init();
+
+  /* USER CODE BEGIN 2 */
+  // [FW.46] Увесь наш старт — тут, а не між MX_*: регенерація .ioc зберігає лише мітки.
+  MX_USART1_RX_DMA_Init(); // [FW.3] кільце слухає модем з першої секунди
   Load_AES_Key();        // [FW.1] Завантажити per-device ключ з Flash ПЕРЕД ініціалізацією CRYP
   Load_CoAP_Key();       // [ARCH.42] CoAP AES-256 магістраль (KEYC; м'який fallback — нулі)
   Load_Ed25519_Seed();   // [L1 QATT] Голос Королеви (EDSK; відсутній → legacy-батчі)
   MX_CRYP_Init();        // Вмикаємо апаратний модуль AES (використовує aes_key, вже завантажений)
   MX_IWDG_Init();        // [PLAN 2.6] Watchdog: auto-reset ~26 sec after hang
-
-  /* USER CODE BEGIN 2 */
 
   // 0. Read unique Queen UID from Flash provisioning region
   // [PLAN 2.4] Must be done before any CoAP communication that uses queen_uid
@@ -916,8 +918,6 @@ int main(void)
   // 4. Відкриваємо вуха: Королева переходить у режим безперервного слухання
   Lora_Phy_Listen(LORA_RX_INFINITE);
 
-  /* USER CODE END 2 */
-
   // Перший флаш чекає лише джиттер, не цілий інтервал: вікно живості на сервері лічиться від
   // останнього флашу ДО ребута, а час, накази й OTA приносить poll за ним.
   uint32_t last_flush_time = HAL_GetTick() - FLUSH_INTERVAL_MS;
@@ -944,6 +944,7 @@ int main(void)
       }
       current_jitter = rng_val % (FLUSH_JITTER_MAX_MS + 1);
   }
+  /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */

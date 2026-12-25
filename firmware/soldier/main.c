@@ -79,6 +79,7 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
 #define MRUBY_CONTRACT_FLASH_ADDR 0x0803F000 // Адреса для OTA оновлень
 // Версія C-ОБРАЗУ (compile-time; жива лише у CCM mesh_ctrl fw-nibble).
 // ⚠️ bytecode-OTA її НЕ міняє — contract-версію на дріт несе fw_contract_report
@@ -132,8 +133,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define PANIC_COUNTER_MAX         0xFFFFu     // Saturating maximum
 #define PANIC_COUNTER_PAD_HI      14          // panic_payload[14] = counter MSB
 #define PANIC_COUNTER_PAD_LO      15          // panic_payload[15] = counter LSB
-
-/* USER CODE BEGIN PD */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -753,6 +752,7 @@ static void MX_RTC_Init(void);
 static void MX_SUBGHZ_Init(void);
 static void MX_CRYP_Init(void); // Ініціалізація шифрування
 
+/* USER CODE BEGIN PFP */
 // [HW.32] Руки BME280 потрібні трьом: CCM-кадру (байт vpd_index), бенч-POST `BME280_SELFTEST`
 // (образ-самотест mini) і логеру П3 (температура біля рами, FW.70) — логер вмикає їх сам, бо образ без
 // бенч-POST-ів (лік від тісноти Flash, 03_01 §12.4) інакше мовчки лишився б без температури.
@@ -839,7 +839,6 @@ volatile int32_t g_bme280_post_rh_q10;
 volatile int32_t g_bme280_post_vpd;
 #endif
 
-/* USER CODE BEGIN PFP */
 void Trigger_Emergency_LoRa_TX(void);
 void Write_OTA_Contract_To_Flash(const uint8_t* data, uint16_t size, uint32_t version);
 
@@ -1367,8 +1366,6 @@ static void Soldier_Contract_Failed(mrb_state *mrb)
     }
 }
 
-/* USER CODE END 0 */
-
 // [FW.46 · FW.50] Одне читання внутрішнього каналу АЦП: канал стає на ранг 1 ЯВНО перед
 // кожним стартом (MX_ADC_Init — ScanConvMode = ADC_SCAN_DISABLE, лише ранг 1). Цикл доти
 // читав два канали двома парами Start/Stop без вибору каналу, тобто покладався на те,
@@ -1419,6 +1416,8 @@ static void Soldier_Adc_Power_Down(void)
     (void)HAL_ADC_DeInit(&hadc);
 }
 
+/* USER CODE END 0 */
+
 /**
   * @brief  The application entry point.
   * @retval int
@@ -1450,11 +1449,14 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
   HAL_Init();
   SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
 #if FW70_TORN_BENCH_ENABLED
   Torn torn;
   const uint8_t torn_cause = Silken_Reset_Cause_Decode(boot_rcc_csr, boot_fault_marker);
   const uint8_t torn_fresh = Torn_Enter(&torn, torn_cause);   // [FW.70] ДО MX_IWDG_Init
 #endif
+  /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
@@ -1462,8 +1464,11 @@ int main(void)
   MX_IWDG_Init(); // Ініціалізуємо Сторожового Пса
   MX_RNG_Init();
   MX_RTC_Init();
-  Silken_Rtc_Resync(); // [FW.49] тіньові регістри календаря після скиду — до першого читання
   MX_SUBGHZ_Init();
+
+  /* USER CODE BEGIN 2 */
+  // [FW.46] Увесь наш старт — тут, а не між MX_*: регенерація .ioc зберігає лише мітки.
+  Silken_Rtc_Resync(); // [FW.49] тіньові регістри календаря після скиду — до першого читання
 #if BME280_GLUE_ENABLED
   MX_I2C_Sense_Init(); // [HW.32] шина BME280 і ключ його живлення — у нулі до першого заміру
 #endif
@@ -1539,8 +1544,6 @@ int main(void)
   Load_Ota_Seal_Pubkey(); // [FW.23] Публічний ключ Ed25519-печатки OTA кластера ("KPUB")
   Load_Node_Role();    // [ARCH.27] Завантажити роль вузла (Soldier/Provisioner) з Flash
   MX_CRYP_Init(); // Вмикаємо апаратний AES (амбієнт = bcast_key в обох ерах)
-
-  /* USER CODE BEGIN 2 */
 
   // 1. Відкриваємо доступ до Backup Domain (дозволяємо запис у вічну пам'ять)
   HAL_PWR_EnableBkUpAccess();
