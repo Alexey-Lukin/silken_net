@@ -728,4 +728,40 @@ RSpec.describe User, type: :model do
       expect { user.update!(first_name: "Нове") }.not_to change { AuditLogWorker.jobs.size }
     end
   end
+
+  # Рядок журналу не переписується, тож номера іншої організації в ньому немає [SEC.36]: адміністратор однієї не мусить
+  # дізнаватись про другу.
+  describe "transfer audit-trail [ARCH.57]" do
+    let(:old_home) { create(:organization) }
+    let(:new_home) { create(:organization) }
+    let(:person) { create(:user, :forester, organization: old_home) }
+
+    before { create(:user, :super_admin, email_address: described_class::ORACLE_EXECUTIONER_EMAIL) }
+
+    def trail
+      AuditLogWorker.jobs.map { |job| job["args"].first.values_at("action", "organization_id", "auditable_id", "metadata") }
+    end
+
+    it "leaves a row in the journal of each organization, naming neither to the other" do
+      person.update!(organization: new_home)
+
+      expect(trail).to contain_exactly([ "user_left_organization", old_home.id, person.id, {} ],
+                                       [ "user_joined_organization", new_home.id, person.id, {} ])
+    end
+
+    it "leaves one row when there is no other organization" do
+      person.update!(organization: nil)
+      person.update!(organization: new_home)
+
+      expect(trail).to eq([ [ "user_left_organization", old_home.id, person.id, {} ],
+                            [ "user_joined_organization", new_home.id, person.id, {} ] ])
+    end
+
+    # Стирання має власний рядок — `user_anonymized`.
+    it "stays silent on erasure" do
+      Gdpr::AnonymizeUserService.call(person)
+
+      expect(trail).to be_empty
+    end
+  end
 end

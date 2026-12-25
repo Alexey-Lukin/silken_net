@@ -19,6 +19,8 @@ lv:
         tree_family_changed: Koku sugas konstantes mainītas
         tree_family_created: Pievienota jauna koku suga
         user_anonymized: Lietotāja konts dzēsts
+        user_joined_organization: Lietotājs pievienots organizācijai
+        user_left_organization: Lietotājs noņemts no organizācijas
         user_role_changed: Lietotāja loma mainīta
       transitions:
         actuator_command: Komanda → %{state}

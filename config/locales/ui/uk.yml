@@ -19,6 +19,8 @@ uk:
         tree_family_changed: Біологічні константи виду змінено
         tree_family_created: Новий вид дерев додано
         user_anonymized: Акаунт користувача стерто
+        user_joined_organization: Користувача додано до організації
+        user_left_organization: Користувача виведено з організації
         user_role_changed: Роль користувача змінено
       transitions:
         actuator_command: Наказ → %{state}

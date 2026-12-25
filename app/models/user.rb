@@ -26,6 +26,9 @@ class User < ApplicationRecord
   # ловить УСІ шляхи запису (role-контролера сьогодні не існує — console-only).
   include Auditable
   after_update_commit :record_role_change_audit, if: :saved_change_to_role?
+  # Перенесення міняє доступ сильніше за роль: одну організацію забирає, іншу відкриває. Стирання (лише воно лишає людину
+  # без пароля) має власний рядок.
+  after_update_commit :record_transfer_audit, if: -> { saved_change_to_organization_id? && password_digest? }
 
   # Нову сіль бачить наступний запит, а відкритий сокет наступного запиту не має. Хук — на моделі, бо пароль міняють і з
   # консолі, замикаючи людину зовні.
@@ -367,5 +370,12 @@ class User < ApplicationRecord
       organization_id: organization_id,
       metadata: { from: from.to_s, to: to.to_s }
     )
+  end
+
+  # Номера другої організації рядок не несе: він не переписується, а чужого тенанта в журналі не буває [SEC.36].
+  def record_transfer_audit
+    from, to = saved_change_to_organization_id
+    record_audit_trail!(action: "user_left_organization", organization_id: from) if from
+    record_audit_trail!(action: "user_joined_organization", organization_id: to) if to
   end
 end
