@@ -45,7 +45,7 @@
 #      саме, що набрати їх руками; на ЧУЖІЙ — ні. Не ганяй її на неперевіреному
 #      діфі workflow.
 #   5. Кроки біжать РАЗОМ (`JOBS` потоків), тож тримається це на властивості, якої смуга не міряє: жоден крок не пише в
-#      робоче дерево, самотести — у `mktemp` (того дня один писав і в справжній індекс, самотест bash-guard; переведено у
+#      робоче дерево (виняток — `spec/examples.txt` rspec-кроків: поза git і під замком rspec-core), самотести — у `mktemp` (того дня один писав і в справжній індекс, самотест bash-guard; переведено у
 #      власне репо). Крок, що писатиме в дерево, дасть сусідові випадкове червоне; підозрюєш — `DOCS_BAND_JOBS=1`. CI
 #      ганяє ті самі кроки по одному.
 #
@@ -185,7 +185,9 @@ steps.each_with_index.to_a.reverse_each { |step| queue << step }
 queue.close
 results = Array.new(steps.size)
 printing = Mutex.new
-test_db = Mutex.new # rspec-кроки ділять одну тестову базу: застарілу схему обидва перевантажували б наввипередки
+# rspec-кроки — по одному, з обережності: бази вони не торкаються (`spec_helper`, без Rails), спільний у них лише
+# `spec/examples.txt`, і на нього rspec-core сам бере замок.
+rspec_turn = Mutex.new
 bundle_ok? # один раз до потоків
 
 Array.new(JOBS) do
@@ -208,7 +210,7 @@ Array.new(JOBS) do
         rspec_windows << (wall0..Time.now) if cmd.include?("rspec")
         ok
       end
-      ok = cmd.include?("rspec") ? test_db.synchronize(&run) : run.call
+      ok = cmd.include?("rspec") ? rspec_turn.synchronize(&run) : run.call
       results[i] = [ ok ? :pass : :fail, name, cmd ]
       printing.synchronize { printf("%2d. %-64s %-7s %6dms\n", i + 1, name, ok ? "PASS" : "FAIL", (seconds * 1000).round) }
     end

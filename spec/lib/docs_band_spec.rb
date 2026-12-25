@@ -98,7 +98,7 @@ RSpec.describe "scripts/docs_band.rb — ліхтар незастейджени
       expect(code).to eq(0), out
     end
 
-    # Тестова база в них одна: застарілу схему обидва перевантажували б наввипередки.
+    # Обережність, а не база: її вони не торкаються, спільний у них лише файл статусів `spec/examples.txt`.
     it "а rspec-кроки — по одному" do
       alone = "sh -c 'mkdir tmp_db && sleep 0.4 && rmdir tmp_db' rspec"
 
