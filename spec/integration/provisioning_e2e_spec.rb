@@ -342,6 +342,16 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
            headers: headers.merge(request.fetch(:headers, {})), **request.except(:headers)
     end
 
+    # Плитка списку й сторінка дерева.
+    def screens
+      Prosopite.pause do # дві сторінки — два запити, а не повтор в одному
+        [ cluster_trees_path(cluster), tree_path(factory_tree) ].map do |path|
+          get path, headers: headers.merge("Accept" => "text/html")
+          response.body
+        end
+      end
+    end
+
     it "gets its coordinates and species from the field form, keeping the flashed key" do
       flash_board!
       expect(factory_tree.reload).to be_dormant # прошито — ще не в лісі
@@ -371,6 +381,30 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
       expect { TreeStalenessSweepWorker.new.perform }.not_to change(EwsAlert, :count)
     end
 
+    # Кадр лишає і мітку, і рядок телеметрії: плитка читає перше, сторінка дерева (туди веде сама форма) й JSON — друге.
+    it "shows nothing the desk heard until the node speaks from its tree" do
+      hear = lambda do |voltage_mv|
+        create(:telemetry_log, tree: factory_tree, voltage_mv: voltage_mv)
+        factory_tree.reload.mark_seen!(voltage_mv)
+      end
+      telemetry = lambda do
+        get tree_path(factory_tree), headers: headers
+        response.parsed_body["telemetry"]
+      end
+      voltages = -> { [ *screens.map { |page| page[/(\d+) ?mV/, 1]&.to_i }, telemetry.call["voltage"] ] }
+
+      hear.call(3290)
+      expect(voltages.call).to eq([ 3290 ] * 3)
+
+      register(as: :json)
+      expect(voltages.call).to eq([ nil ] * 3)
+      expect(telemetry.call.values).to all(be_nil)
+      expect(screens.last).to include("SILENT")
+
+      hear.call(3310)
+      expect(voltages.call).to eq([ 3310 ] * 3)
+    end
+
     # Дерево, яке вже в строю, але без координат (повернене після відкату бази, `06_06 §5.8`), сторож уже веде.
     it "keeps the last voice of a tree that was already in service" do
       factory_tree.update!(status: :active)
@@ -382,15 +416,6 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
 
     # Повісили, а зареєструвати забули: сторож тиші такої не стереже, тож кажуть екрани — доки її чути й не зареєстровано.
     describe "heard but not registered" do
-      def screens
-        Prosopite.pause do # дві сторінки — два запити, а не повтор в одному
-          [ cluster_trees_path(cluster), tree_path(factory_tree) ].map do |path|
-            get path, headers: headers.merge("Accept" => "text/html")
-            response.body
-          end
-        end
-      end
-
       let(:signs) { [ "heard, not registered", "has not been registered at a tree" ] }
 
       before { factory_tree.mark_seen! }

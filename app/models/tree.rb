@@ -265,7 +265,10 @@ class Tree < ApplicationRecord
   # запиту; на довгоживучому обʼєкті вона застаріє мовчки.
   # [FW.2] Хто останній, каже той самий дім. Другий пошук — коли рядка з вершиною вікна повтору немає: після відкату бази
   # вікна бувають новіші за рядки (`06_06 §5.8`).
+  # Без мітки `last_seen_at` рядка немає: її стирає реєстрація біля дерева, тож усе, що лежить у журналі, сказано зі столу.
   def latest_telemetry_log
+    return if last_seen_at.nil?
+
     @latest_telemetry_log ||= TelemetryLog.latest_per_tree(id).first || telemetry_logs.order(created_at: :desc).first
   end
 
