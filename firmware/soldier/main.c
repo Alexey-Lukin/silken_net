@@ -2680,6 +2680,7 @@ int main(void)
 // cppcheck-suppress constParameterCallback
 void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 {
+    if (Lora_Phy_Rx_Crc_Failed(&hsubghz.ErrorCode)) return;   // битий CRC драйвер сам не відсіює
     // [FIX: AUDIT] size > 0 && size <= buffer: виправлено off-by-one (було size < 255)
     if (size > 0 && size <= sizeof(incoming_lora_payload)) {
         // Знімаємо volatile-мантію для memcpy: лише ISR пише у цей буфер,

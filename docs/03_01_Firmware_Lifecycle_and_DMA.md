@@ -989,7 +989,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 
 | Callback | Тригер | Дія | Пріоритет |
 |----------|--------|-----|-----------|
-| `OnRxDone(payload, size, rssi, snr)` | LoRa RX complete (SX1262) | кадр у межах буфера (1–256 Б) → `memcpy` у volatile-буфер, довжина, `lora_rx_flag = 1` — останнім (`rssi`/`snr` Солдат не читає) | Апаратний |
+| `OnRxDone(payload, size, rssi, snr)` | LoRa RX complete (SX1262) | битий CRC → викинути (драйвер віддає й такий кадр — [`03_02 §1`](03_02_Queen_Gateway_Firmware)); кадр у межах буфера (1–256 Б) → `memcpy` у volatile-буфер, довжина, `lora_rx_flag = 1` — останнім (`rssi`/`snr` Солдат не читає) | Апаратний |
 | `HAL_PWR_PVDCallback()` | VDD < 2.2 В (VPVD1; VDD живить первинний елемент — через LDO 3.3 В чи напряму, §1.4) | **[ARCH.21]** BKUPWrite packed DR0 (усі 6 полів одним пакувальником `soldier_dr0.h`: panic · contract_open · reset_cause · canary · vm_err_streak · acoustic) + DR1 (`0` — «не виміряно», FW.49) + DR16-DR19 (Lorenz state + magic — лише ECB-збірка, FW.66 (Б) · S5), `MX_SUBGHZ_Init` → Radio.Standby → Radio.Sleep (PVD будить і зі STOP2 раніше, ніж блок пробудження поверне SPI радіо — гоча `firmware` #33; `Set_Sleep` радіо приймає лише зі Standby — RM0461 Rev 11 §4.8.3), кома: STOP2 через sleep-on-exit, кінець — скид на підйомі VDD (за `FW54_STANDBY_ENABLED` — Standby, вихід лише через WUT); спад — за PVDO ([`FW.69`](00_07_Action_Plan_Tracker)) | пріоритет 0 — найвищий налаштовний, не NMI |
 | `HardFault_Handler` | апаратний fault | **[FW.59]** магія в `soldier_fault_marker` (`.noinit` — RAM поза зоною обнулення; розміщення стереже `ASSERT` лінкер-карти образу mini) → `NVIC_SystemReset`; наступний boot декодує `HARDFAULT` (маркер ∧ `SFTRSTF`) у `diag[7..5]` CCM-кадру. Доти Солдат падав у вендорний `Default_Handler` (вічний цикл), і через ≈ 32 с кусав пес — HardFault читався б як `iwdg` (MemManage під `SEC21_MPU_ENABLED` досі йде туди — тіло MemManage є рішенням SEC.21; NMI має власний обробник, рядок нижче) | фіксований (−1) |
 | `NMI_Handler` | ECC double error внутрішньої Flash (`FLASH_ECCR.ECCD`) · інші джерела NMI | **[FW.70]** будь-який NMI під час перевіреного читання `Silken_Flash_Read_Dw` → прапорець, гасіння, повернення, і читання віддає такий dw як 0 (`common/flash_eccd.h`, §2.3; той самий обробник в образі Королеви); поза ним (сирий вказівник, вибірка інструкції) — петля до пса, як у вендорного `Default_Handler` | фіксований (−2) |
@@ -1074,7 +1074,7 @@ HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
 
 | Callback | Тригер | Дія |
 |----------|--------|-----|
-| `OnRxDone(payload, size, rssi, snr)` | LoRa RX (16 Б; у CCM-ері — ще air-кадр) | RSSI clamp → `LoRa_Rx_Ring_Push` (FIFO 15-slot, FW.3) → лічильник `lora_rx_drops` при переповненні |
+| `OnRxDone(payload, size, rssi, snr)` | LoRa RX (16 Б; у CCM-ері — ще air-кадр) | битий CRC → викинути; RSSI clamp → `LoRa_Rx_Ring_Push` (FIFO 15-slot, FW.3) → лічильник `lora_rx_drops` при переповненні |
 | `HAL_UART_RxCpltCallback` (через `DMA1_Channel1_IRQHandler`) | USART1-RX circular DMA, повний оберт кільця (TC) | `uart_rx_wraps++` — позицію пера дає NDTR (`uart_rx_ring.h`) |
 | `HardFault_Handler` | апаратний fault | `g_fault_marker` у RAM → `NVIC_SystemReset` (reset-cause у QATT) |
 
@@ -1199,7 +1199,7 @@ make -C firmware/test asan        # ASan+UBSan dynamic memory-safety lane (TEST.
 | CRC32 | Відоме значення ISO 3309 (`0xCBF43926`) на спільному `Silken_Crc32_Step`; псування — у збиранні OTA |
 | Bio-Contract Byte | All statuses, clamping, full 256-combination roundtrip, `0x60`=VM error |
 | Panic Payload | DID, acoustic=0xFF marker, TTL=5, zero fields; **[FW.29]** PANIC_FLAG_BIT встановлений у panic, відсутній у звичайному пакеті |
-| Прийом (`OnRxDone`, ворота 16 Б) | Текст `main.c`, не приклад: межі буфера, прапорець — останнім, кадр не на 16 Б не розшифровується (піни цілі `soldier`) |
+| Прийом (`OnRxDone`, ворота 16 Б) | Текст `main.c`, не приклад: битий CRC — геть (саму перевірку судить `test_lora_phy.c`), межі буфера, прапорець — останнім, кадр не на 16 Б не розшифровується (піни цілі `soldier`) |
 | Пам'ять між пробудженнями (FW.6 · FW.21 · ARCH.21) | Текст `main.c`, не приклад: стан Лоренца (DR16–DR19) і EMA (DR10 · DR12) — ті самі регістри перед сном, у брауноуті й на старті, без магії чи з NaN/Inf стан не відновлюється (піни цілі `soldier`) |
 | Акустичний байт (ARCH.102 · ARCH.41-B) | Справжній `common/acoustic_ledger.h`: споживає лише доставлене; сентинел невідомого часу, 0xFE лічильника ним не стає |
 | EMA Filter (FW.21) | Cold start, smoothing (α=0.2), convergence, noise rejection, warmup flag, count saturation, zero inputs, overflow max, слова RTC (пакування й відновлення), cold boot |

@@ -54,7 +54,8 @@ all: queen soldier ota_seal bio_contract logmel audio_model encryption seed_deri
 # заголовок і підпис, пес перед ним → спроби, спільні на весь флаш → стрік чи звільнення рівно свого батча. Щілина тут
 # дорога: умову «лише перший батч» довкола IV чи підпису не бачить ні host, ні сервер — він відповідає 2.04 ще до
 # перевірки підпису, Королева звільняє слоти, і записи зникають ·
-# мітка першого флашу · тригер із лічбою провалів · вікно пса · дренаж рингу: мить прийому з кадром, службові кадри й
+# мітка першого флашу · тригер із лічбою провалів · вікно пса · кадр із битим CRC до рингу не доходить (lora_phy_apply.h,
+# судить test_lora_phy) · дренаж рингу: мить прийому з кадром, службові кадри й
 # downlink сусідки — ДО рефлексу й кешу, рефлекс — лише за щойно почутим кадром із перших рук і в CCM-ері не за 16 Б ·
 # маяк мовчить без часу, летить лише зашифрованим, а вуха після нього вертає він сам, а не кожен оберт із простроченим
 # тактом (сам кадр — wall_time.h, судить test_soldier) · час — лише через Queen_Time_Now, а мітка — з конверта сервера, і
@@ -91,7 +92,7 @@ queen: $(BINDIR)/test_queen
 	  { prev = c } \
 	  END { if (shots != 2) { print "FAIL [FW.68]: викликів рефлексу " shots + 0 " — має бути 2 (30-Б телеметрія CCM-ери · 16-Б телеметрія ECB-ери)"; bad = 1 } \
 	        if (asked != 5) { print "FAIL [FW.61]: питань до лімітера ефіру " asked + 0 " — має бути 5 (маяк · команда · борг · чанк чи печатка OTA · детур Helium)"; bad = 1 } \
-	        need("LoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());"); \
+	        need("void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (Lora_Phy_Rx_Crc_Failed(&hsubghz.ErrorCode)) return;\nLoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());\n}"); \
 	        need("while (LoRa_Rx_Ring_Pop(rx_payload, &rx_len, &rx_rssi, &rx_snr, &rx_ms))\n{\nHAL_IWDG_Refresh(&hiwdg);"); \
 	        need("Queen_Reflex_Shots(ccm_did, 1u, rx_ms);\nProcess_And_Cache_Data(ccm_did, &rx_payload[4],"); \
 	        need("if (decrypted_payload[0] == OTA_REQ_MARKER) {\nuint16_t body_total = (uint16_t)((pending_ota_size + 10u) / 11u);\nuint8_t same_buffer = Ota_Rr_Body_Buffer_Same(&queen_ota_sha_ops, NULL,\npending_ota_bytecode,\npending_ota_size, ota_is_active);\nuint16_t seal_total_held = (seal_segments_received == OTA_SEAL_ALL_RECEIVED)\n? (uint16_t)(((uint16_t)pending_ota_seal_chunks[0][3] << 8) | pending_ota_seal_chunks[0][4])\n: 0u;\nif (Ota_Rr_Admissible((const uint8_t*)decrypted_payload, body_total, same_buffer,\nseal_total_held)) {\n(void)Ota_Rr_Record(&g_ota_rr, (const uint8_t*)decrypted_payload);\n}\nLora_Phy_Listen(LORA_RX_INFINITE);\ncontinue;\n}"); \
@@ -163,7 +164,7 @@ soldier: $(BINDIR)/test_soldier
 # [FW.20-S2 · ARCH.41-C] hello замість телеметрії, зойк 0x56 поверх неї і лічильники пробуджень, з яких
 # вони живуть (рішення й кадр — wall_time.h, судить тест) · [FW.23 · FW.27-B] кадр OTA веде у збирання (ota_assembly.h, судить тест),
 # а APPLY — запис, приплив, скид саме в цьому порядку; зойк — між кінцем прийому й сном · [FW.2] прийом: колбек радіо
-# кладе лише кадр, що вміщається в буфер, прапорець — останнім, а кадр не на 16 Б до розшифрування не доходить ·
+# кладе лише кадр із цілим CRC (lora_phy_apply.h, судить test_lora_phy), що вміщається в буфер, прапорець — останнім, а кадр не на 16 Б до розшифрування не доходить ·
 # [FW.20-S2] ретрансляція маяка за гейтом: журнал мітять після передачі (рішення — beacon_dedup.h, судить тест) · [FW.2 I-HW]
 # сторожа межі FC одразу перед пакуванням обох CCM-кадрів, телеметрії й паніки (третій кадр приходить сюди разом зі своєю).
 # Тож «#if 0», «if (0)» чи перестановка всередині червоніють; вимкнений цілком блок разом із якорями — ні. Змінив такий
@@ -219,7 +220,7 @@ soldier: $(BINDIR)/test_soldier
 	        need(1, "lora_payload[10] &= ~PANIC_FLAG_BIT;\nif (tx_deferred) {\ngoto phase5_kenosis;\n}"); \
 	        need(1, "if (grace_hello) {\nuint8_t hello_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(hello_plain, tree_did,\n0u , PANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)hello_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\n} else {"); \
 	        need(1, "if (Soldier_Should_Request_Time_Sync(soldier_unix_ts, wakeups_since_boot, wakeups_since_sync,\nsync_request_ever, wakeups_since_sync_request)) {\nuint8_t sync_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(sync_plain, tree_did,\nSoldier_Seconds_Since_Last_Sync(soldier_unix_ts, wakeups_since_sync),\nPANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)sync_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\nwakeups_since_sync_request = 0;\nsync_request_ever = 1;\n}\n}\nif (vcap_voltage > VCAP_LISTEN_THRESHOLD) {"); \
-	        need(1, "void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (size > 0 && size <= sizeof(incoming_lora_payload)) {\nmemcpy((void*)incoming_lora_payload, payload, size);\nincoming_lora_size = size;\nlora_rx_flag = 1;\n}\n}"); \
+	        need(1, "void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)\n{\nif (Lora_Phy_Rx_Crc_Failed(&hsubghz.ErrorCode)) return;\nif (size > 0 && size <= sizeof(incoming_lora_payload)) {\nmemcpy((void*)incoming_lora_payload, payload, size);\nincoming_lora_size = size;\nlora_rx_flag = 1;\n}\n}"); \
 	        need(1, "lora_rx_flag = 0;\nLora_Phy_Listen(LORA_RX_TIMEOUT_MS);\nuint32_t rx_start_time = HAL_GetTick();\nwhile((HAL_GetTick() - rx_start_time) < LORA_RX_LOOP_MS) {\nif(lora_rx_flag == 1) {\nif (incoming_lora_size != 16) {\n#if DL_CCM_RX_ENABLED\nSoldier_Dl_Cmd_Receive((const uint8_t*)incoming_lora_payload,\nincoming_lora_size);\n#endif\nbreak;\n}\nuint16_t blocks = incoming_lora_size / 4;\nHAL_CRYP_Decrypt(&hcryp, (uint32_t*)incoming_lora_payload, blocks, (uint32_t*)decrypted_rx_payload, 1000);"); \
 	        need(1, "#if FW20_MESH_RELAY_ENABLED\nif (beacon.beacon_ts != 0) {\nuint8_t relay_plain[SILKEN_BEACON_PLAINTEXT_SIZE];\nuint32_t relay_now = HAL_GetTick();\nBeaconRelayResult rr = Soldier_Try_Relay_Time_Beacon(\ndecrypted_rx_payload, g_node_role,\nrelay_now, relay_now,\nsoldier_kv_mounted ? &beacon_dedup : NULL,\nrelay_plain);\nif (rr == BEACON_RELAY_OK) {\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)relay_plain, 4,\n(uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, SILKEN_BEACON_PLAINTEXT_SIZE,\nLORA_PHY_PREAMBLE_SYMBOLS));\nBeacon_Dedup_Mark(&beacon_dedup,\nBeacon_Dedup_Gen(beacon.beacon_ts));\n}\n}\n#endif\nbreak;\n}"); \
 	        need(1, "if (decrypted_rx_payload[0] == OTA_MARKER || decrypted_rx_payload[0] == OTA_SEAL_MARKER) {\nuint16_t data_len = 0;\nif (Soldier_Ota_Accept(decrypted_rx_payload, incoming_lora_size, HAL_GetTick(),\n&soldier_kv, soldier_kv_mounted, &data_len) == OTA_FINALIZE_APPLY) {\nWrite_OTA_Contract_To_Flash(ota_buffer, data_len, received_ota_version);\nOta_Version_Commit(&soldier_kv, soldier_kv_mounted, received_ota_version);\nNVIC_SystemReset();\n}\n}"); \

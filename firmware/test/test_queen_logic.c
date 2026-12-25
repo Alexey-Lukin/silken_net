@@ -165,7 +165,7 @@ static uint8_t Ring_Pop16(uint8_t *out_payload, int8_t *out_rssi, int8_t *out_sn
     return LoRa_Rx_Ring_Pop(out_payload, &len, out_rssi, out_snr, &heard_ms);
 }
 
-/* Тіло OnRxDone, крім годинника. */
+/* Тіло OnRxDone, крім годинника й перевірки CRC (її судить test_lora_phy.c). */
 static void Simulate_OnRxDone(const uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 {
     LoRa_Rx_Accept(payload, size, rssi, snr, 0u);

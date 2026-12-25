@@ -1230,6 +1230,7 @@ int main(void)
 // cppcheck-suppress constParameterCallback
 void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 {
+    if (Lora_Phy_Rx_Crc_Failed(&hsubghz.ErrorCode)) return;   // битий CRC драйвер сам не відсіює
     LoRa_Rx_Accept(payload, size, rssi, snr, HAL_GetTick());
 }
 
