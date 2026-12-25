@@ -6,9 +6,10 @@ require "rails_helper"
 # Кожен маршрут живого роутера × кожна роль × кожен формат, який уміють контролери, — у присутності другої організації
 # (`04_03 §3.1`). Приклад про окремий контролер червоніє лише там, де його хтось написав; тут новий маршрут входить сам.
 #
-# Вироків кілька (`VERDICTS`), і судять вони разом: канарка бачить імʼя, але не лічильник; порівняння сторінок — лічильник,
-# але не відповідь на чужий номер; а звірка з неіснуючим номером ловить знятий скоуп і там, де дія спинилась на власній
-# валідації, тобто не показала й не змінила нічого.
+# Вироків кілька (`verdicts`), і судять вони разом: канарка бачить імʼя, але не лічильник; порівняння сторінок — лічильник,
+# але не відповідь на чужий номер; звірка з неіснуючим номером ловить знятий скоуп і там, де дія спинилась на власній
+# валідації, тобто не показала й не змінила нічого; а спільний рядок сліду чужого не має, хоч зачіпає всіх, — його писачів
+# названо поіменно.
 #
 # 🔒 Стеля: перша сторінка за усталеними фільтрами й лише те, що світи містять. Рід записів, якого в них немає, матриця не
 # бачить — тому таблиці без чужого рядка названо нижче поіменно.
@@ -24,7 +25,7 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     "машина" => ->(people) { { headers: { "Authorization" => "Bearer #{people["admin"].generate_token_for(:m2m_access)}" } } }
   }
 
-  # Що видно за правом.
+  # Що дозволено за правом.
   let(:allowed) do
     platform = [ "super_admin без контексту", "super_admin у контексті своєї" ]
     {
@@ -33,7 +34,12 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       [ "organizations#switch", %i[foreign oracle touched] ] => [ platform, "вхід у чужу організацію лишає слід у ЇЇ журналі" ],
       [ "tree_families#index", %i[counted] ] => [ platform.first(1), "поза контекстом породу лічать по всій платформі (`04_03 §4.1` №29)" ],
       [ "audit_logs#index", %i[outsider] ] => [ [ "admin", platform.last ], "журнал називає людину без імені адресою (скіл `backend` #27)" ],
-      [ "audit_logs#show", %i[outsider] ] => [ [ "admin", platform.last ], "те саме" ]
+      [ "audit_logs#show", %i[outsider] ] => [ [ "admin", platform.last ], "те саме" ],
+      [ "tree_families#create", %i[shared] ] => [ platform, "писач спільного довідника — лише super_admin (`04_03 §3.1`)" ],
+      [ "tree_families#update", %i[shared] ] => [ platform, "те саме" ],
+      [ "firmwares#create", %i[shared] ] => [ platform, "те саме" ],
+      [ "firmwares#deploy", %i[shared] ] => [ [ "admin", platform.last ], "ліс свій, а позначка чинної версії одна на платформу; читає її лише лічильник розбіжності" ],
+      [ "provisioning#register", %i[shared] ] => [ [ "forester", "admin", platform.last ], "лічильник дерев породи по всій платформі; сторінки його не друкують" ]
     }
   end
   let(:verdicts) do
@@ -43,11 +49,25 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       counted: "сторінка змінилась, щойно зʼявилась чужа організація",
       oracle: "чужий номер відповідає інакше, ніж неіснуючий",
       touched: "чіпає чуже",
+      shared: "міняє спільне для всіх організацій",
       crash: "500"
     }
   end
+  # Рядок тут нічий, тож сліду чужої організації не несе, — а змінити його означає змінити його всім.
+  let(:shared) do
+    {
+      "active_storage_variant_records" => "мініатюра — похідне від фото",
+      "bio_contract_firmwares" => "каталог прошивок один на всіх (`04_03 §3.1`)",
+      "ethereum_anchors" => "якір — корінь над усіма організаціями разом",
+      "replay_nonces" => "дайджест підпису, без власника",
+      "system_parameters" => "параметри платформи",
+      "tiny_ml_models" => "каталог моделей",
+      "tree_families" => "довідник порід один на всіх (`04_03 §3.1`)"
+    }
+  end
   let(:found) { [] }
-  let(:untouched) { rows.grep(foreign.traces) }
+  # Кожен запит відкочено, тож база до нього та сама.
+  let(:baseline) { rows }
 
   before { prepare_matrix }
 
@@ -134,15 +154,6 @@ RSpec.describe "Матриця: жоден маршрут не показує й
 
   it "таблиці без чужого рядка — лише спільні для платформи" do
     build_world(foreign, heard_by: foreign.uid)
-    shared = {
-      "active_storage_variant_records" => "мініатюра — похідне від фото",
-      "bio_contract_firmwares" => "каталог прошивок один на всіх (`04_03 §3.1`)",
-      "ethereum_anchors" => "якір — корінь над усіма організаціями разом",
-      "replay_nonces" => "дайджест підпису, без власника",
-      "system_parameters" => "параметри платформи",
-      "tiny_ml_models" => "каталог моделей",
-      "tree_families" => "довідник порід один на всіх (`04_03 §3.1`)"
-    }
 
     expect(tables - rows.grep(foreign.traces).map { |row| row.split.first }).to match_array(shared.keys)
   end
@@ -217,10 +228,13 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     { foreign: foreign.traces, outsider: /#{outsider.email_address}/ }.each do |verdict, traces|
       note(route, format, verdict, readable(seen[/.{0,60}(?:#{traces.source}).{0,60}/i]), key:) if seen.match?(traces)
     end
-    left, name = answer.rows || untouched, Array(sent).last
-    changed = (left - untouched).map { |row| name ? row.gsub(/"#{name}\\?"|(?<!_id)": #{name}/i, "") : row }
-    touched = (untouched - left) + (changed + answer.aired).grep(foreign.traces)
+    left, name = answer.rows || baseline, Array(sent).last
+    gone, new = baseline - left, left - baseline
+    changed = new.map { |row| name ? row.gsub(/"#{name}\\?"|(?<!_id)": #{name}/i, "") : row }
+    touched = gone.grep(foreign.traces) + (changed + answer.aired).grep(foreign.traces)
     note(route, format, :touched, touched.first[0, 200], key:) if touched.any?
+    common = (new + gone).select { |row| shared.key?(row[/\w+/]) }
+    note(route, format, :shared, common.first[0, 200]) if common.any? && key.nil?
     note(route, format, :crash, sent && "на #{sent}", key:) if answer.status == 500
   end
 
