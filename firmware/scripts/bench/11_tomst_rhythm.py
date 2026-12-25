@@ -29,7 +29,10 @@ docs/protocols/hardware/pilot_september_page.md. Кожне — рядок зв�
     зсихання, від початку вікна, а став датчик пізніше — від другої доби після --mounted; старт, кінець і межі місяців — медіана
     пʼяти діб, тож сума місяців — це сезон. Рівень доби — другий ізгори показ: один дотик чи збій рекорду сезону не ставить. Упор
     доріжки й години приїздів сюди не йдуть. Тиждень, де не зведено години, береться як є: пів доби рівня майже не міняє; але якщо
-    десь збито цілу добу, у ріст ідуть лише зведені тижні. --daily — та сама крива;
+    десь збито цілу добу, у ріст ідуть лише зведені тижні. --daily — та сама крива, рядок на кожну добу; де доби в рахунку немає,
+    стовпчик `gap` каже чому: у котрого з двох вона неповна (менш як 43 комірки з 48 — мовчав, стояв на упорі чи не зчитано), чи обидва
+    писали, та не разом; «clock» — годинник збито на добу тут чи в сусідньому тижні, і чи писав саморобний, не доведено. Рівень приладу,
+    чия доба повна, стоїть і там: інакше разом із нашою тишею з графіка зникав би виміряний ріст TOMST. Малює її 13_september_chart.py;
   · «сходинки на приїздах» — скільки з того дали руки, а не дерево: --trips, рядок на приїзд із бланка «2027-05-08,11:20,12:45» —
     день, приїхав, поїхав за телефоном (далі в рядку — що завгодно). «Разом» — ріст із ними мінус ріст без них: у перші й останні
     доби вікна сходинка входить лише частково, а вниз — у незворотний приріст зовсім ні. Без файла дотик рахується ростом;
@@ -476,8 +479,8 @@ def kept(tomst: dict, start: float, end: float) -> str:
             + (f" від {iso(on_day(since))}" if gap >= 3600 else ""))
 
 
-def growth(r: dict[int, float], x: dict[int, float], first: int, days: int, away: set[int]) -> list[tuple]:
-    """Рівні й розмахи доби обох, від спільного старту: (доба, TOMST мкм, датчик мкм, розмах TOMST, розмах датчика). Рівень — другий
+def levels(r: dict[int, float], x: dict[int, float], first: int, days: int, away: set[int]) -> list[tuple]:
+    """Рівні й розмахи доби обох, як показують прилади: (доба, TOMST мкм, датчик мкм, розмах TOMST, розмах датчика). Рівень — другий
     ізгори показ, а комірки приїздів `away` не йдуть зовсім: показ під рукою лишився б у наростаючому максимумі до кінця сезону."""
     rows = []
     for d in range(days):
@@ -485,10 +488,56 @@ def growth(r: dict[int, float], x: dict[int, float], first: int, days: int, away
         if len(both) >= DAY_BINS and len(free := [k for k in both if k not in away]) > 1:
             p, q = sorted(r[k] for k in free), sorted(x[k] for k in free)
             rows.append((first // PER_DAY + d, p[-2], q[-2], p[-1] - p[0], q[-1] - q[0]))
+    return rows
+
+
+def zeros(rows: list[tuple]) -> tuple[float, float]:
+    """Від чого лічимо ріст: медіана перших діб кожного приладу."""
+    return median(r[1] for r in rows[:EDGE_DAYS]), median(r[2] for r in rows[:EDGE_DAYS])
+
+
+def growth(r: dict[int, float], x: dict[int, float], first: int, days: int, away: set[int]) -> list[tuple]:
+    """`levels` від спільного старту — або нічого, коли спільних діб замало."""
+    rows = levels(r, x, first, days, away)
     if len(rows) < 2 * EDGE_DAYS:
         return []
-    p0, q0 = (median(row[i] for row in rows[:EDGE_DAYS]) for i in (1, 2))
+    p0, q0 = zeros(rows)
     return [(d, p - p0, q - q0, a, b) for d, p, q, a, b in rows]
+
+
+def gap(r: dict[int, float], x: dict[int, float], day: int, off: set[int]) -> str:
+    """Чому доби немає в рахунку. Без цього графік приписав би неповну добу TOMST нашому датчикові — або навпаки. На межі збитого тижня
+    покази лягають на сусідню добу, тож і там порожнеча саморобного — «clock»: писав він чи мовчав, звідси не видно."""
+    whole = range(day * PER_DAY, (day + 1) * PER_DAY)
+    short = [name for name, v in (("tomst", r), ("sensor", x)) if sum(k in v for k in whole) < DAY_BINS]
+    if off & {day // 7 + s for s in (-1, 0, 1)}:
+        short = ["clock" if name == "sensor" else name for name in short]
+    return "+".join(short) or "together"
+
+
+def alone(v: dict[int, float], day: int, away: set[int]) -> float | None:
+    """Рівень доби одного приладу, коли в другого вона неповна: другий ізгори показ, як у `levels`."""
+    mine = [k for k in range(day * PER_DAY, (day + 1) * PER_DAY) if k in v]
+    free = sorted(v[k] for k in mine if k not in away)
+    return free[-2] if len(mine) >= DAY_BINS and len(free) > 1 else None
+
+
+DAILY = "day,tomst_um,sensor_um,tomst_breath_um,sensor_breath_um,gap"
+
+
+def curve(r: dict[int, float], x: dict[int, float], first: int, days: int, away: set[int], off: set[int], last: int) -> str:
+    """CSV кривої: рядок на кожну добу від `first` до `last`."""
+    rows = levels(r, x, first, days, away)
+    counted, base = {row[0]: row[1:] for row in rows}, zeros(rows) if len(rows) >= 2 * EDGE_DAYS else None
+    out = [DAILY]
+    for d in range(first // PER_DAY, last):
+        own = (None, None, None, None)
+        if base:
+            own = counted.get(d) or (alone(r, d, away), alone(x, d, away), None, None)
+            own = (*(None if v is None else v - z for v, z in zip(own, base, strict=False)), *own[2:])
+        why = ("" if base else "few") if d in counted else gap(r, x, d, off)
+        out.append(",".join((iso(d), *("" if v is None else f"{v:.1f}" for v in own), why)))
+    return "\n".join(out) + "\n"
 
 
 def gained(rows: list[tuple]) -> list[list[int]]:
@@ -648,10 +697,11 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
         if rows:
             out += growth_lines(rows)
             out += ["  сходинок на приїздах не видно: немає --trips"] if went is None else touches(ours, r, x, late, went, busy, *span, away)
-        if daily and rows:
-            daily.write_text("day,tomst_um,sensor_um,tomst_breath_um,sensor_breath_um\n" + "".join(
-                f"{iso(r[0])}," + ",".join(f"{v:.1f}" for v in r[1:]) + "\n" for r in rows),
-                encoding="utf-8")
+        if daily:
+            last = span[0] // PER_DAY + span[1]
+            if early:                                                     # далі ще ніхто не міряв: це не тиша, а майбутнє
+                last = min(last, max(on_day(max(tomst)), on_day(max(logger))))
+            daily.write_text(curve(r, x, *span, away, off, last), encoding="utf-8")
             out.append(f"  крива по добах — {daily}")
     if early:
         return [*out, f"ДАТЧИК: ще рано — судимо після {end}"], "interim"
@@ -1230,16 +1280,51 @@ def selftest() -> int:
             main([*exact, "--trips", str(box / "trips.csv"), "--daily", str(box / "exact.csv")])
             main([*exact, "--mounted", "2027-05-17T15:00+03:00"])
         day = next((x for x in (box / "exact.csv").read_text().splitlines() if x.startswith("2027-06-15,")), "")
-        check("крива по добах: кожен стовпчик — свого приладу", len(day.split(",")) == 5 and all(abs(float(x) - want) < 0.6 for x, want in zip(
-              day.split(",")[1:], (258, 516, 100, 160), strict=True)), day)
+        check("крива по добах: кожен стовпчик — свого приладу", len(day.split(",")) == 6 and all(abs(float(x) - want) < 0.6 for x, want in zip(
+              day.split(",")[1:5], (258, 516, 100, 160), strict=True)), day)
         check("файл приїздів із таблиці читається, а --mounted доходить до звіту", "приїздів у файлі 1, у вікні росту 1" in said.getvalue()
               and "водою, 2027-05-19 … 2027-08-31" in said.getvalue(), said.getvalue()[-900:])
         check("масштаб, переплутаний у 43 рази, і файл приїздів, якого немає, — код 1", [code("l.csv", "--um-per-reading", "6.54"),
               code("l.csv", "--um-per-reading", "0.153", "--trips", str(box / "nema.csv"))] == [1, 1])
         code("l.csv", "--um-per-reading", "0.153", "--daily", str(box / "daily.csv"))
         table = (box / "daily.csv").read_text().splitlines()
+        kept_back = [(box / "daily.csv").exists(), code("dead.csv"), (box / "daily.csv").exists()]
+        code("l.csv", "--daily", str(box / "daily.csv"))
+        kept_back.append((box / "daily.csv").exists())
+        check("прогін без кривої старої не лишає", kept_back == [True, 2, True, False], kept_back)
+        check("--daily на чужий файл — відмова, і файл цілий", code("l.csv", "--um-per-reading", "0.153", "--daily", str(box / "l.csv")) == 1
+              and (box / "l.csv").read_text() == sound)
         check("крива по добах: рядок на добу, обидва прилади", table[0].startswith("day,tomst_um,sensor_um") and len(table) == 124
               and table[1].startswith("2027-05-01,"), table[:3])
+
+        def part(t: int, day: int, hours: tuple[float, float]) -> bool:       # чи лежить мить у цих годинах цього дня вікна
+            return on_day(t) - may1 == day and hours[0] <= (t + TZ) % 86400 / 3600 < hours[1]
+
+        def reasons(lg: str, tm: str, **kw) -> dict[str, str]:
+            run(lg, [tm], daily=box / "gaps.csv", unit="um", **kw)      # одиниця названа: обрізаний ряд її не виказує
+            return {row["day"]: row["gap"] for row in csv.DictReader((box / "gaps.csv").read_text().splitlines())}
+        torn = [i for i, (t, _) in enumerate(calm) if part(t, 60, (0, 24)) or part(t, 70, (9, 10.5))]
+        torn_ref = as_tomst([v for i, v in enumerate(calm) if i not in set(torn)], [v for i, v in enumerate(temp) if i not in set(torn)])
+        why = reasons(quiet(twice, keep=lambda t: not (part(t, 40, (6, 12)) or part(t, 60, (0, 24)) or part(t, 50, (0, 24)) or part(t, 70, (15, 16.5)))), torn_ref)
+        check("порожня доба каже, хто мовчав: саморобний · обидва · писали не разом", {d: g for d, g in why.items() if g} == {
+              "2027-06-10": "sensor", "2027-06-20": "sensor", "2027-06-30": "tomst+sensor", "2027-07-10": "together"} and len(why) == 123, {d: g for d, g in why.items() if g})
+        why = reasons(quiet(twice), as_tomst(*([v for v in s if not part(v[0], 60, (3, 9))] for s in (calm, temp))))
+        check("мовчав лише TOMST — нашому датчикові тиші не приписано", {d: g for d, g in why.items() if g} == {"2027-06-30": "tomst"}, why)
+        why = reasons(quiet(twice, late_h=lambda t: 24.0 if 33 <= on_day(t) - may1 < 75 else 0.0), quiet_ref)
+        check("збита доба годинника — «clock», а не тиша", {g for g in why.values() if g} == {"clock"}, {d: g for d, g in why.items() if g})
+        why = reasons(quiet(twice, late_h=lambda t: 24.0 if 33 <= on_day(t) - may1 < 75 else 0.0),
+                      as_tomst(*([v for v in s if on_day(v[0]) - may1 != 50] for s in (calm, temp))))
+        check("збита доба не ховає тиші TOMST", why["2027-06-20"] == "tomst+clock", why["2027-06-20"])
+        reasons(quiet(twice, keep=lambda t: on_day(t) - may1 < 70), quiet_ref)
+        tail = (box / "gaps.csv").read_text().splitlines()[-1].split(",")
+        check("логер став — ріст TOMST у кривій лишається, саморобного немає", tail[0] == "2027-08-31" and tail[2:] == ["", "", "", "sensor"]
+              and abs(float(tail[1]) - 420) < 1, tail)
+        reasons(quiet(twice, keep=lambda t: on_day(t) - may1 < 4), quiet_ref)
+        blank = (box / "gaps.csv").read_text().splitlines()
+        check("спільних діб замало — крива без жодного числа, а не стара", len(blank) == 124 and all(x.split(",")[1:5] == [""] * 4 and x[-1] != "," for x in blank[1:]), blank[:3])
+        half = [[v for v in s if on_day(v[0]) - may1 < 70 or part(v[0], 70, (0, 11))] for s in (calm, twice, temp)]
+        why = reasons(as_logger(half[1], half[2], k, 0.0), as_tomst(half[0], half[2]), today="2027-07-10")
+        check("сезон іще йде — крива кінчається останньою повною добою, майбутнє не тиша", list(why)[-1:] == ["2027-07-09"] and not any(why.values()), list(why.items())[-3:])
         ran = [subprocess.run([sys.executable, "-B", __file__, "--logger", str(box / "l.csv"), "--tomst", both[0], "--today", "2027-09-15", *more],
                               capture_output=True, text=True) for more in (["--um-per-reading", "0,153"], ["--um-per-reading", "сто"], ["--um-per-redaing", "0.153"])]
         check("десяткова кома в масштабі — теж число, а не число чи описка в ключі — 1 і «❌», а не «не обчислено»", [p.returncode for p in ran] == [0, 1, 1]
@@ -1276,6 +1361,11 @@ def main(argv: list[str] | None = None) -> int:
     if len(serials) > 1:
         print(f"❌ файли різних приладів TOMST: {', '.join(sorted(serials))} — потрібен один")
         return 1
+    if a.daily and a.daily.exists():              # стара крива не мусить пережити прогін, що нової не дав: графік намалював би її
+        if not a.daily.read_text(encoding="utf-8", errors="replace").startswith("day,tomst_um,"):
+            print(f"❌ --daily {a.daily}: там уже лежить інший файл, не крива по добах — назвати інше імʼя")
+            return 1
+        a.daily.unlink()
     try:
         lines, kind = report(Path(a.logger).read_text(encoding="utf-8"),
                              [Path(f).read_text(encoding="utf-8", errors="replace") for f in a.tomst],
