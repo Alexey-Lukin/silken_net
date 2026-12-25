@@ -11,7 +11,7 @@ module Gdpr
   # (`03_04 §6.3`).
   #
   # Чужого не несе (Art. 15(4)): хто підписав чи правив ваш запис, хто змінив вам роль, що написав автор запису, який ви
-  # лише засвідчили, — дані інших людей. Їхньої участі торкається лише час вашого підпису.
+  # лише засвідчили, — дані інших людей.
   #
   # КРЕДЕНШЕЛИ НЕ віддаються (password_digest · otp_secret · recovery_codes):
   # DSAR віддає дані ПРО особу, а не секрети
@@ -24,6 +24,9 @@ module Gdpr
   # вбудованими блобами був би і крихкий, і марний для портованості.
   class DataExportService < ApplicationService
     FORMAT_VERSION = 2
+    # Номери інших людей у `metadata`: погоджувач прошивання (`FactoryFlashing::AuditTrail`) і стертий субʼєкт
+    # (`AnonymizeUserService`, коли акт веде оператор).
+    OTHER_PEOPLE = %w[supervisor_id subject_user_id].freeze
 
     def initialize(user)
       @user = user
@@ -41,7 +44,8 @@ module Gdpr
         records_of_others: records_of_others_payload,
         alerts: alerts_payload,
         device_commands: device_commands_payload,
-        flashing_sessions: flashing_sessions_payload
+        flashing_sessions: flashing_sessions_payload,
+        system_parameters: system_parameters_payload
       }
     end
 
@@ -84,7 +88,7 @@ module Gdpr
           action: log.action,
           auditable_type: log.auditable_type,
           auditable_id: log.auditable_id,
-          metadata: log.metadata,
+          metadata: log.metadata.except(*OTHER_PEOPLE),
           ip_address: log.readable_ip_address,
           user_agent: log.readable_user_agent,
           created_at: log.created_at.iso8601
@@ -127,7 +131,10 @@ module Gdpr
       end
     end
 
-    # Чужий запис, під яким стоїть підпис субʼєкта чи його правка: сам факт і час, без змісту.
+    # Чужий запис, під яким стоїть підпис субʼєкта чи його правка: сам факт і час, без змісту. ⚠️ Свої слова в чужій
+    # нотатці й додані туди фото людина тут не знайде: чиї вони, запис не памʼятає.
+    # ⚠️ Стеля: цей розділ і тривоги читають таблицю цілком — індексу на `edited_by_ids` і `resolved_by` немає. Акт
+    # рідкісний, рядків тисячі; на мільйонах — індекси (для масиву ще й `@>` замість `= ANY`).
     def records_of_others_payload
       others = MaintenanceRecord.where.not(user_id: @user.id)
       others.where(attested_by_id: @user.id).or(others.where("? = ANY (edited_by_ids)", @user.id))
@@ -142,7 +149,7 @@ module Gdpr
       end
     end
 
-    # ⚠️ Нотатку до закриття, яке потім забрало виправлення запису, тривога памʼятає без автора — її тут немає.
+    # Останній запис журналу закритої тривоги — саме її закриття; текст там є, лише коли закривала людина словами.
     def alerts_payload
       EwsAlert.where(assigned_to_id: @user.id).or(EwsAlert.where(resolved_by: @user.id)).order(:created_at).map do |alert|
         closed = alert.resolved_by == @user.id
@@ -182,6 +189,12 @@ module Gdpr
           approved_at: session.supervisor_approved_at&.iso8601,
           completed_at: session.completed_at&.iso8601
         }
+      end
+    end
+
+    def system_parameters_payload
+      SystemParameter.where(updated_by_id: @user.id).order(:key).map do |parameter|
+        { key: parameter.key, updated_at: parameter.updated_at.iso8601 }
       end
     end
   end

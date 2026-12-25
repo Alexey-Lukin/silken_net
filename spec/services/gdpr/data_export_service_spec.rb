@@ -173,6 +173,13 @@ RSpec.describe Gdpr::DataExportService do
           .to match(action: "user_role_changed", metadata: { "from" => "investor", "to" => "forester" }, created_at: a_kind_of(String))
       end
 
+      it "номера погоджувача, який журнал прошивання тримає в metadata, не віддає" do
+        AuditLog.create!(user_id: user.id, organization_id: organization.id, action: "factory_flash", auditable_type: nil,
+                         metadata: { device_uid: "DEVICE-1", operator_id: user.id, supervisor_id: colleague.id })
+
+        expect(export[:audit_trail].sole[:metadata]).to eq("device_uid" => "DEVICE-1", "operator_id" => user.id)
+      end
+
       it "віддає час останнього коду 2FA" do
         user.update_column(:otp_last_used_at, Time.utc(2026, 12, 3, 8))
 
@@ -245,14 +252,27 @@ RSpec.describe Gdpr::DataExportService do
       end
 
       expect(traces).to match_array(section_of.keys)
-      expect(described_class.call(user).keys).to include(*section_of.values)
+    end
+
+    it "і цей розділ справді читає той ключ" do
+      tree = create(:tree, cluster: create(:cluster, organization: organization))
+      user.sessions.create!(ip_address: "203.0.113.7", user_agent: "FieldTablet/1.0")
+      AuditLog.create!(user_id: user.id, organization_id: organization.id, action: "acting_organization_switched", metadata: {})
+      create(:maintenance_record, maintainable: tree, user: user, action_type: :inspection)
+      create(:maintenance_record, maintainable: tree, action_type: :inspection, attested_by_id: user.id, attested_at: Time.current)
+      create(:ews_alert, tree: tree, cluster: tree.cluster, assigned_to_id: user.id, assigned_at: Time.current)
+      create(:actuator_command, user: user)
+      create(:provisioning_session, operator: user)
+      SystemParameter.create!(key: "dsar_probe", value: "1", updated_by: user)
+
+      expect(described_class.call(user.reload).values_at(*section_of.values.uniq)).to all(be_present)
     end
 
     def section_of
       {
         "sessions.user_id" => :sessions,
         "audit_logs.user_id" => :audit_trail,
-        "system_parameters.updated_by_id" => :audit_trail, # зміну параметра журнал пише від імені того, хто її зробив
+        "system_parameters.updated_by_id" => :system_parameters,
         "maintenance_records.user_id" => :maintenance_records,
         "maintenance_records.attested_by_id" => :records_of_others,
         "ews_alerts.assigned_to_id" => :alerts,
