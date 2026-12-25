@@ -219,8 +219,8 @@ RSpec.describe Api::V1::AlertsController, type: :request do
     # Приклад був ВАКУУМНИЙ: `EwsAlert#resolve!` завершується літеральним `true`, а
     # `mark_resolved!` і `whiny_persistence: true` не повертають `false` — вони КИДАЮТЬ.
     # Тобто спека пінила стан, якого не існує, і давала хибну впевненість, що гілка
-    # відмови покрита. Реальний шлях — повторний клік (тротл броадкасту 5 с) — летів
-    # у `rescue_from StandardError` і віддавав 500. Тепер пінимо саме його.
+    # відмови покрита. Реальний шлях — тривогу вже закрито, колегою чи подвійним кліком, —
+    # летів у `rescue_from StandardError` і віддавав 500. Тепер пінимо саме його.
     it "повертає 409 на повторному закритті, а не 500" do
       patch resolve_alert_path(own_alert), headers: headers, as: :json
       expect(response).to have_http_status(:ok)
