@@ -64,7 +64,6 @@
 static CRYP_HandleTypeDef hcryp;
 
 static void Reset_Mock_State(void) {
-    _rtc_bkp_reset_all();
     memset(&hcryp, 0, sizeof(hcryp));
 }
 

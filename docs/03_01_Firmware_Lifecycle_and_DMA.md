@@ -395,7 +395,7 @@ __disable_irq();
 uint8_t acoustic_snapshot = acoustic_events;
 __enable_irq();
 
-lora_payload[7] = acoustic_snapshot;
+lora_payload[7] = Soldier_Acoustic_Wire_Value(acoustic_snapshot, time_uncertain);
 ```
 
 **Насичення acoustic_events (FW.22) та атомарне зчитування (FW.28):** лічильник `acoustic_events` — **`uint8_t`** із saturating increment:
@@ -409,7 +409,7 @@ if (acoustic_events < 255) acoustic_events++;        // Saturating increment (no
 __disable_irq();
 uint8_t acoustic_snapshot = acoustic_events;         // [ARCH.102] без обнулення
 __enable_irq();
-lora_payload[7] = acoustic_snapshot;                 // Direct assignment (no clamping needed)
+lora_payload[7] = Soldier_Acoustic_Wire_Value(acoustic_snapshot, time_uncertain); // [ARCH.41-B] сентинел часу
 ```
 FW.22 переміщає захист від overflow на рівень інкременту (тип `uint8_t` фізично не може перевищити 255). FW.28 гарантує, що подія не втрачається між читанням і пакуванням. **[ARCH.102]** Обнулення тут більше НЕ стоїть: доти воно спрацьовувало на кожному проході циклу — до того, як стане відомо, чи кадр узагалі поїде, — тож подія, зафіксована в циклі з відкладеним TX або grace-hello, зникала, а на дроті величина зводилась до 0/1. Тепер лічильник — **ледж**: споживає рівно доставлене (`firmware/common/acoustic_ledger.h`), решта доживає до наступного успішного uplink'а й переживає STOP2 у DR0.
 
@@ -780,7 +780,7 @@ RTC Backup Domain не скидається при STOP2 та більшості
    Без діаграми наступна людина (або ти за рік) не зрозумієш порядок бітів.
 4. **Magic marker policy.** Якщо `0` — валідне значення поля (як `(0.0, 0.0, 0.0)` для Lorenz state), то ОБОВ'ЯЗКОВО потрібен окремий 32-бітний marker у сусідньому регістрі АБО 8-бітний sentinel у packed-регістрі. Маркер додати у §2.1. Якщо `0` валідно інтерпретується як «cold-boot default» (як колишні TinyML-пороги DR13/DR14 до HW.30: `0.0f` → fallback на дефолт), маркер не потрібен — достатньо range-check.
 5. **Restore guard.** При читанні з RTC ПЕРЕД використанням — `isfinite()` для float, magic-check для structured fields, range-validation для цілочисельних. Захищає від bit-flip у backup domain (рідкісне, але документоване ST явище у high-radiation environments).
-6. **Host-test bank.** Кожна нова фіча, що торкається RTC, повинна мати ≥3 host-тести: (a) cold-boot fallback, (b) warm-boot roundtrip, (c) corruption/bit-flip відкочується на default. Приклади: `test_arch21_pvd_*`, `test_sec10_dr0_*`.
+6. **Host-test bank.** Кожна нова фіча, що торкається RTC, повинна мати ≥3 host-тести на слово регістра: (a) cold-boot fallback, (b) warm-boot roundtrip, (c) corruption/bit-flip відкочується на default — і кличуть вони справжній пакувальник із заголовка, а не копію. Приклади: `test_sec10_dr0_*` (`soldier_dr0.h`), `test_ema_rtc_*` (`ema_filter.h`). Котрий регістр пишуть перед сном і в брауноуті, а котрий читають на старті, тримають піни тексту `main.c` у цілі `soldier`.
 7. **Doc update.** Оновити §2 канонічну таблицю + §2.1 magic markers + cross-link з 00_07 (відповідний ID).
 
 **DR15 зайнято FW.2 (freeze-contract), DR7 — маркер пробудження Standby (FW.66 (Б) · S5, 2026-10-11), DR13/DR14 і DR16 CCM-збірки — FW.54 (⚖️ 2026-10-13) — без власника лише DR17/DR18 CCM-збірки:** нова RTC-resident фіча після них йде у §2.3 (Flash-based KV store). FW.20-S2 anti-storm bitmap уже так маршрутизовано (resolution 2026-05-30).
@@ -887,7 +887,7 @@ RTC Backup Domain не скидається при STOP2 та більшості
 #endif
 ```
 
-> **Чому НЕ застосовуємо зараз:** заміна 15 викликів торкається hot path (Phase 5 STOP2-write і ARCH.21 PVD callback) — кожне торкання потребує перевірки **всієї** родини `test_arch21_pvd_*` і `test_sec10_*` (перелік дає сам глоб по `firmware/test/`; числа тут не наводимо — вони дублюють патерн і тухнуть окремо від нього) + усього існуючого test-bank. Користь — лише консистентність + опційне трасування. ROI на нинішній стадії негативний; повернутися до цього при рефакторингу під RTOS (ARCH.29) або при першому реальному debug-сесії з польового пристрою.
+> **Чому НЕ застосовуємо зараз:** заміна 15 викликів торкається hot path (Phase 5 STOP2-write і ARCH.21 PVD callback) — кожне торкання переписує піни цілі `soldier`, які тримають ці рядки дослівно, і потребує перевірки родини `test_sec10_*` + усього існуючого test-bank. Користь — лише консистентність + опційне трасування. ROI на нинішній стадії негативний; повернутися до цього при рефакторингу під RTOS (ARCH.29) або при першому реальному debug-сесії з польового пристрою.
 
 > **Cross-link:** `00_07 ARCH.28` — RTC Backup Domain allocation policy.
 
@@ -1197,9 +1197,9 @@ make -C firmware/test asan        # ASan+UBSan dynamic memory-safety lane (TEST.
 | Bio-Contract Byte | All statuses, clamping, full 256-combination roundtrip, `0x60`=VM error |
 | Panic Payload | DID, acoustic=0xFF marker, TTL=5, zero fields; **[FW.29]** PANIC_FLAG_BIT встановлений у panic, відсутній у звичайному пакеті |
 | Прийом (`OnRxDone`, ворота 16 Б) | Текст `main.c`, не приклад: межі буфера, прапорець — останнім, кадр не на 16 Б не розшифровується (піни цілі `soldier`) |
-| Lorenz State Persistence (FW.6) | RTC DR16-DR19, magic marker, NaN/Inf guard, cold boot |
-| Acoustic Saturating Increment (FW.22) | Нуль, нормальний приріст, 254→255, 255 залишається 255, насичення, atomic snapshot |
-| EMA Filter (FW.21) | Cold start, smoothing (α=0.2), convergence, noise rejection, warmup flag, count saturation, zero inputs, overflow max, RTC save/load, cold boot |
+| Пам'ять між пробудженнями (FW.6 · FW.21 · ARCH.21) | Текст `main.c`, не приклад: стан Лоренца (DR16–DR19) і EMA (DR10 · DR12) — ті самі регістри перед сном, у брауноуті й на старті, без магії чи з NaN/Inf стан не відновлюється (піни цілі `soldier`) |
+| Акустичний байт (ARCH.102 · ARCH.41-B) | Справжній `common/acoustic_ledger.h`: споживає лише доставлене; сентинел невідомого часу, 0xFE лічильника ним не стає |
+| EMA Filter (FW.21) | Cold start, smoothing (α=0.2), convergence, noise rejection, warmup flag, count saturation, zero inputs, overflow max, слова RTC (пакування й відновлення), cold boot |
 | ADC→mV (FW.50) | VDDA recovery, вікно живого МК 1.8–3.9 В і загортання 16 біт, div-by-zero guard, сентинел температури й °C за зміряною VDDA (helper `common/adc_convert.h`) |
 | [решта] | Lorenz state + mesh + misc |
 

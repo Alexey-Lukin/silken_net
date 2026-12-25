@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * test_soldier_logic.c — Comprehensive host-based unit tests for Soldier firmware.
+ * test_soldier_logic.c — host-тести логіки Солдата.
  *
- * Extracts pure-logic functions from firmware/soldier/main.c and tests on x86.
- * Covers: payload packing, DID generation, mesh dedup (anti-pingpong),
- * OTA chunk assembly with CRC32, bio-contract byte parsing, TTL handling,
- * and all edge cases from the firmware audit (35 bugs found).
+ * Приклади кличуть ті самі заголовки, що й soldier/main.c; HAL-склейку самого main.c тримають піни
+ * тексту в цілі soldier (Makefile). Копіями лишились — і доводять вони копію, а не прошивку (гоча
+ * firmware #19): ECB-кадр (Pack/Unpack_Soldier_Payload), ECB-mesh (Mesh_*) і vcap-половина FW.5 — підуть
+ * із фліпом FW.2; кадр паніки (Build_Panic_Payload*) — без викликача з HW.30; байт статусу
+ * (Pack/Unpack_BioContract) — дзеркало Ruby-контракту. Перш ніж оживити котрусь, витягни справжню.
  *
  * Build: make -C firmware/test
  */
@@ -31,12 +32,8 @@
 #define MESH_DID_CACHE_SIZE        3  /* [FW.21] 3 slots; DR8/DR9/DR11 mesh, DR10/DR12 EMA */
 #define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
 
-/* Lorenz state persistence */
-#define LORENZ_STATE_MAGIC 0x4C5A5354UL  /* "LZST" */
-static RTC_HandleTypeDef hrtc;
-
 /* ════════════════════════════════════════════════════════════════════
- * EXTRACTED PURE-LOGIC FUNCTIONS
+ * КОПІЇ, що лишились (котрі й чому — шапка файла)
  * ════════════════════════════════════════════════════════════════════ */
 
 /* ---------- Payload packing (Phase 2) ---------- */
@@ -634,304 +631,6 @@ TEST(test_did_sweep_never_zero_and_deterministic) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * FW.6: LORENZ STATE PERSISTENCE (RTC Backup DR16-DR19)
- * ════════════════════════════════════════════════════════════════════ */
-
-#include <math.h>
-
-/* LORENZ_STATE_MAGIC = 0x4C5A5354 ("LZST") */
-#define LORENZ_STATE_MAGIC_TEST 0x4C5A5354
-
-/* IEEE 754 float ↔ uint32_t bit-exact conversion (identical to main.c) */
-static uint32_t test_float_to_uint32(float f) {
-    uint32_t u;
-    memcpy(&u, &f, sizeof(u));
-    return u;
-}
-
-static float test_uint32_to_float(uint32_t u) {
-    float f;
-    memcpy(&f, &u, sizeof(f));
-    return f;
-}
-
-/* Float comparison with epsilon */
-#define ASSERT_FLOAT_EQ(a, b, eps) do { \
-    float _a = (float)(a), _b = (float)(b); \
-    if (fabsf(_a - _b) > (eps)) { \
-        printf(" ❌ FAIL (line %d: got %f, expected %f, diff %f > eps %f)\n", \
-               __LINE__, (double)_a, (double)_b, (double)fabsf(_a-_b), (double)(eps)); \
-        tests_failed++; return; \
-    } \
-} while(0)
-
-/* --- Float pack/unpack roundtrip --- */
-
-TEST(test_float_pack_positive) {
-    float val = 29.12345f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_negative) {
-    float val = -15.789f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_zero) {
-    float val = 0.0f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-    ASSERT_EQ(packed, 0); /* IEEE 754: +0.0 = 0x00000000 */
-}
-
-TEST(test_float_pack_small) {
-    float val = 0.001234f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_typical_lorenz_x) {
-    /* Typical Lorenz attractor x-coordinate */
-    float val = -7.3456f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-TEST(test_float_pack_typical_lorenz_z) {
-    /* Typical Lorenz attractor z-coordinate (homeostasis zone) */
-    float val = 28.567f;
-    uint32_t packed = test_float_to_uint32(val);
-    float unpacked = test_uint32_to_float(packed);
-    ASSERT_FLOAT_EQ(unpacked, val, 0.0f);
-}
-
-/* --- RTC Backup Register mock functional tests --- */
-
-TEST(test_rtc_mock_write_read_roundtrip) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 0xDEADBEEF);
-    uint32_t val = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16);
-    ASSERT_EQ(val, 0xDEADBEEF);
-}
-
-TEST(test_rtc_mock_dr16_dr19_independent) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 111);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, 222);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, 333);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, 444);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16), 111);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17), 222);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18), 333);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), 444);
-}
-
-TEST(test_rtc_mock_uninitialized_returns_zero) {
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16), 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), 0);
-}
-
-/* --- Lorenz state save/restore simulation --- */
-
-TEST(test_lorenz_state_save_restore_roundtrip) {
-    /* Simulate Phase 5 save → Phase 1 restore cycle */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Phase 5: Save state before STOP2 */
-    float x_save = -7.345f, y_save = 12.891f, z_save = 28.456f;
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(x_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(y_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(z_save));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Phase 1: Restore state after wakeup */
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_EQ(magic, LORENZ_STATE_MAGIC_TEST);
-
-    float x_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16));
-    float y_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17));
-    float z_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18));
-
-    ASSERT_FLOAT_EQ(x_load, x_save, 0.0f);
-    ASSERT_FLOAT_EQ(y_load, y_save, 0.0f);
-    ASSERT_FLOAT_EQ(z_load, z_save, 0.0f);
-}
-
-TEST(test_lorenz_first_boot_no_magic) {
-    /* First boot: DR19 is 0 (not LORENZ_STATE_MAGIC) → state_valid = 0 */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_NE(magic, LORENZ_STATE_MAGIC_TEST);
-    /* Далі — cold-start із K_seed (HKDF/HMAC) */
-}
-
-TEST(test_lorenz_state_nan_rejected) {
-    /* If RTC contains NaN due to corruption, state must be rejected */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* NaN in IEEE 754: 0x7FC00000 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, 0x7FC00000); /* NaN */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(10.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(20.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    float x_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16));
-    uint8_t valid = isfinite(x_load) ? 1 : 0;
-    ASSERT_EQ(valid, 0); /* NaN is not finite → rejected */
-}
-
-TEST(test_lorenz_state_inf_rejected) {
-    /* If RTC contains Inf due to corruption, state must be rejected */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* +Inf in IEEE 754: 0x7F800000 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, 0x7F800000); /* Inf */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(30.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    float y_load = test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17));
-    uint8_t valid = isfinite(y_load) ? 1 : 0;
-    ASSERT_EQ(valid, 0); /* Inf is not finite → rejected */
-}
-
-TEST(test_lorenz_state_magic_wrong_value) {
-    /* If DR19 has a random value (not LORENZ_STATE_MAGIC), state is invalid */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(2.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(3.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, 0xBADC0FFE); /* wrong magic */
-
-    uint32_t magic = HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19);
-    ASSERT_NE(magic, LORENZ_STATE_MAGIC_TEST);
-}
-
-TEST(test_lorenz_state_does_not_clobber_existing_registers) {
-    /* Writing DR16-DR19 must not affect DR0-DR15 (existing data) */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Simulate existing data in DR0-DR15 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR0, 0x11111111);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR7, 0x77777777);
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR15, 0xFFFFFFFF);
-
-    /* Write Lorenz state to DR16-DR19 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(5.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(6.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(7.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Verify existing data is unchanged */
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR0), 0x11111111);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR7), 0x77777777);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR15), 0xFFFFFFFF);
-}
-
-TEST(test_lorenz_multi_cycle_state_overwrites) {
-    /* Simulate 3 consecutive STOP2 cycles, each overwriting state */
-    RTC_HandleTypeDef rtc;
-    _rtc_bkp_reset_all();
-
-    /* Cycle 1 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(1.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(2.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(3.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC_TEST);
-
-    /* Cycle 2 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(10.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(20.0f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(30.0f));
-
-    /* Cycle 3 */
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR16, test_float_to_uint32(-5.5f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR17, test_float_to_uint32(8.8f));
-    HAL_RTCEx_BKUPWrite(&rtc, RTC_BKP_DR18, test_float_to_uint32(27.3f));
-
-    /* Only the last values should survive */
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR16)), -5.5f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR17)), 8.8f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR18)), 27.3f, 0.0f);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&rtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC_TEST);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * FW.22 — ACOUSTIC EVENTS SATURATING INCREMENT (uint8_t)
- * ════════════════════════════════════════════════════════════════════ */
-
-/* Extracted logic: saturating increment for uint8_t acoustic_events */
-static uint8_t Saturating_Increment_U8(uint8_t val) {
-    if (val < 255) val++;
-    return val;
-}
-
-TEST(test_acoustic_sat_inc_zero) {
-    ASSERT_EQ(Saturating_Increment_U8(0), 1);
-}
-
-TEST(test_acoustic_sat_inc_normal) {
-    ASSERT_EQ(Saturating_Increment_U8(100), 101);
-}
-
-TEST(test_acoustic_sat_inc_254_to_255) {
-    ASSERT_EQ(Saturating_Increment_U8(254), 255);
-}
-
-TEST(test_acoustic_sat_inc_255_stays_255) {
-    /* Must NOT overflow to 0 — this is the core bug FW.22 fixes */
-    ASSERT_EQ(Saturating_Increment_U8(255), 255);
-}
-
-TEST(test_acoustic_sat_inc_repeated_at_max) {
-    uint8_t val = 255;
-    for (int i = 0; i < 1000; i++) {
-        val = Saturating_Increment_U8(val);
-    }
-    ASSERT_EQ(val, 255);
-}
-
-TEST(test_acoustic_sat_inc_ramp_to_max) {
-    uint8_t val = 0;
-    for (int i = 0; i < 300; i++) {
-        val = Saturating_Increment_U8(val);
-    }
-    ASSERT_EQ(val, 255); /* Should saturate at 255, not wrap */
-}
-
-TEST(test_acoustic_packing_uint8_direct) {
-    /* With uint8_t type, packing is a direct assignment — no clamping needed */
-    uint8_t acoustic = 200;
-    uint8_t packed = (uint8_t)acoustic;
-    ASSERT_EQ(packed, 200);
-}
-
-TEST(test_acoustic_packing_uint8_max) {
-    uint8_t acoustic = 255;
-    uint8_t packed = (uint8_t)acoustic;
-    ASSERT_EQ(packed, 255);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * FW.10 — TEMPERATURE-BASED TX DEFERRAL
  * ════════════════════════════════════════════════════════════════════ */
 
@@ -1178,35 +877,16 @@ TEST(test_ema_no_overflow_at_max_inputs) {
     ASSERT_TRUE(vc >= 5440  && vc <= 5500);
 }
 
-/* ---------- RTC DR10+DR12: the two-line HAL glue main.c wraps around the header's pack/restore ----------
- * The glue below mirrors main.c by hand (two reads / two writes); the packing itself is the header's.
- * NOTE: DR11 is owned by the 3rd anti-pingpong slot (mesh DID cache 8→3).
- * EMA vcap_x10 (≤39000 ≤ 2^16) is packed into the LOW 16 bits of DR12.
- * DR12 layout: [valid:8 | count:8 | vcap_x10:16] — EMA_Pack_Dr12 / EMA_Restore.
- */
-
-static void Fw21_EMA_Save_To_RTC(const SilkenEma *ema, RTC_HandleTypeDef *h) {
-    HAL_RTCEx_BKUPWrite(h, RTC_BKP_DR10, ema->delta_t_x100);
-    HAL_RTCEx_BKUPWrite(h, RTC_BKP_DR12, EMA_Pack_Dr12(ema));
-}
-
-static void Fw21_EMA_Load_From_RTC(SilkenEma *ema, RTC_HandleTypeDef *h) {
-    uint32_t meta = HAL_RTCEx_BKUPRead(h, RTC_BKP_DR12);
-    EMA_Restore(ema, HAL_RTCEx_BKUPRead(h, RTC_BKP_DR10), meta);
-}
+/* ---------- RTC DR10+DR12: слова, які main.c кладе перед сном і читає на старті (місця — пін цілі soldier) ----------
+ * DR12 layout: [valid:8 | count:8 | vcap_x10:16] — EMA_Pack_Dr12 / EMA_Restore. */
 
 TEST(test_ema_rtc_save_load_roundtrip) {
-    /* Save EMA state → wipe RAM → load back → values match. Mirrors the
-       cycle of "STOP2 wakeup → RAM lost → restore from RTC backup". */
-    _rtc_bkp_reset_all();
-    RTC_HandleTypeDef hrtc_mock = {0};
-
+    /* Save EMA state → wipe RAM → load back → values match. */
     SilkenEma ema = {0};
     for (int i = 0; i < 5; i++) EMA_Update(&ema, 3600u, 4500);
-    Fw21_EMA_Save_To_RTC(&ema, &hrtc_mock);
 
     SilkenEma restored = {0};
-    Fw21_EMA_Load_From_RTC(&restored, &hrtc_mock);
+    EMA_Restore(&restored, ema.delta_t_x100, EMA_Pack_Dr12(&ema));
 
     ASSERT_EQ(restored.delta_t_x100, ema.delta_t_x100);
     ASSERT_EQ(restored.vcap_x10,     ema.vcap_x10);
@@ -1217,11 +897,8 @@ TEST(test_ema_rtc_save_load_roundtrip) {
 
 TEST(test_ema_rtc_first_boot_no_magic) {
     /* Empty RTC (DR12 magic missing) → load yields cold state. */
-    _rtc_bkp_reset_all();
-    RTC_HandleTypeDef hrtc_mock = {0};
-
     SilkenEma restored = {0xDEADBEEFu, 0xCAFE, 0xFFu, 0xFFu};
-    Fw21_EMA_Load_From_RTC(&restored, &hrtc_mock);
+    EMA_Restore(&restored, 0u, 0u);
 
     ASSERT_EQ(restored.valid, 0);
     ASSERT_EQ(restored.count, 0);
@@ -2575,8 +2252,7 @@ TEST(test_rereq_new_word_restarts_silence_and_backoff) {
  * пишуть усі писачі DR0 у main.c); помічники нижче лише звужують
  * його до полів, про які питає кожен тест. Доти тут жили три наскладені
  * копії ВИРАЗУ слова DR0 з main.c — і доводили копію, не прошивку (гоча
- * firmware #19). Послідовність записів PVD (Simulate_PVD_Brownout_Save нижче)
- * лишається дзеркалом main.c — слово DR0 вона вже пакує справжнім пакувальником.
+ * firmware #19). Хто й коли пише DR0 — піни цілі soldier.
  * Counter=0 cold-boot → reseed (HRNG); transmit BE у panic_payload[14..15].
  */
 #include "../common/soldier_dr0.h"
@@ -2623,16 +2299,6 @@ static void Build_Panic_Payload_With_Counter(uint8_t* payload, uint32_t did,
     payload[11] = 5;
     payload[PANIC_COUNTER_PAD_HI] = (uint8_t)(*counter_inout >> 8);
     payload[PANIC_COUNTER_PAD_LO] = (uint8_t)(*counter_inout & 0xFFu);
-}
-
-/* Mirror of Phase 0 cold-boot reseed logic. */
-static uint16_t Restore_Panic_Counter(uint32_t dr0_raw, uint32_t hrng_value) {
-    uint16_t c = Unpack_DR0_Counter(dr0_raw);
-    if (c == 0) {
-        /* HRNG reseed: ensure non-zero result */
-        c = (uint16_t)((hrng_value & PANIC_COUNTER_MASK) | 0x0001u);
-    }
-    return c;
 }
 
 TEST(test_sec10_dr0_pack_roundtrip) {
@@ -2830,27 +2496,6 @@ TEST(test_sec10_counter_just_below_max_increments_once) {
     uint16_t counter = PANIC_COUNTER_MAX - 1;
     Build_Panic_Payload_With_Counter(p, 1, &counter);
     ASSERT_EQ(counter, PANIC_COUNTER_MAX);
-}
-
-TEST(test_sec10_cold_boot_reseed_from_hrng) {
-    /* DR0 == 0 → cold-boot, лічильник пересіюється з HRNG → не нуль. */
-    uint16_t c = Restore_Panic_Counter(0x00000000, 0xDEADBEEF);
-    ASSERT_NE(c, 0);
-    /* Lower 16 bits of HRNG are 0xBEEF; OR'd with 1 stays 0xBEEF. */
-    ASSERT_EQ(c, 0xBEEF);
-}
-
-TEST(test_sec10_cold_boot_reseed_zero_hrng_not_zero) {
-    /* Навіть якщо HRNG поверне нуль (вкрай малоймовірно) — fallback OR з 0x0001. */
-    uint16_t c = Restore_Panic_Counter(0x00000000, 0x00000000);
-    ASSERT_EQ(c, 0x0001);
-}
-
-TEST(test_sec10_warm_boot_preserves_counter) {
-    /* DR0 ненульовий → warm-boot, counter відновлюється напряму без HRNG. */
-    uint32_t dr0 = Pack_DR0(0x1234, 0x42);
-    uint16_t c = Restore_Panic_Counter(dr0, 0xDEADBEEF);
-    ASSERT_EQ(c, 0x1234);
 }
 
 TEST(test_sec10_panic_counter_does_not_overlap_did) {
@@ -3314,152 +2959,6 @@ TEST(test_fw70_mpu_writable_pages_are_exactly_each_layouts_data) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [ARCH.21] Brownout PVD save Lorenz state
- * ════════════════════════════════════════════════════════════════════
- * Симуляція HAL_PWR_PVDCallback: рятує DR0 (packed) + DR1 + DR16-DR19
- * перед STOP2. Ключова інваріанта: на наступному boot Lorenz state
- * валідний (magic == LORENZ_STATE_MAGIC) і всі координати збереглись.
- */
-
-/* Mirror of HAL_PWR_PVDCallback save sequence — ECB-збірки: у CCM-збірці (FW.66 (Б) · S5) запису
- * DR16-DR19 немає, і це дзеркало його не моделює (main.c host не компілює — гоча firmware #19). */
-static void Simulate_PVD_Brownout_Save(uint16_t panic_counter, uint8_t acoustic,
-                                        uint32_t last_wakeup_ts,
-                                        float lx, float ly, float lz,
-                                        int lorenz_valid) {
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0,
-        Pack_DR0(panic_counter, acoustic));
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, last_wakeup_ts);
-    if (lorenz_valid) {
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR16, test_float_to_uint32(lx));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, test_float_to_uint32(ly));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR18, test_float_to_uint32(lz));
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC);
-    }
-}
-
-TEST(test_arch21_pvd_saves_lorenz_state) {
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(123, 5, 99999, -5.5f, 8.8f, 27.3f, 1);
-
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR16)), -5.5f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR17)), 8.8f, 0.0f);
-    ASSERT_FLOAT_EQ(test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18)), 27.3f, 0.0f);
-}
-
-TEST(test_arch21_pvd_preserves_packed_dr0) {
-    /* Брауноут має зберегти і panic_frame_counter, і acoustic_events
-     * у спільному 32-бітному слові — без цього SEC.10 anti-replay
-     * прорветься після кожного просідання живлення. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(0xABCD, 0x42, 0, 0, 0, 0, 0);
-
-    uint32_t dr0 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0);
-    ASSERT_EQ(Unpack_DR0_Counter(dr0), 0xABCD);
-    ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 0x42);
-}
-
-TEST(test_arch21_pvd_preserves_last_wakeup_for_delta_t) {
-    /* Без DR1 rescue delta_t стрибне на астрономічне значення після boot. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(1, 0, 0xCAFEBABEu, 0, 0, 0, 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1), 0xCAFEBABEu);
-}
-
-TEST(test_arch21_pvd_skips_lorenz_when_invalid) {
-    /* lorenz_state_valid==0 → не пишемо magic, щоб наступний boot пішов
-     * через cold-start HKDF-деривацію (SEC.11), а не зловив corrupted state. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(1, 0, 0, 1.0f, 2.0f, 3.0f, 0);
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), 0);
-}
-
-TEST(test_arch21_pvd_save_then_restore_roundtrip) {
-    /* End-to-end: brownout зберіг → reboot читає → state неперервний. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(7, 12, 1000, -2.5f, 3.5f, 25.0f, 1);
-
-    /* Симуляція boot-restore (Phase 0). */
-    uint32_t dr0 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0);
-    uint16_t restored_counter = Unpack_DR0_Counter(dr0);
-    uint8_t restored_acoustic = Unpack_DR0_Acoustic(dr0);
-    uint32_t magic = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19);
-
-    ASSERT_EQ(restored_counter, 7);
-    ASSERT_EQ(restored_acoustic, 12);
-    ASSERT_EQ(magic, LORENZ_STATE_MAGIC);
-
-    float restored_z = test_uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18));
-    ASSERT_FLOAT_EQ(restored_z, 25.0f, 0.0f);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [FW.29-PACK × ARCH.21 cross-feature regression] StatusByte mask survives brownout
- * ════════════════════════════════════════════════════════════════════
- * Регресійний guard: між обчисленням `payload[10] = (status<<5)|gp` (BioContract
- * pack) і LoRa TX може спрацювати PVD IRQ. ARCH.21 рятує Lorenz state у
- * DR16-DR19, але payload-байт лежить у RAM — він просто губиться (TX скасовано).
- * Критично: НА НАСТУПНОМУ boot'і, коли Lorenz state продовжується з DR16-DR19,
- * новий payload має знову правильно укладатися у [PanicFlag:1|Status:2|GP:5] —
- * НЕ у legacy [Status:2|GP:6], інакше bit 7 status'у конфліктує з PANIC_FLAG_BIT
- * mask'ом і backend читає anomaly як homeostasis (розкладка й пак — 03_04 §4.3).
- */
-
-#define FW29P_PANIC_FLAG_BIT  0x80
-#define FW29P_STATUS_HOMEO    0
-#define FW29P_STATUS_STRESS   1
-#define FW29P_STATUS_ANOMALY  2
-#define FW29P_STATUS_TAMPER   3
-
-static uint8_t Test_FW29P_Pack(uint8_t status, uint8_t gp) {
-    if (status > 3) status = 3;
-    if (gp > 31) gp = 31;
-    return (uint8_t)((status << 5) | gp);
-}
-
-TEST(test_fw29pack_arch21_post_brownout_anomaly_pack_survives_panic_mask) {
-    /* Симуляція: brownout зберіг anomaly Z (e.g. z=46.0) у DR16-DR19.
-     * На наступному boot Lorenz продовжується, BioContract пакує
-     * status=2 (anomaly) — байт МАЄ бути 0x40, не 0x80. */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(0, 0, 1000, -2.0f, 3.0f, 46.5f, 1);
-
-    /* Boot-restore читає Lorenz tail. */
-    ASSERT_EQ(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19), LORENZ_STATE_MAGIC);
-
-    /* Ре-pack після reboot: anomaly тригерить gp=0. */
-    uint8_t b = Test_FW29P_Pack(FW29P_STATUS_ANOMALY, 0);
-
-    /* FW.29-PACK guarantee: bit 7 == 0 (без колізії з PANIC_FLAG_BIT). */
-    ASSERT_FALSE(b & FW29P_PANIC_FLAG_BIT);
-    /* Backend `lora_payload[10] &= ~PANIC_FLAG_BIT` mask = no-op. */
-    uint8_t masked = b & 0x7F;
-    ASSERT_EQ(masked, b);
-    /* Backend decode зберігає anomaly семантику. */
-    ASSERT_EQ((masked >> 5) & 0x03, FW29P_STATUS_ANOMALY);
-}
-
-TEST(test_fw29pack_arch21_tamper_after_brownout_decodes_correctly) {
-    /* Якщо mruby VM крашнеться відразу після cold-restore (Lorenz state
-     * валідний, але VM init failed), BIO_STATUS_VM_ERROR=0xFF піде у
-     * payload[10]. Firmware mask `&= ~PANIC_FLAG_BIT` зробить 0x7F.
-     * Backend має декодувати як tamper, не як stress (legacy-bug). */
-    _rtc_bkp_reset_all();
-    Simulate_PVD_Brownout_Save(5, 12, 2000, 1.0f, 2.0f, 25.0f, 1);
-
-    uint8_t vm_error = 0xFF;
-    uint8_t firmware_masked = vm_error & 0x7F;  /* ~PANIC_FLAG_BIT */
-    ASSERT_EQ(firmware_masked, 0x7F);
-
-    uint8_t status = (firmware_masked >> 5) & 0x03;
-    uint8_t gp     = firmware_masked & 0x1F;
-    ASSERT_EQ(status, FW29P_STATUS_TAMPER);  /* НЕ stress(1) як до FW.29-PACK */
-    ASSERT_EQ(gp, 31);                        /* max 5-bit, ×2 backend → stored 62 */
-}
-
-
-/* ════════════════════════════════════════════════════════════════════
  * [ARCH.27] Node Role Differentiation у Flash
  * ════════════════════════════════════════════════════════════════════
  */
@@ -3552,39 +3051,26 @@ TEST(test_fw20s2_sync_req_payload_layout) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
- * ════════════════════════════════════════════════════════════════════
- * Дзеркало Soldier_Acoustic_Wire_Value (firmware/soldier/main.c):
- * time_uncertain ⇒ 0xFE на дроті (Лоренц на обох сторонах рахується з 0 —
- * бекенд нейтралізує 0xFE→0 до DCI); реальні 0xFE → 0xFD (ніколи не
- * імітувати sentinel); 0xFF лишається легальною FW.22-сатурацією.
- */
-#define ARCH41_ACOUSTIC_SENTINEL 0xFEu
-
-static uint8_t Test_Acoustic_Wire_Value(uint8_t snapshot, uint8_t time_uncertain) {
-    if (time_uncertain) return ARCH41_ACOUSTIC_SENTINEL;
-    if (snapshot == ARCH41_ACOUSTIC_SENTINEL) return 0xFDu;
-    return snapshot;
-}
-
+ * [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті ECB-кадру (acoustic_ledger.h)
+ * ════════════════════════════════════════════════════════════════════ */
 TEST(test_arch41_sentinel_replaces_acoustic_when_time_uncertain) {
     /* Час невідомий — реальний лічильник жертвується, летить sentinel. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0u, 1u),    ARCH41_ACOUSTIC_SENTINEL);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(42u, 1u),   ARCH41_ACOUSTIC_SENTINEL);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFFu, 1u), ARCH41_ACOUSTIC_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 1u),    ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 1u),   ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 1u), ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
 }
 
 TEST(test_arch41_real_0xfe_clamped_never_impersonates_sentinel) {
     /* 254 справжні події → 253 на дроті: sentinel однозначний назавжди. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(ARCH41_ACOUSTIC_SENTINEL, 0u), 0xFDu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(ACOUSTIC_TIME_UNCERTAIN_SENTINEL, 0u), 0xFDu);
 }
 
 TEST(test_arch41_normal_acoustic_passthrough_incl_saturation) {
     /* Час відомий — лічильник іде як є; 0xFF (FW.22 saturation) легальний. */
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0u, 0u),    0u);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(42u, 0u),   42u);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFDu, 0u), 0xFDu);
-    ASSERT_EQ(Test_Acoustic_Wire_Value(0xFFu, 0u), 0xFFu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 0u),    0u);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 0u),   42u);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFDu, 0u), 0xFDu);
+    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 0u), 0xFFu);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -4537,33 +4023,7 @@ int main(void)
     RUN(test_panic_flag_set_in_emergency_payload);
     RUN(test_normal_payload_panic_flag_clear);
 
-    printf("\n  Lorenz State Persistence (FW.6):\n");
-    RUN(test_float_pack_positive);
-    RUN(test_float_pack_negative);
-    RUN(test_float_pack_zero);
-    RUN(test_float_pack_small);
-    RUN(test_float_pack_typical_lorenz_x);
-    RUN(test_float_pack_typical_lorenz_z);
-    RUN(test_rtc_mock_write_read_roundtrip);
-    RUN(test_rtc_mock_dr16_dr19_independent);
-    RUN(test_rtc_mock_uninitialized_returns_zero);
-    RUN(test_lorenz_state_save_restore_roundtrip);
-    RUN(test_lorenz_first_boot_no_magic);
-    RUN(test_lorenz_state_nan_rejected);
-    RUN(test_lorenz_state_inf_rejected);
-    RUN(test_lorenz_state_magic_wrong_value);
-    RUN(test_lorenz_state_does_not_clobber_existing_registers);
-    RUN(test_lorenz_multi_cycle_state_overwrites);
 
-    printf("\n  Acoustic Events Saturation — uint8_t (FW.22):\n");
-    RUN(test_acoustic_sat_inc_zero);
-    RUN(test_acoustic_sat_inc_normal);
-    RUN(test_acoustic_sat_inc_254_to_255);
-    RUN(test_acoustic_sat_inc_255_stays_255);
-    RUN(test_acoustic_sat_inc_repeated_at_max);
-    RUN(test_acoustic_sat_inc_ramp_to_max);
-    RUN(test_acoustic_packing_uint8_direct);
-    RUN(test_acoustic_packing_uint8_max);
 
     printf("\n  Acoustic event ledger (ARCH.102):\n");
     RUN(test_acoustic_ledger_consumes_only_delivered);
@@ -4711,9 +4171,6 @@ int main(void)
     RUN(test_sec10_counter_big_endian_in_pad);
     RUN(test_sec10_counter_saturates_at_max);
     RUN(test_sec10_counter_just_below_max_increments_once);
-    RUN(test_sec10_cold_boot_reseed_from_hrng);
-    RUN(test_sec10_cold_boot_reseed_zero_hrng_not_zero);
-    RUN(test_sec10_warm_boot_preserves_counter);
     RUN(test_sec10_panic_counter_does_not_overlap_did);
     RUN(test_sec10_panic_counter_does_not_overlap_panic_flag);
     RUN(test_sec10_dr0_acoustic_preserved_through_panic_writeback);
@@ -4755,16 +4212,7 @@ int main(void)
     RUN(test_sec21_devenv_record_golden);
     RUN(test_sec21_devenv_body_len);
 
-    printf("\n  Brownout PVD Lorenz Save (ARCH.21):\n");
-    RUN(test_arch21_pvd_saves_lorenz_state);
-    RUN(test_arch21_pvd_preserves_packed_dr0);
-    RUN(test_arch21_pvd_preserves_last_wakeup_for_delta_t);
-    RUN(test_arch21_pvd_skips_lorenz_when_invalid);
-    RUN(test_arch21_pvd_save_then_restore_roundtrip);
 
-    printf("\n  [FW.29-PACK × ARCH.21] StatusByte semantics survive brownout:\n");
-    RUN(test_fw29pack_arch21_post_brownout_anomaly_pack_survives_panic_mask);
-    RUN(test_fw29pack_arch21_tamper_after_brownout_decodes_correctly);
 
     printf("\n  Node Role Differentiation (ARCH.27):\n");
     RUN(test_arch27_role_soldier_magic_loads_soldier);

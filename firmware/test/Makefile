@@ -129,7 +129,9 @@ soldier: $(BINDIR)/test_soldier
 # вхід у байткод — між Soldier_Contract_Window(1u) і (0u), пряма лінія без виходу посередині; (2) Q —
 # послідовності СУСІДНІХ рядків коду дослівно, від рядка-якоря до якоря: відновлення DR0 до запису вікна ·
 # вирок зі стиранням · запис біта · межа · застосування OTA · рятівник PVD · [SEC.21] слід канарки й
-# постріл 0x57 одразу за джитером із негайним записом залишку · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
+# постріл 0x57 одразу за джитером із негайним записом залишку · [FW.21 · FW.6 · ARCH.21] пам'ять між пробудженнями: EMA й стан
+# Лоренца — ті самі регістри перед сном, у брауноуті й на старті, сміття стану не стає (карта — 03_01 §2, слова EMA — ema_filter.h,
+# судить тест) · [ARCH.41-B] акустичний байт — через свою функцію · [FW.1 · FW.2 (в)] ключі на старті: порядок (KEYB — після
 # KEYL, бо відступає на нього; MX_CRYP_Init — після всіх і на KEYB) і тіла завантажувачів, тобто котрий слот і що робить порожній
 # (сам читач — flash_keys.h, його судить тест) · [FW.30] доба холодного старту — з календаря, синку і його віку, стан —
 # float32, як RTC · [FW.20-S2 · ARCH.41-C] hello замість телеметрії, зойк 0x56 поверх неї і лічильники пробуджень, з яких
@@ -146,7 +148,7 @@ soldier: $(BINDIR)/test_soldier
 # виклику функції, яка сама передає (така одна — паніка, без викликача), він не бачить.
 # Стеля: текст. Що біт переживає скид, каже RM0461 §2.3 (SRAM «Retained» за SRAM_RST = 1); сам біт — стенд (RUNBOOK 2.5).
 	@awk 'function need(n, s,   k, p, r) { r = all; k = 0; while ((p = index(r, "\n" s "\n")) > 0) { k++; r = substr(r, p + length(s) + 1) } \
-	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.1 · FW.2 · FW.20 · FW.23]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
+	    if (k != n) { print "FAIL [SEC.20 · SEC.21 · FW.1 · FW.2 · FW.6 · FW.20 · FW.21 · FW.23]: у main.c " k " (очікувано " n ") входжень рядків «" s "»"; bad = 1 } } \
 	  BEGIN { all = "\n" } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
@@ -174,6 +176,12 @@ soldier: $(BINDIR)/test_soldier
 	        need(3, "ota_vm_error_streak = 0;"); \
 	        need(1, "SET_BIT(PWR->CR1, PWR_CR1_DBP);\nTAMP->BKP0R |= CANARY_SHOTS_DR0_BITS;\nNVIC_SystemReset();"); need(1, ".canary_shots = canary_evt_shots,"); \
 	        need(1, "HAL_Delay(random_jitter % TX_JITTER_MAX_MS);\n}\nif (canary_evt_shots > 0u) {\nuint8_t evt_plain[DEVICE_EVT_PACKET_SIZE];\nDevice_Event_Build(evt_plain, tree_did, DEVICE_EVT_CANARY_TRIP, 0u,\n(uint16_t)(CANARY_SHOTS_FULL + 1u - canary_evt_shots),\nvcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)evt_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\ncanary_evt_shots--;\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());\n}\nif (has_mesh_relay) {"); \
+	        need(1, "HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR10, soldier_ema.delta_t_x100);\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR12, EMA_Pack_Dr12(&soldier_ema));"); \
+	        need(1, "uint32_t ema_meta = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR12);\nEMA_Restore(&soldier_ema, HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR10), ema_meta);"); \
+	        need(2, "#if !FW2_CCM_ENABLED\nif (lorenz_state_valid) {\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR16, float_to_uint32(lorenz_x));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR17, float_to_uint32(lorenz_y));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR18, float_to_uint32(lorenz_z));\nHAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR19, LORENZ_STATE_MAGIC);\n}\n#endif"); \
+	        need(1, "uint32_t lorenz_magic = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR19);\nif (lorenz_magic == LORENZ_STATE_MAGIC) {\nlorenz_x = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR16));\nlorenz_y = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR17));\nlorenz_z = uint32_to_float(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR18));\nif (isfinite(lorenz_x) && isfinite(lorenz_y) && isfinite(lorenz_z)) {\nlorenz_state_valid = 1;\n} else {\nlorenz_state_valid = 0;\nlorenz_x = lorenz_y = lorenz_z = 0.0f;\n}\n}"); \
+	        need(1, "static inline uint32_t float_to_uint32(float f) {\nuint32_t u;\nmemcpy(&u, &f, sizeof(u));\nreturn u;\n}\nstatic inline float uint32_to_float(uint32_t u) {\nfloat f;\nmemcpy(&f, &u, sizeof(f));\nreturn f;\n}"); \
+	        need(1, "lora_payload[7] = Soldier_Acoustic_Wire_Value(acoustic_snapshot, time_uncertain);"); \
 	        need(1, "if (wakeups_since_boot < 0xFFFFu) wakeups_since_boot++;\nif (wakeups_since_sync < 0xFFFFu) wakeups_since_sync++;\nif (wakeups_since_sync_request < 0xFFFFu) wakeups_since_sync_request++;"); \
 	        need(1, "uint8_t time_uncertain = (soldier_unix_ts == 0u) ? 1u : 0u;\nuint8_t grace_hello = Soldier_Grace_Hello(soldier_unix_ts, wakeups_since_boot);\nuint8_t tx_deferred = Should_Defer_TX((int8_t)lora_payload[6], vcap_voltage) ? 1u : 0u;"); \
 	        need(1, "if (grace_hello) {\nuint8_t hello_plain[SYNC_REQ_PACKET_SIZE];\nBuild_Time_Sync_Request_Payload(hello_plain, tree_did,\n0u , PANIC_TTL, vcap_voltage);\nHAL_CRYP_Encrypt(&hcryp, (uint32_t*)hello_plain, 4, (uint32_t*)encrypted_payload, 1000);\nHAL_Delay(Lora_Phy_Send(encrypted_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));\n} else {"); \

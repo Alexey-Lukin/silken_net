@@ -18,8 +18,6 @@ typedef int HAL_StatusTypeDef;
 #define HAL_OK   0
 #define HAL_ERROR 1
 
-typedef struct { int dummy; } RTC_HandleTypeDef;
-
 typedef struct {
     void* Instance;
     struct {
@@ -62,29 +60,6 @@ typedef struct {
 #define CRYP_HEADERWIDTHUNIT_WORD  0x00000000U
 #define CRYP_HEADERWIDTHUNIT_BYTE  0x00000001U
 
-/* RTC Backup Registers (STM32WLE5 supports DR0-DR19, 20 registers total) */
-#define RTC_BKP_DR0  0
-#define RTC_BKP_DR1  1
-#define RTC_BKP_DR2  2
-#define RTC_BKP_DR3  3
-#define RTC_BKP_DR4  4
-#define RTC_BKP_DR5  5
-#define RTC_BKP_DR6  6
-#define RTC_BKP_DR7  7
-#define RTC_BKP_DR8  8
-#define RTC_BKP_DR9  9
-#define RTC_BKP_DR10 10
-#define RTC_BKP_DR11 11
-#define RTC_BKP_DR12 12
-#define RTC_BKP_DR13 13
-#define RTC_BKP_DR14 14
-#define RTC_BKP_DR15 15
-/* [FW.6] Lorenz state persistence registers */
-#define RTC_BKP_DR16 16
-#define RTC_BKP_DR17 17
-#define RTC_BKP_DR18 18
-#define RTC_BKP_DR19 19
-
 /* ── Stub functions ────────────────────────────────────────────────── */
 static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->CR.DataType  = h->Init.DataType;
@@ -94,23 +69,6 @@ static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     return HAL_OK;
 }
 static inline uint32_t HAL_GetTick(void) { return 0; }
-
-/* [FW.6] Functional RTC Backup Register mock — stores/retrieves values for testing state persistence */
-#define RTC_BKP_REGISTER_COUNT 20
-static uint32_t _rtc_bkp_regs[RTC_BKP_REGISTER_COUNT] = {0};
-
-static inline uint32_t HAL_RTCEx_BKUPRead(RTC_HandleTypeDef *h, int r) {
-    (void)h;
-    if (r >= 0 && r < RTC_BKP_REGISTER_COUNT) return _rtc_bkp_regs[r];
-    return 0;
-}
-static inline void HAL_RTCEx_BKUPWrite(RTC_HandleTypeDef *h, int r, uint32_t v) {
-    (void)h;
-    if (r >= 0 && r < RTC_BKP_REGISTER_COUNT) _rtc_bkp_regs[r] = v;
-}
-static inline void _rtc_bkp_reset_all(void) {
-    memset(_rtc_bkp_regs, 0, sizeof(_rtc_bkp_regs));
-}
 
 /* ── [FW.2 · ARCH.42] AES за RM0461 ─────────────────────────────────────
  *

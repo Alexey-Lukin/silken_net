@@ -600,25 +600,6 @@ uint16_t wakeups_since_sync         = 0; // тиша від останнього
 uint16_t wakeups_since_sync_request = 0; // cooldown зойків 0x56
 uint8_t  sync_request_ever          = 0; // 0 = ще не просили (перший зойк без cooldown)
 
-// =========================================================================
-// [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті
-// =========================================================================
-// Поки Солдат не чув жодного beacon'а (soldier_unix_ts == 0), його epoch_day
-// після VBAT-loss застарілий (RTC default 2000-01-01) — сервер ловив би DCI
-// false-positive. Повний пакет тоді несе 0xFE замість лічильника, а Лоренц
-// на ОБОХ сторонах рахується з acoustic=0 (дзеркало: TelemetryUnpackerService
-// нейтралізує 0xFE→0 ДО DCI). 0xFF лишається легальною FW.22-сатурацією;
-// реальні 0xFE притискаються до 0xFD, щоб лічильник ніколи не імітував
-// sentinel. Канон: 03_04 §2.1.
-#define ACOUSTIC_TIME_UNCERTAIN_SENTINEL  0xFEu
-
-static uint8_t Soldier_Acoustic_Wire_Value(uint8_t snapshot, uint8_t time_uncertain)
-{
-    if (time_uncertain) return ACOUSTIC_TIME_UNCERTAIN_SENTINEL;
-    if (snapshot == ACOUSTIC_TIME_UNCERTAIN_SENTINEL) return 0xFDu;
-    return snapshot;
-}
-
 // [FW.21] Пульс крізь EMA — delta_t (проміжок між пробудженнями) і vcap (мВ VDDA). Сам фільтр живе в
 // ../common/ema_filter.h (One-Home з host-тестами й серверним дзеркалом SEC.42 (б)); тут —
 // лише його стан, що між пробудженнями спить у RTC: DR10 = delta_t × 100,
