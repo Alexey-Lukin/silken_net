@@ -19,8 +19,9 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
   let(:headers) { { "Authorization" => "Bearer #{admin.generate_token_for(:api_access)}" } }
   let(:cluster) { create(:cluster, organization: organization) }
   let!(:gateway) { create(:gateway, cluster: cluster, state: :idle) }
-  # ⚖️ [FW.66 S4] Диспетчер читає еру Королеви з її останнього пульсу; без нього — відмова.
-  let!(:era_pulse) { create(:gateway_telemetry_log, gateway: gateway) }
+  # ⚖️ [FW.66 S4] Диспетчер читає еру Королеви з її останнього пульсу; без нього — відмова. Пульс давній, як у житті: щойно
+  # створений лягав в одну хвилину з наступним, і ребуту між ними не видно (`GatewayTelemetryLog#booted_since?`).
+  let!(:era_pulse) { create(:gateway_telemetry_log, gateway: gateway, created_at: 50.minutes.ago, uptime_min: 600) }
   let!(:key_record) { create(:hardware_key, device_uid: gateway.uid) }
   let!(:firmware) { create(:bio_contract_firmware, bytecode_payload: "AB" * 64) }
   # [FW.60] Тег відповіді чинний лише для свого запиту — запамʼятовуємо `m=` останнього.
