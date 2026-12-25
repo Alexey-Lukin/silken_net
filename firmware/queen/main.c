@@ -183,11 +183,11 @@
 /* Private variables ---------------------------------------------------------*/
 UART_HandleTypeDef huart1;  // Інтерфейс для модему SIM7070G (LTE-M / Starlink)
 SUBGHZ_HandleTypeDef hsubghz;
+
+/* USER CODE BEGIN PV */
 CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 RNG_HandleTypeDef hrng;   // Апаратний генератор випадкових чисел (HRNG)
 IWDG_HandleTypeDef hiwdg; // [PLAN 2.6] Independent Watchdog для auto-recovery
-
-/* USER CODE BEGIN PV */
 
 // =========================================================================
 // === 0. КЛЮЧІ ОХОРОНИ (Trading Post) — post-ARCH.42 Variant B (2026-05-23) ===
@@ -670,10 +670,10 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART1_UART_Init(void);
 static void MX_SUBGHZ_Init(void);
-static void MX_CRYP_Init(void); // Ініціалізація шифрування
-static void MX_IWDG_Init(void); // [PLAN 2.6] Independent Watchdog — auto-recovery from HardFault
 
 /* USER CODE BEGIN PFP */
+static void MX_CRYP_Init(void); // Ініціалізація шифрування
+static void MX_IWDG_Init(void); // [PLAN 2.6] Independent Watchdog — auto-recovery from HardFault
 static void MX_USART1_RX_DMA_Init(void); // [FW.3] circular-DMA вухо модема
 // Функції-обгортки для роботи з модемом та транзитом
 static void SIM7070_Transact(const char* command, uint32_t budget_ms);

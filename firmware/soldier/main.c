@@ -145,9 +145,9 @@ IWDG_HandleTypeDef hiwdg; // Апаратний сторожовий пес
 RNG_HandleTypeDef hrng;
 RTC_HandleTypeDef hrtc;
 SUBGHZ_HandleTypeDef hsubghz;
-CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 
 /* USER CODE BEGIN PV */
+CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 
 // === 0. КЛЮЧІ ОХОРОНИ (Trading Post) ===
 // [FW.1 + ARCH.42 Variant B, 2026-05-23] LoRa AES-128 key — завантажується з
@@ -750,9 +750,9 @@ static void MX_IWDG_Init(void); // Ініціалізація IWDG
 static void MX_RNG_Init(void);
 static void MX_RTC_Init(void);
 static void MX_SUBGHZ_Init(void);
-static void MX_CRYP_Init(void); // Ініціалізація шифрування
 
 /* USER CODE BEGIN PFP */
+static void MX_CRYP_Init(void); // Ініціалізація шифрування
 // [HW.32] Руки BME280 потрібні трьом: CCM-кадру (байт vpd_index), бенч-POST `BME280_SELFTEST`
 // (образ-самотест mini) і логеру П3 (температура біля рами, FW.70) — логер вмикає їх сам, бо образ без
 // бенч-POST-ів (лік від тісноти Flash, 03_01 §12.4) інакше мовчки лишився б без температури.
@@ -3072,7 +3072,7 @@ static void Derive_Cold_Start_State(float *x0, float *y0, float *z0)
 }
 #endif
 
-// Функція конфігурації апаратного AES (Створюється автоматично CubeMX)
+// Функція конфігурації апаратного AES. Тіло наше: генерацію цієї функції в .ioc вимкнути (03_01, «USER CODE Zones»).
 // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
 // FW.2 target — `CRYP_AES_CCM` 30B wire-rev2.2 проходом Silken_Ccm_Run
 // (cryp_hal.h); bench верифікує кремній проти OpenSSL (ccm_selftest).
