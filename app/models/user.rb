@@ -105,10 +105,6 @@ class User < ApplicationRecord
     password_salt&.last(10)
   end
 
-  generates_token_for :email_verification, expires_in: 24.hours do
-    email_address
-  end
-
   # [ВИПРАВЛЕНО]: "Вічний Токен" тепер має термін придатності та прив'язку до пароля.
   # Якщо змінити пароль — password_salt зміниться, і токен на вкраденому пристрої згорить.
   generates_token_for :api_access, expires_in: 30.days do
