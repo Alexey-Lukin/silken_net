@@ -74,7 +74,7 @@ class HardwareKey < ApplicationRecord
                           numericality: { only_integer: true,
                                           greater_than_or_equal_to: 0,
                                           less_than_or_equal_to: 0xFFFF }
-  # [FW.17] Епоха кореня дерева — піднімає лише re-provision (03_05 §3.8).
+  # [FW.17] Епоха кореня дерева — піднімає лише re-provision (03_05 §3.8), а платі стенда — міст (`lib/frame_bridge.rb`).
   validates :epoch, presence: true,
                     numericality: { only_integer: true, greater_than_or_equal_to: 0 }
   # [FW.17] DLFC адресних команд (03_05 §2.5): останній ВИДАНИЙ, u32 — у нонсі
