@@ -99,6 +99,11 @@ static uint8_t Ota_Body_Chunk_Accept(const uint8_t *frame, uint16_t size, uint32
     uint16_t incoming_total = (uint16_t)(((uint16_t)frame[3] << 8) | frame[4]);
     uint8_t chunk_size = (uint8_t)(size - OTA_HEADER_SIZE);
 
+    // Номер не менший за власний total (total = 0 — теж такий) — шум: записаний, він зайняв би
+    // місце справжнього чанка, і чесна кампанія дістала б REJECT. До лічби чужих total нижче:
+    // та рахує кампанії, а не шум.
+    if (chunk_idx >= incoming_total) return 0;
+
     // [FIX: AUDIT] Валідація: total_chunks не повинно змінюватися між пакетами.
     // [FW.53] ...але мертва кампанія не має права блокувати живу:
     // N поспіль чужих total → стираємо незавершену збірку (deadlock-захист).

@@ -2070,7 +2070,7 @@ TEST(test_ota_duplicate_with_different_payload_preserves_original) {
 }
 
 TEST(test_ota_chunk_beyond_the_buffer_or_the_map_is_noise) {
-    uint8_t f[16] = { OTA_MARKER, 0, 93, 1, 0, 1,2,3,4,5,6,7,8,9,10,11 };
+    uint8_t f[16] = { OTA_MARKER, 0, 93, 2, 0, 1,2,3,4,5,6,7,8,9,10,11 };  /* total 512: судять межі, а не заголовок */
     uint8_t req[OTA_REQ_PACKET_SIZE];
     ota_node_boot();
     ASSERT_EQ(hear_frame(f, 16), OTA_FINALIZE_WAIT);              /* 93 × 11 + 11 > 1024 */
@@ -2190,20 +2190,27 @@ TEST(test_ota_seal_without_an_assembly_is_nobodys) {
     ASSERT_EQ(ota_total_mismatch_streak, 0);                      /* і наступній кампанії ліку не вкорочує */
 }
 
-/* Кадр, що заявляє нуль чанків, до Flash не веде, але лягає на місце чужого: кампанія, яку він
- * отруїв, дістає REJECT і збирається з другого разу. Захист від такого — печатка, не розбір. */
+/* Кадр, чий номер не менший за його ж total (нуль чанків — теж такий), — шум: до кампанії збирання не
+ * починає й чужого місця не займає, а посеред неї не лічиться за чужу кампанію (FW.53). */
 TEST(test_ota_total_chunks_zero_never_reaches_flash) {
+    static const uint8_t lies[2][2] = { { 0, 0 }, { 7, 7 } };     /* номер · total: перший із нуля, восьмий із семи */
     Campaign c;
-    uint8_t zero[16] = { OTA_MARKER, 0, 0, 0, 0, 'R','I','T','E',1,2,3,4,5,6,7 };
     uint8_t req[OTA_REQ_PACKET_SIZE];
     campaign_make(&c, 7, 42, 0x30);
-    ota_node_boot();
-    ASSERT_EQ(hear_frame(zero, 16), OTA_FINALIZE_WAIT);
-    for (int w = 0; w < 200; w++) ASSERT_EQ(Soldier_Ota_Silent_Wakeup(1u, req), 0);  /* і зойку не будить */
-    for (uint16_t i = 0; i < 7; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
-    for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
-    ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_REJECT);
-    ASSERT_EQ(hear_campaign(&c, 0), OTA_FINALIZE_APPLY);
+    for (int l = 0; l < 2; l++) {
+        const uint8_t lie[16] = { OTA_MARKER, 0, lies[l][0], 0, lies[l][1], 'R','I','T','E',1,2,3,4,5,6,7 };
+        ota_node_boot();
+        ASSERT_EQ(hear_frame(lie, 16), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(ota_total_chunks, 0);
+        ASSERT_EQ(ota_chunks_received, 0);
+        ASSERT_EQ(silent_wakeups_until_cry(req, 300), 0);         /* і зойку не будить */
+        for (uint16_t i = 0; i < 6; i++) ASSERT_EQ(hear_chunk(&c, i), OTA_FINALIZE_WAIT);
+        for (int k = 0; k < OTA_MISMATCH_RESET_THRESHOLD; k++) ASSERT_EQ(hear_frame(lie, 16), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(ota_chunks_received, 6);
+        ASSERT_EQ(hear_chunk(&c, 6), OTA_FINALIZE_WAIT);
+        for (uint16_t seg = 1; seg <= 6; seg++) ASSERT_EQ(hear_seal(&c, seg), OTA_FINALIZE_WAIT);
+        ASSERT_EQ(hear_seal(&c, 7), OTA_FINALIZE_APPLY);          /* з першого разу */
+    }
 }
 
 TEST(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause) {

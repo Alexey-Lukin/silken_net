@@ -520,7 +520,7 @@ AES-128-ECB Decrypt → decrypted_rx_payload
 Сценарій 0: [0] == 0x9C → маяк часу (Silken_Beacon_Receive) → спати
 Сценарій А: decrypted_rx_payload[0] == OTA_MARKER (0x99)
   → Валідація мінімального розміру (>= 6 байт)
-  → chunk_idx, total_chunks (big-endian)
+  → chunk_idx, total_chunks (big-endian); chunk_idx ≥ total_chunks (і total = 0) — шум
   → total-mismatch streak (3 поспіль чужих total → wipe мертвої кампанії) [FW.53]
   → Bounds check: offset + chunk_size <= 1024
   → Dedup check: ota_chunk_received[chunk_idx]
