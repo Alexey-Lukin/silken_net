@@ -1,6 +1,6 @@
 # HW.54 — two laser-cut parts: the plate of the KTR home stand and the frame on the tree
 
-One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). The TOMST does not go on this plate: it is checked in a clamp (⚖️ 2026-12-25 — `ktr_home_stand_sheet` §3, step 5), and the slots cut for its support stay empty. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2.
+One 6 mm steel sheet holds three bodies in line for `[bench:ktr-home]`: the sensor (KTR-10, in its own brackets), the micrometer head (through a laser-cut cheek, on its own nut) and the indicator (in a catalogue shaft support, SK8). The TOMST does not go on this plate: it is checked without the stand (⚖️ 2026-12-25 — `ktr_home_stand_sheet` §3, step 5), and the slots cut for its support stay empty. Procedure, limits and the verdict behind the plate (⚖️ 2026-12-23) — [`ktr_home_stand_sheet`](../../../docs/protocols/hardware/ktr_home_stand_sheet.md) §2.
 
 ⏳ Nothing is cut yet; the shop has had both files since 2026-12-24; the state of the order — [`00_07`](../../../docs/00_07_Action_Plan_Tracker.md) HW.54. The founder measured the sensor and the head on 2026-12-23; the files carry those numbers; what was read off photos is marked so in `UNKNOWN`.
 
