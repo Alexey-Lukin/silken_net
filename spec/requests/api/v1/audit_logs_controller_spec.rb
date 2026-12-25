@@ -34,6 +34,20 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
       expect(response.body).not_to include(nameless.email_address)
     end
 
+    # Стертого з консолі користувача рядок пережив: зовнішнього ключа в поліморфного звʼязку немає.
+    it "keeps the number of one who is no longer in the base, on the list and on the page" do
+      gone = create(:user, organization: other_organization)
+      row = row_about(gone)
+      gone.delete
+
+      [ "/audit_logs", "/audit_logs/#{row.id}" ].each do |path|
+        get path, headers: html_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include(gone.id.to_s)
+      end
+    end
+
     it "names the person on the page of the row too" do
       row = row_about(create(:user, first_name: "Оксана", last_name: "Лісова", organization: other_organization))
 
