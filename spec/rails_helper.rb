@@ -18,6 +18,12 @@ require "rspec/rails"
 # New API (Sidekiq 8.1.1+): https://github.com/sidekiq/sidekiq/wiki/Testing#new-api
 Sidekiq.testing!(:fake)
 
+# Дерево `git worktree` не має `.env` (він поза git), тож порт бере дефолт — а то може бути ЧУЖИЙ кластер, і рядок
+# нижче перестворив би там тестову базу. Двічі так і сталось.
+if Rails.root.join(".git").file? && !Rails.root.join(".env").exist? && !ENV["DATABASE_URL"]
+  abort "Це git worktree без .env: скопіюй його з головної копії або задай DATABASE_URL — інакше спеки підуть у базу на порту за замовчуванням."
+end
+
 # Ensures that the test database schema matches the current schema file.
 begin
   ActiveRecord::Migration.maintain_test_schema!
