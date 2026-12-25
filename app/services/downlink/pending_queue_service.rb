@@ -3,8 +3,9 @@
 
 module Downlink
   # [FW.60] Черга Rails→Queen downlink для poll-після-флашу (LwM2M Queue-Mode):
-  # Queen сама питає `poll/<uid>` одразу після send_success — цей сервіс
-  # derive'ить «що віддати» з наявного стану БД, без власної таблиці-черги.
+  # Queen сама питає `poll/<uid>` одразу після флашу, з якого сервер узяв хоч один
+  # батч, — цей сервіс derive'ить «що віддати» з наявного стану БД, без власної
+  # таблиці-черги.
   #
   # Пріоритет: CMD (life-safety) > 0x9E ratchet (gated FW.17) > OTA-hint >
   # time-only конверт. 0x9C у пріоритет-рядку

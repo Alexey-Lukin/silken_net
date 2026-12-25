@@ -85,8 +85,8 @@
 #define OTA_HEADER_SIZE       5      // LoRa-шар (Queen→Soldier): [0x99][index:2][total:2]
 #define AES_BLOCK_SIZE        16     // AES block size (128-bit fixed; рівне для AES-128 і AES-256)
 
-// [FW.60] Poll-після-флашу (LwM2M Queue-Mode): Королева сама питає свій
-// downlink одразу після send_success — push із Rails фізично не долітає
+// [FW.60] Poll-після-флашу (LwM2M Queue-Mode): Королева сама питає свій downlink одразу
+// після флашу, з якого сервер узяв хоч один батч, — push із Rails фізично не долітає
 // (CGNAT-egress; CASERVER мережево мертвий — 03_02 §4 [FW.60]-банер).
 #define OTA_FETCH_HINT_MARKER      0x9F  // [0x9F][firmware_id:4 BE][total:2 BE]
 #define OTA_FETCH_HINT_LEN         7
@@ -738,7 +738,7 @@ static void Queen_Init_Transact(void *ctx, const char *cmd)
 }
 void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,
                             uint8_t fmt);
-uint8_t Flush_Cache_To_Rails(void);
+uint8_t Flush_Cache_To_Rails(uint8_t fails);
 // [FW.61] Базлайн модуляції — ОДИН шов на два виклики (boot + повернення вух),
 // бо два незалежні набори аргументів розходяться мовчки.
 static void Queen_Apply_Lora_Baseline(void);
@@ -1186,8 +1186,7 @@ int main(void)
     // legacy-конверт без підпису не несе health — пульс без цінності).
     if (Flush_Due(cache_count, flush_fails, HAL_GetTick() - last_flush_time, FLUSH_INTERVAL_MS + current_jitter)) {
         if (cache_count > 0 || ed25519_ready) {
-            if (Flush_Cache_To_Rails()) flush_fails = 0u;
-            else if (flush_fails < 255u) flush_fails++;
+            flush_fails = Flush_Cache_To_Rails(flush_fails);
             last_flush_time = HAL_GetTick(); // Оновлюємо таймер
 
             // [FIX: Thundering Herd] Перегенеровуємо джиттер після кожного flush,
@@ -1716,15 +1715,15 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     return 1u;
 }
 
-// 1 — усе доставлено (або везти нічого), 0 — провал: недоставлені слоти живі (FW.51), і
-// викликач тримає паузу (Flush_Due).
-uint8_t Flush_Cache_To_Rails(void)
+// Бере й вертає лічбу провалів, за якою викликач тримає паузу (Flush_Due); 0 — усе доставлено
+// або везти нічого. Недоставлені слоти живі (FW.51).
+uint8_t Flush_Cache_To_Rails(uint8_t fails)
 {
     // [ARCH.54 Шар 1] Порожній кеш = empty-flush heartbeat: підписаний
     // конверт без записів (ct=0) несе пульс за тихої години. Легальний
     // ЛИШЕ для QATT-Королеви — legacy-[IV][0×ct] не несе нічого, крім
     // спалених DC (викликач гейтить на ed25519_ready; це друга лінія).
-    if (cache_count == 0u && !ed25519_ready) return 1u;
+    if (cache_count == 0u && !ed25519_ready) return 0u;
 
     // [ARCH.54 Шар 1] Свіжий CSQ — раз на flush, ДО побудови header'ів: одна
     // коротка AT-транзакція. Провал (модем мовчить) → тримаємо попереднє
@@ -1762,10 +1761,12 @@ uint8_t Flush_Cache_To_Rails(void)
 
     // [FW.2 · FW.56] Батч за батчем, доки кеш не порожній; перша відмова спиняє флаш. Без мережі
     // батча немає зовсім, а далі — той самий провал: лічильник, спіл у ринг (ARCH.35).
-    uint8_t attempts = 0;
+    uint8_t delivered = 0;
     uint8_t send_success;
+    uint8_t attempts = 0;
     do {
         send_success = (uint8_t)(net_ok && Queen_Send_Batch(&attempts));
+        if (send_success) delivered++;
     } while (send_success && cache_count > 0u);
 
     // [ARCH.54 Шар 1] Слід провалу — у НАСТУПНИЙ health-блок (цей конверт
@@ -1829,37 +1830,28 @@ uint8_t Flush_Cache_To_Rails(void)
         }
     }
 
-    if (send_success) {
 #if ARCH35_RING_ENABLED
+    if (queen_ring_mounted && send_success) {
         // [ARCH.35] Uplink живий — drain-refill: тягнемо найстаріші недоставлені
         // у порожній CIFO — наступний flush повезе їх існуючою машинерією (FW.51-
         // семантика збережена). ⛔ Не між батчами: флаш, що доливає сам себе, дренував би
         // весь бэклог, не слухаючи лісу.
         // Слоти — за зростанням, як записи: на цьому стоять вибір жертви (Cifo_Pick_Victim)
         // і списання доставленого (Cifo_Release_Batch).
-        if (queen_ring_mounted) {
-            uint8_t rec[FLASH_RING_RECORD_SIZE];
-            while (cache_count < CACHE_MAX_ENTRIES &&
-                   FlashRing_Count(&queen_ring) > ring_inflight &&
-                   FlashRing_Read_Tail(&queen_ring, ring_inflight, rec)) {
-                for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-                    if (!forest_cache[i].is_active) {
-                        Ring_Deserialize_Slot(rec, &forest_cache[i]);
-                        cache_count++;
-                        ring_inflight++;
-                        break;
-                    }
+        uint8_t rec[FLASH_RING_RECORD_SIZE];
+        while (cache_count < CACHE_MAX_ENTRIES &&
+               FlashRing_Count(&queen_ring) > ring_inflight &&
+               FlashRing_Read_Tail(&queen_ring, ring_inflight, rec)) {
+            for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
+                if (!forest_cache[i].is_active) {
+                    Ring_Deserialize_Slot(rec, &forest_cache[i]);
+                    cache_count++;
+                    ring_inflight++;
+                    break;
                 }
             }
         }
-#endif
-
-        // [FW.60] Poll-після-флашу — ПЕРШИЙ (і єдиний) call-site усього
-        // inbound-тракту: звідси оживає Handle_CoAP_Command (CMD/OTA/hint).
-        Queen_Poll_Downlink();
-    }
-#if ARCH35_RING_ENABLED
-    else if (queen_ring_mounted) {
+    } else if (queen_ring_mounted) {
         // [ARCH.35] Не доставлено (мережі немає чи retry вичерпано): спіл свіжих записів у ring
         // звільняє RAM під нову годину телеметрії — дані чекають у флеші
         // (раніше FW.51 тримав їх у RAM, і евікшни губили нове). Перелиті
@@ -1883,7 +1875,12 @@ uint8_t Flush_Cache_To_Rails(void)
         ring_inflight = 0;
     }
 #endif
-    return send_success;
+
+    // [FW.60] Poll-після-флашу — єдиний call-site усього inbound-тракту: звідси оживає
+    // Handle_CoAP_Command (CMD/OTA/hint). Досить одного взятого батча: канал живий, а наказ, час і
+    // OTA решти кеша чекати не мусять.
+    if (delivered > 0u) Queen_Poll_Downlink();
+    return Flush_Fails_Next(fails, delivered, send_success);
 }
 
 // =========================================================================
@@ -2267,7 +2264,7 @@ static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t 
 // =========================================================================
 // [FW.60] POLL-ПІСЛЯ-ФЛАШУ — Королева сама питає свій downlink
 // =========================================================================
-// LwM2M Queue-Mode: одразу після send_success модем теплий, IP резольвлений,
+// LwM2M Queue-Mode: одразу після доставки модем теплий, IP резольвлений,
 // NAT-pinhole свіжий — єдине живе вікно доставки Rails→Queen (CASERVER
 // мертвий за CGNAT, push із Rails фізично не долітає — 03_02 §4 [FW.60]).
 // Розмова — та сама, що у флаша (sim7070_udp.h): сирий UDP, лічене читання

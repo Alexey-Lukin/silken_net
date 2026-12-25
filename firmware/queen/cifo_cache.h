@@ -233,11 +233,20 @@ static inline uint8_t Cifo_Release_Batch(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t
  * (Gateway::LIVENESS_WINDOW_S) коротше — живу Королеву читали б мертвою. */
 #define FLUSH_HEADROOM 5u
 
-/* fails — скільки флашів поспіль не доставлено. */
+/* fails — лічба з Flush_Fails_Next. */
 static inline uint32_t Flush_Pause_Ms(uint8_t fails)
 {
     static const uint8_t minutes[] = { 0, 1, 2, 4, 8, 16 };
     return 60000u * minutes[fails < sizeof minutes ? fails : sizeof minutes - 1u];
+}
+
+/* Лічба провалів після флашу: `delivered` — скільки батчів сервер узяв, `all` — чи доїхало все. Узяв хоч один — канал
+ * живий, і лічба починається наново: решту везе флаш за хвилину, а не за паузою, яку назбирали давніші провали. */
+static inline uint8_t Flush_Fails_Next(uint8_t fails, uint8_t delivered, uint8_t all)
+{
+    if (all) return 0u;
+    if (delivered > 0u) return 1u;
+    return (fails < 255u) ? (uint8_t)(fails + 1u) : fails;
 }
 
 static inline int Flush_Due(uint8_t count, uint8_t fails, uint32_t since_ms, uint32_t interval_ms)

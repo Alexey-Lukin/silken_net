@@ -143,19 +143,21 @@ static uint16_t Pack_Batch_Fmt(uint8_t fmt)
 static uint16_t Pack_Cache_To_Batch(void) { return Pack_Batch_Fmt(EDGE_FMT_ECB16); }
 
 /* Флаш, як у main.c: батч за батчем, доки кеш не порожній чи сервер не відмовив. `accepts` — скільки батчів сервер
- * підтвердить, перш ніж замовкне. 1 — доставлено все; 0 — далі паузу тримає Flush_Due. Сам цикл у main.c тримає
- * пін цілі queen. */
+ * підтвердить, перш ніж замовкне. 1 — доставлено все; 0 — ні, і паузу далі тримає Flush_Due за лічбою flush_fails.
+ * Сам цикл у main.c тримає пін цілі queen. */
+static uint8_t flush_fails;
 static uint8_t Flush_Sim_Fmt(uint8_t fmt, uint8_t accepts)
 {
-    uint8_t ok = 1;
+    uint8_t ok = 1, delivered = 0;
     while (ok && cache_count > 0u) {
         (void)Pack_Batch_Fmt(fmt);
-        ok = accepts > 0u;
+        ok = delivered < accepts;
         if (ok) {
-            accepts--;
+            delivered++;
             (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
         }
     }
+    flush_fails = Flush_Fails_Next(flush_fails, delivered, ok);
     return ok;
 }
 static uint8_t Flush_Cache_Sim(uint8_t accepts) { return Flush_Sim_Fmt(EDGE_FMT_ECB16, accepts); }
@@ -945,6 +947,22 @@ TEST(test_fw2_refused_batch_leaves_only_the_rest) {
 
     ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
     ASSERT_EQ(cache_count, 0);
+}
+
+/* Сервер узяв хоч один батч — канал живий: решта їде за хвилину, хоч скільки флашів провалилось доти, а не за паузу,
+ * яку вони назбирали. Не взяв жодного — пауза росте далі. */
+TEST(test_fw2_partly_delivered_flush_restarts_the_pause) {
+    fill_ccm_cache(CACHE_MAX_ENTRIES);
+    flush_fails = 0;
+    for (uint8_t i = 1; i <= 6; i++) {
+        ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 0), 0);
+        ASSERT_EQ(flush_fails, i);
+    }
+    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 0);
+    ASSERT_EQ(Flush_Pause_Ms(flush_fails), 60000u);
+    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
+    ASSERT_EQ(flush_fails, 0);
+    ASSERT_EQ(Flush_Fails_Next(255u, 0, 0), 255u);   /* довга тиша насичує лічбу, а не вертає її в нуль */
 }
 
 /* Rails тримає один крок на весь буфер: запис іншого формату зсунув би решту. Слот за побудовою неможливий, тож його
@@ -2929,6 +2947,7 @@ int main(void)
     RUN(test_fw2_ccm_dedup_can_flip_format);
     RUN(test_fw2_full_ccm_cache_splits_into_whole_batches);
     RUN(test_fw2_refused_batch_leaves_only_the_rest);
+    RUN(test_fw2_partly_delivered_flush_restarts_the_pause);
     RUN(test_fw2_foreign_format_never_enters_the_batch);
     RUN(test_fw2_ccm_offset10_not_read_as_status);
     RUN(test_fw2_ecb_critical_still_protected_beside_ccm);
