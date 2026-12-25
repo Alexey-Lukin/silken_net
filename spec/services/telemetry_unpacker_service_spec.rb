@@ -1304,8 +1304,8 @@ end
 
       it "tolerates a truncated trailing chunk without raising [TEST.2 regression]" do
         # Обрізана передача: валідний 21-байтний chunk + 2-байтовий хвіст.
-        # preload_trees мусить скіпнути хвіст так само, як головний цикл —
-        # інакше format("SNET-%08X", nil) падає TypeError ще до skip.
+        # Хвіст мусить відпасти ще на нарізці: format("SNET-%08X", nil) у
+        # preload_trees падає TypeError, а то вже поза ізоляцією чанка.
         valid_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
         batch = valid_chunk + "\xAB\xCD".b
 
@@ -2044,6 +2044,17 @@ end
         expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).to have_received(:increment).once
       end
 
+      # Ротація застала дерево з кількома кадрами в одному конверті: хоч котрий слот перший, лягають усі.
+      it "lands the frames of one batch that were sent on both sides of the switch, in any slot order" do
+        frames = [ [ 118, lora_key_bin ], [ 119, lora_key_bin ], [ 120, next_key_bin ] ].map do |fc, key|
+          build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, key: key)
+        end
+
+        expect { described_class.call(frames.rotate(2).join) }.to change(TelemetryLog, :count).by(3)
+        expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).not_to have_received(:increment)
+        expect(hardware_key.reload.previous_aes_key_hex).to be_nil
+      end
+
       it "rejects a frame under neither key and keeps the grace open" do
         chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
                                 dt: 100, status: 0, ttl: 3, fc: 303, key: SecureRandom.random_bytes(16))
@@ -2092,6 +2103,42 @@ end
         expect { described_class.call(straggler) }.not_to change(TelemetryLog, :count)
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
         expect { described_class.call(fresh) }.to change(TelemetryLog, :count).by(1)
+      end
+
+      # Нова епоха лічить спочатку, тож за самим номером її перший кадр ставав перед старшими й закривав їм grace.
+      { "ahead of" => 2, "behind" => 0 }.each do |place, turn|
+        it "lands every frame of a batch that carries the new key's first one #{place} the older ones, and ends on it" do
+          reprovision!
+          frames = [ [ 600, lora_key_bin ], [ 601, lora_key_bin ], [ 2, epoch1_key_bin ] ].map do |fc, key|
+            build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, key: key)
+          end
+
+          expect { described_class.call(frames.rotate(turn).join) }.to change(TelemetryLog, :count).by(3)
+          expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).not_to have_received(:increment)
+          expect(hardware_key.reload.previous_aes_key_hex).to be_nil
+          expect(Tree.find(tree.id).latest_telemetry_log.frame_counter).to eq(2)
+        end
+      end
+
+      # Рядок старшого кадру забрав збій бази: повторові батча попередній ключ ще потрібен.
+      it "keeps the old key for the retry when the database cost the batch an older frame" do
+        reprovision!
+        frames = [ [ 600, lora_key_bin ], [ 601, lora_key_bin ], [ 2, epoch1_key_bin ] ].map do |fc, key|
+          build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, key: key)
+        end
+        down = true
+        allow(CcmReplayWindow).to receive(:admit!).and_wrap_original do |admit, **frame|
+          raise ActiveRecord::ConnectionNotEstablished, "db down" if down && frame[:frame_counter] == 600
+
+          admit.call(**frame)
+        end
+
+        expect { described_class.call(frames.join) }.to raise_error(ActiveRecord::ConnectionNotEstablished)
+        down = false
+
+        expect { described_class.call(frames.join) }.to change(TelemetryLog, :count).by(1)
+        expect(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).not_to have_received(:increment)
+        expect(hardware_key.reload.previous_aes_key_hex).to be_nil
       end
     end
 
@@ -2195,6 +2242,358 @@ end
 
         expect { described_class.call(frame(300)) }.not_to change(TelemetryLog, :count)
         expect(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
+      end
+    end
+
+    # 🔴 [FW.2 · ARCH.35] Вікно повтору приймає й кадр, старший за вже прийнятий: бэклог кільця Королеви лягає після живих
+    # кадрів, а затриманий чужими руками — коли схоче його власник. Рядком він лягає (доказ, лист якоря), а «зараз» каже
+    # новіший. Сповіщення й протокол тут справжні: саме вони робили старий кадр сьогоднішнім.
+    describe "a frame that a newer one has already overtaken" do
+      let(:gateway) { create(:gateway, :online, cluster: tree.cluster) }
+      let(:start) { Time.current.change(usec: 0) }
+      let(:fires) { tree.ews_alerts.alert_type_fire_detected }
+
+      before do
+        allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
+        allow(AlertNotificationWorker).to receive(:perform_async)
+        create(:actuator, :fire_siren, gateway: gateway)
+        create(:actuator, :water_valve, gateway: gateway)
+        Prosopite.pause if defined?(Prosopite) # історія з кількох батчів, а не один запит
+      end
+
+      after { Prosopite.resume if defined?(Prosopite) }
+
+      def air(fc, temp: 12, vcap: 3300, dt: 3600, status: 0, **fields)
+        build_ccm_chunk(rssi: -70, vcap: vcap, temp: temp, dt: dt, status: status, ttl: 3, fc: fc, **fields)
+      end
+
+      # Батч, прийнятий через `after` від початку історії; оброблено тоді ж або пізніше (`processed`).
+      def batch(*frames, after:, processed: after)
+        travel_to(start + processed) { described_class.call(frames.join, gateway.id, received_at: start + after) }
+      end
+
+      def orders = ActuatorCommand.group(:command_payload).count
+
+      it "keeps its row but leaves the last readings, the supply and the presence of the tree to the newer one" do
+        batch(air(120, temp: 41, vcap: 3300), after: 0.minutes)
+
+        expect { batch(air(110, temp: 12, vcap: 3100), after: 1.hour) }.to change(TelemetryLog, :count).by(1)
+
+        seen = Tree.find(tree.id)
+        expect(seen.latest_telemetry_log.temperature_c).to eq(41)
+        expect(seen).to have_attributes(last_seen_at: start, latest_voltage_mv: 3300)
+      end
+
+      # Нова епоха ключа лічить спочатку, тож колись доходить і до останнього номера попередньої.
+      it "does not become the last one by repeating the top number of the previous key epoch" do
+        batch(air(37, temp: 10), after: 0.minutes)
+        key = SecureRandom.random_bytes(16)
+        hardware_key.update!(epoch: 1, key_version: 0, aes_key_hex: key.unpack1("H*").upcase, previous_aes_key_hex: nil)
+        batch(air(61, temp: 41, key: key), after: 1.hour)
+        batch(air(37, temp: 5, key: key), after: 2.hours)
+
+        expect(Tree.find(tree.id).latest_telemetry_log.temperature_c).to eq(41)
+      end
+
+      # Холодний, виміряний ДО вогню, лягав після гарячого — і читався перервою: другий лист, виконавця знято, протокол удруге.
+      it "does not end a fire that is still burning" do
+        batch(air(120, temp: 80), after: 0.minutes)
+        batch(air(110, temp: 12), after: 10.minutes)
+        batch(air(121, temp: 82), after: 20.minutes)
+
+        expect(fires.sole.message_key).to eq("fire_detected")
+        expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
+      end
+
+      describe "when it is hot" do
+        # Обрив минув, живий кадр уже холодний, а бэклог каже, що посеред обриву горіло: людина мусить про це дізнатись — з
+        # часом, якого ми справді певні, — а сирена кликала б на вогонь, якого новіший кадр уже не бачить.
+        it "tells a person about the fire, dated no later than the newer frame, and orders no siren for it" do
+          batch(air(120, temp: 12), after: 0.minutes)
+          batch(air(110, temp: 80), after: 10.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
+          expect(orders).to be_empty
+        end
+
+        it "leaves the siren to the next live hot frame — that fire is a new one" do
+          batch(air(120, temp: 12), after: 0.minutes)
+          batch(air(110, temp: 80), after: 10.minutes)
+          batch(air(121, temp: 82), after: 11.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 11.minutes)
+          expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Липневу тривогу взяли й не закрили — вогонь посеред серпневого обриву вона ховати не сміє.
+        it "is not swallowed by an old fire alert nobody has closed" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(101, temp: 12), after: 1.hour)
+          batch(air(120, temp: 12), after: 30.hours)
+
+          expect { batch(air(110, temp: 81), after: 31.hours) }.not_to change { orders }
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start + 30.hours)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Про вогонь уже сказав новіший кадр або сусід по бэклогу; закрила людина ту тривогу чи ні — нової події тут немає.
+        it "adds nothing to a fire already told about, open or closed" do
+          batch(air(120, temp: 80), after: 0.minutes)
+          batch(air(110, temp: 79), after: 10.minutes)
+          travel_to(start + 12.minutes) { fires.sole.resolve!(user: create(:user, :forester)) }
+          batch(air(121, temp: 12), after: 15.minutes)
+          batch(air(111, temp: 81), after: 20.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_detected")
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
+        end
+
+        # Свіжий живий кадр меж того вогню не рухає: горіло до 120, а той ліг ще до закриття.
+        it "makes one letter of the whole fire that the backlog brings frame by frame" do
+          batch(air(120, temp: 12), after: 0.minutes)
+          batch(air(110, temp: 80), after: 10.minutes)
+          travel_to(start + 15.minutes) { fires.sole.resolve!(user: create(:user, :forester)) }
+          batch(air(121, temp: 12), after: 20.minutes)
+          batch(air(111, temp: 81), air(112, temp: 82), after: 30.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start)
+        end
+
+        # Дві доби без виміру роблять вогонь новим, та лічити їх треба до миті, коли горіло, а не коли бэклог доїхав.
+        it "adds nothing to a closed fire even when it lands days later" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(120, temp: 12), after: 3.hours)
+          travel_to(start + 4.hours) { fires.sole.resolve!(user: create(:user, :forester)) }
+          batch(air(110, temp: 81), after: 3.days)
+
+          expect(fires.count).to eq(1)
+        end
+
+        # Два вогні одного обриву: холодний між ними приїхав раніше за найновіший — через іншу Королеву чи частковий бэклог.
+        it "is told apart from an earlier late fire by a cold frame that landed before the newest one" do
+          batch(air(112, temp: 12), after: 0.minutes)
+          batch(air(120, temp: 12), after: 20.minutes)
+          batch(air(110, temp: 80), after: 30.minutes)
+          batch(air(114, temp: 81), after: 40.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start + 20.minutes)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Два батчі разом: доки цей кадр ішов до запису, про той самий вогонь уже сказав сусід.
+        it "orders nothing when another batch has told about the same fire a moment earlier" do
+          batch(air(120, temp: 12), after: 0.minutes)
+          allow(Rails.cache).to receive(:exist?).and_wrap_original do |original, *key|
+            if fires.none?
+              create(:ews_alert, :fire, tree: tree, cluster: tree.cluster, message_key: "fire_reported_late",
+                                        message_params: { crossed_at: start.utc.iso8601, frame: [ 0, 111 ] })
+            end
+            original.call(*key)
+          end
+
+          batch(air(110, temp: 80), after: 10.minutes)
+
+          expect(fires.sole.message_params["frame"]).to eq([ 0, 111 ])
+          expect(orders).to be_empty
+        end
+
+        # Лісник погасив і закрив, а звʼязок обірвався: чи горіло знову вже після нього, кадр не каже — тож кажемо ми.
+        it "is told about when it may have burned after a person closed the last fire alert" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          travel_to(start + 1.hour) { fires.sole.resolve!(user: create(:user, :forester)) }
+          batch(air(120, temp: 12), after: 9.hours)
+
+          expect { batch(air(110, temp: 80), after: 10.hours) }.to change(fires, :count).by(1)
+        end
+
+        # Новіший кадр без температури вогню не гасить: суддя — останній ВИМІРЯНИЙ, тож горить досі, і сирену замовляємо.
+        it "still calls for the siren when the newer frame did not measure the temperature" do
+          batch(air(120, temp: described_class::CCM_TEMP_UNMEASURED_C), after: 0.minutes)
+          batch(air(110, temp: 80), after: 5.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_detected", occurred_at: start)
+          expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+        end
+
+        it "orders no siren when a newer frame measured cold, even if the newest one measured nothing" do
+          batch(air(119, temp: 12), after: 0.minutes)
+          batch(air(120, temp: described_class::CCM_TEMP_UNMEASURED_C), after: 1.minute)
+          batch(air(110, temp: 80), after: 5.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_reported_late")
+          expect(orders).to be_empty
+        end
+
+        # Судить ОСТАННІЙ вимір, а не холодний десь посередині: найновіший кадр знову гарячий, тож горить і досі. Доки бэклог
+        # не доїхав, той кадр читався старим вогнем — і тиші за собою лишити не сміє.
+        it "calls the protocol when the newest measured frame is hot again" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(120, temp: 82), after: 10.minutes)
+          batch(air(105, temp: 12), air(112, temp: 12), after: 11.minutes)
+          batch(air(110, temp: 81), after: 12.minutes)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 10.minutes)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Конверт після обриву: хвіст вогню, про який давно сказано, холодний кадр — і горить зараз. Хвіст не сміє ні
+        # поставити тиші, ні вичерпати межі SEC.10.
+        it "is not hidden by the tail of the old fire that came in the same batch" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          tail = (101..106).map { |fc| air(fc, temp: 79) }
+
+          batch(*tail, air(107, temp: 12), air(120, temp: 82), after: 10.hours)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 10.hours)
+          expect(fires.sole.answered_steps).to contain_exactly("fire_siren", "water_valve")
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).twice
+        end
+
+        # Перший кадр вогню перечекав відмову бази, і сирена спізнилась: добирає її кадр, що горить зараз, а не бэклог.
+        it "leaves the late steps of a fire already told about to a live frame of it" do
+          batch(air(100, temp: 80), after: 0.minutes, processed: 1.hour)
+          batch(air(120, temp: 12), after: 61.minutes)
+
+          expect { batch(air(110, temp: 81), after: 62.minutes) }.not_to change { orders }.from("OPEN_VALVE" => 4)
+        end
+
+        it "finishes the late steps itself while that fire still burns" do
+          batch(air(100, temp: 80), after: 0.minutes, processed: 1.hour)
+
+          expect { batch(air(101, temp: 81), after: 61.minutes) }.to change { orders["ACTIVATE_SIREN"] }.from(nil).to(1)
+          expect(AlertNotificationWorker).to have_received(:perform_async).with(fires.sole.id).once
+        end
+
+        # Кадр прийнято ще до того, як людина закрила тривогу, а розібрано після: він живий і гарячий, тож кличемо знову.
+        it "calls anew when it is live and the last fire alert is closed, even if closed after its reception" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          travel_to(start + 10.minutes) { fires.sole.resolve!(user: create(:user, :forester)) }
+
+          expect { batch(air(101, temp: 81), after: 9.minutes, processed: 11.minutes) }.to change(fires, :count).by(1)
+        end
+
+        # Новіше за все, що сервер знав до конверта, — живе, хоч сусід по конверту вже холодний і лежить у ранішому слоті.
+        it "is live when only its own batch is newer, whatever slot it took" do
+          batch(air(42, temp: 12), air(41, temp: 80), after: 0.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_detected")
+          expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+          expect(Tree.find(tree.id).latest_telemetry_log.temperature_c).to eq(12)
+        end
+
+        # Перерву між двома вогнями видно лише з холодного кадру, а він лежить у пізнішому слоті того ж батча.
+        it "is told apart from the fire of an open alert by a cold record behind it in the batch" do
+          batch(air(100, temp: 80), after: 0.minutes)
+          batch(air(110, temp: 81), air(105, temp: 12), after: 9.hours)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_recurred", occurred_at: start + 9.hours)
+        end
+
+        # Нова епоха ключа починає номери спочатку: тривога торішньої епохи має БІЛЬШИЙ номер, а сказала не про цей вогонь.
+        it "is told about even when the last fire alert carries a higher number from the previous key epoch" do
+          batch(air(5000, temp: 80), after: 0.minutes)
+          key = SecureRandom.random_bytes(16)
+          hardware_key.update!(epoch: 1, key_version: 0, aes_key_hex: key.unpack1("H*").upcase, previous_aes_key_hex: nil)
+          batch(air(20, temp: 12, key: key), after: 1.hour)
+
+          batch(air(15, temp: 80, key: key), after: 2.hours)
+
+          expect(fires.sole).to have_attributes(message_key: "fire_reported_late", occurred_at: start + 1.hour)
+        end
+
+        # Після відмови бази батчі обробляються не за порядком прийому: власний прийом кадру буває раніший за новішого.
+        it "is dated by its own reception when that came first" do
+          batch(air(120, temp: 12), after: 2.hours)
+          batch(air(110, temp: 80), after: 30.minutes, processed: 3.hours)
+
+          expect(fires.sole.occurred_at).to eq(start + 30.minutes)
+        end
+      end
+
+      # Стан прошивки каже останній кадр: бэклог знає лише те, що було ДО ремонту.
+      it "raises no alert about the firmware state the node has already left" do
+        batch(air(120), after: 0.minutes)
+
+        expect { batch(air(110, status: 0x60), air(111, fw_report7: 0x80 | 42), after: 10.minutes) }
+          .not_to change(EwsAlert, :count)
+      end
+
+      # Перехід причини ребуту — за номером кадру: старий кадр зі старою причиною робив наступний живий «новим» збоєм.
+      describe "and the reset cause" do
+        let(:resets) { tree.ews_alerts.where(message_key: "soldier_reset_fault") }
+        let(:iwdg) { ResetCause::CAUSES.index(:iwdg) << 5 }
+        let(:power_on) { ResetCause::CAUSES.index(:power_on) << 5 }
+
+        # Вузол озвався за три доби: сусід за номером ліг давніше за швидке вікно, а в ньому — лише старший бэклог.
+        it "is not judged against an older frame that arrived later" do
+          batch(air(100, diag: power_on), after: 0.minutes)
+          batch(air(120, diag: iwdg), after: 1.hour)
+          resets.sole.resolve!(user: create(:user, :forester))
+          batch(air(110, diag: power_on), after: 2.days)
+          batch(air(121, diag: iwdg), after: 3.days)
+
+          expect(resets.count).to eq(1)
+        end
+
+        it "still tells about a crash the node had already recovered from, once" do
+          batch(air(100, diag: power_on), after: 0.minutes)
+          batch(air(120, diag: power_on), after: 1.hour)
+          batch(air(110, diag: iwdg), after: 2.hours)
+          resets.sole.resolve!(user: create(:user, :forester))
+          batch(air(111, diag: iwdg), after: 3.hours)
+
+          expect(resets.count).to eq(1)
+        end
+
+        # Перший кадр збою їде бэклогом після того, хто про збій уже сказав, — і після ремонту теж.
+        it "adds nothing about a crash that has already been told and repaired" do
+          batch(air(100, diag: power_on), after: 0.minutes)
+          batch(air(120, diag: iwdg), after: 1.hour)
+          resets.sole.resolve!(user: create(:user, :forester))
+          batch(air(130, diag: power_on), after: 2.hours)
+          batch(air(110, diag: iwdg), after: 3.hours)
+
+          expect(resets.count).to eq(1)
+        end
+      end
+
+      it "does not count its old contract as the one the node runs now" do
+        allow(SilkenNet::Metrics::TELEMETRY_FIRMWARE_MISMATCH_TOTAL).to receive(:increment)
+        firmware = create(:bio_contract_firmware, :active, target_hardware_type: "Tree")
+        batch(air(120, fw_report7: firmware.id & 0x7F), after: 0.minutes)
+        batch(air(110, fw_report7: (firmware.id + 1) & 0x7F), after: 1.hour)
+
+        expect(SilkenNet::Metrics::TELEMETRY_FIRMWARE_MISMATCH_TOTAL).not_to have_received(:increment)
+      end
+
+      # Частку покриття й проміжок коми лічать від попереднього прийому: виміряне ДО нього туди не йде, а нові кадри
+      # того ж конверта — усі.
+      it "stays out of the clocks that run from the previous reception, unlike the new frames of its own batch" do
+        coverage = SilkenNet::Metrics::TELEMETRY_DELTA_T_COVERAGE
+        coma = SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP
+        [ coverage, coma ].each { |metric| allow(metric).to receive(:observe) }
+        batch(air(120), after: 0.hours)
+        batch(air(110), air(111, dt: 0, ema: 3600), air(121), air(122), after: 2.hours)
+
+        expect(coverage).to have_received(:observe).with(1.0).once
+        expect(coma).not_to have_received(:observe)
+
+        batch(air(123, dt: 0, ema: 3600), air(124), after: 4.hours)
+        expect(coma).to have_received(:observe).with(2.hours).once
+      end
+
+      # Пару EMA дає кадр із номером на один меншим — хоч бэклог ліг між ними, хоч їде поруч.
+      it "does not part the neighbouring frames of the EMA recurrence" do
+        deviation = SilkenNet::Metrics::TELEMETRY_EMA_RECURRENCE_DEVIATION
+        allow(deviation).to receive(:observe)
+        batch(air(120, dt: 6611, ema: 6506), after: 0.hours)
+        batch(air(110, dt: 6500, ema: 3000), after: 1.hour)
+        batch(air(121, dt: 7003, ema: 6605), air(112, dt: 6500, ema: 3000), after: 2.hours)
+
+        expect(deviation).to have_received(:observe).with(0, labels: { side: "exact" }).once
       end
     end
 

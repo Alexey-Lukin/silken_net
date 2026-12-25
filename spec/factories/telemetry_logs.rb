@@ -61,11 +61,16 @@ FactoryBot.define do
     end
 
     # [FW.66 (Б) · S8] CCM-рядок: лист v2 над сирим кадром ефіру (30 Б), Z немає. Перші 4 байти —
-    # DID дерева, як у справжньому кадрі; решта — довільні (шифртекст офлайн не читається).
+    # DID дерева, байти 5..7 — номер кадру (`fc`), як у справжньому; решта — довільні (шифртекст
+    # офлайн не читається).
     trait :ccm_leaf do
+      transient { fc { Random.rand(2**24) } }
+
       leaf_version { 2 }
       z_value { nil }
-      raw_record { [ tree.did.delete_prefix("SNET-").to_i(16) ].pack("N") + Random.bytes(26) }
+      raw_record do
+        [ tree.did.delete_prefix("SNET-").to_i(16) ].pack("N") + Random.bytes(1) + [ fc ].pack("N").byteslice(1, 3) + Random.bytes(22)
+      end
       # [S8b] Бали листа v2 — формула v2 від входу (`LeafPayloadShape.v2_credited_points`):
       # EMA 7200 с → мінімум гомеостазу 5 × масштаб 2 = базові 10 фабрики.
       ema_delta_t_s { 7200 }

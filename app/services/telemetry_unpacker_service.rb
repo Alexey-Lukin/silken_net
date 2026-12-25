@@ -181,11 +181,16 @@ class TelemetryUnpackerService < ApplicationService
   def perform
     return EMPTY_SUMMARY if @binary_batch.blank?
 
-    chunk_size = active_chunk_size
-    chunks = @binary_batch.b.scan(/.{1,#{chunk_size}}/m)
+    # Хвіст, коротший за запис, — вирівнювання конверта чи обрізана передача.
+    chunks = @binary_batch.b.scan(/.{#{active_chunk_size}}/m)
 
     # ⚡ [ОПТИМІЗАЦІЯ N+1]: Спершу витягуємо всі DID з батчу
-    preload_trees(chunks, chunk_size)
+    preload_trees(chunks)
+    # [FW.2] Кадри одного дерева їдуть у батчі в порядку слотів кешу Королеви, а не пристрою. Розбираємо в порядку
+    # пристрою — ключ, далі номер (байти 6..8 запису): чи вогонь новий, судять кадри між двома гарячими, а перший кадр
+    # новим ключем закриває grace решті. Самого номера мало: після re-provision нова епоха лічить спочатку. MIC номера тут
+    # ще не звірив, та підробка міняє лише чергу.
+    chunks.sort_by! { |chunk| [ sealed_by_previous_key?(chunk) ? 0 : 1, chunk.byteslice(6, 3) ] } if ccm_enabled?
     # [SEC.42 (б)] Попередній прийом — ДО обробки: `mark_seen!` нижче рухає його на кожному кадрі.
     @seen_before = @trees_cache.transform_values(&:last_seen_at)
     @frame_delta_ts = Hash.new { |h, did| h[did] = [] }
@@ -203,8 +208,6 @@ class TelemetryUnpackerService < ApplicationService
     records     = 0
 
     chunks.each do |chunk|
-      next if chunk.bytesize < chunk_size
-
       records += 1
       if ccm_enabled?
         process_ccm_chunk(chunk)
@@ -293,16 +296,14 @@ class TelemetryUnpackerService < ApplicationService
   end
 
   # [SEC.42 (б), друга вісь] Спостереження, не вердикт — механізм і стеля в шапці `Telemetry::EmaRecurrence`.
-  # Кадри дерева — за FC: суміжну пару дає попередній кадр із БД або сусід у тому ж конверті.
+  # Пару дає кадр із FC − 1: попередній із БД або сусід у тому ж конверті, хоч у якому порядку вони їхали.
   def observe_ema_recurrence
     @ccm_ema_frames.each do |tree_id, frames|
-      prev = @previous_ccm_frames[tree_id]
-      frames.sort_by { |frame| frame[:fc] }.each do |frame|
-        if prev && frame[:fc] == prev[:fc] + 1
-          deviation = Telemetry::EmaRecurrence.deviation(prev_ema: prev[:ema], raw: frame[:raw], ema: frame[:ema])
-          observe_ema_deviation(frame, prev, deviation) if deviation
-        end
-        prev = frame
+      known = [ @previous_ccm_frames[tree_id], *frames ].compact.index_by { |frame| frame[:fc] }
+      frames.each do |frame|
+        prev = known[frame[:fc] - 1] or next
+        deviation = Telemetry::EmaRecurrence.deviation(prev_ema: prev[:ema], raw: frame[:raw], ema: frame[:ema])
+        observe_ema_deviation(frame, prev, deviation) if deviation
       end
     end
   end
@@ -326,7 +327,7 @@ class TelemetryUnpackerService < ApplicationService
     return {} if @trees_cache.empty?
 
     previous_ccm_rows.each_with_object({}) do |log, frames|
-      fc = ccm_frame_counter(log.raw_record)
+      fc = log.frame_counter
       frames[log.tree_id] = { fc: fc, ema: log.ema_delta_t_s } if fc && log.ema_delta_t_s
     end
   rescue StandardError => e
@@ -343,32 +344,33 @@ class TelemetryUnpackerService < ApplicationService
                 .latest_per_tree(@trees_cache.values.map(&:id))
   end
 
-  # FC — байти 5..7 збереженого кадру ефіру: [DID:4][gossip:1][FC:3 BE] (AAD).
-  def ccm_frame_counter(raw_record)
-    return nil unless raw_record && raw_record.bytesize >= 8
-
-    ("\x00".b + raw_record.b.byteslice(5, 3)).unpack1("N")
-  end
-
   # Створюємо Hash-мапу DID -> Tree для миттєвого доступу без N+1 запитів
   # [ВИПРАВЛЕНО: DID Prefix Mismatch]: Реконструюємо повний SNET-XXXXXXXX формат
   # із сирого uint32, щоб збігтися з Tree.did у базі (SNET- + 8 hex digits).
   # [SEC.11] Eager-load `hardware_key` так само як `device_calibration`/
   # `tree_family` — нам потрібен `binary_lorenz_seed` для per-tree seed dispatch
   # без додаткового N+1 за пакет.
-  def preload_trees(chunks, chunk_size)
-    # Дзеркалимо guard із #perform: обрізаний хвостовий chunk (коротший за
-    # chunk_size) там пропускається, тож і тут не витягуємо з нього DID — на
-    # коротшому за uint32 `unpack1("N")` дає nil, і `format` впав би TypeError
-    # ще до того, як perform встиг би його скіпнути.
-    dids = chunks.filter_map do |c|
-      next if c.bytesize < chunk_size
-
-      format("SNET-%08X", c[0..3].unpack1("N"))
-    end.uniq
-    @trees_cache = Tree.where(did: dids)
+  def preload_trees(chunks)
+    @trees_cache = Tree.where(did: chunks.map { |chunk| did_of(chunk) }.uniq)
                        .includes(:device_calibration, :tree_family, :hardware_key)
                        .index_by(&:did)
+  end
+
+  def did_of(chunk) = format("SNET-%08X", chunk.unpack1("N"))
+
+  def sealed_by_previous_key?(chunk)
+    previous = @trees_cache[did_of(chunk)]&.hardware_key&.binary_previous_key or return false
+
+    Cryptography::LoraCcm.decrypt(key: previous, **sealed_frame(chunk))
+    true
+  rescue Cryptography::LoraCcm::AuthError
+    false
+  end
+
+  # Те, що звіряє MIC: AAD (DID, gossip, номер), шифртекст і сам тег.
+  def sealed_frame(chunk)
+    { did_bytes: chunk[0..3], gossip_ts_lsb: chunk[5].unpack1("C"), frame_counter: ("\x00".b + chunk[6..8]).unpack1("N"),
+      ciphertext: chunk[9..22], mic: chunk[23..30] }
   end
 
   def process_chunk(chunk)
@@ -533,13 +535,10 @@ class TelemetryUnpackerService < ApplicationService
   # backend only authenticates it, no server-side consumption.
   def process_ccm_chunk(chunk)
     raw_did       = chunk[0..3].unpack1("N")
-    hex_did       = format("SNET-%08X", raw_did)
+    hex_did       = did_of(chunk)
     actual_rssi   = -chunk[4].unpack1("C")
-    did_bytes     = chunk[0..3]
-    gossip_ts_lsb = chunk[5].unpack1("C")
-    frame_counter = ("\x00".b + chunk[6..8]).unpack1("N")
-    ciphertext    = chunk[9..22]
-    mic           = chunk[23..30]
+    sealed        = sealed_frame(chunk)
+    did_bytes, frame_counter = sealed.values_at(:did_bytes, :frame_counter)
 
     # Queen sentinel — see ECB path. A Queen never speaks as a Soldier: her pulse
     # rides the signed QATT-v2 header (`UnpackTelemetryWorker#enqueue_envelope_health`).
@@ -562,9 +561,7 @@ class TelemetryUnpackerService < ApplicationService
       return
     end
 
-    plaintext, key_epoch = decrypt_ccm_with_grace(key_record, aes_key,
-                                                  did_bytes: did_bytes, frame_counter: frame_counter,
-                                                  gossip_ts_lsb: gossip_ts_lsb, ciphertext: ciphertext, mic: mic)
+    plaintext, key_epoch = decrypt_ccm_with_grace(key_record, aes_key, **sealed)
     unless plaintext
       # [FW.17 DR] Сирий запис — вхід `rake keys:probe_epoch` (06_06 §5.8): після відкату БД
       # саме ці кадри кажуть, яку епоху й версію тримає вузол. Шифротекст і MIC і так летіли ефіром.
@@ -751,7 +748,8 @@ class TelemetryUnpackerService < ApplicationService
   # re-provision, належить старій епосі.
   def decrypt_ccm_with_grace(key_record, aes_key, **frame)
     plaintext = Cryptography::LoraCcm.decrypt(key: aes_key, **frame)
-    key_record.clear_grace_period!
+    # Збій бази вже коштував батчу рядка, тож він піде на повтор — а той рядок міг бути під попереднім ключем.
+    key_record.clear_grace_period! unless @retry_cause
     [ plaintext, key_record.epoch ]
   rescue Cryptography::LoraCcm::AuthError
     previous = key_record.binary_previous_key
@@ -1195,7 +1193,12 @@ class TelemetryUnpackerService < ApplicationService
 
     # [FW.65] Ширина contract-id на дроті: 14 біт на ECB, 7 на CCM (транзієнт CCM-шляху).
     id_mask = attributes.fetch(:fw_report_id_mask, TelemetryLog::FW_REPORT_ID_MASK)
+    frame = attributes[:ccm_frame]
     firmware_mismatch = nil
+    # [FW.2 · ARCH.35] Новіший кадр цього дерева вже прийнято: бэклог кільця лягає після живих, а затриманий запис — коли
+    # захоче той, хто його тримає. Рядком такий кадр лягає, а живості, показів і стану прошивки не рухає. ECB-кадр номера
+    # не має, тож там останнім лишається той, що прийшов останнім.
+    overtaken = false
 
     # Транзакція фіксує телеметрію та стан дерева як єдине ціле.
     # Sidekiq jobs та alert dispatch винесено ЗА межі транзакції (див. нижче).
@@ -1203,15 +1206,17 @@ class TelemetryUnpackerService < ApplicationService
       # ⚖️ [SEC.40] Авторитетний допуск CCM-кадру — у ТІЙ САМІЙ транзакції, що й рядок: відкат
       # рядка відкочує й допуск (ретрай не загубить кадр), а допуск без рядка неможливий.
       # Гард стоїть ПЕРЕД записом, тож Rollback тут нічого не губить.
-      frame = attributes[:ccm_frame]
-      raise ActiveRecord::Rollback if frame && !CcmReplayWindow.admit!(**frame)
+      if frame
+        top_fc = CcmReplayWindow.admit!(**frame) or raise ActiveRecord::Rollback
+        overtaken = top_fc > frame[:frame_counter]
+      end
 
       # [FW.57 F2] :lorenz_temperature_c is a transient DCI input (raw wire temp),
       # not a column — strip it before persisting (calibrated temperature_c stays).
       record = tree.telemetry_logs.create!(attributes.except(:lorenz_temperature_c, :fw_report_id_mask, :ccm_frame))
 
       # [СИНХРОНІЗАЦІЯ]: Оновлюємо денормалізований вольтаж для мапи без N+1
-      tree.mark_seen!(record.voltage_mv, at: @received_at)
+      tree.mark_seen!(record.voltage_mv, at: @received_at) unless overtaken
 
       # [ARCH.109] Перший рядок непідписаного батча — єдиний доказ, що почули саме цю Королеву (підписаний
       # штампує воркер за підписом). Тут, а не після циклу: аварійний протокол питає `Gateway#online?`
@@ -1226,14 +1231,14 @@ class TelemetryUnpackerService < ApplicationService
 
       # [OTA MISMATCH] Дерево звітує не ту прошивку, що актуальна, — лише спостереження (ARCH.85);
       # лічильник — після коміту, поруч із лічильником чанків.
-      firmware_mismatch = check_firmware_mismatch!(tree, record.firmware_version_id, id_mask: id_mask)
+      firmware_mismatch = check_firmware_mismatch!(tree, record.firmware_version_id, id_mask: id_mask) unless overtaken
 
       record
     end
     # [SEC.40] Конкурентний дубль програв допуск між пре-фільтром і транзакцією: ні рядка,
     # ні сповіщень.
     if log.nil?
-      reject_ccm_replay!(attributes[:ccm_frame], CcmReplayWindow.rejection(**attributes[:ccm_frame]) || :duplicate)
+      reject_ccm_replay!(frame, CcmReplayWindow.rejection(**frame) || :duplicate)
       return
     end
 
@@ -1249,13 +1254,15 @@ class TelemetryUnpackerService < ApplicationService
     # лічильника вище, бо в них тотожна семантика «чанк справді ліг у БД». Розводити
     # їх означало б завести другу відповідь на одне питання.
     tally_for_summary(attributes)
-    @frame_delta_ts[tree.did] << log.metabolism_s
-    @coma_traces << [ tree.did, log.created_at ] if coma_trace?(log)
+    # Обидва годинники лічать від попереднього прийому, а час обігнаного кадру лежить до нього.
+    unless overtaken
+      @frame_delta_ts[tree.did] << log.metabolism_s
+      @coma_traces << [ tree.did, log.created_at ] if coma_trace?(log)
+    end
     # [SEC.42 (б), друга вісь] Лише збір — пари судяться після циклу, бо виняток тут, після коміту рядка,
     # обірвав би хвіст чанка (сповіщення нижче). Паніка EMA не несе (NULL) — не кадр пари.
-    if (ccm_frame = attributes[:ccm_frame]) && log.ema_delta_t_s
-      @ccm_ema_frames[tree.id] << { did: tree.did, fc: ccm_frame[:frame_counter], raw: log.metabolism_s,
-                                    ema: log.ema_delta_t_s }
+    if frame && log.ema_delta_t_s
+      @ccm_ema_frames[tree.id] << { did: tree.did, fc: frame[:frame_counter], raw: log.metabolism_s, ema: log.ema_delta_t_s }
     end
 
     # [BUG FIX: Phantom Sidekiq Jobs via EmergencyResponseService]:
@@ -1269,8 +1276,9 @@ class TelemetryUnpackerService < ApplicationService
     # Ловимо ЛИШЕ довкола dispatch: рядок уже закомічено, і збій сповіщення не робить його
     # провальним чанком. (Доти гард ще й не давав винятку винести зарахування балів у гаманець —
     # гаманець знято зрізом W1, DOC-T.131.)
+    device_order = frame ? { frame: frame.values_at(:key_epoch, :frame_counter), overtaken: overtaken } : {}
     begin
-      AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask, received_at: @received_at)
+      AlertDispatchService.analyze_and_trigger!(log, fw_report_id_mask: id_mask, received_at: @received_at, **device_order)
     rescue StandardError => e
       Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
                          "рядок закомічено; сповіщення кадру втрачено.\n" \

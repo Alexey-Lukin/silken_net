@@ -330,6 +330,22 @@ RSpec.describe Tree, type: :model do
   end
 
   describe "#latest_telemetry_log" do
+    # Після відкату бази вікна повтору переносять зі старого інстансу (`06_06 §5.8`), і рядка з їхньою вершиною немає. Той
+    # самий номер із минулої епохи ключа за неї не править: він торішній.
+    it "falls back to the last arrived row when the replay window is ahead of the rows" do
+      tree = create(:tree)
+      admit = ->(epoch, fc) { CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: epoch, frame_counter: fc) }
+      travel_to(1.year.ago) do
+        admit[0, 30]
+        create(:telemetry_log, :ccm_leaf, tree: tree, fc: 30)
+      end
+      travel_to(2.hours.ago) { admit[1, 7] }
+      newest = create(:telemetry_log, :ccm_leaf, tree: tree, fc: 8, created_at: 1.hour.ago)
+      admit[1, 30]
+
+      expect(tree.latest_telemetry_log).to eq(newest)
+    end
+
     it "returns the most recent telemetry log" do
       tree = create(:tree)
       _old = create(:telemetry_log, tree: tree, created_at: 2.hours.ago)

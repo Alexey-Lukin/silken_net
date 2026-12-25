@@ -123,7 +123,7 @@ class TreeChronicleService < ApplicationService
     entries = [ alert_entry(alert, alert.occurred_at, TreeChronicle::TextFormatter.alert_description(alert)) ]
 
     # Новий вогонь переписав рядок старої тривоги: від першого лишився тільки його час, без температури.
-    if alert.message_key == "fire_recurred"
+    if alert.announced_at != alert.created_at
       entries << alert_entry(alert, alert.created_at, TreeChronicle::TextFormatter.template("alert.fallback_description"))
     end
 

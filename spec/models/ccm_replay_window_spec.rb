@@ -29,37 +29,38 @@ it "keeps WINDOW equal to the declared width of the seen bit column" do
 end
 
   it "admits a frame once and rejects its exact repeat" do
-    expect(admit(100)).to be(true)
+    expect(admit(100)).to eq(100)
     expect(rejection(100)).to eq(:duplicate)
-    expect(admit(100)).to be(false)
+    expect(admit(100)).to be_nil
   end
 
-  # Бэклог кільця ARCH.35 приходить ПІСЛЯ живих кадрів — кадр під top_fc є нормою.
-  it "admits ring backlog below the live top once, inside the window" do
+  # Бэклог кільця ARCH.35 приходить ПІСЛЯ живих кадрів — кадр під top_fc є нормою. Допуск віддає вершину, вищу за номер
+  # кадру: за нею розпакувальник і бачить, що кадр обігнали, — рядок є, стану дерева він не рухає.
+  it "admits ring backlog below the live top once, inside the window — and says a newer frame is already in" do
     admit(500)
-    expect(admit(450)).to be(true)
-    expect(admit(450)).to be(false)
+    expect(admit(450)).to eq(500)
+    expect(admit(450)).to be_nil
     expect(described_class.find_by(device_uid: did).top_fc).to eq(500)
   end
 
   it "rejects a frame at or beyond the window below the top as below_window" do
     admit(10_000)
     expect(rejection(10_000 - window)).to eq(:below_window)
-    expect(admit(10_000 - window)).to be(false)
-    expect(admit(10_000 - window + 1)).to be(true)
+    expect(admit(10_000 - window)).to be_nil
+    expect(admit(10_000 - window + 1)).to eq(10_000)
   end
 
   it "keeps no stale bits across a jump wider than the window" do
     admit(100)
     admit(100 + (2 * window))
     expect(rejection(100 + window + 1)).to be_nil
-    expect(admit(100 + window + 1)).to be(true)
+    expect(admit(100 + window + 1)).to eq(100 + (2 * window))
   end
 
   it "scopes the window per (DID, key epoch) — the same FC elsewhere is fresh" do
     admit(7)
-    expect(admit(7, key_epoch: 1)).to be(true)
-    expect(admit(7, device_uid: "SNET-0000AC41")).to be(true)
+    expect(admit(7, key_epoch: 1)).to eq(7)
+    expect(admit(7, device_uid: "SNET-0000AC41")).to eq(7)
   end
 
   # Пре-фільтр мусить казати те саме, що авторитетний допуск, — інакше він або пускає
@@ -78,7 +79,7 @@ end
       end
       fresh = (top.zero? || fc > top || fc > top - window) && !accepted.include?(fc)
       expect(rejection(fc).nil?).to eq(fresh), "pre-filter FC #{fc} (top #{top})"
-      expect(admit(fc)).to eq(fresh), "admit FC #{fc} (top #{top})"
+      expect(admit(fc)).to eq(fresh ? [ top, fc ].max : nil), "admit FC #{fc} (top #{top})"
       next unless fresh
 
       accepted << fc
@@ -100,8 +101,8 @@ end
       expect(described_class.fence!(frames: 50)).to eq([ 1, 0 ])
 
       expect(rejection(301)).to eq(:below_window)
-      expect(admit(350)).to be(false)
-      expect(admit(351)).to be(true)
+      expect(admit(350)).to be_nil
+      expect(admit(351)).to eq(351)
     end
 
     it "gives a current-epoch tree without a window a floor-only window" do
@@ -109,8 +110,8 @@ end
       admit(300)
 
       expect(described_class.fence!(frames: 50)).to eq([ 1, 1 ])
-      expect(admit(40, device_uid: fresh_tree.did)).to be(false)
-      expect(admit(51, device_uid: fresh_tree.did)).to be(true)
+      expect(admit(40, device_uid: fresh_tree.did)).to be_nil
+      expect(admit(51, device_uid: fresh_tree.did)).to eq(51)
     end
 
     it "refuses a non-positive margin" do

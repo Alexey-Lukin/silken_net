@@ -13,7 +13,8 @@
 # Кадр приймається, якщо він вище floor_fc і або вище top_fc, або в межах WINDOW під ним
 # і ще не бачений. Бэклог кільця Королеви (ARCH.35) приходить ПІСЛЯ живих кадрів, тож
 # кадр під top_fc — норма. ⚠️ Але й не доказ чесності: запис справжнього кадру, якого сервер
-# не бачив, виглядає так само й проходить без лічильника (03_02 §2).
+# не бачив, виглядає так само й проходить без лічильника (03_02 §2). Тож обидва лягають рядком,
+# а стан дерева рухає лише кадр, що підняв top_fc, — це каже допуск.
 # ⚠️ Стеля WINDOW: бэклог, старший за WINDOW кадрів від живого top_fc, відкидається як
 # «нижче вікна». На каденції CCM-ери за моделлю ARCH.8 (1 TX за 1.81 год) це ≈ 300 діб
 # мовчання uplink'а, на відвантаженому циклі 26–32 с — лише ≈ 34 год; каденція ARCH.8 —
@@ -23,10 +24,11 @@ class CcmReplayWindow < ApplicationRecord
 
   # Один атомарний оператор під рядковим локом ON CONFLICT — кадр або приймається й
   # позначається, або не змінює нічого. SET бачить СТАРИЙ рядок `w`, тож зсув карти й
-  # новий top_fc рахуються від одного стану.
+  # новий top_fc рахуються від одного стану. ⛔ `:now` — не `now()` бази: народження вікна є
+  # початком епохи для рядків (`TelemetryLog#epoch_frames`), а їх мітить застосунок.
   ADMIT_SQL = <<~SQL.squish
     INSERT INTO ccm_replay_windows AS w (device_uid, key_epoch, top_fc, floor_fc, seen, created_at, updated_at)
-    VALUES (:device_uid, :key_epoch, :frame_counter, 0, ('1' || repeat('0', #{WINDOW - 1}))::bit(#{WINDOW}), now(), now())
+    VALUES (:device_uid, :key_epoch, :frame_counter, 0, ('1' || repeat('0', #{WINDOW - 1}))::bit(#{WINDOW}), :now, :now)
     ON CONFLICT (device_uid, key_epoch) DO UPDATE SET
       seen = CASE
         WHEN EXCLUDED.top_fc > w.top_fc
@@ -34,11 +36,11 @@ class CcmReplayWindow < ApplicationRecord
         ELSE set_bit(w.seen, w.top_fc - EXCLUDED.top_fc, 1)
       END,
       top_fc = GREATEST(w.top_fc, EXCLUDED.top_fc),
-      updated_at = now()
+      updated_at = :now
     WHERE EXCLUDED.top_fc > w.floor_fc
       AND (EXCLUDED.top_fc > w.top_fc
            OR (w.top_fc - EXCLUDED.top_fc < #{WINDOW} AND get_bit(w.seen, w.top_fc - EXCLUDED.top_fc) = 0))
-    RETURNING 1
+    RETURNING top_fc
   SQL
 
   # Поточна епоха ключа дерева вже має вікно (фенс створює вікно лише тим, у кого його нема).
@@ -50,10 +52,10 @@ class CcmReplayWindow < ApplicationRecord
   class << self
     # Авторитетний допуск. Кличеться в ТІЙ САМІЙ транзакції, що й рядок `TelemetryLog`
     # (`TelemetryUnpackerService#commit_telemetry`): відкат рядка відкочує й допуск, тож
-    # Sidekiq-ретрай кадру не загубить. true — прийнято; false — повтор або нижче вікна.
+    # Sidekiq-ретрай кадру не загубить. Прийнято — віддає top_fc: рівний номеру кадру, якщо кадр
+    # найновіший, і більший, якщо його обігнали. nil — повтор або нижче вікна.
     def admit!(device_uid:, key_epoch:, frame_counter:)
-      sql = sanitize_sql([ ADMIT_SQL, { device_uid:, key_epoch:, frame_counter: } ])
-      connection.select_value(sql) == 1
+      connection.select_value(sanitize_sql([ ADMIT_SQL, { device_uid:, key_epoch:, frame_counter:, now: Time.current } ]))
     end
 
     # Нелокуюче читання — пре-фільтр ДО побічних ефектів кадру (DCI, CMD_TIME_SYNC):
