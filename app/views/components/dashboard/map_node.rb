@@ -9,6 +9,12 @@ module Dashboard
     # `map_node_tree_42`, а не `map_node_42` — виміряно рантаймом, не виведено.
     def self.dom_id(tree_id) = "map_node_#{tree_id}"
 
+    # Дерево значеннями, без запису, — для сторінки, де вузлів сотні. Броадкаст дає сюди саме дерево: читаються обоє
+    # однаково.
+    TreeRow = Data.define(:id, :did, :latitude, :longitude, :latest_stress_index, :status, :critical_alert_types) do
+      def current_stress = latest_stress_index&.to_f
+    end
+
     def initialize(tree:)
       @tree = tree
     end
@@ -40,8 +46,8 @@ module Dashboard
 
     # Рід незакритої КРИТИЧНОЇ тривоги, пожежа — першою. Не будь-якої: збій прошивки малював би пожежу.
     def threat
-      critical = @tree.unresolved_ews_alerts.select(&:severity_critical?)
-      (critical.find(&:alert_type_fire_detected?) || critical.first)&.alert_type
+      types = @tree.critical_alert_types
+      types.include?("fire_detected") ? "fire_detected" : types.first
     end
   end
 end

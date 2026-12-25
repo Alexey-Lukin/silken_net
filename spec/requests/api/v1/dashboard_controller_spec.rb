@@ -196,8 +196,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         expect(nodes).to eq([ threatened.did ])
       end
 
-      # Проводка від контролера до вузла: дерево з незакритою критичною тривогою каже про неї, сусіднє — ні. Дерев двоє,
-      # бо прелоад тривог стереже Prosopite, а на одному вузлі N+1 не видно.
+      # Проводка від контролера до вузла: дерево з незакритою критичною тривогою каже про неї, сусіднє — ні.
       it "marks the burning tree on the map and leaves its neighbour alone" do
         burning = create(:tree, cluster: cluster, latitude: 49.40, longitude: 32.06)
         calm = create(:tree, cluster: cluster, latitude: 49.41, longitude: 32.06)
@@ -209,6 +208,40 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         nodes = Nokogiri::HTML5(response.body).css("#map_data_nodes > div")
         expect(nodes.to_h { |node| [ node["data-did"], node["data-threat"] ] })
           .to eq(burning.did => "fire_detected", calm.did => nil)
+      end
+
+      # Вузлів на сторінці сотні, а перечитує вона себе на кожну тривогу: повне дерево й повні його тривоги заради кількох
+      # колонок і роду були більшою частиною її ціни. Записами лишаються тільки тривоги стрічки.
+      it "draws the map nodes without building a record for any of them" do
+        create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+        create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
+        built = Hash.new(0)
+        counter = ->(*, payload) { built[payload[:class_name]] += payload[:record_count] }
+
+        ActiveSupport::Notifications.subscribed(counter, "instantiation.active_record") { get "/dashboard", headers: headers }
+
+        expect(Nokogiri::HTML5(response.body).css("#map_data_nodes > div[data-threat]").size).to eq(2)
+        expect(built.values_at("Tree", "EwsAlert")).to eq([ 0, 2 ])
+      end
+
+      # Броадкаст міняє вузол сторінки на місці, тож обидва мусять бути однією розміткою, інакше маркер мінявся б від самої
+      # доставки. Сторінка малює з голих значень, броадкаст — із самого дерева.
+      it "draws every node byte for byte as the broadcast of its tree does" do
+        burning = create(:tree, cluster: cluster, latest_stress_index: 0.42)
+        create(:ews_alert, cluster: cluster, tree: burning, severity: :critical, alert_type: :field_audit)
+        create(:ews_alert, :fire, cluster: cluster, tree: burning)
+        asleep = create(:tree, cluster: cluster, latitude: 50.5, status: :dormant, latest_stress_index: 0)
+        create(:ews_alert, cluster: cluster, tree: asleep, severity: :medium, alert_type: :firmware_fault)
+        dead = create(:tree, cluster: cluster, status: :deceased)
+        create(:ews_alert, cluster: cluster, tree: dead, severity: :critical, alert_type: :firmware_canary_trip)
+        create(:ews_alert, cluster: cluster, tree: dead, severity: :critical, alert_type: :field_audit)
+        # Великий ліс база читає індексом, а той віддає тривоги дерева за родом, не за народженням.
+        ActiveRecord::Base.connection.execute("SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off")
+
+        get "/dashboard", headers: headers
+
+        expect(response.body)
+          .to include(*Tree.includes(:unresolved_ews_alerts).map { |tree| Dashboard::MapNode.new(tree: tree).call })
       end
 
       # Стрічка бере три останні тривоги: за народженням рядка вогонь, що горить ЗАРАЗ у рядку старої, у неї не
