@@ -104,7 +104,8 @@ module Views
             { selected: @current_locale.to_s },
             class: tokens(
               "gaia-select",
-              "appearance-none pr-7 pl-2 py-1 cursor-pointer",
+              # Де шапці тісно, видно лише код мови: повну назву скаже сам список, а заголовок сторінки не скаже ніхто.
+              "w-14 xl:w-auto appearance-none pr-7 pl-2 py-1 cursor-pointer",
               "border border-gaia-border bg-gaia-surface text-gaia-text",
               "text-tiny font-mono uppercase tracking-widest",
               "hover:text-gaia-primary-strong hover:border-gaia-primary",

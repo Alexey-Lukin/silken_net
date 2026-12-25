@@ -24,7 +24,6 @@ require "rails_helper"
 # дав би нуль порушень безкоштовно.
 #
 # 🔒 Стелі, названі поіменно:
-#   · ОДНЕ вікно (1440×900) — мобільна смуга має власну розкладку (card-flip);
 #   · судиться лише `header[role="banner"]`, не вся сторінка;
 #   · вимір геометричний, тож він мовчить про читабельність і про порядок
 #     фокусу — це сусідні осі з власними приладами.
@@ -34,6 +33,8 @@ RSpec.describe "Топбар: роле-залежна верстка", :js do
 
   let!(:org_admin)   { create(:user, :admin, organization: organization, password: password) }
   let!(:platform)    { create(:user, :super_admin, organization: organization, password: password) }
+
+  after { page.current_window.resize_to(1440, 900) }
 
   # Та сама ширина, на якій дефект знайдено візуальною QA.
   def desktop = [ 1440, 900 ]
@@ -89,5 +90,44 @@ RSpec.describe "Топбар: роле-залежна верстка", :js do
 
     expect(result["measured"]).to be > 10
     expect(result["escaped"]).to be_empty
+  end
+
+  # Що з лівого краю шапки лягло під її правий край. Обрізане не рахуємо: вузол, зрізаний предком, видно лише до того краю.
+  def crowded
+    page.evaluate_script(<<~JS)
+      (() => {
+        const bar = document.querySelector('header[role="banner"]')
+        const [left, right] = bar.children
+        const seen = (node) => {
+          let edge = node.getBoundingClientRect().right
+          for (let up = node.parentElement; up !== bar; up = up.parentElement) {
+            if (getComputedStyle(up).overflowX !== "visible") edge = Math.min(edge, up.getBoundingClientRect().right)
+          }
+          return edge
+        }
+        const parts = [...left.querySelectorAll("button, h1, li")].filter((node) => node.getClientRects().length)
+        return {
+          under: parts.filter((node) => seen(node) > right.getBoundingClientRect().left + 1).map((node) => node.textContent.trim() || node.tagName),
+          title: bar.querySelector("h1").clientWidth,
+          menu: bar.querySelector("button[aria-controls]").offsetWidth
+        }
+      })()
+    JS
+  end
+
+  # Телефон і планшет: на сторінці з довгими крихтами перемикач організації накривав і їх, і кнопку меню, а заголовка не
+  # лишалось зовсім.
+  %i[org_admin platform].each do |actor|
+    it "нічого не накриває на телефоні й планшеті: #{actor}", :aggregate_failures do
+      record = create(:maintenance_record, maintainable: create(:tree, cluster: create(:cluster, organization: organization)), user: org_admin)
+      page.current_window.resize_to(390, 844)
+      sign_in_as(public_send(actor), password: password)
+      visit_ok "/maintenance_records/#{record.id}/edit?locale=uk"
+
+      { 390 => 40, 768 => 0, 1024 => 0 }.each do |width, menu|
+        page.current_window.resize_to(width, 844)
+        expect(crowded).to match("under" => [], "title" => be > 60, "menu" => menu), "на #{width} px: #{crowded}"
+      end
+    end
   end
 end

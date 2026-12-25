@@ -122,7 +122,7 @@ class DashboardLayout < ApplicationComponent
         end
       end
 
-      div(class: "flex items-center gap-3 md:gap-6") do
+      div(class: "flex shrink-0 items-center gap-3 md:gap-6") do
         render_acting_context
         render Views::Shared::UI::LocaleSwitcher.new
         render_user_avatar
@@ -131,12 +131,13 @@ class DashboardLayout < ApplicationComponent
   end
 
   def top_bar_classes
-    "h-14 md:h-20 border-b border-gaia-border flex items-center justify-between " \
+    "h-14 md:h-20 border-b border-gaia-border flex items-center justify-between gap-3 " \
       "px-4 md:px-8 bg-gaia-surface/80 backdrop-blur-md z-20 transition-colors duration-300"
   end
 
   def render_breadcrumbs
-    nav(aria_label: t("navigation.breadcrumb.root"), class: "flex text-mini uppercase tracking-widest text-gaia-text-subtle font-bold") do
+    # Довгі крихти обрізає край, а не накриває перемикач організації чи мови. `clip`, не `hidden`: рамку фокуса згори й знизу видно.
+    nav(aria_label: t("navigation.breadcrumb.root"), class: "flex overflow-x-clip whitespace-nowrap text-mini uppercase tracking-widest text-gaia-text-subtle font-bold") do
       ol(class: "flex items-center gap-2") do
         li do
           a(
@@ -209,7 +210,7 @@ class DashboardLayout < ApplicationComponent
       # [UI.20] Пробіл між підписом і назвою: без нього axe читає їх ОДНИМ словом
       # («КонтекстAcme») і мітка перестає містити видимий текст (WCAG 2.5.3).
       plain " "
-      span(class: "text-tiny text-gaia-text-strong truncate max-w-[8rem] md:max-w-[12rem]") { current }
+      span(class: "text-tiny text-gaia-text-strong truncate max-w-[5rem] md:max-w-[8rem] xl:max-w-[12rem]") { current }
     end
   end
 

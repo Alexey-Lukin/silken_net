@@ -29,7 +29,7 @@ module Views
             aria_label: t("accessibility.open_navigation"),
             class: tokens(
               "md:hidden inline-flex items-center justify-center",
-              "h-10 w-10 -ml-2",
+              "h-10 w-10 shrink-0 -ml-2",
               "border border-gaia-border text-gaia-text-muted",
               "hover:text-gaia-primary-strong hover:border-gaia-primary",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gaia-primary-strong",
