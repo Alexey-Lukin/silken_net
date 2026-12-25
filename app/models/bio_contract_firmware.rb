@@ -50,6 +50,7 @@ class BioContractFirmware < ApplicationRecord
 
   # Специфікація породи (прошивка для Дуба != прошивка для Сосни)
   belongs_to :tree_family, optional: true
+  validates :tree_family, presence: { message: :required }, if: :tree_family_id
 
   # --- ВАЛІДАЦІЇ ---
   # Межа довжини — бо версія їде у flash, тобто в cookie сесії (дзеркало `Organization#name`).

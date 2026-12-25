@@ -27,9 +27,9 @@ class User < ApplicationRecord
   include Auditable
   after_update_commit :record_role_change_audit, if: :saved_change_to_role?
 
-  # Нова сіль гасить cookie на наступному запиті, а відкритий сокет наступного запиту не має. Хук — на моделі, бо пароль
-  # міняють і з консолі, коли людину замикають зовні.
-  after_update_commit :close_sockets, if: :saved_change_to_password_digest?
+  # Нову сіль чи організацію бачить наступний запит, а відкритий сокет наступного запиту не має — і після перенесення слухав
+  # би ефір старої організації. Хук — на моделі, бо міняють їх і з консолі: замикаючи людину зовні чи переводячи її.
+  after_update_commit :close_sockets, if: -> { saved_change_to_password_digest? || saved_change_to_organization_id? }
 
   # --- НОРМАЛІЗАЦІЯ ТА ВАЛІДАЦІЯ ---
   normalizes :email_address, with: ->(e) { e.strip.downcase }
@@ -131,8 +131,10 @@ class User < ApplicationRecord
   # шлях — шлюз має Ed25519 і просто перевидає токен (крок 5 потоку `m2m_auth`);
   # натомість втрата цієї прив'язки лишила б флот без будь-якого відкликання
   # до кінця 30-денного TTL.
+  # Організація — друга прив'язка: токен стоїть на людині, а Королева — ні. Без неї він ішов би за людиною в іншу
+  # організацію: свою Королеву там не пускав би, а чужі приймав.
   generates_token_for :m2m_access, expires_in: 30.days do
-    password_salt&.last(10)
+    [ password_salt&.last(10), organization_id ]
   end
 
   # --- SESSION SALT-STAMP [SEC.16] ---

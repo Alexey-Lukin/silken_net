@@ -69,7 +69,7 @@ class MaintenanceRecord < ApplicationRecord
     repair: 3,            # Ремонт заліза
     decommissioning: 4,   # Демонтаж
     biomass_extraction: 5  # Вилучення біомаси
-  }, prefix: true
+  }, prefix: true, validate: { allow_nil: true } # невідомий тип — помилка поля, а не виняток; порожній судить `presence`
 
   # [I18N.1] Людська назва ДІЇ обслуговування — найбільша enum-родина дерева.
   # Скоуп належить домену МОДЕЛІ, не компоненту (`04_04 §12.14`).

@@ -163,8 +163,8 @@ RSpec.describe "MFA flow", type: :request do
       Prosopite.resume if defined?(Prosopite)
     end
 
-    # 🔴 Cookie з міткою можна зберегти, а мертвою її робить лише строк. Лічити за мертвою означало б дати тому, чий
-    # пароль уже змінено, тримати власника на 429 перед самою перевіркою коду.
+    # 🔴 Cookie з міткою можна зберегти, а мертвою її роблять строк і зміна пароля. Лічити за мертвою означало б дати
+    # тому, чий пароль уже змінено, тримати власника на 429 перед самою перевіркою коду.
     it "does not let a stale challenge lock the owner out" do
       Prosopite.pause if defined?(Prosopite)
       sign_in!(as_user: mfa_user)

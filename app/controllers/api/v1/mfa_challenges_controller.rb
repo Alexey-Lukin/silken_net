@@ -17,7 +17,7 @@ module Api
       # Той самий брутфорс-бар, що на паролі (sessions#create: 5/хв) — інакше
       # другий фактор перебирається швидше за перший. Ключ — сам запис [SEC.32]: шість
       # цифр, міняючи адресу, перебрали б за години. 🔴 І лише за живою міткою: її має
-      # той, хто щойно назвав чинний пароль, а стара cookie несе її й після зміни пароля.
+      # той, хто щойно назвав чинний пароль, а в старій cookie лежить уже мертва.
       rate_limit to: 5, within: 1.minute, only: :create, by: -> { pending_user&.id || client_network }, with: -> {
         respond_to do |format|
           format.json { render json: { error: I18n.t("flash.sessions.rate_limited") }, status: :too_many_requests }
@@ -73,8 +73,9 @@ module Api
 
       private
 
-      # Pending-мітка валідна = id є І не прострочена. Прострочену чистимо одразу,
-      # щоб форма не «оживала» від повторного сабміту.
+      # Pending-мітка валідна = id є, не прострочена І пароль, після якого її видано,
+      # досі чинний: у кого в руках телефон, той інакше входив би й після зміни пароля.
+      # Прострочену чистимо одразу, щоб форма не «оживала» від повторного сабміту.
       def pending_user
         id = session[:mfa_pending_user_id]
         at = session[:mfa_pending_at].to_i
@@ -85,7 +86,7 @@ module Api
           return nil
         end
 
-        User.find_by(id: id)
+        User.where(id: id).find { |user| user.session_salt_matches?(session[:mfa_pending_ps]) }
       end
 
       # TOTP першим (масовий шлях), recovery — запасний вихід із ВЛАСНИМ полем:
@@ -100,6 +101,8 @@ module Api
         else
           user.verify_totp!(code)
         end
+        # Обидва перечитують рядок під замком, тож вхід дістав би вже нову сіль: пароль, змінений тієї ж миті, гасить мітку й тут.
+        ok &&= user.session_salt_matches?(session[:mfa_pending_ps])
         clear_pending! if ok
         ok
       end
@@ -107,6 +110,7 @@ module Api
       def clear_pending!
         session.delete(:mfa_pending_user_id)
         session.delete(:mfa_pending_at)
+        session.delete(:mfa_pending_ps)
       end
     end
   end

@@ -224,6 +224,16 @@ RSpec.describe Api::V1::BaseController, type: :request do
       end
     end
 
+    # Матриця параметрів (`tenant_isolation_matrix_spec`) сюди теж ходить, але судить лише, що це не 500.
+    it "текст замість фото дістає 400" do
+      tree = create(:tree)
+      sign_in_via_form(create(:user, :forester, organization: tree.cluster.organization), password: "password12345")
+
+      post "/maintenance_records", params: { maintenance_record: { maintainable_type: "Tree", maintainable_id: tree.id, photos: [ "text" ] } }
+
+      expect(response).to have_http_status(:bad_request)
+    end
+
     [ [ "a" ], { x: "a" } ].each do |token|
       it "#{token.class.name.downcase} замість токена скидання — це недійсний токен" do
         patch "/reset_password", params: { token: token }

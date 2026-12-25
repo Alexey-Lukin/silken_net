@@ -101,8 +101,8 @@ module Api
         @firmware = BioContractFirmware.new(firmware_params.except(:binary_file, :bytecode_payload))
 
         # [ЗАХИСТ ПАМ'ЯТІ]: Обмежуємо розмір файлу перед завантаженням у RAM
-        if params[:firmware][:binary_file].present?
-          uploaded_file = params[:firmware][:binary_file]
+        # Текст замість файлу прошивки не несе: її відсутність судить модель.
+        if (uploaded_file = params[:firmware][:binary_file]).respond_to?(:read)
           if uploaded_file.size > MAX_FIRMWARE_SIZE
             render_oversized_upload
             return

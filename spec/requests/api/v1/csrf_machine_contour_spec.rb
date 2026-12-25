@@ -3,7 +3,7 @@
 
 require "rails_helper"
 
-# 🔴 [SEC.30] Гард осі, якої вся решта сюїти НЕ БАЧИТЬ ЗА ПОБУДОВОЮ.
+# 🔴 [SEC.30] Гард осі, якої сюїта НЕ БАЧИТЬ ЗА ПОБУДОВОЮ (кожну дію роутера за cookie — `spec/security/csrf_matrix_spec.rb`).
 #
 # `config/environments/test.rb` вимикає `allow_forgery_protection` — тобто рівно той
 # прапорець, що створює дефект. Тому кожна наявна webhook-спека зелена й доводить

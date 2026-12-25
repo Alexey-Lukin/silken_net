@@ -978,7 +978,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `User` — Суб'єкт Системи
 
-**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
+**Включає:** `HasArgon2Password`, `Auditable` ([ARCH.57] `after_update_commit if: :saved_change_to_role?` → `user_role_changed` chain-only — model-layer ловить і console-шлях, role-контролера не існує). З тієї ж причини на моделі стоїть і хук на зміну пароля чи організації: він рве відкриті вебсокети всіх входів людини (`Session#close_sockets`)
 
 **Ролі (RBAC):**
 
@@ -995,7 +995,8 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 |-------|-----|-------------|
 | `password_reset` | 15 хв | `password_salt.last(10)` |
 | `email_verification` | 24 год | `email_address` |
-| `api_access` | 30 днів | `password_salt.last(10)` (згорає при зміні пароля) |
+| `api_access` | 30 днів | `password_salt.last(10)` (згорає при зміні пароля й увімкненні 2FA) |
+| `m2m_access` | 30 днів | `password_salt.last(10)` + `organization_id` (машинний, [`04_03 §1.4`](04_03_REST_API_v1_Reference); згорає ще й тоді, коли людина, на якій стоїть, переходить в іншу організацію) |
 
 **Ключові поля:**
 

@@ -53,14 +53,7 @@ module Api
         token = text_param(:token)
         password = text_param(:password)
         user = User.find_by_token_for(:password_reset, token)
-
-        if user.nil?
-          respond_to do |format|
-            format.json { render json: { error: I18n.t("passwords.reset.invalid_token_json") }, status: :unprocessable_content }
-            format.html { redirect_to forgot_password_path, error: I18n.t("passwords.reset.invalid_token_flash") }
-          end
-          return
-        end
+        return refuse_token if user.nil?
 
         if password.length < 12
           respond_to do |format|
@@ -94,7 +87,9 @@ module Api
           return
         end
 
-        user.update!(password: password)
+        # 🔒 Посилання звіряють ще раз, під замком: пароль, змінений тієї ж миті, його вже погасив.
+        reset = user.with_lock { User.find_by_token_for(:password_reset, token) && user.update!(password: password) }
+        return refuse_token unless reset
 
         # [SEC.16] Reset = НАЙБІЛЬШ компрометаційно-підозрілий шлях — гасимо ВСІ
         # входи (cookie стухли б і від нової солі; рядки входів нищимо явно).
@@ -104,6 +99,15 @@ module Api
         respond_to do |format|
           format.json { render json: { message: I18n.t("passwords.reset.updated_json") }, status: :ok }
           format.html { redirect_to login_path, security: I18n.t("passwords.reset.updated_flash") }
+        end
+      end
+
+      private
+
+      def refuse_token
+        respond_to do |format|
+          format.json { render json: { error: I18n.t("passwords.reset.invalid_token_json") }, status: :unprocessable_content }
+          format.html { redirect_to forgot_password_path, error: I18n.t("passwords.reset.invalid_token_flash") }
         end
       end
     end

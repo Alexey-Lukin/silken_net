@@ -568,17 +568,18 @@ RSpec.describe User, type: :model do
     end
   end
 
-  # Сокет звіряють лише в мить підключення, тож зміну пароля він сам не помітить. Шлях тут — консольний: рядків входу він не
-  # нищить, на відміну від трьох у застосунку.
-  describe "open sockets on a password change" do
+  # Сокет звіряють лише в мить підключення, тож ні нового пароля, ні іншої організації він сам не помітить. Шлях тут —
+  # консольний: рядків входу він не нищить, на відміну від трьох у застосунку.
+  describe "open sockets on a change of password or organization" do
     let(:user) { create(:user) }
     let!(:login) { create(:session, user: user) }
     let(:channel) { "action_cable/#{login.to_gid_param}" }
 
-    it "closes them, and only for a password change" do
+    it "closes them, and only then" do
       expect { user.update!(first_name: "Olena") }.not_to have_broadcasted_to(channel)
-      expect { user.update!(password: "brand-new-password-123") }
-        .to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+      [ { password: "brand-new-password-123" }, { organization: create(:organization) } ].each do |change|
+        expect { user.update!(change) }.to have_broadcasted_to(channel).with(type: "disconnect", reconnect: false)
+      end
     end
   end
 

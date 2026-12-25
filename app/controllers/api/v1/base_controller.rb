@@ -105,6 +105,8 @@ module Api
       rescue_from(ActionController::BadRequest, ActionController::UnknownFormat,
                   ActionDispatch::Http::Parameters::ParseError,
                   ActionDispatch::RemoteIp::IpSpoofAttackError) { |error| raise error }
+      # Текст на місці файлу Active Storage читає як підписаний номер уже завантаженого, а таких номерів ми не видаємо.
+      rescue_from(ActiveSupport::MessageVerifier::InvalidSignature) { raise ActionController::BadRequest }
       rescue_from NoActingOrganization, with: :render_no_organization
       rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
       rescue_from ActionController::ParameterMissing, with: :render_parameter_missing
@@ -153,6 +155,13 @@ module Api
       def end_login
         Session.from_cookie(session)&.destroy!
         reset_session
+      end
+
+      # [SEC.16] Після нової солі: вхід, що попросив, лишається — свіжий штамп і цілий рядок, — решта гасне. Bearer-запит
+      # власного входу не має, тож із ним гаснуть усі.
+      def end_other_logins
+        session[:ps] = current_user.session_salt_stamp if current_login
+        current_user.sessions.where.not(id: current_login&.id).destroy_all
       end
 
       # JSON-успіх входу (Bearer-токен) — спільний для пароль- і MFA-фіналу.
@@ -221,7 +230,9 @@ module Api
         end
 
         # Спроба 2: вхід із cookie (для Дашборду в браузері) — звірка в `Session.from_cookie`.
-        if @current_user.nil?
+        # 🔴 Лише без Bearer: за сам заголовок CSRF уже знято (`handle_unverified_request`), тож нечинний токен відчиняв
+        # би вхід за cookie без токена сторінки.
+        if @current_user.nil? && !bearer_token_request?
           @current_login = Session.from_cookie(session)
           @current_user = @current_login&.user
         end
@@ -365,7 +376,7 @@ module Api
       # і сесію, і пристрій (перемкнувся на ноуті — змінилось на телефоні;
       # перемкнувся місяць тому — сьогодні тихо дивишся не туди). Гине на виході.
       #
-      # Bearer-запит cookie-сесії не несе → падає на власну організацію. Це і є
+      # Bearer-запит без cookie-сесії падає на власну організацію. Це і є
       # правильна деградація: API-клієнт не має UI-контексту перегляду.
       def acting_organization
         return @acting_organization if defined?(@acting_organization)

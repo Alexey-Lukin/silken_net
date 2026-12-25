@@ -63,7 +63,8 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
 
       # Плейсхолдер каже, кого чули останнім, — з дерев СВОЄЇ організації й лише за вікном.
       describe "the last record the placeholder names" do
-        def heard(queen, ago, cluster: own_cluster)
+        def heard(queen, ago, cluster: own_cluster, queen_cluster: cluster)
+          create(:gateway, uid: queen, cluster: queen_cluster)
           tree = create(:tree, cluster: cluster, last_seen_at: ago.ago)
           create(:telemetry_log, tree: tree, queen_uid: queen, created_at: ago.ago)
         end
@@ -79,6 +80,14 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
           heard("SNET-Q-00000003", 1.minute, cluster: other_cluster)
 
           expect(placeholder).to include("SNET-Q-00000002", "about 1 hour ago")
+        end
+
+        # Радіо меж організацій не знає: на краю лісу наше дерево чує й сусідська Королева, а її номер нам не належить.
+        it "does not name a neighbour's queen that heard our tree" do
+          heard("SNET-Q-00000004", 1.hour, queen_cluster: other_cluster)
+
+          expect(placeholder).to include("UNKNOWN_RELAY", "about 1 hour ago")
+          expect(response.body).not_to include("SNET-Q-00000004")
         end
 
         it "says that nobody was heard within the week" do

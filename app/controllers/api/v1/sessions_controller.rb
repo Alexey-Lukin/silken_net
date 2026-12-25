@@ -58,7 +58,7 @@ module Api
 
       # --- ВИХІД (Logout) ---
       def destroy
-        # Токен Bearer гасить лише зміна пароля чи строк, тож «Вихід успішний» було б про нього неправдою — відмова чесніша.
+        # Токен Bearer гасить лише нова сіль пароля чи строк, тож «Вихід успішний» було б про нього неправдою — відмова чесніша.
         return render_forbidden unless current_login
 
         end_login
@@ -95,6 +95,7 @@ module Api
         end_login
         session[:mfa_pending_user_id] = user.id
         session[:mfa_pending_at] = Time.current.to_i
+        session[:mfa_pending_ps] = user.session_salt_stamp
 
         respond_to do |format|
           # Bearer-флоу другого фактора не має (форма — браузерна); машинному
