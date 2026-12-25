@@ -12,7 +12,7 @@ module Clusters
 
     def view_template
       if @clusters.any?
-        div(class: "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6") do
+        div(class: "grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6") do
           @clusters.each do |cluster|
             render Clusters::Item.new(cluster: cluster, heard: @heard_ids.include?(cluster.id))
           end

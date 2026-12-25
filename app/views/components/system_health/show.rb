@@ -22,7 +22,7 @@ module SystemHealth
       div(class: "space-y-8") do
         header_section
         overall_status_banner
-        div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
+        div(class: "grid grid-cols-1 lg:grid-cols-3 gap-6") do
           render_coap_card
           render_sidekiq_card
           render_database_card

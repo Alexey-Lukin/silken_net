@@ -40,7 +40,7 @@ module Dashboard
         FEED_DOMAINS.each { |kind| turbo_stream_from TurboStreams::Name.org(kind, @organization), catch_up: true } if @organization
 
         # Ряд головних метрик (The Four Pillars)
-        div(class: "grid grid-cols-1 md:grid-cols-3 gap-6") do
+        div(class: "grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6") do
           # `health_avg` — середнє `health_index`, шкала 0..1 (`04_01 §3`). Доти тут
           # стояло `.to_i`, тобто 0.92 → **0**: здорова організація бачила «0%»
           # життєздатності на головній сторінці. Переведення у відсоток робить в'ю —

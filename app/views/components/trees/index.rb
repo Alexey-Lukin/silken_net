@@ -14,7 +14,7 @@ module Trees
         render_header
 
         # Масова сітка солдатів
-        div(class: "grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4") do
+        div(class: "grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8 gap-4") do
           @trees.each do |tree|
             render_soldier_node(tree)
           end

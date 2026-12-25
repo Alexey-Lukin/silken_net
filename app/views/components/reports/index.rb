@@ -31,7 +31,7 @@ module Reports
     end
 
     def render_performance_hero
-      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6") do
+      div(class: "grid grid-cols-1 lg:grid-cols-2 gap-6") do
         render Views::Shared::UI::StatCard.new(label: t(".hero.biological_assets"), value: @summary[:monitored_trees], sub: t(".hero.biological_assets_sub"))
         # [ARCH.84] Доти сюди їхало сире значення, і на невиміряному фонді `StatCard`
         # друкував порожній вузол — а його `aria-label` ставав «Health Score: » і
@@ -43,7 +43,7 @@ module Reports
             t(".hero.health_score_sub")
         )
       end
-      div(class: "grid grid-cols-1 md:grid-cols-2 gap-6 mt-6") do
+      div(class: "grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6") do
         render Views::Shared::UI::StatCard.new(label: t(".hero.sectors"), value: @summary[:total_clusters], sub: t(".hero.sectors_sub"))
         render Views::Shared::UI::StatCard.new(label: t(".hero.threat_level"), value: threat_level, sub: threat_basis, danger: @summary[:under_threat])
       end

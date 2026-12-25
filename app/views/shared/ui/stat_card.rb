@@ -20,7 +20,7 @@ module Views
             aria_label: @label
           ) do
             p(class: label_classes) { @label }
-            div(class: "flex items-baseline gap-2") do
+            div(class: "flex flex-wrap items-baseline gap-2") do
               span(
                 class: tokens("text-4xl font-light leading-tight", "text-status-danger-accent": @danger, "text-gaia-text": !@danger),
                 aria_label: "#{@label}: #{@value}#{@sub ? " #{@sub}" : ""}"
