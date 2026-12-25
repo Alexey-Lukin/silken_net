@@ -9,6 +9,9 @@ lt:
       link: 'Atidaryti įspėjimą: %{value}'
       message: 'Pranešimas: %{value}'
       node: 'Mazgas: %{value}'
+      reopened_heading: "🚨 KRITINIS ĮSPĖJIMAS VĖL ATVIRAS — S-NET"
+      reopened_reason: 'Tai ne naujas įvykis: jis įvyko %{occurred_at}. Įspėjimą %{closed_at} uždarė priežiūros įrašas #%{record_id}; įrašas pataisytas ir šio uždarymo nebepaaiškina, todėl įspėjimas vėl atviras.'
+      reopened_subject: "🚨 [S-NET] Kritinis įspėjimas vėl atviras: %{type} — %{cluster}"
       subject: "🚨 [S-NET] Kritinis įspėjimas: %{type} — %{cluster}"
       time: 'Laikas: %{value}'
       type: 'Tipas: %{value}'

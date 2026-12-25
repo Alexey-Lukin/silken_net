@@ -6,7 +6,15 @@
     Адресат — `billing_email`, за яким акаунта може не бути, тож лист сам каже, ЩО горить
     і де: вузол (дерево або названа Королева), координати, посилання. Центр кластера має власний
     підпис — видати його за місце вузла означало б послати людей не туди. Час — події, не рядка (`occurred_at`), у зоні ДІЛЯНКИ [SEC.37]. -%>
+<% if @closing -%>
+<%= t(".reopened_heading") %>
+
+<%= t(".reopened_reason", occurred_at: SilkenNet::MomentLabel.call(@alert.occurred_at, zone: @cluster.time_zone),
+                          closed_at: SilkenNet::MomentLabel.call(Time.zone.iso8601(@closing["at"]), zone: @cluster.time_zone),
+                          record_id: @closing.dig("params", "record_id")) %>
+<% else -%>
 <%= t(".heading") %>
+<% end -%>
 
 <%= t(".type", value: TreeChronicle::TextFormatter.alert_title(@alert)) %>
 <%= t(".cluster", value: @cluster.name) %>

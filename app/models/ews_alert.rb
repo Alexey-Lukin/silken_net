@@ -645,6 +645,15 @@ class EwsAlert < ApplicationRecord
     last.dig("params", "record_id") if last && last["key"] == "maintenance_restored"
   end
 
+  # Закриття, яке забрало назад виправлення запису (`at` — коли, `params` — яким записом): `resolved_at` повернення зняло, тож
+  # памʼятає його лише журнал. `nil` — тривогу не повертали або відтоді в її рядку оголосили новий вогонь, і новина вже він.
+  def withdrawn_closing
+    closing, withdrawal = Array(resolution_log).last(2)
+    return unless withdrawal && withdrawal["key"] == "maintenance_withdrawn"
+
+    closing if announced_at < Time.zone.iso8601(withdrawal["at"])
+  end
+
   # Пристрій, до якого їхати: дерево, про яке тривога, а в тривоги про шлюз — той, кого вона називає. Без координат
   # обох лишається центр ділянки, і видати його за місце пристрою — послати людей на кілометри вбік.
   def located_device

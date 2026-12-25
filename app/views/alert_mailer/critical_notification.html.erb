@@ -1,0 +1,4 @@
+<%# Рядки — ті самі, що в текстовій частині: другий їх перелік розійшовся б із нею мовчки. `to_str` несучий — рендер
+    приходить позначеним безпечним, і без нього `h` не екранував би нічого (назву кластера пише людина). -%>
+<% link = alert_url(@alert) -%>
+<%= simple_format(h(render(template: "alert_mailer/critical_notification", formats: :text).to_str).sub(link) { link_to(link, link) }) %>

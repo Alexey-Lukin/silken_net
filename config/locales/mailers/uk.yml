@@ -9,6 +9,9 @@ uk:
       link: 'Відкрити тривогу: %{value}'
       message: 'Повідомлення: %{value}'
       node: 'Вузол: %{value}'
+      reopened_heading: "🚨 КРИТИЧНА ТРИВОГА ЗНОВУ ВІДКРИТА — S-NET"
+      reopened_reason: 'Це не нова подія: вона сталася %{occurred_at}. Тривогу закрив %{closed_at} запис обслуговування #%{record_id}; запис виправлено, і цього закриття він більше не пояснює, тож тривога знову відкрита.'
+      reopened_subject: "🚨 [S-NET] Критична тривога знову відкрита: %{type} — %{cluster}"
       subject: "🚨 [S-NET] Критична тривога: %{type} — %{cluster}"
       time: 'Час: %{value}'
       type: 'Тип: %{value}'
