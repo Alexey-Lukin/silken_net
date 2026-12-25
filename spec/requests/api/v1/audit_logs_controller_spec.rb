@@ -17,6 +17,32 @@ RSpec.describe Api::V1::AuditLogsController, type: :request do
   let!(:own_log) { create(:audit_log, user: admin_user, organization: organization) }
   let!(:other_log) { create(:audit_log, user: other_admin, organization: other_organization) }
 
+  # [UI.22] Профіль перенесеної людини старій організації вже 404, тож сам номер не каже, хто пішов.
+  describe "a row about a person" do
+    let(:html_headers) { admin_headers.merge("Accept" => "text/html") }
+
+    def row_about(person) = create(:audit_log, user: admin_user, organization: organization, auditable: person)
+
+    it "names those who left, without a query per row and without the address of one who has no name" do
+      named = Array.new(2) { |n| create(:user, first_name: "Оксана", last_name: "Лісова#{n}", organization: other_organization) }
+      nameless = create(:user, first_name: nil, last_name: nil, organization: other_organization)
+      [ *named, nameless ].each { row_about(_1) }
+
+      get "/audit_logs", headers: html_headers
+
+      expect(response.body).to include("User ##{named[0].id} · Оксана Лісова0", "User ##{named[1].id} · Оксана Лісова1", "User ##{nameless.id}")
+      expect(response.body).not_to include(nameless.email_address)
+    end
+
+    it "names the person on the page of the row too" do
+      row = row_about(create(:user, first_name: "Оксана", last_name: "Лісова", organization: other_organization))
+
+      get "/audit_logs/#{row.id}", headers: html_headers
+
+      expect(response.body).to include("Оксана Лісова")
+    end
+  end
+
   # [SEC.25 Ф2] `organization_id: nil` в audit_logs — не «запис без організації», а
   # окремий СИСТЕМНИЙ ланцюг (org-less дії, зокрема зміни SystemParameter). Доти
   # super_admin бачив саме його — випадково, бо його власний organization_id теж nil.

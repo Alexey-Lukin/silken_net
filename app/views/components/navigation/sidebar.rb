@@ -153,8 +153,8 @@ module Navigation
       ) do
         render_item_face(icon, label, active: active)
 
-        if badge&.positive?
-          span(class: "bg-status-danger text-status-danger-text text-micro px-1.5 py-0.5 rounded-sm shrink-0") { badge }
+        if badge
+          span(class: "contents", data: { alert_count: true }) { render AlertCount.new(count: badge) }
         elsif pulse
           div(class: "h-1 w-1 rounded-full bg-gaia-primary animate-ping", aria_hidden: "true")
         end

@@ -264,6 +264,11 @@ RSpec.describe Navigation::Sidebar do
       it "does not render a badge" do
         expect(html).not_to include("bg-status-danger")
       end
+
+      # Перша тривога, що прийде чи вернеться дією потоку, мусить мати куди лягти.
+      it "keeps the place where the next count will land" do
+        expect(Nokogiri::HTML5.fragment(html).css(Navigation::AlertCount::SELECTOR).size).to eq(1)
+      end
     end
   end
 

@@ -80,7 +80,7 @@ module AuditLogs
         end
         td(class: "p-4 text-gaia-text-subtle", data_label: t(".columns.target")) do
           if log.auditable_type.present?
-            plain "#{log.auditable_type} ##{log.auditable_id}"
+            plain [ "#{log.auditable_type} ##{log.auditable_id}", log.target_person_name ].compact.join(" · ")
           else
             span(class: "text-gaia-text italic") { "—" }
           end

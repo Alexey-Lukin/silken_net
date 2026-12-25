@@ -94,6 +94,21 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page).to have_css(row_of(missed))
   end
 
+  # Сигнал від власного натискання вкладка відкидає, тож число в меню міняє сама відповідь.
+  it "каже в меню, скільки тривог лишилось, щойно людина закрила свою" do
+    mine = fire
+    last = fire
+    menu = "#sidebar-navigation #{Navigation::AlertCount::SELECTOR}"
+    open_live "/alerts"
+    expect(page).to have_css(menu, text: "2")
+
+    acknowledge(mine)
+    expect(page).to have_css(menu, text: "1")
+
+    acknowledge(last)
+    expect(page).to have_no_css("#{menu} span")
+  end
+
   # Адресу стріму відкликали, поки телефон спав: підписка підключилась би до мертвої й мовчала б далі.
   it "дізнається нову адресу стріму, відкликану уві сні" do
     open_live "/alerts"

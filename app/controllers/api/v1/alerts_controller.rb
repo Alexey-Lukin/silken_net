@@ -101,7 +101,7 @@ module Api
               # `dom_id`, бо так підписано сам рядок: повз ціль Turbo промахується мовчки,
               # а сигналу від власного натискання вкладка не чує (`04_04 §8.1б`), —
               # закрита тривога стояла б у списку активною.
-              render turbo_stream: turbo_stream.replace(
+              row = turbo_stream.replace(
                 ActionView::RecordIdentifier.dom_id(@alert),
                 # [ARCH.31] Адресу будує ПРОДЮСЕР, і тут це не стиль: у `.call`
                 # немає view-контексту, тож `alert_path` усередині компонента дав би
@@ -111,6 +111,10 @@ module Api
                 Alerts::Row.new(alert: @alert, current_user: current_user, detail_href: alert_path(@alert),
                                 tree_href: (tree_path(@alert.tree) if @alert.tree)).call
               )
+              # З тієї ж причини число в меню каже ця сама відповідь: сигнал про нього вкладка теж відкине.
+              count = turbo_stream.update_all(Navigation::AlertCount::SELECTOR,
+                                              Navigation::AlertCount.new(count: ews_alert_count_cached).call)
+              render turbo_stream: [ row, count ]
             end
           format.html { redirect_to closed_from, success: I18n.t("flash.alerts.acknowledged", id: @alert.id) }
         end

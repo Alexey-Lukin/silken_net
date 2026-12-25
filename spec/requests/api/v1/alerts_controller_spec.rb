@@ -253,6 +253,21 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.body).not_to include(%(target="alert_#{own_alert.id}"))
     end
 
+    # Сигнал від власного натискання вкладка відкидає, тож без цієї дії меню далі називало б старе число.
+    it "tells the menu how many alerts are left, in both places the menu stands" do
+      create(:ews_alert, :fire, cluster: own_cluster, tree: nil)
+      get "/alerts", headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+      menu = Nokogiri::HTML(response.body).css(Navigation::AlertCount::SELECTOR)
+
+      patch resolve_alert_path(own_alert), headers: headers.merge("Accept" => "text/vnd.turbo-stream.html")
+
+      stream = Nokogiri::HTML5.fragment(response.body).at_css(%(turbo-stream[targets="#{Navigation::AlertCount::SELECTOR}"]))
+      left = EwsAlert.unresolved.where(cluster: own_cluster).count
+      expect(menu.map { _1.text.to_i }).to eq([ left + 1 ] * 2)
+      expect(stream["action"]).to eq("update")
+      expect(stream.at_css("template").inner_html).to include(">#{left}<")
+    end
+
     # Тривога про Королеву чи цілий кластер дерева не називає: рядок лишається без посилання, а не без відповіді.
     it "answers a turbo_stream resolve of an alert that names no tree" do
       treeless = create(:ews_alert, :fire, cluster: own_cluster, tree: nil)

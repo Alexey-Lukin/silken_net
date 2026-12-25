@@ -136,6 +136,12 @@ module AuditLogs
               span(class: "text-gaia-text-muted uppercase") { t(".target.id") }
               span(class: "text-gaia-text") { @log.auditable_id.to_s }
             end
+            if (name = @log.target_person_name)
+              div(class: "flex justify-between items-center") do
+                span(class: "text-gaia-text-muted uppercase") { t(".actor.name") }
+                span(class: "text-gaia-text") { name }
+              end
+            end
           end
         else
           p(class: "text-compact text-gaia-text italic") { t(".target.empty") }

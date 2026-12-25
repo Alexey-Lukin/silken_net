@@ -28,6 +28,7 @@ module Api
             }
           end
           format.html do
+            preload_people_named_in(@logs)
             render_dashboard(
               title: I18n.t("audit_logs.index_title"),
               component: AuditLogs::Index.new(
@@ -59,6 +60,11 @@ module Api
       end
 
       private
+
+      # Лише людей: поліморфний `includes` на весь список тягнув би дерева й шлюзи заради номера, який і так у рядку.
+      def preload_people_named_in(logs)
+        ActiveRecord::Associations::Preloader.new(records: logs.select { _1.auditable_type == "User" }, associations: :auditable).call
+      end
 
       # [SEC.25 Ф2] Журнал acting-організації — ПЛЮС глобальний системний ланцюг для
       # super_admin.
