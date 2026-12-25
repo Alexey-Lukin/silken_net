@@ -50,7 +50,7 @@ RSpec.describe "Матриця: що перестає працювати піс�
       here, there = sign_in, sign_in
       tab = "action_cable/#{person.sessions.last.to_gid_param}"
       bearer, queen, link = %i[api_access m2m_access password_reset].map { |purpose| person.generate_token_for(purpose) }
-      halfway = browse({}) { post "/login", params: { email: person.email_address, password: RouteMatrix::PASSWORD } }
+      halfway = browse({}) { post "/login", params: credentials }
 
       ActionCable.server.pubsub.clear
       browser = instance_exec(here, &act)

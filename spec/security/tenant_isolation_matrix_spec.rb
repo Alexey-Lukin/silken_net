@@ -230,12 +230,13 @@ RSpec.describe "Матриця: жоден маршрут не показує й
       note(route, format, verdict, readable(seen[/.{0,60}(?:#{traces.source}).{0,60}/i]), key:) if seen.match?(traces)
     end
     left, name = answer.rows || baseline, Array(sent).last
-    gone, new = baseline - left, left - baseline
-    changed = new.map { |row| name ? row.gsub(/"#{name}\\?"|(?<!_id)": #{name}/i, "") : row }
+    gone, fresh = baseline - left, left - baseline
+    changed = fresh.map { |row| name ? row.gsub(/"#{name}\\?"|(?<!_id)": #{name}/i, "") : row }
     touched = gone.grep(foreign.traces) + (changed + answer.aired).grep(foreign.traces)
     note(route, format, :touched, touched.first[0, 200], key:) if touched.any?
-    common = (new + gone).select { |row| shared.key?(row[/\w+/]) }
-    note(route, format, :shared, common.first[0, 200]) if common.any? && key.nil?
+    # Параметри перебирає super_admin, якому спільне дозволено, тож за роллю судить лише обхід маршрутів.
+    common = key ? [] : (fresh + gone).select { |row| shared.key?(row[/\w+/]) }
+    note(route, format, :shared, common.first[0, 200]) if common.any?
     note(route, format, :crash, sent && "на #{sent}", key:) if answer.status == 500
   end
 

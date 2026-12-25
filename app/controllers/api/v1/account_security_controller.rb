@@ -131,8 +131,8 @@ module Api
           return
         end
 
-        # 🔒 Старий пароль звіряють під тим самим замком, що й пишуть новий: змінений чи скинутий тієї ж миті, він інакше
-        # поступився б тому, хто знає лише старий.
+        # 🔒 Старий пароль звіряють під тим самим замком, що й пишуть новий, — інакше пароль, змінений чи скинутий тієї ж миті,
+        # перекрив би той, хто знає лише старий.
         changed = current_user.with_lock do
           next false if current_user.password_digest.present? && !current_user.authenticate(params[:current_password])
 
