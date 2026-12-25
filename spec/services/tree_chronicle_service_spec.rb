@@ -422,6 +422,58 @@ RSpec.describe TreeChronicleService do
     end
   end
 
+  # `resolved_at` повернення зняло, тож без журналу закриття зникало з історії дерева, а повернення не мало де стати.
+  describe "a closing taken back by a corrected record" do
+    let(:fire_at) { Time.utc(2026, 8, 1, 10) }
+    let(:log) do
+      [ { "key" => "maintenance_restored", "params" => { "record_id" => 17 }, "at" => "2026-08-01T13:00:00Z" },
+        { "key" => "maintenance_withdrawn", "params" => { "record_id" => 17 }, "at" => "2026-08-02T09:00:00Z" } ]
+    end
+    let!(:alert) { create(:ews_alert, :fire, tree: tree, cluster: cluster, created_at: fire_at, resolution_log: log) }
+
+    def story
+      described_class.call(tree: tree)[:entries].select { |entry| entry.source_type == "EwsAlert" }
+                     .map { |entry| [ entry.event_type, entry.date.utc.iso8601, entry.description ] }.reverse
+    end
+
+    it "keeps both moments, and the alarm stands again at the end" do
+      told, closed, reopened = story
+
+      expect(story.map(&:first)).to eq(%i[alert recovery alert])
+      expect([ told, closed, reopened ].map(&:second)).to eq(%w[2026-08-01T10:00:00Z 2026-08-01T13:00:00Z 2026-08-02T09:00:00Z])
+      expect(closed.last).to include("about 3 hours", "#17")
+      expect(closed.last).not_to include("Reopened")
+      expect(reopened.last).to start_with("Reopened: record #17")
+    end
+
+    it "tells of the final closing only what was said after the alarm came back" do
+      alert.update_columns(status: "resolved", resolved_at: Time.utc(2026, 8, 2, 12),
+                           resolution_log: [ *log, { "text" => "Put out by hand", "at" => "2026-08-02T12:00:00Z" } ])
+
+      expect(story.map(&:first)).to eq(%i[alert recovery alert recovery])
+      expect(story.last.last).to include("Put out by hand")
+      expect(story.last.last).not_to include("#17")
+    end
+
+    # Закрили вдруге без жодного слова: останнє слово журналу — про повернення, а не про це закриття.
+    it "does not put the return into the mouth of a silent final closing" do
+      alert.update_columns(status: "resolved", resolved_at: Time.utc(2026, 8, 2, 12))
+
+      expect(story.last).to eq([ :recovery, "2026-08-02T12:00:00Z", "Incident closed. Duration: 1 day." ])
+    end
+
+    # Рядок переписав новий вогонь: від нього назад до старого закриття тривалості не лічать.
+    it "gives no duration to a closing older than the fire the row now tells about" do
+      alert.destroy!
+      create(:ews_alert, :fire_recurred, tree: tree, cluster: cluster, created_at: fire_at, resolution_log: log,
+                                         crossed_at: Time.utc(2026, 8, 5, 10))
+      closed = story.find { |type, *| type == :recovery }
+
+      expect(closed.last).to include("#17")
+      expect(closed.last).not_to include("Duration")
+    end
+  end
+
   # Кадр, що перечекав відмову бази, кладе рядок пізніше за вогонь.
   it "dates a fire processed late by the moment it was received" do
     create(:ews_alert, :fire, cluster: cluster, tree: tree, created_at: Time.utc(2026, 8, 15, 2),

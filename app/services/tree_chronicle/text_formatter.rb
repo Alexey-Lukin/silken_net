@@ -157,19 +157,20 @@ module TreeChronicle
     # що вирішили того ж дня). Форми для всіх наших мов уже несе `rails-i18n`
     # ([`04_04 §12.2`](../../../docs/04_04_Phlex_UI_and_Tailwind.md)), тож наш ключ
     # лишається рамкою з простою інтерполяцією й plural-осі не має взагалі.
-    # Лічимо від ПОДІЇ (`occurred_at`): рядок старої тривоги несе новий вогонь, і закрили саме його.
-    def recovery_description(alert)
-      duration = if alert.resolved_at
+    # Лічимо від ПОДІЇ (`occurred_at`): рядок старої тривоги несе новий вогонь, і закрили саме його. Закриття, старше за
+    # цей вогонь, — про попередній, а його часу рядок уже не памʼятає: тривалості не називаємо.
+    def recovery_description(alert, closed_at: alert.resolved_at, log: Array(alert.resolution_log))
+      duration = if closed_at && closed_at >= alert.occurred_at
                    template("recovery.duration",
                             duration: ActionController::Base.helpers.distance_of_time_in_words(
-                              alert.occurred_at, alert.resolved_at
+                              alert.occurred_at, closed_at
                             ))
       else
                    ""
       end
       # [I18N.1] Рендер записів — локаллю глядача в момент показу (дім —
-      # `EwsAlert#resolution_texts`); людський text-запис їде як є.
-      texts = alert.resolution_texts
+      # `EwsAlert#resolution_text`); людський text-запис їде як є.
+      texts = log.map { |entry| alert.resolution_text(entry) }
       notes = texts.any? ? " #{texts.join(" ")}" : ""
       "#{template('recovery.description')}#{" " + duration if duration.present?}#{notes}".strip
     end

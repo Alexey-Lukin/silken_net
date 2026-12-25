@@ -121,18 +121,27 @@ class TreeChronicleService < ApplicationService
                     -> { alert_entry(alert, alert.created_at, TreeChronicle::TextFormatter.template("alert.fallback_description")) } ]
       end
 
-      events << [ alert.resolved_at, -> { recovery_entry(alert) } ] if alert.status_resolved? && alert.resolved_at
+      # `resolved_at` повернення зняло, тож обидві миті памʼятає лише журнал тривоги.
+      alert.withdrawn_closings.each do |closing, withdrawal|
+        closed_at, back_at = [ closing, withdrawal ].map { |entry| Time.zone.iso8601(entry["at"]) }
+        events << [ closed_at, -> { recovery_entry(alert, closed_at, [ closing ]) } ]
+        events << [ back_at, -> { alert_entry(alert, back_at, alert.resolution_text(withdrawal)) } ]
+      end
+
+      if alert.status_resolved? && alert.resolved_at
+        events << [ alert.resolved_at, -> { recovery_entry(alert, alert.resolved_at, alert.standing_closing_log) } ]
+      end
       events
     end
   end
 
-  def recovery_entry(alert)
+  def recovery_entry(alert, closed_at, log)
     Entry.new(
-      date: at_site(alert.resolved_at),
+      date: at_site(closed_at),
       event_type: :recovery,
       icon: "✓",
       title: TreeChronicle::TextFormatter.recovery_title,
-      description: TreeChronicle::TextFormatter.recovery_description(alert),
+      description: TreeChronicle::TextFormatter.recovery_description(alert, closed_at: closed_at, log: log),
       severity: :stable,
       source_type: "EwsAlert",
       source_id: alert.id

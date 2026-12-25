@@ -642,13 +642,23 @@ class EwsAlert < ApplicationRecord
 
   # Рендер для читачів (хроніка, майбутній UI): text-записи як є, key-записи —
   # локаллю глядача, fail-open на `humanize` (той самий контракт, що `#message`).
-  def resolution_texts
-    Array(resolution_log).map do |entry|
-      entry["text"].presence ||
-        I18n.t("#{RESOLUTION_SCOPE}.#{entry["key"]}",
-               **resolve_param_labels((entry["params"] || {}).symbolize_keys),
-               default: entry["key"].to_s.humanize)
-    end
+  def resolution_texts = Array(resolution_log).map { |entry| resolution_text(entry) }
+
+  def resolution_text(entry)
+    entry["text"].presence ||
+      I18n.t("#{RESOLUTION_SCOPE}.#{entry["key"]}",
+             **resolve_param_labels((entry["params"] || {}).symbolize_keys),
+             default: entry["key"].to_s.humanize)
+  end
+
+  # Усі закриття, які забрало назад виправлення запису, парами «закриття, повернення» — для історії дерева.
+  def withdrawn_closings
+    Array(resolution_log).each_cons(2).select { |_closing, withdrawal| withdrawal["key"] == "maintenance_withdrawn" }
+  end
+
+  # Що сказано про чинне закриття: сказане до останнього повернення — про попереднє.
+  def standing_closing_log
+    Array(resolution_log).reverse.take_while { |entry| entry["key"] != "maintenance_withdrawn" }.reverse
   end
 
   # Запис обслуговування, яким тривогу закрито. Судить ОСТАННІЙ запис журналу, як `closed_by_maintenance`.
