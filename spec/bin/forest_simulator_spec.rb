@@ -72,6 +72,13 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
       expect(TelemetryLog.distinct.pluck(:tree_id)).to eq([ seeded.id ])
     end
 
+    it "мовчить за плату стенда: міст заводить справжнє дерево, а паспорта в кадрі немає" do
+      FrameBridge.enroll("SNET-7254CF87", SecureRandom.hex(16))
+
+      expect { one_turn }.to output(/немає активних сідових дерев/).to_stdout
+      expect(sent).to be_empty
+    end
+
     it "відмовляється на слоті production ще до першого батча" do
       plant
       ENV["DEPLOYMENT_SLOT"] = "production"
