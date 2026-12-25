@@ -20,3 +20,14 @@ require "pathname"
 # дефолту: фікстура, що бере корінь із налаштування, зелена на машині автора й
 # мовчки роззброюється там, де це налаштування інше (§Mutation-verify).
 REPO_ROOT = Pathname.new(File.expand_path("../..", __dir__)) unless defined?(REPO_ROOT)
+
+# Файл БЕЗ рядків-коментарів — для сторожів, що судять конфіг чи гард регулярним виразом по тексту.
+# Виміряно 2026-12-25: закоментований рядок `point_in_time_recovery_enabled = true` над чинним `false`
+# і закоментований цілком гард у `db/seeds.rb` лишали своїх сторожів зеленими (§Guard-craft #198).
+# ⚠️ Стеля: знімає рядки, що ПОЧИНАЮТЬСЯ з `#` чи `//`, і блоки `=begin … =end` та `/* … */`, які починаються з
+# початку рядка; хвостовий коментар і вимкнена гілка (`if false`) лишаються.
+def code_only(relative_path)
+  REPO_ROOT.join(relative_path).read
+           .gsub(%r{^=begin\b.*?^=end\b[^\n]*$|^[ \t]*/\*.*?\*/}m, "")
+           .lines.reject { it.lstrip.start_with?("#", "//") }.join
+end

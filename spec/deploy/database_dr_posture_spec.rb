@@ -13,8 +13,8 @@ require_relative "../support/repo_root"
 # meets the documented minimums, so weakening it (disable PITR, cut retention, ZONAL) fails in
 # CI instead of at the worst possible moment.
 RSpec.describe "Cloud SQL DR posture (terraform/database.tf ↔ 06_06)" do # rubocop:disable RSpec/DescribeClass
-  let(:database_tf) { File.read(REPO_ROOT.join("terraform/database.tf")) }
-  let(:variables_tf) { File.read(REPO_ROOT.join("terraform/variables.tf")) }
+  let(:database_tf) { code_only("terraform/database.tf") }
+  let(:variables_tf) { code_only("terraform/variables.tf") }
 
   it "point-in-time recovery is enabled" do
     expect(database_tf).to match(/point_in_time_recovery_enabled\s*=\s*true/)

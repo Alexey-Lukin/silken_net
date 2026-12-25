@@ -11,7 +11,7 @@ require_relative "../support/repo_root"
 # provider refuses an old tag was shown by a run of the tag's own terraform_drift.yml.
 RSpec.describe "terraform perimeter — who may enter" do # rubocop:disable RSpec/DescribeClass
   # Code only: the likeliest slip of an incident day is the right line commented out above the open one.
-  def code(file) = REPO_ROOT.join("terraform", file).read.lines.reject { it.lstrip.start_with?("#", "//") }.join
+  def code(file) = code_only("terraform/#{file}")
 
   let(:condition) { code("wif.tf")[/^\s*attribute_condition\s*=\s*"(.*)"$/, 1] }
   let(:firewall) { code("vpc.tf").scan(/^resource "google_compute_firewall" "(\w+)" \{(.*?)^\}/m).to_h }

@@ -23,7 +23,8 @@ require_relative "../support/repo_root"
 # і саме тому тут пиняться ТРИ незалежні властивості: якби пін був один (наприклад
 # «файл згадує DeploymentSlot»), його задовольнив би коментар.
 RSpec.describe "db/seeds.rb production guard" do # rubocop:disable RSpec/DescribeClass
-  subject(:source) { File.read(REPO_ROOT.join("db/seeds.rb")) }
+  # Без рядків-коментарів: до 2026-12-25 гард, закоментований цілком, лишав ці приклади зеленими.
+  subject(:source) { code_only("db/seeds.rb") }
 
   # Голова файлу = усе до першої руйнівної дії. Гард, що стоїть ПІСЛЯ неї, марний за
   # побудовою, тож позиція тут несуча, а не косметична.

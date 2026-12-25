@@ -82,7 +82,7 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
   # пускає лише форму, яку дзеркало ставить на кожен образ, і сентинел дефолту.
   # 🔒 Стеля: судить регекс, а не реєстр — образ саме з цим sha міг і не збиратись.
   it "refuses at plan time any image tag but the one the mirror puts on every build" do
-    variable = REPO_ROOT.join("terraform/variables.tf").read[/^variable "coap_daemon_image" \{.*?^\}/m]
+    variable = code_only("terraform/variables.tf")[/^variable "coap_daemon_image" \{.*?^\}/m]
     pattern  = variable[/can\(regex\("([^"]+)"/, 1].to_s
     accepted = %w[sha-6677616 PIN_ME v0.12.0 0.12.0 latest sha-main].select { |tag| "ghcr.io/alexey-lukin/silken_net:#{tag}".match?(pattern) }
 
@@ -95,13 +95,16 @@ RSpec.describe "Ingress Anchor coap.env (compute.tf)" do # rubocop:disable RSpec
   # Згори — процеси юніта: systemd дає йому 15 % від threads-max, на 2 ГБ анкера ≈ 2300, і на цій межі виходить сам слухач,
   # а одна чужа адреса під hashlimit набирає сплеск + темп × строк.
   it "frees the relay's process after the Queen's conversation and before one address can exhaust the unit" do
-    script = REPO_ROOT.join("terraform/compute.tf").read
+    script = code_only("terraform/compute.tf")
     idle   = script[/^ExecStart=.*socat -T (\d+) UDP4-LISTEN:/, 1].to_i
     budget = REPO_ROOT.join("firmware/queen/sim7070_coap.h").read[/#define COAP_CONV_BUDGET_MS\s+(\d+)u/, 1]
-    rate, burst = script.match(/--hashlimit-upto (\d+)\/sec --hashlimit-burst (\d+) --hashlimit-mode srcip/).captures.map(&:to_i)
+    # Кожна команда, що ВПУСКАЄ на порт, а не перша згадка ліміту: першою стоїть перевірка `-C`, і вона нічого не впускає.
+    accepts = script.gsub(/\\\n\s*/, "").split(/\|\||\n/).grep(/iptables -[AI] INPUT .*--dport 5683\b.*-j ACCEPT/)
+    limits  = accepts.map { it.match(/--hashlimit-upto (\d+)\/sec --hashlimit-burst (\d+) --hashlimit-mode srcip/)&.captures&.map(&:to_i) }
 
     expect(idle).to be > Integer(budget) / 1000
-    expect(burst + rate * idle).to be < 2300
+    expect(limits).to be_any
+    expect(limits).to all(satisfy("тримати 15 % від threads-max") { |limit| limit && limit[1] + limit[0] * idle < 2300 })
   end
 
   # [INF.17] На кожну сміттєву датаграму демон друкує рядок, а порт відкритий світові: журнал без стелі заповнює диск.
