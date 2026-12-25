@@ -268,6 +268,29 @@ RSpec.describe Alerts::Show do
     end
   end
 
+  # Запис, що закрив тривогу, виправили: та сама пожежа зі старим часом знову стояла в списку, а чому — знав лише той, хто
+  # правив. Сказане має бути там, куди веде рядок.
+  describe "an alert opened again because the record that closed it was corrected" do
+    let(:reopened) do
+      build_alert(id: 42, created_at: Time.utc(2026, 12, 20, 7), resolution_log: [
+        { "key" => "maintenance_restored", "params" => { "record_id" => 17 }, "at" => "2026-12-21T09:00:00Z" },
+        { "key" => "maintenance_withdrawn", "params" => { "record_id" => 17 }, "at" => "2026-12-24T12:00:00Z" }
+      ])
+    end
+    let(:reason) { "Reopened: record #17 was corrected and no longer explains this closing." }
+
+    it "says why it is active" do
+      expect(render_component(alert: reopened)).to include(reason)
+    end
+
+    # Новина — вже вогонь, як і в листі про нього.
+    it "drops the explanation once a new fire has been announced in the same row" do
+      reopened.assign_attributes(attributes_for(:ews_alert, :fire_recurred, crossed_at: Time.utc(2026, 12, 24, 13)).slice(:message_key, :message_params))
+
+      expect(render_component(alert: reopened)).not_to include(reason)
+    end
+  end
+
   describe "resolve visibility (UI.5 fail-closed default)" do
     # Дефолт current_user: nil → Row ховає бойову кнопку: пін на ШЛЯХ дії,
     # бо саме він зникає з розмітки (текст кнопки локалізований і мінливий).
