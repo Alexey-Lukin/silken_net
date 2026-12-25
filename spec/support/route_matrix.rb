@@ -102,7 +102,7 @@ module RouteMatrix
     tree = create(:tree, id:, cluster:, tree_family: @family, did: world.did(copy), last_seen_at: 1.minute.ago,
                          latest_voltage_mv: world.voltage_mv, latest_stress_index: 0.4, **place)
     gateway = create(:gateway, id:, cluster:, uid: world.uid(copy), latest_voltage_mv: world.voltage_mv, pending_firmware_id: @firmware.id, **place)
-    HardwareKeyService.provision(tree)
+    [ tree, gateway ].each { |device| HardwareKeyService.provision(device) }
     CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: 0, frame_counter: 1)
     create(:telemetry_log, id:, tree:, queen_uid: heard_by)
     create(:gateway_telemetry_log, id:, gateway:)
@@ -147,6 +147,18 @@ module RouteMatrix
       "tree_families#create" => { tree_family: { name: "new family" } },
       "tree_families#update" => { tree_family: { name: "renamed family" } }
     }.fetch(action, {})
+  end
+
+  # Кожна дія кожною своєю гілкою. Гілка за типом пристрою читає той самий ключ інакше, а пара «тип і номер» діє лише разом —
+  # самим тілом вище туди не зайти.
+  def requests
+    branches = {
+      "maintenance_records#index" => { maintainable_type: "Tree", maintainable_id: OWN.number },
+      "maintenance_records#new" => { maintainable_type: "Gateway", maintainable_id: OWN.number },
+      "provisioning#register" => { provisioning: { device_type: "gateway", hardware_uid: "SNET-Q-0A1B2C3D", cluster_id: OWN.number,
+                                                   latitude: OWN.latitude, longitude: OWN.longitude } }
+    }
+    RouteMatrix.routes.flat_map { |route| [ valid_params(route.action), *branches.values_at(route.action).compact ].map { |body| [ route, body ] } }
   end
 
   # --- ЗАПИТ ---

@@ -88,14 +88,13 @@ RSpec.describe "Матриця: жоден маршрут не показує й
 
   # Чуже називають не лише адресою. Кожен параметр, який дія справді читає, × кожне імʼя чужого запису: важити воно мусить
   # рівно стільки, скільки неіснуюче. Роль одна, бо організація запиту в усіх береться з `acting_organization!`, і формат
-  # один, бо параметр читають до його вибору. 🔒 Стеля: гілки, куди тіло з `valid_params` не заходить.
+  # один, бо параметр читають до його вибору. 🔒 Стеля: гілки, куди не заходить жодне тіло з `requests`.
   it "чуже імʼя в параметрі — те саме, що неіснуюче" do
     build_world(own, heard_by: own.uid)
     build_world(foreign, heard_by: foreign.uid)
     me = entry_inside(own)
 
-    RouteMatrix.routes.each do |route|
-      body = valid_params(route.action)
+    requests.each do |route, body|
       read = keys_read { ask(route, own_numbers(route), format: "html", as: me, params: body) }
       # Форма — тека, а не значення; номери адреси перебрано вище; мову читає кожна сторінка, а запису вона не називає.
       keys = read - body.select { |_, value| value.is_a?(Hash) }.keys - route.segments.map { |segment| segment[1..].to_sym } - [ :locale ]
@@ -105,6 +104,8 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     expect_only(
       # Пристрій за номером рядка: чужий — 404, неіснуючий — 422 (`04_03 §5.11`).
       "maintenance_records#create maintainable_id" => %i[oracle], "maintenance_records#update maintainable_id" => %i[oracle],
+      # UID пристрою один на всю платформу: зайнятий — 409, хоч би чий, а вільний реєструють за собою (`04_03 §5.2`).
+      "provisioning#register hardware_uid" => %i[oracle],
       # Кадр пристрою їде в чергу як є: чий він, судить воркер.
       "helium_sos#create dev_eui" => %i[touched], "helium_sos#create payload" => %i[touched],
       "helium_sos#create reported_at" => %i[touched], "telemetry#gateway_uplink payload" => %i[touched],
@@ -120,14 +121,14 @@ RSpec.describe "Матриця: жоден маршрут не показує й
     build_world(own, heard_by: own.uid)
     me, before = entry_inside(own), rows
 
-    idle = RouteMatrix.routes.reject { |route|
+    idle = requests.reject { |route, body|
       formats.keys.any? { |format|
-        answer = ask(route, own_numbers(route), format:, as: me, params: valid_params(route.action))
+        answer = ask(route, own_numbers(route), format:, as: me, params: body)
         route.read? ? answer.status < 400 : answer.aired.any? || answer.rows != before
       }
     }
 
-    expect(idle.map(&:action)).to contain_exactly(
+    expect(idle.map { |route, _| route.action }).to contain_exactly(
       "m2m_auth#create", "m2m_auth#refresh", # видають токен і нічого не пишуть — `m2m_auth_controller_spec`
       "alerts#claim", # тривога вже за людиною: інакше стояв би `release`
       # Другий фактор і токен із листа — `credential_revocation_matrix_spec`.
@@ -202,8 +203,8 @@ RSpec.describe "Матриця: жоден маршрут не показує й
 
   # Своя дія, яка справді спрацьовує, чужого не чіпає.
   def act_at_home(me)
-    RouteMatrix.routes.reject(&:read?).product(formats.keys).each do |route, format|
-      judge(route, format, ask(route, own_numbers(route), format:, as: me, params: valid_params(route.action)))
+    requests.reject { |route, _| route.read? }.product(formats.keys).each do |(route, body), format|
+      judge(route, format, ask(route, own_numbers(route), format:, as: me, params: body))
     end
   end
 
