@@ -254,6 +254,30 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(rereads.call).to eq(1) # сам перехід
   end
 
+  # Знімок, який Turbo малює першим, і свіжа сторінка просять той самий стрім: на повільному сервері обидва підтвердження
+  # приходять уже свіжій. Друге — не нове підключення: слухати вона не переставала.
+  it "не перечитує себе, коли ту саму підписку підтвердили двічі" do
+    open_live "/alerts"
+    find("#sidebar-navigation a[href='/clusters']").click
+    settle_on("/clusters")
+    subscriptions = hold_subscriptions
+    find("#sidebar-navigation a[href='/alerts']").click
+    settle_on("/alerts")
+    wait_until("!document.documentElement.hasAttribute('data-turbo-preview')")
+    page.execute_script(<<~JS)
+      window.confirmed = 0
+      new MutationObserver((records) => { window.confirmed += records.filter(({ target }) => target.hasAttribute("connected")).length })
+        .observe(document, { subtree: true, attributeFilter: ["connected"] })
+    JS
+    sleep 0.3 # підписка свіжої сторінки дійшла до сервера
+
+    expect do
+      subscriptions.close
+      wait_until("window.confirmed > 1") # ліхтар: підтверджень справді два
+      sleep 0.5
+    end.not_to change(&rereads)
+  end
+
   # Пожежі йдуть пачкою, а звʼязок повільний: друга приходить, поки сторінка дотягує першу, — і саме її сигнал Turbo
   # відкидав мовчки.
   it "не губить тривоги, що прийшла посеред перечитування" do

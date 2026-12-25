@@ -221,16 +221,17 @@ addEventListener("online", () => { if (behind) catchUp() })
 
 // Та сама підписка підключилась удруге — отже, був час, коли сторінка не слухала: сон телефона, обрив, перезапуск
 // сервера. Те саме, коли перша запізнилась: телефон ліг у кишеню раніше, ніж підключився сокет.
-// Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф.
+// Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф. А поставлений поверх наявного — не підключення:
+// знімок, намальований першим, і свіжа сторінка просять той самий стрім, і обидва підтвердження ActionCable віддає їй.
 const heard = new WeakSet()
 new MutationObserver((records) => {
-  for (const { target } of records) {
-    if (!target.hasAttribute("connected")) continue
+  for (const { target, oldValue } of records) {
+    if (oldValue !== null || !target.hasAttribute("connected")) continue
 
     if (heard.has(target) || behind || Date.now() - asked > 5000) catchUp()
     heard.add(target)
   }
-}).observe(document, { subtree: true, attributeFilter: ["connected"] })
+}).observe(document, { subtree: true, attributeFilter: ["connected"], attributeOldValue: true })
 
 // А закрив його сервер назавжди (`Session#close_sockets`: вхід скінчено, пароль дістав новий хеш, організація інша) — другого
 // підключення не буде. Самим його тут не піднімаємо: імена стрімів на сторінці, можливо, вже чужі. Спершу вона перечитує
