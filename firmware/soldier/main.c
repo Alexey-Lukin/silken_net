@@ -3160,8 +3160,8 @@ static void Save_Frame_Counter(uint32_t fc_24bit)
 // Plaintext складають викликачі чистими функціями lora_ccm.h — Pack_CCM_Sensor_Payload
 // (телеметрія) і Pack_CCM_Panic_Payload (паніка): розкладку кожного байта (золотий вектор,
 // спільний із Ruby) і panic-літерали пінить host-сюїта (скіл firmware #19 · #25). ⚠️ Яке
-// живе значення лягає в який аргумент телеметричного виклику — досі ЦЕЙ файл, а host його
-// не компілює: сусідні uint8_t-аргументи (diag ⟷ vpd) переставляються без жодної помилки.
+// живе значення лягає в який аргумент телеметричного виклику, тримає лише дослівний пін цілі
+// soldier (firmware/test/Makefile): сусідні uint8_t-аргументи (diag ⟷ vpd) збірка переставляє мовчки.
 //   gossip_ts_lsb — Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts): їде у
 //                cleartext-AAD, сусіди читають без ключа (FW.20-S2 #5)
 int Soldier_Build_CCM_LoRa_Packet(

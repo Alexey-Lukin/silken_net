@@ -85,7 +85,7 @@ static void Cmd_Remember_Token(const char *p)
 
 /* CIFO: тонка обгортка над справжнім Cifo_Upsert (queen/cifo_cache.h) без
  * ARCH.35-хука — ring у host-сюїті не змонтовано, як і в бойовому білді з
- * вимкненим гейтом. Облік лічильника тестується тим самим кодом, що в main.c. */
+ * вимкненим гейтом. Облік лічильника тестується тим самим кодом, що в main.c, а сам виклик там — пін цілі queen. */
 static void Process_And_Cache_Data_Fmt(uint32_t uid, const uint8_t* payload,
                                        int8_t rssi, int8_t snr, uint8_t fmt)
 {
@@ -1781,7 +1781,7 @@ static void reset_sha_flash(void)
 
 static OtaRrTable q_rr;
 
-/* Допуск тим самим ланцюгом, що в обробнику 0x55 queen/main.c. */
+/* Допуск тим самим ланцюгом, що в обробнику 0x55 queen/main.c (його рядки — пін цілі queen). */
 static uint8_t Test_Admit(const uint8_t* req, uint16_t pending_size,
                           uint8_t ota_active, uint16_t seal_total_held)
 {

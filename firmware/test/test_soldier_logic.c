@@ -2,11 +2,14 @@
 /*
  * test_soldier_logic.c — host-тести логіки Солдата.
  *
- * Приклади кличуть ті самі заголовки, що й soldier/main.c; HAL-склейку самого main.c тримають піни
- * тексту в цілі soldier (Makefile). Копіями лишились — і доводять вони копію, а не прошивку (гоча
- * firmware #19): ECB-кадр (Pack/Unpack_Soldier_Payload), ECB-mesh (Mesh_*) і vcap-половина FW.5 — підуть
- * із фліпом FW.2; кадр паніки (Build_Panic_Payload*) — без викликача з HW.30; байт статусу
- * (Pack/Unpack_BioContract) — дзеркало Ruby-контракту. Перш ніж оживити котрусь, витягни справжню.
+ * Приклади кличуть ті самі заголовки, що й soldier/main.c. Самого main.c хост не компілює: послідовності
+ * викликів, які приклад мусить повторити, тримають дослівні піни цілі soldier (Makefile), решту — збірка
+ * під чип і стенд. Копіями лишились — і доводять вони копію, а не прошивку (гоча firmware #19): ECB-кадр
+ * (Pack/Unpack_Soldier_Payload) і ECB-mesh (Mesh_*) — підуть із фліпом FW.2; кадр паніки
+ * (Build_Panic_Payload*) — без викликача з HW.30; байт статусу (Pack/Unpack_BioContract) і цикл Лоренца
+ * (test_lorenz_c_mirror_*) — дзеркала Ruby-контракту. Вибір FW.5 — не копія: delta_t-половина кличе
+ * справжню функцію в обох ерах, vcap-половина повторює вираз ECB-збірки, а рядки обох у main.c — за піном.
+ * Перш ніж оживити котрусь із копій, витягни справжню.
  *
  * Build: make -C firmware/test
  */
@@ -985,7 +988,8 @@ TEST(test_ema_warm_step_pins) {
 #define FW5_DEFAULT_VCAP_MV   3300u  /* NOMINAL_VCAP_MV     in bio_contract.rb */
 
 /* The delta_t half is the real selector main.c calls (Silken_Wake_Lorenz_Delta_T, wall_time.h);
- * the vcap half mirrors an inline expression of the ECB build only (vcap is reserved). */
+ * the vcap half mirrors an inline expression of the ECB build only (vcap is reserved). That main.c
+ * passes these very arguments is held by the text pin of the `soldier` target. */
 static void Fw5_Select_Lorenz_Inputs(const SilkenEma *ema,
                                      uint32_t *out_dt_s,
                                      uint16_t *out_vcap_mv) {
@@ -3525,7 +3529,7 @@ TEST(test_adc_temp_wire_measured_never_hits_sentinel) {
  * V30 = 0.76 V and 2.5 mV/°C give TS_CAL1/2 = 943/1253 at 3.3 V; each raw is what the
  * silicon would read at the stated real T and VDDA. The pinned-3300 reading is in the
  * comment — the defect this replaces. These pin the FUNCTIONS; the main.c call site is not
- * host-compiled and is unguarded — the ARM compile only proves it builds (skill firmware #19). */
+ * host-compiled — the text pin of the `soldier` target holds it (skill firmware #19). */
 #define TS_CAL1_TYP 943u
 #define TS_CAL2_TYP 1253u
 

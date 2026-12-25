@@ -591,10 +591,10 @@ static int test_phase4_marshalling_e2e_to_backend_bytes(void) {
     /* e2e дзеркало Фази 4 → ефір → 31B-запис Королеви: аргументи складені
      * як складання у soldier/main.c (Фаза 3 пакує зі статусом 0, перед TX вписує статус —
      * рівність пінить test_ccm_pt_set_status_equals_packing_with_status; mesh_ctrl = TTL|fw-nibble, dt-сатурація,
-     * сирий vcap), а розкладка на виході — та, яку читає process_ccm_chunk.
-     * [FW.66 · wire-rev2.2] Поля, що в main.c поки пишуться «не виміряно»
-     * (voc_mv · vpd · reset_cause), тут свідомо НЕНУЛЬОВІ — доводять бітфілд і
-     * позиції наскрізь до дня, коли в них зʼявляться джерела. */
+     * сирий vcap), а розкладка на виході — та, яку читає process_ccm_chunk. Котре живе значення main.c кладе
+     * в котрий аргумент, тримає пін цілі soldier.
+     * [FW.66 · wire-rev2.2] voc_mv у main.c поки пишеться «не виміряно» — тут він свідомо НЕНУЛЬОВИЙ: позицію
+     * доведено до дня, коли зʼявиться джерело. */
     enum { DEFAULT_TTL_M = 3, FIRMWARE_VERSION_ID_M = 0x0001 };
     uint32_t key[4] = {0x11110000, 0x22220000, 0x33330000, 0x44440000};
     const uint32_t did = 0x00C0FFEE;
