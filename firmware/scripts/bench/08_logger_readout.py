@@ -108,6 +108,7 @@ import csv
 import datetime as dt
 import io
 import re
+import resource
 import sys
 import tempfile
 import time
@@ -1055,6 +1056,7 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
             elif line.startswith("#E,"):
                 ser.write(b"Q\n")
                 ser.flush()
+                fh.flush()                            # «файл цілий» — лише про те, що диск прийняв
                 print(f"— дамп: {line}")
                 d = parse_capture("\n".join(lines))["dump"]
                 if not dump_whole(d):
@@ -1621,7 +1623,11 @@ def selftest() -> int:
     for code, says in ((2, "показ не стрибає"), (4, "показ стрибнув, разів — 2")):
         files = [cap(o + 1800 * q + 100, at(q + 100 / 1800), diary(q, code)) for q in (40, 900)]
         assert says in visit(diary(900, code)) and any(says in x for x in judge(files, M, E, None)[0]), says
-    # порт не відкрився чи кабель вискочив посеред дампа — рядок і код 1, не трейсбек
+    # порт не відкрився чи кабель вискочив посеред дампа — рядок і код 1, не трейсбек; файл не записався — теж, але порт тут ні до чого,
+    # і «файл цілий» про нього не сказано
+    class Lost(OSError):
+        """serial.SerialException."""
+
     class Unplugged(Port):
         def __enter__(self):
             return self
@@ -1631,14 +1637,24 @@ def selftest() -> int:
 
         def read(self, n: int) -> bytes:
             if not self.left:
-                raise OSError(6, "Device not configured")
+                raise Lost(6, "Device not configured")
             return super().read(n)
 
-    for port in (OSError(2, "could not open port x"), Unplugged(f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{pair}")):
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    dump = f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{pair}"
+    for port, out, disk, why in ((Lost(2, "could not open port x"), "a.txt", soft, "термінал"), (Unplugged(dump), "a.txt", soft, "термінал"),
+                                 (Unplugged(dump + "#E,4\n"), "теки немає/a.txt", soft, "No such file"), (Unplugged(dump + "#E,4\n"), "a.txt", 150, "File too large")):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as told, \
-                mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]))), \
-                mock.patch.object(sys, "argv", ["08", "capture", "--port", "x", "--out", str(Path(tmp) / "a.txt")]):
-            assert main() == 1 and "зніми ще раз" in told.getvalue(), (port, told.getvalue())
+                mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]), SerialException=Lost)), \
+                mock.patch.object(sys, "argv", ["08", "capture", "--port", "x", "--out", str(Path(tmp) / out)]):
+            resource.setrlimit(resource.RLIMIT_FSIZE, (disk, hard))      # далі ОС у файл не пише, як на повному диску
+            try:
+                rc = main()
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        text = told.getvalue()
+        assert rc == 1 and why in text and "зніми ще раз" in text and "файл цілий" not in text, (rc, why, text)
+        assert ("термінал" in text) is (why == "термінал"), text
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
@@ -1740,7 +1756,9 @@ def main() -> int:
         print("\n— перервано (Ctrl-C)")
         return 130
     except (OSError, termios.error) as e:          # порту немає, його тримають чи вискочив кабель; flush() pyserial кидає termios.error
-        print(f"❌ {e} — закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель і зніми ще раз")
+        port = isinstance(e, (serial.SerialException, termios.error))
+        print(f"❌ {e} — " + ("закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель" if port else
+                             "це файл, не порт: звір --out і місце на диску") + "; зніми ще раз")
         return 1
 
 

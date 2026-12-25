@@ -232,10 +232,11 @@ def self_check() -> int:
         rc, said = run(probe, port)
         assert rc == code, (code, rc, said)
     # код 1 — лише знахідка: порт чи SWD, що обірвались посеред фази, вердикту не дають; termios.error — не OSError
-    for dies in (termios.error(6, "Device not configured"), OSError(6, "Device not configured"), RuntimeError("SWD fault")):
+    for dies in (termios.error(6, "Device not configured"), OSError(6, "Device not configured"), RuntimeError("SWD fault"),
+                 FileNotFoundError(2, "No such file or directory", "queen.elf")):
         board = Ring(dies=dies)
         rc, said = run(board, board)
-        assert rc == 2 and "це не кремній" in said, (dies, rc, said)
+        assert rc == 2 and "це не кремній" in said and ("дроти" in said) is not isinstance(dies, FileNotFoundError), (dies, rc, said)
     print("✅ self-check: фази на підставному кільці (ціле · губить чи подвоює межовий байт · чужий маршрут) і коди без зонда, порту чи SWD")
     return 0
 
@@ -276,7 +277,8 @@ def main() -> int:
         with session, serial.Serial(args.port, args.baud, timeout=1.0, exclusive=True) as ser:
             return judge(session.target, ser, args)
     except (OSError, termios.error, PyocdError) as e:            # termios.error pyserial кидає сирим із flush()
-        print(f"❌ вердикту немає: {type(e).__name__}: {e} — порт чи SWD, це не кремній: дроти, живлення, інша програма")
+        wires = "" if getattr(e, "filename", None) else " — порт чи SWD: дроти, живлення, інша програма"      # з іменем файла — --elf
+        print(f"❌ вердикту немає, це не кремній: {type(e).__name__}: {e}{wires}")
         return 2
 
 

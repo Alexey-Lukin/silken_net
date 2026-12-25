@@ -316,23 +316,22 @@ def main() -> int:
         return 1
 
     rows: list[dict] = []
-    rc = 0
-    try:
-        ser = serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True)      # замок: поруч міг лишитись термінал
-    except OSError as e:                       # SerialException — його підклас
-        print(f"❌ {e} — закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель")
-        return 1
-    with ser, open(args.out, "w", newline="") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(FIELDS)
-        try:
-            rc = run(ser, writer, fh, args, rows)
-        except KeyboardInterrupt:
-            print("\n— перервано (Ctrl-C)")
-            rc = 130
-        except OSError as e:                   # висмикнуто кабель, Mac заснув — або диск не прийняв рядка
-            print(f"\n❌ прогін обірвано: {e} — підсумок за тим, що прийшло; рядки вже у файлі")
-            rc = 5
+    rc = None                                  # прогін не почався
+    try:                                       # exclusive — замок: поруч міг лишитись термінал
+        with serial.Serial(args.port, args.baud, timeout=0.2, exclusive=True) as ser, open(args.out, "w", newline="") as fh:
+            rc, writer = 0, csv.writer(fh)
+            writer.writerow(FIELDS)
+            try:
+                rc = run(ser, writer, fh, args, rows)
+            except KeyboardInterrupt:
+                print("\n— перервано (Ctrl-C)")
+                rc = 130
+    except OSError as e:                       # SerialException — його підклас; повний диск відмовляє ще й на закритті файла
+        if rc is None:                         # імʼя файла несе лише відмова open(), решта — порт
+            print(f"❌ {e}" + ("" if e.filename else " — закрий термінал, що тримає порт, звір імʼя (`ls /dev/cu.*`) й кабель"))
+            return 1
+        print(f"\n❌ прогін обірвано: {e} — підсумок за тим, що прийшло; у файлі — що встигло лягти")
+        rc = 5
     mark, rc = outcome(rc, rows)
     if ref is None:
         print(f"{mark} {args.out}: {summary(rows)}")

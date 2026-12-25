@@ -24,7 +24,8 @@ t_rtc несе частку секунди з SSR і PREDIV_S (RTC_PRER): ціл
     04_lse_drift.py --self-check  # дата з DR, фіт на синтетиці з викидами
 
 Код виходу: 0 = ppm є · 1 = замало точок для фіту · 2 = pyocd немає, --out уже є (перезаписати —
---force), CSV для --fit не читається, зонда немає чи SWD не з'єднався, регістри RTC не читаються (PREDIV_S = 0).
+--force) чи не відкрився, CSV для --fit не читається, зонда немає чи SWD не з'єднався, регістри RTC не читаються
+(PREDIV_S = 0). Збій посеред прогону (диск повний, SWD) — рядок ❌, а далі фіт за тим, що встигло прийти.
 
 Залежність: pip install pyocd && pyocd pack --install stm32wl
 """
@@ -38,6 +39,7 @@ import csv
 import datetime
 import io
 import math
+import resource
 import statistics
 import sys
 import tempfile
@@ -229,6 +231,25 @@ def self_check() -> int:
         assert kept.read_text() == "перший відрізок\n" and not fresh.exists()
         bench_day(rtc, "--hours", "0.0001", "--interval", "0.1", "--out", str(kept), "--force")
         assert kept.read_text().startswith("t_host_unix,"), kept.read_text()
+        # збій файла — не збій SWD: про дроти мовчимо, а точки, зняті до повного диска, доходять до фіту
+        rc, said = bench_day(rtc, "--out", str(Path(tmp) / "теки немає" / "x.csv"))
+        assert rc == 2 and "No such file" in said and "дроти" not in said, (rc, said)
+
+        class Ticking(dict):
+            """Календар, що йде: кожне читання SSR — на 1/250 с далі."""
+            now = 0
+
+            def __getitem__(self, reg: int) -> int:
+                self.now += reg == RTC_SSR
+                return {RTC_SSR: 249 - self.now % 250, RTC_TR: self.now // 250}.get(reg, dict.get(self, reg))
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (300, hard))       # далі ОС у файл не пише, як на повному диску
+        try:
+            rc, said = bench_day(Ticking(rtc), "--hours", "0.0002", "--interval", "0.01", "--out", str(fresh))
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+        assert rc == 0 and "File too large" in said and "обірвано" in said and "drift" in said and "дроти" not in said, (rc, said)
     print("✅ self-check: дата з DR (межа місяця · WDU · поза календарем), фіт ppm з викидами й застиглими, наявний CSV цілий, SWD без зонда")
     return 0
 
@@ -327,9 +348,12 @@ def main() -> int:
                 time.sleep(args.interval)
     except KeyboardInterrupt:
         print("⏹ перервано — фіт за тим, що встигло прийти")
-    except (OSError, PyocdError) as e:  # плата без живлення, дроти, USB — а код 1 тут — «замало точок»
-        print(f"❌ SWD: {type(e).__name__}: {e} — живлення плати, дроти SWDIO/SWCLK/GND, інша програма на зонді")
-        return 2
+    except (OSError, PyocdError) as e:  # не трейсбек: його код 1 тут — «замало точок»; OSError — здебільшого файл, не плата
+        print(f"❌ {type(e).__name__}: {e}"
+              + (" — SWD: живлення плати, дроти SWDIO/SWCLK/GND, інша програма на зонді" if isinstance(e, PyocdError) else "")
+              + (" — прогін обірвано, фіт за тим, що встигло прийти" if points else ""))
+        if not points:
+            return 2
     finally:
         if fh and not points:  # відкрили, а нічого не виміряли — порожній файл не мусить заступати наступної спроби
             Path(out).unlink()

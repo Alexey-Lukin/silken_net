@@ -37,8 +37,8 @@ README ppk2-api: «Regular version will struggle to get all samples») і зві
 
 Код виходу: 0 = результат є (floor з недобором — теж 0, з попередженням) · 1 = нуль семплів (чи всі —
 старт) або нуль повних циклів · 2 = аргументи (зокрема --seconds, не довші за --settle), --out уже є
-(перезаписати — --force), ppk2-api чи PPK2 немає, порт зайнятий, recharge на залізі · 3 = E_cycle не
-дається (недобір семплів).
+(перезаписати — --force) чи не записався, ppk2-api чи PPK2 немає, порт зайнятий, recharge на залізі ·
+3 = E_cycle не дається (недобір семплів).
 
 Залежність: pip install ppk2-api  (https://pypi.org/project/ppk2-api/)
 """
@@ -50,6 +50,7 @@ import contextlib
 import csv
 import io
 import math
+import resource
 import sys
 import tempfile
 import time
@@ -278,6 +279,15 @@ def self_check() -> int:
             assert bench_day(None, "--mode", "floor", "--out", *more)[0] == 2
         assert kept.read_text() == "учорашній вимір\n" and not fresh.exists()
         assert bench_day(board, "--mode", "floor", "--out", str(kept), "--force")[0] == 0 and len(kept.read_text()) > 1e6
+        # теки немає · диск повний: рядок і код 2, а не трейсбек із кодом «нуль семплів»
+        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+        for out, disk, why in ((Path(tmp) / "теки немає" / "x.csv", soft, "No such file"), (fresh, 10**5, "File too large")):
+            resource.setrlimit(resource.RLIMIT_FSIZE, (disk, hard))
+            try:
+                rc, said = bench_day(board, "--mode", "floor", "--out", str(out))
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+            assert rc == 2 and why in said, (rc, said)
     print("✅ self-check: сплески (повні · з країв · жодного · тривалість), старт плати окремо від сну й циклів, форма CSV, наявний файл цілий")
     return 0
 
@@ -317,6 +327,9 @@ def main() -> int:
             else:
                 for _ in rows:
                     pass
+    except OSError as e:  # теки немає · диск повний: хвилина виміру — ≈ 130 МБ
+        print(f"❌ вимір не записано: {type(e).__name__}: {e}")
+        return 2
     finally:
         source.close()
 
