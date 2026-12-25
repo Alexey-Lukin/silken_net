@@ -485,6 +485,18 @@ end
     expect(advice).to include("sn-alert-qatt-bad-signature", "НЕ доказ життя", "[L1 QATT]", "Poll SNET-Q-", "last_poll_at", "їдь")
   end
 
+  # [SEC.40 · FW.51] Повтор кадру буває й мирний: сервер узяв батч, а відповідь загубилась, і Королева везе ті самі кадри
+  # в новому підписаному конверті. Без цієї причини черговий шукав би зловмисника чи перевипускав ключ дерева. Ознаку
+  # беремо там, де її пишуть: слова лога й колонка пульсу.
+  it "tells whoever answers a replay alarm how the Queen's own resend looks" do
+    rules = YAML.safe_load(File.read(alerts_file), aliases: true).fetch("groups").flat_map { |g| g.fetch("rules") }
+    advice = rules.find { |r| r["uid"] == "sn-alert-ccm-fc-replay" }.dig("annotations", "description")
+
+    expect(REPO_ROOT.join("app/services/telemetry_unpacker_service.rb").read).to include('"уже прийнятий"')
+    expect(REPO_ROOT.join("db/structure.sql").read).to include("coap_fail_count")
+    expect(advice).to include("відповідь загубилась", "«уже прийнятий»", "coap_fail_count")
+  end
+
   # [ARCH.54 · INF.17] Правила про Королев судять кожен кластер окремо: злита в одне число, друга смерть
   # міняла б лише його, а не стан правила, і нового виклику не було б. Судимо саму агрегацію, а не перелік у `by (…)`:
   # P0 його не має, тож судити було б нічого, а `without (cluster_id)` губить мітку так само.
