@@ -678,14 +678,14 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c ~ /HAL_FLASH_Program\(/ { w++ } \
 	  END { if (n != 6 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (пʼять стирань і один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
-$(BINDIR)/test_queen: test_queen_logic.c hal_mock.h ../common/silken_crc.h ../common/flash_keys.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
+$(BINDIR)/test_queen: test_queen_logic.c ../common/silken_crc.h ../common/flash_keys.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
                      ../queen/ota_window.h ../queen/rx_route.h ../common/ttl_byte.h ../common/wall_time.h \
                      ../queen/cifo_cache.h ../queen/lora_rx_ring.h ../common/lora_ccm.h \
                      ../queen/sim7070_init.h ../queen/sim7070_coap.h ../queen/at_engine.h \
                      ../queen/ota_rerequest_table.h ../common/ota_rerequest_wire.h ../queen/ota_sha_guard.h
 	$(CC) $(CFLAGS) -o $@ test_queen_logic.c
 
-$(BINDIR)/test_soldier: test_soldier_logic.c hal_mock.h ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h \
+$(BINDIR)/test_soldier: test_soldier_logic.c ../common/flash_keys.h ../common/ema_filter.h ../common/soldier_dr0.h ../common/contract_guard.h ../common/reset_cause.h ../common/standby_wake.h ../common/lorenz_seed.h ../common/silken_sha256.h ../common/silken_crc.h ../common/adc_convert.h ../common/wall_time.h ../common/beacon_dedup.h ../common/tx_defer.h ../common/acoustic_ledger.h ../common/ota_seal.h ../common/ota_seal_wire.h ../common/ota_rerequest_wire.h \
                        ../soldier/ota_assembly.h ../soldier/did_derive.h ../common/ota_antirollback.h ../common/flash_kv.h ../common/flash_kv.c $(MONOCYPHER_C)
 	$(CC) $(CFLAGS) $(MONOCYPHER_INC) -o $@ test_soldier_logic.c ../common/flash_kv.c $(MONOCYPHER_C)
 

@@ -16,8 +16,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#include "hal_mock.h"
-
 /* ── Constants (from queen/main.c) ──────────────────────────────────── */
 #define UUID_STR_LEN          36
 #define CMD_DECRYPT_BUF_SIZE  544

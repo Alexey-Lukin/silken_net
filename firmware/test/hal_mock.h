@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * hal_mock.h — Minimal STM32 HAL stubs for host-based unit testing.
+ * hal_mock.h — мок блока AES для host-тестів: типи CRYP вендорського HAL і шифр, порахований за RM0461.
  *
- * This header provides just enough type definitions and function stubs
- * so that firmware logic can be compiled with gcc on x86/x64.
- * Only pure-logic functions are tested — no hardware interaction.
+ * Решти HAL хосту не треба: логіку прошивки тест кличе із заголовків, а самого main.c хост не компілює.
  */
 #ifndef HAL_MOCK_H
 #define HAL_MOCK_H
@@ -68,7 +66,6 @@ static inline int  HAL_CRYP_Init(CRYP_HandleTypeDef *h) {
     h->ErrorCode    = HAL_CRYP_ERROR_NONE;
     return HAL_OK;
 }
-static inline uint32_t HAL_GetTick(void) { return 0; }
 
 /* ── [FW.2 · ARCH.42] AES за RM0461 ─────────────────────────────────────
  *
@@ -84,8 +81,8 @@ static inline uint32_t HAL_GetTick(void) { return 0; }
  * платі. ⚠️ До 2026-12-24 мок передавав OpenSSL готові нонс, AAD і ключ, тож чотири
  * хиби звернення до CRYP були зелені в кожному тесті й червоніли б лише на стенді.
  *
- * Enable per-test: #define HAL_MOCK_CCM_ENABLED / HAL_MOCK_SYM_ENABLED ДО включення
- * hal_mock.h; бінарник лінкує -lcrypto. */
+ * Enable per-test (хоч один — без нього шифру в моку немає): #define HAL_MOCK_CCM_ENABLED /
+ * HAL_MOCK_SYM_ENABLED ДО включення hal_mock.h; бінарник лінкує -lcrypto. */
 #if defined(HAL_MOCK_CCM_ENABLED) || defined(HAL_MOCK_SYM_ENABLED)
 #include <openssl/evp.h>
 
@@ -216,36 +213,25 @@ static inline int HAL_CRYPEx_AESCCM_GenerateAuthTAG(CRYP_HandleTypeDef *h,
 }
 #endif /* HAL_MOCK_CCM_ENABLED */
 
-/* AES без крипти: копіює дані. Дефолт для сюїт, яким шифр не потрібен; справжній AES за
- * RM0461 вмикають HAL_MOCK_SYM_ENABLED (ECB/CBC, нижче) і HAL_MOCK_CCM_ENABLED (CCM). */
-#ifndef HAL_MOCK_SYM_ENABLED
+/* Сюїта вмикала лише CCM: режиму, якого вона не вмикала, мок не вдає — відмова, а не копія входу. */
+#if defined(HAL_MOCK_CCM_ENABLED) && !defined(HAL_MOCK_SYM_ENABLED)
 static inline int HAL_CRYP_Encrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
                                     uint32_t *out, uint32_t to) {
     (void)to;
-#ifdef HAL_MOCK_CCM_ENABLED
-    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 1, in, sz, out);
-#endif
-    (void)h;
-    memcpy(out, in, sz * 4);
-    return HAL_OK;
+    return h->CR.Algorithm == CRYP_AES_CCM ? _ccm_mock_payload(h, 1, in, sz, out) : HAL_ERROR;
 }
 static inline int HAL_CRYP_Decrypt(CRYP_HandleTypeDef *h, uint32_t *in, uint16_t sz,
                                     uint32_t *out, uint32_t to) {
     (void)to;
-#ifdef HAL_MOCK_CCM_ENABLED
-    if (h->CR.Algorithm == CRYP_AES_CCM) return _ccm_mock_payload(h, 0, in, sz, out);
-#endif
-    (void)h;
-    memcpy(out, in, sz * 4);
-    return HAL_OK;
+    return h->CR.Algorithm == CRYP_AES_CCM ? _ccm_mock_payload(h, 0, in, sz, out) : HAL_ERROR;
 }
-#endif /* !HAL_MOCK_SYM_ENABLED */
+#endif
 
 /* ── [ARCH.42] ECB/CBC-мок ──────────────────────────────────────
  * Справжній AES через EVP, слова — за правилами блока «AES за RM0461» вище:
  * ключ і IV числами, дані за DATATYPE (sz — у 32-бітних словах, як у STM32 HAL).
  * Enable per-test: #define HAL_MOCK_SYM_ENABLED BEFORE including hal_mock.h
- * (вимикає passthrough-пару вище). */
+ * (пара нижче заступає CCM-пару вище). */
 #ifdef HAL_MOCK_SYM_ENABLED
 
 static inline const EVP_CIPHER *_sym_mock_cipher(const CRYP_HandleTypeDef *h) {

@@ -211,6 +211,13 @@ static int test_mock_sees_each_miswiring(void) {
     /* Тег без payload-фази = помилка порядку. */
     uint32_t tag_w[4];
     ASSERT_EQ(HAL_CRYPEx_AESCCM_GenerateAuthTAG(&hcryp, tag_w, 1000), HAL_ERROR);
+
+    /* Режим, якого сюїта не вмикала (тут — ECB), — відмова, а не HAL_OK із копією входу. */
+    uint32_t key_w[4] = {0}, block[4] = {1, 2, 3, 4}, out[4] = {0};
+    ASSERT_EQ(Silken_Ecb128_Init(&hcryp, key_w), HAL_OK);
+    ASSERT_EQ(HAL_CRYP_Encrypt(&hcryp, block, 4, out, 1000), HAL_ERROR);
+    ASSERT_EQ(HAL_CRYP_Decrypt(&hcryp, block, 4, out, 1000), HAL_ERROR);
+    ASSERT_EQ(out[0], 0u);
     printf("  test_mock_sees_each_miswiring                              ✅\n");
     return 0;
 }

@@ -15,7 +15,6 @@
 #include <string.h>
 #include <stdint.h>
 
-#include "hal_mock.h"
 #include "../common/ttl_byte.h" /* [FW.18b] байт 11: [thr_invalid:5|TTL:3] */
 #include "../common/stack_canary.h" /* [SEC.21] guard-сів (I-CG: ніколи не нуль) */
 #include "../common/fw_report.h" /* [SEC.20] wire-звіт contract-стану [sem:1|rev:1|id14] */

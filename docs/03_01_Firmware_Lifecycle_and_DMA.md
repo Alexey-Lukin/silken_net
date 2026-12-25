@@ -1256,27 +1256,23 @@ Status: 0 homeostasis / 1 stress / 2 anomaly / 3 vm_error (mruby VM-збій →
 
 ### 12.1 Архітектура x86 Тестів
 
-Тести компілюються GCC на x86/x64 без ARM toolchain. Ключовий компонент — `hal_mock.h`:
+Тести компілюються GCC на x86/x64 без ARM toolchain:
 
 ```
 firmware/test/
-  hal_mock.h          — Мінімальні HAL stubs для компіляції без STM32 HAL
-  test_soldier_logic.c — pure-logic функції з soldier/main.c
-  test_queen_logic.c   — pure-logic функції з queen/main.c
-  Makefile             — gcc, -Wall -Wextra -Wpedantic -std=c11 -O2
+  test_*.c             — сюїти: кличуть справжні заголовки firmware/{common,soldier,queen}
+  hal_mock.h           — мок блока AES за RM0461 (§12.2); решти HAL сюїтам не треба
+  Makefile             — gcc, -Wall -Wextra -Wpedantic -std=c11 -O2, і піни тексту обох main.c
 ```
 
-**Принцип:** Тести **не включають** `soldier/main.c` напряму. ⚠️ **Дублювання pure-logic у тестовий файл — НЕ норма, а виняток:** pure-logic живе в header-бібліотеках One-Home `firmware/common/*.h`, і тест включає **справжній код** (виміряно 2026-08-22: `test_soldier_logic.c` має 13 таких `#include`, і сам пише «тест бʼє по справжньому коду, не по копії»). ⛔ Не копіюй математику в тест — скіл `firmware` каже те саме («Never fork the math into the test file»): копія розходиться мовчки, і саме проти цього збудовано `common/`. Копіювання лишається легальним ЛИШЕ для логіки, що фізично живе в `main.c` і ще не винесена. Що дає ця конструкція:
+**Принцип:** тести **не включають** `main.c` жодного вузла. Чиста логіка живе в заголовках One-Home (`firmware/common/*.h`, `firmware/soldier/*.h`, `firmware/queen/*.h`), і тест кличе **справжній код**. Самого `main.c` хост не компілює: послідовності викликів, які тест мусить повторити, тримають дослівні піни тексту в цілях `soldier` · `queen` · `ccm` · `standby_wake` (`firmware/test/Makefile`; стеля — текст, не поведінка), а решту — збірка під чип (§12.4), віртуальна плата (§12.8) і стенд. ⛔ Не копіюй логіку в тест: копія розходиться мовчки (скіл `firmware` #19). Копій лишилось кілька, і доводять вони копію, а не прошивку, — котрі й чому, каже шапка `test_soldier_logic.c`. Що дає ця конструкція:
 - Компілювати на x86 без ARM HAL бібліотек
 - Тестувати ізольовану логіку без hardware state
 - Запускати в CI (GitHub Actions) без фізичного MCU
 
 ### 12.2 HAL Mock — Важливі деталі
 
-**AES Encrypt/Decrypt — два режими мока:**
-
-- **дефолт — копія** (`memcpy`): CIFO, OTA-дедуп, пакування батча — структура, не крипта;
-- **`HAL_MOCK_SYM_ENABLED` · `HAL_MOCK_CCM_ENABLED` — блок AES за RM0461**: режим, розмір ключа й тип даних защіпає `HAL_CRYP_Init`, ключ, IV і B0 читаються словами, довжину AAD ніхто не додає. Сюїти `selftest` · `sym_selftest` · `ccm` · `downlink_ccm` ганяють на ньому той самий код, що летить у поле ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+**AES Encrypt/Decrypt — один мок, блок AES за RM0461:** режим, розмір ключа й тип даних защіпає `HAL_CRYP_Init`, ключ, IV і B0 читаються словами, довжину AAD ніхто не додає. Режими сюїта вмикає сама (`HAL_MOCK_SYM_ENABLED` — ECB і CBC, `HAL_MOCK_CCM_ENABLED` — CCM); той, якого не вмикала, — відмова, а не копія входу. Сюїти `selftest` · `sym_selftest` · `ccm` · `downlink_ccm` ганяють на ньому той самий код, що летить у поле ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)); сюїтам логіки (`soldier` · `queen`) шифр не потрібен.
 
 > ⚠️ **Стеля:** мок — наше прочитання RM0461, тож кремнію він не атестує — це робить самотест на платі (RUNBOOK 2.1).
 
