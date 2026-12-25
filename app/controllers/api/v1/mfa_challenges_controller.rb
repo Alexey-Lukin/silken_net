@@ -86,8 +86,7 @@ module Api
           return nil
         end
 
-        user = User.find_by(id: id)
-        user if user&.session_salt_matches?(session[:mfa_pending_ps])
+        User.where(id: id).find { |user| user.session_salt_matches?(session[:mfa_pending_ps]) }
       end
 
       # TOTP першим (масовий шлях), recovery — запасний вихід із ВЛАСНИМ полем:
