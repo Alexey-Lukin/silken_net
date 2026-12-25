@@ -844,6 +844,22 @@ RSpec.describe GatewayStalenessSweepWorker, type: :worker do
       expect(second.pending_firmware_id).to be_nil
     end
 
+    # 🔴 [SEC.20] Прохід читає флот пачкою, а hint тим часом ставить `updating`: зі старого рядка сторож зняв би ціль і
+    # якір, а стан лишив, — і Королева ще добу стояла б в оновленні, якого немає. Наказ, що ліг тієї ж миті, —
+    # `spec/integration/ota_order_races_spec.rb`.
+    it "звільняє й ту, яку hint анонсував, доки прохід ішов флотом" do
+      first  = updating_gateway(started_ago: 30.hours)
+      second = targeted_gateway(dispatched_ago: 30.hours)
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to).and_call_original
+      allow(Turbo::StreamsChannel).to receive(:broadcast_replace_to).with(TurboStreams::Name.gateway_ota(first), any_args) do
+        Gateway.where(id: second.id).update_all(state: :updating)
+      end
+
+      sweep
+
+      expect(second.reload).to have_attributes(state: "idle", pending_firmware_id: nil, ota_started_at: nil)
+    end
+
     # 🔴 Негативна половина, і без неї пін вище був би небезпечним: watchdog, що
     # не розрізняє живу кампанію, убивав би КОЖЕН OTA-деплой. Вікно виведене з
     # каденсу (4 чанки/флаш, флаш ≈ година), тож 2 години — нормальна кампанія.

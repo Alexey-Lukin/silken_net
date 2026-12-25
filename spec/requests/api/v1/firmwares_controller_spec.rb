@@ -608,6 +608,21 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
         .to eq([ { "uid" => faulty.uid, "cluster_id" => cluster.id, "reason" => "faulty" } ])
     end
 
+    # [SEC.20] Перемкнуті зі старішої версії — окремим рядком: «отримали наказ» не каже, що попередній скасовано.
+    it "names apart the Queens it takes over from an older version, on the page and in JSON" do
+      busy = create(:gateway, cluster: cluster, pending_firmware_id: firmware.id)
+      free = create(:gateway, cluster: cluster)
+      [ busy, free ].each { |queen| create(:gateway_telemetry_log, gateway: queen) }
+
+      post "/firmwares/#{create(:bio_contract_firmware).id}/deploy",
+           headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
+      expect(flash[:pending]).to include(I18n.t("flash.firmwares.deployment_retargeted", list: busy.uid))
+
+      free.reload.update!(pending_firmware_id: nil)
+      post "/firmwares/#{create(:bio_contract_firmware).id}/deploy", headers: headers, as: :json
+      expect(response.parsed_body).to include("dispatched_gateways" => 2, "retargeted_gateways" => [ busy.uid ])
+    end
+
     it "says nothing about skipped clusters when there are none" do
       create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
 
@@ -619,18 +634,23 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
     # Flash їде в cookie-сесії (межа 4 КБ), а назва кластера довжини не має: без стискання перелік давав би
     # `CookieOverflow` — 500 замість сторінки, хоча кампанію вже розіслано. Найгірший випадок: справжня сесія,
-    # кирилиця й обидва переліки одразу.
-    it "keeps both long lists inside the session cookie" do
-      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
-      Array.new(8) { create(:gateway, cluster: cluster, ip_address: nil) }
-      Array.new(8) { |i| create(:cluster, organization: organization, name: "#{i} #{'Черкаський бір ' * 20}") }
+    # кирилиця, найдовша з причин і всі три переліки одразу.
+    it "keeps all three long lists inside the session cookie" do
+      service = Ota::DeploymentDispatcherService
+      longest = I18n.t("flash.firmwares.skip_reasons", locale: :uk).max_by { |_, text| text.bytesize }.first
+      uids = Array.new(8) { |i| format("SNET-Q-%08X", i) }
+      allow(service).to receive(:call).and_return(service::Result.new(
+        dispatched_gateways: 8, retargeted_gateways: uids,
+        skipped_clusters: uids.each_index.map { |i| service::SkippedCluster.new(i, "#{i} #{'Черкаський бір ' * 20}", longest) },
+        skipped_gateways: uids.map { |uid| service::SkippedGateway.new(uid, cluster.id, "no_address") }
+      ))
       admin.update!(locale: "uk")
       sign_in_via_form(admin, password: "password12345")
 
       post "/firmwares/#{firmware.id}/deploy", params: { organization_id: organization.id }
 
       expect(response).to redirect_to(firmwares_path)
-      expect(flash[:pending].scan(I18n.t("flash.firmwares.deployment_skipped_more", number: 3, locale: :uk)).size).to eq(2)
+      expect(flash[:pending].scan(I18n.t("flash.firmwares.deployment_skipped_more", number: 4, locale: :uk)).size).to eq(3)
       expect(response.headers["set-cookie"].to_s.bytesize).to be < 4096
     end
 

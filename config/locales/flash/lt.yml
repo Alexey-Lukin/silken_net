@@ -27,6 +27,7 @@ lt:
       deployment_oversized: 'OTA atmesta: mikroprograminė įranga viršija surinkimo lubas — 72 LoRa gabalai, apie 0,8 KB.'
       deployment_reached: 'Užsakymą gavo šliuzų: %{gateways}.'
       deployment_rejected_stale: 'OTA atmesta: versija neviršija klasterio aukščiausios žymos (anti-rollback). Reikia naujo mikroprograminės įrangos įrašo — jį įkelia platformos administratorius.'
+      deployment_retargeted: 'Iš senesnės versijos, kurios dar neatsisiuntė, į šią pereis Queen šliuzai: %{list}.'
       deployment_skipped: 'Praleista klasterių: %{skipped} — %{list}.'
       deployment_skipped_more: ir dar %{number}
       file_too_large: Failo dydis viršija %{limit} KB limitą.

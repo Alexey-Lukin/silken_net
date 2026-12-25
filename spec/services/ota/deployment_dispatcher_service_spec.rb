@@ -186,29 +186,30 @@ RSpec.describe Ota::DeploymentDispatcherService do
         expect(left.map(&:cluster_id)).to all(eq(cluster.id))
       end
 
-      # Королева тягне попередню кампанію: її poll переводить стан уже після відбору когорти.
-      it "never names a gateway that got the order, even if a poll has moved it to updating meanwhile" do
+      # Свіп тиші оголосив її мовчазною вже після відбору когорти.
+      it "never names a gateway that got the order, even if the sweep has declared it faulty meanwhile" do
         gateway = queen(cluster: cluster)
-        allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :updating) }
+        allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :faulty) }
 
         result = call_service
 
         expect(result.dispatched_gateways).to eq(1)
         expect(result.skipped_gateways).to eq([])
+        expect(gateway.reload.state).to eq("faulty") # втрачений звʼязок наказ не скасовує
       end
 
-      # Дзеркало: Королева дотягла попередню кампанію, доки ця пакувалась. У когорту вона вже не потрапила, тож мовчати
-      # про неї не можна, хоч зараз вона й справна.
+      # Дзеркало: Королева озвалась, доки кампанія пакувалась. У когорту вона вже не потрапила, тож мовчати про неї не
+      # можна, хоч зараз вона й справна.
       it "names a gateway that returned to service while the campaign was being packaged" do
         queen(cluster: cluster)
-        returned = queen(cluster: cluster, state: :updating)
+        returned = queen(cluster: cluster, state: :faulty)
         allow(Ota::PackageStore).to receive(:warm!) { returned.update_columns(state: :idle) }
 
         result = call_service
 
         expect(result.dispatched_gateways).to eq(1)
         expect(result.skipped_gateways.map(&:to_h))
-          .to eq([ { uid: returned.uid, cluster_id: cluster.id, reason: "updating" } ])
+          .to eq([ { uid: returned.uid, cluster_id: cluster.id, reason: "faulty" } ])
       end
 
       it "never names the healthy rest of a canary" do
@@ -227,6 +228,47 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(result.skipped_clusters.map(&:reason)).to eq([ "no_gateways" ])
       expect(cluster.reload.ota_version_hiwater).to eq(0)
       expect(firmware.reload.is_active).to be(false)
+    end
+  end
+
+  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Дерева Королеви, що вже тягне старішу версію, збирають її, і перемикання здебільшого
+  # лишило б їх без обох, — тож нова її поки оминає. Ту, якій старішої лише наказано, забирає: збирати ще нічого.
+  describe "a Queen with an older version" do
+    let!(:older) { create(:bio_contract_firmware) } # до лінивого `firmware`, тож його id менший
+
+    def holding(state)
+      queen(cluster: cluster, state: state, pending_firmware_id: older.id, ota_started_at: 2.hours.ago)
+    end
+
+    it "keeps it while she is still fetching, and is named among those left without the order" do
+      busy = holding(:updating)
+      queen(cluster: cluster)
+
+      result = call_service
+
+      expect(result).to have_attributes(dispatched_gateways: 1, retargeted_gateways: [])
+      expect(result.skipped_gateways.map(&:to_h)).to eq([ { uid: busy.uid, cluster_id: cluster.id, reason: "updating" } ])
+      expect(busy.reload).to have_attributes(pending_firmware_id: older.id, state: "updating")
+    end
+
+    it "gives it up when it was never announced, and is named apart from those who had nothing to give up" do
+      waiting = holding(:idle)
+      queen(cluster: cluster)
+
+      expect(call_service.retargeted_gateways).to eq([ waiting.uid ])
+      expect(waiting.reload).to have_attributes(pending_firmware_id: firmware.id, state: "idle",
+                                                ota_started_at: be_within(1.minute).of(Time.current))
+    end
+
+    # Нової їй ще не анонсовано, тож `updating` від старої тримав би на сторінці TRANSMITTING, а перший hint нової
+    # промовчав би свої 0 %.
+    it "waits for the newer one's hint even if the older one was announced while the campaign was being packaged" do
+      waiting = holding(:idle)
+      allow(Ota::PackageStore).to receive(:warm!) { waiting.update_columns(state: :updating) }
+
+      call_service
+
+      expect(waiting.reload).to have_attributes(pending_firmware_id: firmware.id, state: "idle")
     end
   end
 

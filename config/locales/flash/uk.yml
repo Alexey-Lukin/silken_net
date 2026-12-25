@@ -27,6 +27,7 @@ uk:
       deployment_oversized: 'OTA відхилено: прошивка понад стелю збирання — 72 LoRa-чанки ≈ 0,8 КБ.'
       deployment_reached: 'Наказ отримали шлюзи: %{gateways}.'
       deployment_rejected_stale: 'OTA відхилено: версія не перевищує high-water кластера (anti-rollback). Потрібен новий запис прошивки — його завантажує адміністратор платформи.'
+      deployment_retargeted: 'Зі старішої версії, якої ще не завантажили, на цю перейдуть Королеви: %{list}.'
       deployment_skipped: 'Пропущено кластерів: %{skipped} — %{list}.'
       deployment_skipped_more: і ще %{number}
       file_too_large: Розмір файлу перевищує ліміт %{limit} КБ.

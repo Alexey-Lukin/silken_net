@@ -676,6 +676,20 @@ RSpec.describe Downlink::PendingQueueService do
       expect(gateway.reload).to have_attributes(pending_firmware_id: nil, state: "idle", firmware_version: firmware.version)
     end
 
+    # 🔴 [SEC.20] Диспетчер — інший процес: доки поллиться рядок, прочитаний тут раніше, він міг уже перецілити Королеву на
+    # новішу версію. Закриття старої без звірки стерло б нову мовчки: версію кластера спалено, цілі немає, сторож не бачить.
+    it "луна старої кампанії не стирає новішої, яку диспетчер видав тим часом, і той самий poll уже несе її hint" do
+      dispatch!(firmware)
+      read_before = Gateway.find(gateway.id)
+      newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64)
+      expect(dispatch!(newer).retargeted_gateways).to eq([ gateway.uid ])
+
+      reply = described_class.poll_reply(gateway: read_before, query: { "fw" => firmware.id.to_s })
+
+      expect(gateway.reload).to have_attributes(pending_firmware_id: newer.id, ota_started_at: be_present, state: "updating")
+      expect(decrypt_inner(reply).unpack("CN")).to eq([ 0x9F, newer.id ])
+    end
+
     # `fw=0` каже й повтор перехопленого poll-а, і Королева, чий ключ підпису після перешивки розійшовся з реєстром:
     # поллити вона може, а пульсу від неї немає — її останній лишився від минулого життя.
     it "сам `fw=0`, без пульсу нового життя, доставленої кампанії не відкриває" do

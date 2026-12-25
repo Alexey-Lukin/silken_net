@@ -163,8 +163,22 @@ RSpec.describe "OTA deploy tract (FW.60 poll-ера)", type: :request do
     expect(gateway.firmware_version).not_to eq(firmware.version)
   end
 
+  # ⚖️ [SEC.20 — врізка 04_03 §5.7] Виправлена версія застала Королеву посеред старішої: та дотягує своє, а кластеру,
+  # де вона одна, наказ відмовляє й версії не палить.
+  it "a newer version leaves alone a Queen halfway through an older one" do
+    newer = create(:bio_contract_firmware, bytecode_payload: "CD" * 64)
+    deploy!
+    poll(fw: 0, mid: 0x1001)
+
+    post "/firmwares/#{newer.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
+
+    expect(response.parsed_body["skipped_clusters"].pluck("reason")).to eq([ "no_gateways" ])
+    expect(cluster.reload.ota_version_hiwater).to eq(firmware.id)
+    expect(fetch_chunk(0).getbyte(1)).to eq(0x45)
+  end
+
   # 🔴 [FW.68 · SEC.38] MAC свіжості не несе: перехоплений справжній poll можна слати знову байт у байт, скільки завгодно.
-  # Доставлена кампанія від цього не сміє відкриватись — інакше Королева стоїть у `updating`, і нові кампанії її оминають.
+  # Доставлена кампанія від цього не сміє відкриватись — інакше Королева тягла б її знову й знову.
   it "a replayed genuine fw=0 datagram does not reopen a delivered campaign" do
     deploy!
     captured = coap_get([ "poll", gateway.uid ], query: "fw=0", mid: 0x1001)

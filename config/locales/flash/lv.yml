@@ -27,6 +27,7 @@ lv:
       deployment_oversized: 'OTA noraidīta: programmaparatūra pārsniedz montāžas griestus — 72 LoRa gabali, aptuveni 0,8 KB.'
       deployment_reached: 'Rīkojumu saņēma vārtejas: %{gateways}.'
       deployment_rejected_stale: 'OTA noraidīta: versija nepārsniedz klastera augstākā ūdens atzīmi (anti-rollback). Nepieciešams jauns programmaparatūras ieraksts — to augšupielādē platformas administrators.'
+      deployment_retargeted: 'No vecākas versijas, ko vēl nebija lejupielādējušas, uz šo pāries Queen vārtejas: %{list}.'
       deployment_skipped: 'Izlaisti klasteri: %{skipped} — %{list}.'
       deployment_skipped_more: un vēl %{number}
       file_too_large: Faila izmērs pārsniedz %{limit} KB ierobežojumu.
