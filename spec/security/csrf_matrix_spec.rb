@@ -47,18 +47,20 @@ RSpec.describe "Матриця: жодна дія не спрацьовує за
     expect(open.uniq).to match_array(machine)
   end
 
-  # Обхід дається за заголовок, а не за чинність токена, — тож дія не сміє після нього впасти на вхід за cookie.
+  # Обхід дається за заголовок, а не за чинність токена, — тож дія не сміє після нього впасти на вхід за cookie. Судить
+  # відповідь, а не лише слід: перевидача токена в базі нічого не лишає.
   it "нечинний Bearer поруч із cookie захисту не знімає" do
     cookie = entry_inside(own)
     protect(true)
 
     open = writes.filter_map { |route, format|
-      written = act(route, format, as: { **cookie, headers: { "Authorization" => "Bearer stale" } }).rows - untouched
-      "#{route} [#{format}] записала #{written.first[0, 90]}" if written.any?
+      answer = act(route, format, as: { **cookie, headers: { "Authorization" => "Bearer stale" } })
+      route.action unless answer.status == 401 && answer.rows == untouched
     }
 
-    open.reject! { |line| line.start_with?("POST /login ") } # пароль — у самому запиті, cookie йому не потрібна
-    expect(open).to be_empty, open.join("\n")
+    # Входу тут не питають: доказ — у самому запиті, а мови без токена сторінки не перемкнути (422).
+    without_login = %w[sessions#create mfa_challenges#create passwords#create passwords#update helium_sos#create m2m_auth#create locales#update]
+    expect(open.uniq).to match_array(without_login), "розійшлось: #{((open - without_login) | (without_login - open)).join(", ")}"
   end
 
   it "чинному Bearer токен сторінки не потрібен" do
