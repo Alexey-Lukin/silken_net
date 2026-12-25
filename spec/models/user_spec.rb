@@ -643,12 +643,12 @@ RSpec.describe User, type: :model do
     end
 
     {
-      "is moved to another organization" => [ :forester, -> { { organization: create(:organization) } } ],
-      "is no longer a super_admin" => [ :super_admin, -> { { role: :admin } } ],
-      "becomes a reader" => [ :forester, -> { { role: :subscriber } } ]
-    }.each do |event, (role, change)|
+      "is moved to another organization" => [ :forester, -> { organization }, -> { { organization: create(:organization) } } ],
+      "is no longer a super_admin of someone else's forest" => [ :super_admin, -> { create(:organization) }, -> { { role: :admin } } ],
+      "becomes a reader" => [ :forester, -> { organization }, -> { { role: :subscriber } } ]
+    }.each do |event, (role, home, change)|
       it "go back to nobody when the person #{event}, and closed ones remember them" do
-        person = create(:user, role, organization: organization)
+        person = create(:user, role, organization: instance_exec(&home))
         active = taken_by(person)
         closed = taken_by(person, status: :resolved)
 
@@ -660,13 +660,18 @@ RSpec.describe User, type: :model do
       end
     end
 
-    it "stay with someone who can still act on them" do
-      forester = create(:user, :forester, organization: organization)
-      active = taken_by(forester)
+    {
+      "a forester who became an admin" => [ :forester, -> { { role: :admin } } ],
+      "a super_admin who stays in this very organization" => [ :super_admin, -> { { role: :forester } } ],
+      "a super_admin who changed homes" => [ :super_admin, -> { { organization: create(:organization) } } ]
+    }.each do |who, (role, change)|
+      it "stay with #{who}: they can still act on them" do
+        person = create(:user, role, organization: organization)
+        active = taken_by(person)
 
-      forester.update!(role: :admin)
-
-      expect(active.reload.assignee).to eq(forester)
+        expect { person.update!(instance_exec(&change)) }.not_to change { active.reload.attributes }
+        expect(active.assignee).to eq(person)
+      end
     end
 
     it "tell the open pages, as `release!` does" do

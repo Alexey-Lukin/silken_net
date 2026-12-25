@@ -255,8 +255,8 @@ class User < ApplicationRecord
 
   # [E.20] Активні тривоги, взяті людиною, вертаються нічиїми, щойно вести їх вона більше не може: колезі тривога далі
   # відповідала б «вже взяв інший». Закриті памʼятають, хто їх вів.
-  def release_alerts!
-    EwsAlert.status_active.where(assigned_to_id: id).find_each { |alert| alert.release!(self) }
+  def release_alerts!(alerts = EwsAlert.all)
+    alerts.status_active.where(assigned_to_id: id).find_each { |alert| alert.release!(self) }
   end
 
   # [SEC.18] Ключ народжується ЛИНИВО — при першому записі ip/ua субʼєкта, тож
@@ -354,9 +354,10 @@ class User < ApplicationRecord
     self.class.current_transaction.after_commit { sessions.reload.each(&:close_sockets) }
   end
 
+  # Тривоги своєї організації людина веде й далі, а super_admin — будь-чиї.
   def leave_organization
     sessions.reload.destroy_all
-    release_alerts!
+    release_alerts!(EwsAlert.where.not(cluster: organization&.clusters)) unless role_super_admin?
   end
 
   # [ARCH.57] Актор = система (oracle_executioner): ІНІЦІАТОРА на model-рівні не
