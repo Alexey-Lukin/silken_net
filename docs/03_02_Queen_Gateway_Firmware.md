@@ -1018,7 +1018,7 @@ if (Ota_Rr_Admissible(req, body_total,
 | Дублікат з ІНШИМ payload | `test_ota_duplicate_with_different_payload_preserves_original` | Anti-tamper: production guard `!ota_chunk_received[chunk_idx]` блокує перезапис, оригінальний payload незмінний байт-у-байт |
 | STOP2 між OTA-чанками (out-of-order) | `test_ota_stop2_simulation_chunks_arrive_out_of_order` | bitmap-стан переживає множинні Process-цикли; offsets коректні після злиття |
 | Той самий chunk після сну (дедуп у межах збирання, не транспортний анти-повтор) | `test_ota_stop2_simulation_duplicate_after_sleep_still_rejected` | Counter не подвоюється при повторному reflex shot Королеви |
-| Чанк, чий номер не менший за його ж `total` (і `total` = 0) | `test_ota_total_chunks_zero_never_reaches_flash` | Шум: до запису відкинуто, зойку не будить, чужого місця не займає і за чужу кампанію (FW.53) не лічиться — кампанія довкола нього збирається з першого разу |
+| Заголовок, якого не буває: чанк, чий номер не менший за його ж `total` (і `total` = 0); блок печатки з номером поза 1..7 чи з `total` = 0 | `test_ota_total_chunks_zero_never_reaches_flash` | Шум: до запису відкинуто, зойку не будить, чужого місця не займає і за чужу кампанію (FW.53) не лічиться — кампанія довкола нього збирається з першого разу |
 | Seal trailer state cross-cycle | `test_seal_trailer_out_of_order_completes_with_version` | bitmask сегментів OR-агрегується по 7 окремих викликах у довільному порядку (кожен — окреме пробудження; STOP2 зберігає SRAM) → `0x7F`, печатка й версія цілі |
 | Seal trailer idempotent overwrite | `test_seal_trailer_duplicate_segment_is_idempotent` | Дубль того самого сегменту не корумпує `received_ota_seal[]` |
 

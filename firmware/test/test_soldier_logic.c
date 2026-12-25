@@ -2190,15 +2190,20 @@ TEST(test_ota_seal_without_an_assembly_is_nobodys) {
     ASSERT_EQ(ota_total_mismatch_streak, 0);                      /* і наступній кампанії ліку не вкорочує */
 }
 
-/* Кадр, чий номер не менший за його ж total (нуль чанків — теж такий), — шум: до кампанії збирання не
- * починає й чужого місця не займає, а посеред неї не лічиться за чужу кампанію (FW.53). */
+/* Заголовок, якого не буває, — шум: чанк, чий номер не менший за його ж total (нуль чанків — теж такий), і блок
+ * печатки з номером поза 1..7 чи з total = 0. До кампанії він збирання не починає й чужого місця не займає, а посеред
+ * неї не лічиться за чужу кампанію (FW.53). */
 TEST(test_ota_total_chunks_zero_never_reaches_flash) {
-    static const uint8_t lies[2][2] = { { 0, 0 }, { 7, 7 } };     /* номер · total: перший із нуля, восьмий із семи */
+    static const uint16_t lies[][3] = {                           /* маркер · номер · total */
+        { OTA_MARKER, 0, 0 }, { OTA_MARKER, 7, 7 },
+        { OTA_SEAL_MARKER, 1, 0 }, { OTA_SEAL_MARKER, 0, 9 }, { OTA_SEAL_MARKER, 8, 9 }, { OTA_SEAL_MARKER, 0x0101, 9 },
+    };
     Campaign c;
     uint8_t req[OTA_REQ_PACKET_SIZE];
     campaign_make(&c, 7, 42, 0x30);
-    for (int l = 0; l < 2; l++) {
-        const uint8_t lie[16] = { OTA_MARKER, 0, lies[l][0], 0, lies[l][1], 'R','I','T','E',1,2,3,4,5,6,7 };
+    for (size_t l = 0; l < sizeof(lies) / sizeof(lies[0]); l++) {
+        const uint8_t lie[16] = { (uint8_t)lies[l][0], (uint8_t)(lies[l][1] >> 8), (uint8_t)lies[l][1],
+                                  0, (uint8_t)lies[l][2], 'R','I','T','E',1,2,3,4,5,6,7 };
         ota_node_boot();
         ASSERT_EQ(hear_frame(lie, 16), OTA_FINALIZE_WAIT);
         ASSERT_EQ(ota_total_chunks, 0);

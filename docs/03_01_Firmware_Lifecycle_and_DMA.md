@@ -525,7 +525,8 @@ AES-128-ECB Decrypt → decrypted_rx_payload
   → Bounds check: offset + chunk_size <= 1024
   → Dedup check: ota_chunk_received[chunk_idx]
   → memcpy → ota_buffer[]
-  → Якщо всі чанки → чекати трейлер печатки 0x9B (7 блоків) → Ota_Seal_Try_Finalize:
+  → Якщо всі чанки → чекати трейлер печатки 0x9B (7 блоків; номер поза 1..7 чи total = 0 — шум,
+    чужий total — той самий streak) → Ota_Seal_Try_Finalize:
     CRC32 (хвіст wire-потоку: OtaPackagerService паддить bytecode до
     (len+4) % 11 == 0 і додає CRC32 BE — §4.6) + Ed25519-печатка під KPUB
     (FW.23, [`03_06 §4`](03_06_Factory_Flashing_and_Key_Provisioning))

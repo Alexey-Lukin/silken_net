@@ -140,6 +140,10 @@ static uint8_t Ota_Body_Chunk_Accept(const uint8_t *frame, uint16_t size, uint32
 // Блок печатки (0x9B): 6 несуть 64-байтний підпис, 7-й — version_id. 1 — новий блок; 0 — шум чи повтор.
 static uint8_t Ota_Seal_Block_Accept(const uint8_t *frame, uint16_t size)
 {
+    // Номер поза 1..7 чи total = 0 — шум, а не чужа кампанія: теж до лічби нижче.
+    const uint16_t seg = (uint16_t)(((uint16_t)frame[1] << 8) | frame[2]);
+    if (seg < 1u || seg > OTA_SEAL_TRAILER_CHUNKS || (frame[3] | frame[4]) == 0u) return 0;
+
     // [FW.68] Трейлер чужої кампанії (total ≠ total нашого збирання тіла) —
     // шум: інакше він мовчки перезаписав би печатку, і чесне тіло дістало б REJECT.
     // Іде в той самий streak, що й чужий чанк тіла (FW.53): дерево, яке проспало
