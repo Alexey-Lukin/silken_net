@@ -9,6 +9,9 @@ en:
       link: 'Open the alert: %{value}'
       message: 'Message: %{value}'
       node: 'Node: %{value}'
+      reopened_heading: "🚨 CRITICAL ALERT OPEN AGAIN — S-NET"
+      reopened_reason: 'This is not a new event: it dates from %{occurred_at}. Maintenance record #%{record_id} closed the alert on %{closed_at}; the record has been corrected and no longer explains that closing, so the alert is open again.'
+      reopened_subject: "🚨 [S-NET] Critical alert open again: %{type} — %{cluster}"
       subject: "🚨 [S-NET] Critical alert: %{type} — %{cluster}"
       time: 'Time: %{value}'
       type: 'Type: %{value}'

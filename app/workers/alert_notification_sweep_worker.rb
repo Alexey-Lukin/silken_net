@@ -2,15 +2,17 @@
 # frozen_string_literal: true
 
 # [ARCH.59 · лік 3] Сторож загубленої постановки сповіщення — заміна `reliable_push` Pro (DOC-R.10).
-# `EwsAlert#dispatch_notifications!` ставить `AlertNotificationWorker` в `after_create_commit` і знімає
+# `EwsAlert#dispatch_notifications!` ставить `AlertNotificationWorker` після коміту і знімає
 # мітку `notification_pending` лише після успішного `perform_async`; тут — активні алерти, де мітка
-# лишилась: Redis відмовив у мить створення або процес помер між комітом і колбеком. Повторний enqueue
+# лишилась: Redis відмовив у мить збереження або процес помер між комітом і постановкою. Повторний enqueue
 # іде тим самим методом, тож мітка знімається тим самим кроком.
 #
-# Вікно міряється від `created_at`, а постановку планує COMMIT (backend #88): `created_at` ставить
-# INSERT, тож він не пізніший за коміт, і запас `GRACE` покриває зовнішню транзакцію створювача
+# Вікно міряється від `updated_at`, а постановку планує COMMIT (backend #88): `updated_at` рухає те саме
+# збереження, що ставить мітку, тож він не пізніший за коміт, і запас `GRACE` покриває зовнішню транзакцію писача
 # (у дереві — коротку, на один шлюз чи актуатор; виняток — `AlertDispatchService.create_fraud_alert!` у
-# транзакції `InsightGeneratorService#perform`, сьогодні інертний: `detect_fraud?` віддає false). Від виконання сповіщення свіп не залежить: мітка —
+# транзакції `InsightGeneratorService#perform`, сьогодні інертний: `detect_fraud?` віддає false). ⛔ Не від `created_at`:
+# рядок, про який кажуть удруге (новий вогонь, повернена критична), давно старий, запасу не мав би зовсім, і прохід між
+# його комітом і постановкою слав би другий лист. Від виконання сповіщення свіп не залежить: мітка —
 # про ПОСТАНОВКУ, тож сповіщення, що чекає в черзі `alerts` за беклогом `uplink`, повтору не дістає.
 #
 # ⚠️ Стелі: (а) сам свіп ганяє `sidekiq-scheduler`, тобто Redis — він наздоганяє ПІСЛЯ збою, не під час;
@@ -31,7 +33,7 @@ class AlertNotificationSweepWorker
 
   def perform
     requeued = 0
-    EwsAlert.status_active.where(notification_pending: true, created_at: ..GRACE.ago).find_each do |alert|
+    EwsAlert.status_active.where(notification_pending: true, updated_at: ..GRACE.ago).find_each do |alert|
       alert.dispatch_notifications!
       requeued += 1
     end

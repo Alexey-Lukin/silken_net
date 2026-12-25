@@ -11,9 +11,10 @@ RSpec.describe AlertNotificationSweepWorker, type: :worker do
 
   def enqueued_ids = AlertNotificationWorker.jobs.map { |job| job["args"].first }
 
-  def alert_with(pending:, age:, status: :active)
+  # `marked` — коли рядок зберегли востаннє: мітку ставить саме це збереження.
+  def alert_with(pending:, age:, marked: age, status: :active)
     alert = create(:ews_alert, :fire, status: status)
-    alert.update_columns(notification_pending: pending, created_at: age.ago)
+    alert.update_columns(notification_pending: pending, created_at: age.ago, updated_at: marked.ago)
     AlertNotificationWorker.jobs.clear # постановка з колбека самої фабрики — не предмет
     alert
   end
@@ -34,6 +35,16 @@ RSpec.describe AlertNotificationSweepWorker, type: :worker do
 
   it "leaves an alert inside the grace — its after_create_commit may still be running" do
     alert_with(pending: true, age: described_class::GRACE - 1.minute)
+
+    sweep
+
+    expect(enqueued_ids).to be_empty
+  end
+
+  # Про той самий рядок кажуть і вдруге — новий вогонь, повернена критична. Судити його за народженням означало б не лишити
+  # запасу зовсім: прохід між комітом і постановкою слав би другий лист.
+  it "leaves an old alert inside the grace as well once it has been marked anew" do
+    alert_with(pending: true, age: 30.days, marked: 1.second)
 
     sweep
 

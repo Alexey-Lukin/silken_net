@@ -83,11 +83,18 @@ class EcosystemHealingWorker
       # 4. ТРИВОГА, ЯКУ ЗАПИС БІЛЬШЕ НЕ ПОЯСНЮЄ
       # Одрук у номері чи часі гасив чужу пожежу, а виправлений запис лишав її закритою: у списку активних її
       # вже немає, а журнал посилається на роботу про інше. Повертаємо лише те, що закрив саме він.
-      EwsAlert.closed_by_maintenance(record).includes(cluster: :organization).find_each do |closed|
+      # `lock`: подвійне «Зберегти» ставить два зцілення, і без замка обидва відкрили б її — двома листами.
+      EwsAlert.closed_by_maintenance(record).lock.includes(cluster: :organization).find_each do |closed|
         next unless closed.withdrawn_by?(record)
 
+        # ⚖️ [E.20, делеговано 2026-12-25] Критична вертається з листом — раз на запис: закриття листа не шле, тож сказане
+        # першим лишається правдою. ⚠️ Журнал памʼятає повернення, не доставку — ціна в `04_02 §11`, «Найслабше».
+        told = closed.resolution_log.any? { |entry| entry["key"] == "maintenance_withdrawn" && entry.dig("params", "record_id") == record.id }
+        closed.notification_pending ||= closed.severity_critical? && !told
         closed.log_resolution(key: "maintenance_withdrawn", params: { record_id: record.id })
         closed.reopen!
+        # Після коміту: раніше воркер сповіщення прочитав би тривогу ще закритою. Обірване дожене свіп за міткою.
+        EwsAlert.current_transaction.after_commit { closed.dispatch_notifications! } if closed.notification_pending?
       end
     end
   end

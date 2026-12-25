@@ -9,6 +9,9 @@ lv:
       link: 'Atvērt brīdinājumu: %{value}'
       message: 'Ziņojums: %{value}'
       node: 'Mezgls: %{value}'
+      reopened_heading: "🚨 KRITISKS BRĪDINĀJUMS ATKAL ATVĒRTS — S-NET"
+      reopened_reason: 'Šis nav jauns notikums: tas notika %{occurred_at}. Brīdinājumu %{closed_at} aizvēra apkopes ieraksts #%{record_id}; ieraksts ir labots un šo aizvēršanu vairs nepaskaidro, tāpēc brīdinājums atkal ir atvērts.'
+      reopened_subject: "🚨 [S-NET] Kritisks brīdinājums atkal atvērts: %{type} — %{cluster}"
       subject: "🚨 [S-NET] Kritisks brīdinājums: %{type} — %{cluster}"
       time: 'Laiks: %{value}'
       type: 'Veids: %{value}'

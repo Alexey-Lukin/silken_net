@@ -288,6 +288,43 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
       end
     end
 
+    # Подвійне «Зберегти» на правці ставить два зцілення одного запису. Зʼєднання справжні: транзакційні фікстури ділять одне
+    # на всі потоки, і приклад був би зелений за будь-якої реалізації.
+    context "when two healings of one corrected record run at the same moment" do
+      self.use_transactional_tests = false
+
+      # Гард `rails_helper` вимагає порожньої бази, а решта рядків прикладу висить на цих трьох зовнішніми ключами.
+      after { ActiveRecord::Base.connection.execute("TRUNCATE organizations, users, tree_families CASCADE") }
+
+      def on_own_connection(&) = Thread.new { ActiveRecord::Base.connection_pool.with_connection(&) }
+
+      it "opens the alert once and queues one letter, after the commit" do
+        tree = create(:tree)
+        fire = create(:ews_alert, :fire, cluster: tree.cluster, tree: tree, created_at: 3.hours.ago)
+        record = create(:maintenance_record, maintainable: tree, ews_alert: fire)
+        described_class.new.perform(record.id)
+        record.update!(ews_alert: nil)
+
+        # Обидва прочитали її закритою — або другий уже стоїть за рядком першого.
+        read = Concurrent::AtomicFixnum.new
+        rival_waits = "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+        allow_any_instance_of(EwsAlert).to receive(:withdrawn_by?).and_wrap_original do |judge, *args|
+          read.increment
+          500.times { read.value == 2 || EwsAlert.connection.select_value(rival_waits) ? break : sleep(0.01) }
+          judge.call(*args)
+        end
+        seen_by_the_letter = Concurrent::Array.new
+        allow(AlertNotificationWorker).to receive(:perform_async) do |id|
+          seen_by_the_letter << on_own_connection { EwsAlert.find(id).status }.value
+        end
+
+        Array.new(2) { on_own_connection { described_class.new.perform(record.id) } }.each(&:join)
+
+        expect(seen_by_the_letter).to eq(%w[active])
+        expect(fire.reload.resolution_log.map { |entry| entry["key"] }).to eq(%w[maintenance_restored maintenance_withdrawn])
+      end
+    end
+
     context "when alert is already resolved" do
       it "does not re-resolve" do
         tree = create(:tree)

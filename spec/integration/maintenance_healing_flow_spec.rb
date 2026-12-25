@@ -148,6 +148,61 @@ RSpec.describe "Maintenance and ecosystem healing flow" do
 
         expect(fire.reload.status).to eq("active")
       end
+
+      # ⚖️ [E.20, делеговано founder-ом 2026-12-25] Про нову критичну тривогу власникові йде лист, а про цю, знову чинну, поза
+      # екраном не дізнавався ніхто. Шлях справжній, до самого листа.
+      describe "the letter about it" do
+        include ActiveJob::TestHelper
+
+        let(:open_again) { [ [ organization.billing_email ], a_string_including("open again", "Fire Detected", cluster.name) ] }
+
+        before do
+          allow(AlertNotificationWorker).to receive(:perform_async).and_call_original
+          ActionMailer::Base.deliveries.clear
+        end
+
+        def letters
+          perform_enqueued_jobs { AlertNotificationWorker.drain }
+          ActionMailer::Base.deliveries.map { |letter| [ letter.to, letter.subject ] }
+        end
+
+        it "goes to the organization's address, and calls no siren" do
+          correct(ews_alert: overheat)
+
+          expect(letters).to match([ open_again ])
+          expect(EmergencyResponseService).not_to have_received(:call)
+        end
+
+        # Закриття листа не шле, тож сказане першим — «знову відкрита» — лишається правдою.
+        it "goes once, however often the same record is corrected back and forth" do
+          correct(ews_alert: overheat)
+          correct(ews_alert: fire)
+          correct(ews_alert: overheat)
+
+          expect(fire.reload.status).to eq("active")
+          expect(letters).to match([ open_again ])
+        end
+
+        it "is not written for an alert below critical" do
+          expect { correct(ews_alert: overheat) }.to change(AlertNotificationWorker.jobs, :size).by(1) # ліхтар: пожежа
+
+          expect { correct(ews_alert: fire) }.not_to change(AlertNotificationWorker.jobs, :size)
+          expect(overheat.reload.status).to eq("active")
+        end
+
+        # Тривога вже відкрита, а постановки Redis не взяв: лист доносить той самий свіп, що й про нову.
+        it "is carried by the sweep when Redis refuses it" do
+          allow(AlertNotificationWorker).to receive(:perform_async).and_raise(RedisClient::CannotConnectError, "redis down")
+          expect { correct(ews_alert: overheat) }.to raise_error(RedisClient::CannotConnectError)
+          expect(fire.reload.status).to eq("active")
+
+          allow(AlertNotificationWorker).to receive(:perform_async).and_call_original
+          expect { AlertNotificationSweepWorker.new.perform }.not_to change(AlertNotificationWorker.jobs, :size) # ще в запасі
+          travel(AlertNotificationSweepWorker::GRACE + 1.minute) { AlertNotificationSweepWorker.new.perform }
+
+          expect(letters).to match([ open_again ])
+        end
+      end
     end
 
     # Хто саме вписав тривогу, запис не памʼятає: імʼя автора під закриттям було б здогадом.
