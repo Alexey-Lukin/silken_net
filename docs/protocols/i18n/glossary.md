@@ -95,7 +95,7 @@
 ### 4.2 uplink — uk тримає англійське слово в заголовку, де сусідні заголовки перекладені
 
 - uk переклад: `trees.show.labels.uplink_state` («Стан зв'язку»), `alerts.types.queen_uplink_lost` («Втрачено зв'язок Королеви»).
-- uk сире: `alerts.messages.gateway_uplink_degraded` («📵 UPLINK:»), `alerts.messages.queen_silent` («без uplink»), `alerts.messages.queen_uplink_lost` і `…_reported` («uplink’и»), `telemetry.live_stream.awaiting` («Starlink Uplink»).
+- uk сире: `alerts.messages.gateway_uplink_degraded` («📵 UPLINK:»), `alerts.messages.queen_uplink_lost` і `…_reported` («uplink’и»), `telemetry.live_stream.awaiting` («Starlink Uplink»).
 - lv/lt перекладають усі ці ключі.
 
 **Питання до 👤:** технічний жаргон у діагностичних місцях чи залишок, вартий вирівняти на «звʼязок»/«аплінк».

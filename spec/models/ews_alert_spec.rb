@@ -550,6 +550,23 @@ RSpec.describe EwsAlert, type: :model do
     end
   end
 
+  # Сектор буває з двома Королевами: замовкла одна — дерева, яких чує друга, далі дають дані, і звіт поруч це показує.
+  # Тож лист про одну каже лише про її дерева.
+  describe "messages about one silent queen" do
+    {
+      en: /trees heard only through this Queen are unwatched/i,
+      uk: /дерева, яких чу(?:ла|є) лише вона, без нагляду/i,
+      lv: /koki, kurus dzird(?:ēja)? tikai tā, paliek bez uzraudzības/i,
+      lt: /medžiai, kuriuos gird(?:ėjo|i) tik ji, lieka be priežiūros/i
+    }.each do |locale, her_trees|
+      it "speak of the trees only she heard, never of the whole sector [#{locale}]" do
+        texts = GatewayStalenessSweepWorker::SILENCE_KEYS.values.flatten.map { |key| I18n.t("alerts.messages.#{key}", locale: locale) }
+
+        expect(texts).to all(match(her_trees))
+      end
+    end
+  end
+
   describe "#message (param-label resolve)" do
     # [I18N.1] Параметр несе ВИМІР, мітку збирає читач у локалі глядача. ⊕ [DOC-T.131 · W1]
     # Резолвер `token_type` знято разом із ключами детектора обсягу мінту; механізм свідчить
