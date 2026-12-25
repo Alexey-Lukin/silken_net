@@ -42,6 +42,7 @@ import csv
 import io
 import math
 import statistics
+import subprocess
 import sys
 import tempfile
 import time
@@ -268,13 +269,17 @@ def selftest() -> int:
             with contextlib.redirect_stdout(said):
                 got = load(str(file))
             assert got == ref[:-1] and "недописано" in said.getvalue(), (cut, got)
+    for wrong in ("--inteval", "--interval=2с"):        # описка в ключі чи не число — «аргументи», а не «образ не знає `M`»
+        got = subprocess.run([sys.executable, "-B", __file__, wrong], capture_output=True, text=True)
+        assert got.returncode == 1 and got.stderr.startswith("❌ "), (wrong, got)
     print("✅ selftest: порівняння візиту з днем монтажу — межі збудження й кроку, збійний рядок, скид плати, календар, температура, "
-          "порожній і обрізаний файл, CSV туди й назад")
+          "порожній і обрізаний файл, CSV туди й назад, описка в ключі")
     return 0
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.error = lambda said: sys.exit(f"❌ {said} — усі ключі: --help")       # код 1; сам argparse вийшов би з 2, а це «образ не знає `M`»
     p.add_argument("--port")
     p.add_argument("--baud", type=int, default=115200)
     p.add_argument("--interval", type=float, default=10.0, help="секунд між `M`")

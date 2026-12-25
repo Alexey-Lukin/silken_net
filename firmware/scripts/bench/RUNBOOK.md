@@ -8,7 +8,7 @@
 > інструмента; «нічого не чіпати» в них різне (⊕ 2026-12-19): `02` і `04`–`08` мають `--plan`,
 > `00_flash.sh` і `01_option_bytes.sh` без `--execute` лише друкують план (а `--plan` для них —
 > невідомий аргумент), `03_power_profile.py` має `--simulate`, `09_cold_frame_profile.py` —
-> MicroPython на Pico, без CLI, `10_dendro_cal.py` і `11_tomst_rhythm.py` — обробка CSV, плати не чіпають.
+> MicroPython на Pico, без CLI, `10_dendro_cal.py`, `11_tomst_rhythm.py` і `12_frame_zero.py` — обробка CSV, плати не чіпають.
 >
 > **Перший день із платою mini — не звідси, а з §6 «День плати mini».** Із §0 потрібен лише «Preflight ноутбука»;
 > рядки 1.0 і 1.1 уже всередині його кроку (2), а рядків 1.3 і 1.4 того дня не виконувати.
@@ -64,7 +64,7 @@
 - **Python:** `pyserial` (05–08), `pyocd` + пак `stm32wl` (04, 06); `ppk2-api` — лише коли PPK2 у руках; `mpremote` і MicroPython на Pico — для `09_cold_frame_profile.py`. ⚠️ Скрипти беруть той `python3`, що першим у `PATH`, і на цьому Mac це Homebrew без `pyserial` і `pyocd`; `pip` ставить у miniforge, де вони вже є, тож порада «pip install» нічого не лікує. У кожному новому вікні термінала: `export PATH="$HOME/miniforge3/bin:$PATH"`; перевірка — `python3 -c 'import serial; print(serial.__version__)'` → `3.5` (звірено 2026-12-24).
 - `mkdir -p bench_artifacts/$(date +%F)`. Команди дня — з кореня репо (`cd ~/silken_net`). `03` і `04` самі пишуть CSV у поточний каталог: їх запускати з теки дня, шлях тоді `../../firmware/scripts/bench/…`. Файли дерева (`08`, на візиті й `07`) — з теки пілота поза репозиторієм: початок `08_logger_readout.py --plan`.
 - **Довгий запис (`04`, `07`) — через `caffeinate -i`**, кришки Mac і вікна термінала не закривати: від батареї цей Mac гасить екран за 5 хв і ще за хвилину засинає, а запис стає мовчки.
-- Сухий прогін: `00_flash.sh`/`01_option_bytes.sh` без `--execute`, `--plan` для 02 і 04–08, `02_selftest_attest.py --self-check`, `03_power_profile.py --self-check`, `04_lse_drift.py --self-check`, `05_parity_dump.py --self-check`, `06_uart_dma_ears.py --self-check`, `07_ktr_stand.py --selftest`, `08_logger_readout.py --selftest`, `11_tomst_rhythm.py --selftest`.
+- Сухий прогін: `00_flash.sh`/`01_option_bytes.sh` без `--execute`, `--plan` для 02 і 04–08, `02_selftest_attest.py --self-check`, `03_power_profile.py --self-check`, `04_lse_drift.py --self-check`, `05_parity_dump.py --self-check`, `06_uart_dma_ears.py --self-check`, `07_ktr_stand.py --selftest`, `08_logger_readout.py --selftest`, `11_tomst_rhythm.py --selftest`, `12_frame_zero.py --selftest`.
 - **Образ для дня плати — зібрати напередодні (робота машини).** Теки `firmware/build` не брати: вона під Makefiles. Блок складено з рядка 2.1 і пунктів вище; ⊕ 2026-12-24 пройдено цілим у звичайному вікні термінала (≈ 30 с), образ у стелю 208 КБ ліг. Впало щось — звіряти з ними.
 
 ```bash

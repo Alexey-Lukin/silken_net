@@ -78,6 +78,7 @@ import itertools
 import math
 import random
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -116,6 +117,11 @@ def check_scale(scale: float | None) -> None:
     if scale is not None and not fits(scale):
         hint = f"схоже, це відліки на мкм — тоді --um-per-reading {1 / scale:.3f}" if scale and fits(1 / scale) else "звір зі стендом"
         raise BadFile(f"--um-per-reading {scale:g} не може бути: у нашого датчика ≈ {SCALE_UM:.3f} мкм на відлік (10 мм ходу на всю доріжку); {hint}")
+
+
+def number(text: str) -> float:
+    """Масштаб із командного рядка: кома — теж десятковий знак, на папері стоїть саме вона."""
+    return float(text.replace(",", "."))
 
 
 def moment(text: str) -> float:
@@ -1234,6 +1240,10 @@ def selftest() -> int:
         table = (box / "daily.csv").read_text().splitlines()
         check("крива по добах: рядок на добу, обидва прилади", table[0].startswith("day,tomst_um,sensor_um") and len(table) == 124
               and table[1].startswith("2027-05-01,"), table[:3])
+        ran = [subprocess.run([sys.executable, "-B", __file__, "--logger", str(box / "l.csv"), "--tomst", both[0], "--today", "2027-09-15", *more],
+                              capture_output=True, text=True) for more in (["--um-per-reading", "0,153"], ["--um-per-reading", "сто"], ["--um-per-redaing", "0.153"])]
+        check("десяткова кома в масштабі — теж число, а не число чи описка в ключі — 1 і «❌», а не «не обчислено»", [p.returncode for p in ran] == [0, 1, 1]
+              and all(p.stderr.startswith("❌ ") for p in ran[1:]), [(p.returncode, p.stderr[-200:]) for p in ran])
         check("коди виходу: пройшов 0 · два прилади TOMST 1 · без масштабу 2 · бракує даних 3 · провал 4 · ще рано 5",
               codes == [0, 1, 2, 3, 4, 5], codes)
     print(f"{'✗ ' + str(len(bad)) + ' не пройшло' if bad else 'самотест: усе пройшло'}")
@@ -1242,9 +1252,10 @@ def selftest() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.error = lambda said: sys.exit(f"❌ {said} — усі ключі: --help")       # код 1; сам argparse вийшов би з 2, а це «не обчислено»
     p.add_argument("--logger", help="CSV режиму `map` скрипта 08_logger_readout.py")
     p.add_argument("--tomst", nargs="+", help="усі файли data_*.csv ОДНОГО приладу TOMST")
-    p.add_argument("--um-per-reading", type=float, help="мкм росту на одиницю показу, зі знаком (стенд KTR)")
+    p.add_argument("--um-per-reading", type=number, help="мкм росту на одиницю показу, зі знаком (стенд KTR)")
     p.add_argument("--tomst-unit", choices=("raw", "um"), help="одиниця показу, якщо діапазон файла її не каже (Lolly: «Show micrometres»)")
     p.add_argument("--clock", choices=("lsi", "lse"), help="джерело RTC образу логера — лише для CSV без стовпчика `clock`")
     p.add_argument("--start", default=SEASON[0], help="перша доба вікна (типово — з присуду)")
