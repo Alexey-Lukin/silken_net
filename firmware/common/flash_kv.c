@@ -29,7 +29,10 @@
  * Стелі:
  *   · мертвий dw ЗАГОЛОВКА (0 чи 1) спиняє ущільнення на свою сторінку: журнал
  *     заповнюється й замовкає, підтверджене ціле, а кожна спроба коштує двох
- *     стирань. Так само — пара мертвих dw поспіль у тілі; поодинокий оминають;
+ *     стирань. Так само — пара мертвих dw поспіль у тілі. Поодинокий dw тіла
+ *     оминають, хоч би якого він роду: не бере запису — лягає наступний слот;
+ *     не стирається — його гасять нулем (kv_page_ready), а ціна — ще одне
+ *     стирання на кожне ущільнення сюди;
  *   · FINI, який обрив лишив читатись через раз (чи буває таке, лічить стенд
  *     обривів — передостаннє число `#T`): Mount, заставши дві валідні, одразу переносить журнал на свіжу
  *     сторінку, та другий обрив посеред перенесення губить усе. На першому
@@ -155,11 +158,14 @@ static int kv_page_valid(const FlashKv *kv, uint8_t page, uint16_t *seq)
     return 1;
 }
 
-/* Курсор — за останнім нестертим dw (I1). */
+/* Курсор — за останнім нестертим dw (I1). Нуль, перед яким стерте, — погашений dw, що не стирається (kv_page_ready):
+ * курсору він не тримає, інакше кожен старт лишав би від сторінки тільки хвіст за ним. */
 static uint16_t kv_scan_write_idx(const FlashKv *kv, uint8_t page)
 {
     for (uint16_t i = kv->page_dws; i > KV_HDR_DWS; i--) {
-        if (kv_read(kv, page, (uint16_t)(i - 1u)) != KV_ERASED_DW) return i;
+        const uint64_t dw = kv_read(kv, page, (uint16_t)(i - 1u));
+        if (dw == KV_ERASED_DW || (dw == 0u && kv_read(kv, page, (uint16_t)(i - 2u)) == KV_ERASED_DW)) continue;
+        return i;
     }
     return KV_HDR_DWS;
 }
@@ -191,10 +197,13 @@ int FlashKv_Mount(FlashKv *kv, const FlashKvOps *ops, void *io, uint16_t page_dw
         if (kv_read(kv, other, 0) != KV_ERASED_DW) (void)kv->ops->erase_page(kv->io, other);
     } else {
         /* Перше життя (або подвійна руїна): формат сторінки 0 — те саме ущільнення, лише порожнього, — з його
-         * повторами: одна відмова не сміє лишити вузол без журналу до скиду. */
+         * повторами: одна відмова не сміє лишити вузол без журналу до скиду. Не взялась і з ними (мертвий
+         * заголовок) — формат другої: інакше журнал мовчав би від першого дня. */
         kv->active = 1;
         kv->seq = 0;
         kv->write_idx = KV_HDR_DWS;
+        if (FlashKv_Compact(kv)) return 1;
+        kv->active = 0;
         return FlashKv_Compact(kv);
     }
 
@@ -233,12 +242,18 @@ uint16_t FlashKv_FreeSlots(const FlashKv *kv)
     return (uint16_t)(kv->page_dws - kv->write_idx);
 }
 
-/* Чи сторінка повністю стерта (усі dw = FF). Дешевше за зайвий erase:
- * у ping-pong steady-state ціль уже чиста — пропуск вдвічі ріже wear. */
-static int kv_page_blank(const FlashKv *kv, uint8_t page)
+/* Чи можна складати журнал на цій сторінці: стерта вся. Перевірка дешевша за зайвий erase: у ping-pong steady-state
+ * ціль уже чиста, і пропуск вдвічі ріже wear. Нестертий dw тіла після вдалого стирання (erased) — знос, який
+ * повториться й наступного разу, тож сторінки він не бракує: його гасять нулем, єдиним, що WL бере поверх записаного
+ * (RM0461 §3.3.8), і запис його обмине. Не гасити не можна: старий запис, який він тримає, переграв би новіший. */
+static int kv_page_ready(const FlashKv *kv, uint8_t page, int erased)
 {
     for (uint16_t i = 0; i < kv->page_dws; i++) {
-        if (kv_read(kv, page, i) != KV_ERASED_DW) return 0;
+        uint8_t k; uint32_t v;
+        if (kv_read(kv, page, i) == KV_ERASED_DW) continue;
+        if (!erased || i < KV_HDR_DWS) return 0;
+        (void)kv->ops->program_dw(kv->io, kv_off(kv, page, i), 0u);
+        if (kv_unpack_rec(kv_read(kv, page, i), &k, &v)) return 0;
     }
     return 1;
 }
@@ -275,8 +290,8 @@ int FlashKv_Compact(FlashKv *kv)
     /* Перша спроба — без стирання: ціль зазвичай уже чиста. Далі — завжди зі стиранням: недописане вдруге не
      * програмують, а dw, який лише читається стертим (слід обірваного стирання), рятує тільки воно. */
     for (uint8_t attempt = 0; attempt < 3u; attempt++) {
-        if (attempt) (void)kv->ops->erase_page(kv->io, dst);
-        if (!kv_page_blank(kv, dst) || !kv_build_page(kv, dst, new_seq, &dst_idx)) continue;
+        const int erased = attempt && kv->ops->erase_page(kv->io, dst);
+        if (!kv_page_ready(kv, dst, erased) || !kv_build_page(kv, dst, new_seq, &dst_idx)) continue;
         /* I3: RAM — на нову сторінку ДО стирання старої: інакше, відмов воно, записи йшли б туди, куди Mount
          * уже не дивиться. */
         kv->active = dst;

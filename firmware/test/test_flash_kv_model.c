@@ -5,8 +5,8 @@
  * test_flash_kv.c тримає сценарії з іменами, стенд обривів — випадкову бурю; тут повний перебір. Сторінка мала й
  * ущільнюється що кілька записів, тож біди можна перебрати всі: обрив будь-якої операції (програмування лишає
  * один із пʼяти слідів, стирання — будь-яку підмножину dw, цілих чи зіпсованих), другий обрив на відновленні, хибне
- * читання, операція, що лягла попри «ні», мертва комірка, відмова, FINI, що читається через раз, комірка, чий запис
- * прочитається аж із наступного старту.
+ * читання, операція, що лягла попри «ні», мертва комірка обох родів (не бере запису · не стирається), відмова, FINI, що
+ * читається через раз, комірка, чий запис прочитається аж із наступного старту.
  *
  * Оракул. Підтверджене — те, про що Put32 сказав 1. Після будь-якої біди Mount вдається, а Get32 віддає
  * підтверджене або новіше, яке встигли спробувати; старішого — ніколи.
@@ -34,6 +34,7 @@ static int tests_failed = 0;
     int _f = tests_failed; \
     late_nmi = 0; \
     margin = 1; \
+    scar = -1; \
     printf("  %-58s", #name); \
     name(); \
     if (tests_failed == _f) { printf(" ✅\n"); tests_passed++; } \
@@ -73,6 +74,7 @@ static Dw      flash[2 * DWS];
 static Fault   fault;
 static int     op, rd, dead, boots;
 static int     late_nmi, nmi;       /* NMI запізнюється: нулем стає й наступне читання; 2 — а порваний dw віддає свій вміст */
+static int     scar = -1;           /* dw, якого стирання не бере: тримає, що на ньому лежало; -1 — немає */
 static uint16_t margin;             /* скільки вільних dw кличе ущільнення; 0 — сторінку пишуть до останнього */
 static uint8_t erases[OPS];         /* котрі операції цього старту — стирання */
 
@@ -115,6 +117,7 @@ static int flash_erase(void *io, uint8_t page)
     dead = n == fault.cut;
     if (n == fault.refuse) return 0;
     for (int i = 0; i < DWS; i++) {
+        if (page * DWS + i == scar) continue;
         Dw *d = &flash[page * DWS + i];
         if (dead && (fault.how >> i & 1)) {
             const int left = fault.how >> DWS << DWS;
@@ -279,20 +282,85 @@ static void test_a_landed_write_is_not_a_refusal(void)
     }
 }
 
-/* Мертва комірка тіла не коштує нічого. Мертвий заголовок спиняє ущільнення на свою сторінку — стеля шапки
- * flash_kv.c: журнал замовкає, а підтверджене ціле. */
+/* Мертва комірка тіла не коштує нічого, хоч би якого роду: одна читається стертою, а запису не бере, другу не бере
+ * стирання — і вона тримає старий запис. Мертвий заголовок спиняє ущільнення на свою сторінку — стеля шапки
+ * flash_kv.c: журнал замовкає, а підтверджене ціле. (Заголовок сторінки 0 заводський старт уже записав, тож там
+ * лишається тільки другий рід.) */
 static void test_a_dead_cell_stops_nothing_but_a_header(void)
 {
-    for (int c = 2; c < 2 * DWS; c++) {
-        factory();
-        flash[c].trace = DEAD;
-        life(NONE, 4 * PUTS);
-        life(NONE, 0);
-        if (broken || (c % DWS >= 2 && compact_no)) printf(" комірка %d: %s, відмов запису %d, ущільнення %d", c, broken ? broken : "ціле", put_no, compact_no);
-        ASSERT_TRUE(!broken);
-        if (c % DWS >= 2) ASSERT_TRUE(put_no == 0 && compact_no == 0);
-        else              ASSERT_TRUE(compact_no > 0);
+    for (int kind = 0; kind < 2; kind++)
+        for (int c = kind ? 0 : 2; c < 2 * DWS; c++) {
+            factory();
+            if (kind) scar = c; else flash[c].trace = DEAD;
+            life(NONE, 4 * PUTS);
+            life(NONE, FEW);
+            life(NONE, 0);
+            if (kind && c % DWS < 2) {           /* спроба на мертвий заголовок — два стирання й жодного запису */
+                op = 0;
+                ASSERT_TRUE(!FlashKv_Compact(&kv) && op == 2 && erases[0] && erases[1]);
+            }
+            scar = -1;
+            if (broken || (c % DWS >= 2 && (put_no || compact_no)))
+                printf(" %s, комірка %d: %s, відмов запису %d, ущільнення %d", kind ? "не стирається" : "не бере запису", c, broken ? broken : "ціле", put_no, compact_no);
+            ASSERT_TRUE(!broken);
+            if (c % DWS >= 2) ASSERT_TRUE(put_no == 0 && compact_no == 0);
+            else              ASSERT_TRUE(compact_no > 0);
+        }
+}
+
+/* Обрив чи відмова поруч із коміркою, якої стирання не бере: вона тримає підтверджене колись, і недогашена не сміє ожити. */
+static void test_a_fault_beside_a_cell_that_never_erases(void)
+{
+    for (int c = 0; c < 2 * DWS; c++) {
+        if (c % DWS < 2) continue;
+        scar = c;
+        const Plan p = plan_of(NONE, PUTS, -1);
+        ASSERT_TRUE(!broken && kv.seq > 2u && p.ops < OPS);
+        for (int n = 0; n < p.ops; n++)
+            for (int i = 0; i < hows(&p, n); i++) ASSERT_TRUE(survives(cut_at(NONE, n, how(&p, n, i)), PUTS, NONE, FEW));
+        for (int puts = 1; puts <= PUTS; puts++) {        /* довжину життя перебирають: наступний запис сховав би слід */
+            const Plan q = plan_of(NONE, puts, -1);
+            for (int n = 0; n < q.ops; n++) ASSERT_TRUE(survives(refuse_at(n), puts, NONE, FEW));
+        }
     }
+}
+
+/* Нулем гасять лише те, що пережило вдале стирання. Слід ОБІРВАНОГО стирання спершу стирають: dw, що лише читається
+ * стертим, рятує тільки воно, і складати журнал поверх такої сторінки не можна. */
+static void test_a_half_erased_page_is_erased_again_before_use(void)
+{
+    int seen = 0;
+    const Plan p = plan_of(NONE, PUTS, -1);
+    for (int n = 0; n < p.ops; n++)
+        for (int left = KEPT; p.erase[n] && left < MASKS; left += TORN) {
+            factory();
+            life(cut_at(NONE, n, 0xFC | left), PUTS);     /* заголовок стерся, тіло — ні */
+            life(NONE, 0);
+            if (left == STUCK) continue;                  /* читається стертим: сліду не видно нікому */
+            op = 0;
+            ASSERT_TRUE(!broken && FlashKv_Compact(&kv) && erases[0]);
+            seen++;
+        }
+    ASSERT_TRUE(seen > 0);
+}
+
+/* Чистий чип, а заголовок сторінки 0 мертвий: журнал береться з другої, а не мовчить від першого дня. */
+static void test_first_life_takes_the_other_page_when_the_first_is_dead(void)
+{
+    for (int c = 0; c < 2; c++)
+        for (int kind = 0; kind < 2; kind++) {
+            for (int i = 0; i < 2 * DWS; i++) flash[i] = (Dw){ ERASED, WHOLE, 0 };
+            memset(sure, 0, sizeof sure);
+            memset(tried, 0, sizeof tried);
+            boots = put_no = compact_no = 0;
+            broken = NULL;
+            flash[c] = kind ? (Dw){ UNDONE, WHOLE, 0 } : (Dw){ ERASED, DEAD, 0 };
+            scar = kind ? c : -1;
+            life(NONE, 1);
+            life(NONE, 0);
+            if (broken) printf(" заголовок %d: %s", c, broken);
+            ASSERT_TRUE(!broken && put_no == 0 && sure[OFTEN] == 1u);
+        }
 }
 
 /* Комірка, чий запис на перевірці мовчить, а зі старту читається. Небезпечна вона на місці FINI: ущільнення не вдалось, запис
@@ -411,6 +479,9 @@ int main(void)
     RUN(test_one_misread_anywhere);
     RUN(test_a_landed_write_is_not_a_refusal);
     RUN(test_a_dead_cell_stops_nothing_but_a_header);
+    RUN(test_a_fault_beside_a_cell_that_never_erases);
+    RUN(test_a_half_erased_page_is_erased_again_before_use);
+    RUN(test_first_life_takes_the_other_page_when_the_first_is_dead);
     RUN(test_a_cell_that_reads_only_after_a_boot_costs_nothing);
     RUN(test_a_slot_that_refused_is_not_zeroed);
     RUN(test_compaction_after_a_cut_succeeds_at_once);
