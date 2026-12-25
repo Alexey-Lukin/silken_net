@@ -101,6 +101,8 @@ module Api
         else
           user.verify_totp!(code)
         end
+        # Обидва перечитують рядок під замком, тож вхід дістав би вже нову сіль: пароль, змінений тієї ж миті, гасить мітку й тут.
+        ok &&= user.session_salt_matches?(session[:mfa_pending_ps])
         clear_pending! if ok
         ok
       end

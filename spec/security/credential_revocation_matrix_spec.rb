@@ -64,6 +64,32 @@ RSpec.describe "Матриця: що перестає працювати піс�
     end
   end
 
+  # Пароль змінили, поки чужий запит був у польоті: рядок людини він уже прочитав, а записати ще не встиг. Перекрити новий
+  # пароль чи дістати вхід уже з новою сіллю він не сміє.
+  in_flight = {
+    "увімкнення 2FA" => [ -> { password_changes_at(:touch_visit!) },
+                          ->(here) { browse(here) { patch "/account_security/mfa_setup", params: step_up(otp_code: totp) } } ],
+    "зміна пароля" => [ -> { password_changes_at(:touch_visit!) },
+                        ->(here) { browse(here) { patch "/account_security/password", params: step_up(new_password: "a-third-long-one", new_password_confirmation: "a-third-long-one") } } ],
+    "скидання за посиланням" => [ -> { password_changes_after_link },
+                                  ->(_here) { browse({}) { reset_password(person.generate_token_for(:password_reset), "a-third-long-one") } } ],
+    "другий фактор" => [ -> { password_changes_at(:verify_totp!) },
+                         ->(_here) { browse(browse({}) { post "/login", params: credentials }) { post "/login/mfa", params: { otp_code: totp } } } ]
+  }
+
+  in_flight.each do |request, (change, act)|
+    it "#{request}, посеред якого пароль змінили, новому не заважає" do
+      person.update!(otp_required_for_login: false) if request == "увімкнення 2FA"
+      here = sign_in
+      instance_exec(&change)
+
+      browser = instance_exec(here, &act)
+
+      expect(person.reload.authenticate(new_password)).to be_truthy
+      expect(signed_in?(browser)).to be(false)
+    end
+  end
+
   # Живий ключ не несе прав: ні роль, ні організація в ньому не записані.
   it "після пониження чи перенесення старі cookie й Bearer мають уже нові права" do
     keys = [ sign_in, { headers: { "Authorization" => "Bearer #{person.generate_token_for(:api_access)}" } } ]
@@ -90,7 +116,7 @@ RSpec.describe "Матриця: що перестає працювати піс�
   # Другий фактор — щоразу інший запасний код: той самий шестизначний удруге не приймуть.
   def sign_in
     browse({}) do
-      post "/login", params: { email: person.email_address, password: RouteMatrix::PASSWORD }
+      post "/login", params: credentials
       post "/login/mfa", params: { recovery_code: codes.shift } if person.mfa_enabled?
       expect(response).to redirect_to("/dashboard")
     end
@@ -103,9 +129,31 @@ RSpec.describe "Матриця: що перестає працювати піс�
     end
   end
 
+  def credentials = { email: person.email_address, password: RouteMatrix::PASSWORD }
+
+  def totp = ROTP::TOTP.new(person.otp_secret).now
+
   def step_up(**params) = { current_password: RouteMatrix::PASSWORD, **params }
 
   def reset_password(token, password) = patch("/reset_password", params: { token:, password:, password_confirmation: password })
+
+  # Інший запит міняє пароль один раз — щойно цей, уже з рядком людини в руках, кличе `method`.
+  def password_changes_at(method)
+    changed = false
+    allow_any_instance_of(User).to receive(method).and_wrap_original do |original, *args|
+      User.find(person.id).update!(password: new_password) unless changed
+      changed = true
+      original.call(*args)
+    end
+  end
+
+  def password_changes_after_link
+    allow(User).to receive(:find_by_token_for).and_wrap_original do |find, *args|
+      found = find.call(*args)
+      User.find(person.id).update!(password: new_password) if found
+      found
+    end
+  end
 
   # --- ПРОБИ ---
 

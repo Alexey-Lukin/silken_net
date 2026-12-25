@@ -39,14 +39,19 @@ module Api
         # Step-up тут fail-CLOSED, як в `erase_account`: чуже ввімкнення для ВЛАСНИКА незворотне — пароль у нього правильний,
         # а код у чужому телефоні, і скидання пароля другого фактора не знімає. Пароль — перед кодом: друкарська помилка
         # не мусить спалити чинний код.
-        unless current_user.authenticate(params[:current_password].to_s)
-          return refuse_activation(t("account_security.password.current_invalid"))
-        end
-        return refuse_activation(t("account_security.mfa_setup.invalid_code")) unless current_user.verify_totp!(params[:otp_code])
+        # 🔒 Звірка й запис — під одним замком: пароль, змінений чи скинутий тієї ж миті, інакше перекрив би новий хеш СТАРОГО.
+        password = params[:current_password].to_s
+        refusal = current_user.with_lock do
+          next t("account_security.password.current_invalid") unless current_user.authenticate(password)
+          next t("account_security.mfa_setup.invalid_code") unless current_user.verify_totp!(params[:otp_code])
 
-        # Усе, видане доти, другого фактора не бачило, а Bearer без нього жив би ще тридцять днів. Новий хеш того самого
-        # пароля дає нову сіль — той самий важіль, що й від зміни пароля.
-        current_user.update!(otp_required_for_login: true, password: params[:current_password].to_s)
+          # Усе, видане доти, другого фактора не бачило, а Bearer без нього жив би ще тридцять днів. Новий хеш того самого
+          # пароля дає нову сіль — той самий важіль, що й від зміни пароля.
+          current_user.update!(otp_required_for_login: true, password:)
+          nil
+        end
+        return refuse_activation(refusal) if refusal
+
         end_other_logins
         # Rotation при активації: старий набір (від попередньої спроби чи
         # знятого MFA) не сміє переживати нову заявку.

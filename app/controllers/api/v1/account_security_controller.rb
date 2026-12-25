@@ -114,14 +114,6 @@ module Api
         # стертими полями. Форма запозичена не з чужої дизайн-системи, а в сусіда:
         # `PasswordsController#update` на тій самій задачі (`too_short`/`mismatch`)
         # робив так від початку — тут була асиметрія, не задум.
-        if current_user.password_digest.present? && !current_user.authenticate(params[:current_password])
-          respond_to do |format|
-            format.json { render json: { error: t("account_security.password.current_invalid") }, status: :unprocessable_content }
-            format.html { render_password_error(t("account_security.password.current_invalid")) }
-          end
-          return
-        end
-
         new_password = text_param(:new_password)
         if new_password.length < 12
           respond_to do |format|
@@ -139,7 +131,21 @@ module Api
           return
         end
 
-        current_user.update!(password: new_password)
+        # 🔒 Старий пароль звіряють під тим самим замком, що й пишуть новий: змінений чи скинутий тієї ж миті, він інакше
+        # поступився б тому, хто знає лише старий.
+        changed = current_user.with_lock do
+          next false if current_user.password_digest.present? && !current_user.authenticate(params[:current_password])
+
+          current_user.update!(password: new_password)
+        end
+        unless changed
+          respond_to do |format|
+            format.json { render json: { error: t("account_security.password.current_invalid") }, status: :unprocessable_content }
+            format.html { render_password_error(t("account_security.password.current_invalid")) }
+          end
+          return
+        end
+
         end_other_logins
 
         respond_to do |format|
