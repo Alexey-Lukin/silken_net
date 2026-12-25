@@ -5,12 +5,13 @@ require "rails_helper"
 
 RSpec.describe Security::EncryptionKeyGuard do
   describe ".violations" do
-    # Three >=32-char random keys — a clean production AR-encryption env.
+    # Three 32-char random keys — a clean production AR-encryption env. Hex, not alphanumeric: random letters once spelled
+    # "todo" (CI, 2026-12-25; ≈ 1 run in 10 000), and the guard was right to refuse it.
     let(:clean_env) do
       {
-        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY"         => SecureRandom.alphanumeric(32),
-        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY"   => SecureRandom.alphanumeric(32),
-        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => SecureRandom.alphanumeric(32)
+        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY"         => SecureRandom.hex(16),
+        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY"   => SecureRandom.hex(16),
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT" => SecureRandom.hex(16)
       }
     end
 
