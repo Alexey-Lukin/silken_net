@@ -210,6 +210,19 @@ RSpec.describe Api::V1::DashboardController, type: :request do
           .to eq(burning.did => "fire_detected", calm.did => nil)
       end
 
+      # Без пожежі знак на маркері вибирає вік тривоги, а не план запиту: індекс великого лісу віддає їх за номером роду.
+      it "marks a tree with two critical alerts and no fire by the older of them" do
+        tree = create(:tree, cluster: cluster)
+        create(:ews_alert, cluster: cluster, tree: tree, severity: :critical, alert_type: :firmware_canary_trip)
+        create(:ews_alert, cluster: cluster, tree: tree, severity: :critical, alert_type: :field_audit)
+        ActiveRecord::Base.connection.execute("SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off")
+
+        get "/dashboard", headers: headers
+
+        node = Nokogiri::HTML5(response.body).at_css("##{Dashboard::MapNode.dom_id(tree.id)}")
+        expect(node["data-threat"]).to eq("firmware_canary_trip")
+      end
+
       # Вузлів на сторінці сотні, а перечитує вона себе на кожну тривогу: повне дерево й повні його тривоги заради кількох
       # колонок і роду були більшою частиною її ціни. Записами лишаються тільки тривоги стрічки.
       it "draws the map nodes without building a record for any of them" do
