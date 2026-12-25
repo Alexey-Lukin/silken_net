@@ -109,6 +109,20 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page).to have_no_css("#{menu} span")
   end
 
+  # Радіотінь: старий сокет на закриття не відповідає, ActionCable за пів секунди кидає його й відкриває новий, а «відключено»
+  # не каже нікому. `connected` увесь цей час стоїть, тож відрізнити обрив від другого підтвердження може лише сам сокет.
+  it "перечитує список після обриву, про який браузер так і не дізнався" do
+    open_live "/alerts"
+    missed = fire
+
+    page.execute_script(<<~JS)
+      WebSocket.prototype.close = function () { Object.defineProperty(this, "readyState", { value: WebSocket.CLOSING }) }
+      import("@hotwired/turbo-rails").then(({ cable }) => cable.getConsumer()).then(({ connection }) => connection.reopen())
+    JS
+
+    expect(page).to have_css(row_of(missed))
+  end
+
   # Адресу стріму відкликали, поки телефон спав: підписка підключилась би до мертвої й мовчала б далі.
   it "дізнається нову адресу стріму, відкликану уві сні" do
     open_live "/alerts"

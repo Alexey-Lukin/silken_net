@@ -221,17 +221,19 @@ addEventListener("online", () => { if (behind) catchUp() })
 
 // Та сама підписка підключилась удруге — отже, був час, коли сторінка не слухала: сон телефона, обрив, перезапуск
 // сервера. Те саме, коли перша запізнилась: телефон ліг у кишеню раніше, ніж підключився сокет.
-// Памʼятаємо елементи, а не втрату атрибута: `connected` знімає й морф. А поставлений поверх наявного — не підключення:
-// знімок, намальований першим, і свіжа сторінка просять той самий стрім, і обидва підтвердження ActionCable віддає їй.
-const heard = new WeakSet()
-new MutationObserver((records) => {
-  for (const { target, oldValue } of records) {
-    if (oldValue !== null || !target.hasAttribute("connected")) continue
+// 🔴 Судить САМ СОКЕТ, а не атрибут: `connected` знімає й морф, а в радіотіні не знімає ніхто — старий сокет на закриття не
+// відповідає, і ActionCable кидає його мовчки. Те саме підтвердження на тому самому сокеті — не обрив: знімок,
+// намальований першим, і свіжа сторінка просять один стрім, і обидва підтвердження дістаються їй.
+const heardOn = new WeakMap()
+new MutationObserver(async (records) => {
+  const { connection: { webSocket } } = await cable.getConsumer()
+  for (const { target } of records) {
+    if (!target.hasAttribute("connected") || heardOn.get(target) === webSocket) continue
 
-    if (heard.has(target) || behind || Date.now() - asked > 5000) catchUp()
-    heard.add(target)
+    if (heardOn.has(target) || behind || Date.now() - asked > 5000) catchUp()
+    heardOn.set(target, webSocket)
   }
-}).observe(document, { subtree: true, attributeFilter: ["connected"], attributeOldValue: true })
+}).observe(document, { subtree: true, attributeFilter: ["connected"] })
 
 // А закрив його сервер назавжди (`Session#close_sockets`: вхід скінчено, пароль дістав новий хеш, організація інша) — другого
 // підключення не буде. Самим його тут не піднімаємо: імена стрімів на сторінці, можливо, вже чужі. Спершу вона перечитує
