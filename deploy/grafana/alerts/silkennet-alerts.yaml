@@ -970,7 +970,7 @@ groups:
         for: 1h
         annotations:
           summary: "Ethereum L1 anchor пропустив {{ $values.B.Value }} тижн(і) — підтвердженого state-root, свіжішого за 8 днів, немає."
-          description: "Число — повні тижні понад добу запасу відтоді, як знято стан останнього CONFIRMED anchor'а, а доки жодного немає — від першої спроби broadcast (EthereumAnchorSamplerWorker, */15); це не лічба спроб; заднім числом тижні не відтворюються, розрив накривають наступні печатки. State-root не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / мережа дорожча за стелю ETHEREUM_MAX_FEE_GWEI / баланс anchor-гаманця нижчий за поріг або за резерв ETHEREUM_GAS_LIMIT × ETHEREUM_MAX_FEE_GWEI / storeStateRoot відкочується (газ, інтервал) / поллер не доводить до :confirmed / ENV якоря зникли з деплою. Слот, де якір до broadcast не доходив, сюди не потрапляє — він мовчить. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи, error_message останніх рядків EthereumAnchor, anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
+          description: "Число — повні тижні понад добу запасу відтоді, як знято стан останнього CONFIRMED anchor'а, а доки жодного немає — від першої спроби broadcast (EthereumAnchorSamplerWorker, */15); це не лічба спроб; заднім числом тижні не відтворюються, розрив накривають наступні печатки. State-root не запечатано на L1 (finality-деградація, не runtime-збій). Причини: RPC down / мережа дорожча за стелю ETHEREUM_MAX_FEE_GWEI / баланс anchor-гаманця нижчий за поріг або за резерв ETHEREUM_GAS_LIMIT × ETHEREUM_MAX_FEE_GWEI на кожну нашу транзакцію, що ще в пулі / storeStateRoot відкочується (газ, інтервал) / поллер не доводить до :confirmed / ENV якоря зникли з деплою. Слот, де якір до broadcast не доходив, сюди не потрапляє — він мовчить. Один із 4 anchor-liveness сигналів (+ stuck-sent / manual-review / reverted). Звір EthereumAnchorWorker + EthereumAnchorConfirmationWorker логи, error_message останніх рядків EthereumAnchor, anchor-wallet баланс. 05_04 §5.1 / 06_08 §2.2."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning
@@ -1063,7 +1063,7 @@ groups:
         for: 1h
         annotations:
           summary: "Ethereum L1 anchor у :manual_review — «фінальна печатка» не підтверджена, чекає ручної звірки."
-          description: "storeStateRoot broadcast'нуто, але poller вичерпав ~3год і receipt усе ще pending → escalate_to_review!. Доля tx ambiguous (мемпул/dropped). Дія: звір storeStateRoot на etherscan — якщо замайнено, консольно `confirm!`; якщо dropped, gas-bump same-nonce або дай наступному weekly-anchor піти. Термінальний стан, авто-resolve немає (ARCH.66). 05_04 §5.1."
+          description: "storeStateRoot broadcast'нуто, але poller вичерпав ~3год і receipt усе ще pending → escalate_to_review!. Доля tx ambiguous (мемпул/dropped). Дія: звір storeStateRoot на etherscan — якщо замайнено, консольно `confirm!`; якщо ще в мемпулі (мережа дорожча за ETHEREUM_MAX_FEE_GWEI), gas-bump same-nonce до понеділка, бо новий корінь стане за нею в чергу й відкотиться; якщо dropped, gas-bump same-nonce або дай наступному weekly-anchor піти. Термінальний стан, авто-resolve немає (ARCH.66). 05_04 §4 і §5.1."
           runbook_url: "docs/05_04_Ethereum_L1_State_Anchor.md"
         labels:
           severity: warning
