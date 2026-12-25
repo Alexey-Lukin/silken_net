@@ -629,7 +629,7 @@ end
       before { frame(20, at: 1.hour.ago) }
 
       def next_hot_frame
-        travel(6.minutes) { described_class.analyze_and_trigger!(frame(81, at: Time.current)) } # тиша типу — 5 хв
+        travel(1.minute) { described_class.analyze_and_trigger!(frame(81, at: Time.current)) } # збій тиші типу не ставить
       end
 
       it "announces it on the next hot frame after the database blinked on the record" do
@@ -698,6 +698,9 @@ end
 
       expect(EmergencyResponseService).not_to have_received(:call)
       expect(old_fire.reload.status).to eq("resolved")
+
+      allow(EwsAlert).to receive(:create!).and_call_original
+      expect { described_class.analyze_and_trigger!(frame(81)) }.to change { tree.ews_alerts.status_active.count }.from(0).to(1)
     end
 
     # Липневу тривогу взяв один, а горить у серпні: колеги бачили б чужого виконавця, а `claim!` діставав би 409.
@@ -755,9 +758,9 @@ end
     end
   end
 
-  # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій
-  # виносив виняток повз аварійну відповідь, а наступний кадр — уже дубль: сирену й клапан не замовляв ніхто,
-  # доки тривогу не закриє людина. Лист дожене `AlertNotificationSweepWorker`, відповіді не доганяв ніхто.
+  # 🔴 [ARCH.59 лік 3 · ARCH.75] Колбеки алерту біжать ПІСЛЯ його коміту, і постановка сповіщення йде в Redis. Її збій не
+  # сміє винести виняток повз аварійну відповідь: сирена чекала б наступного гарячого кадру. Лист дожене
+  # `AlertNotificationSweepWorker`.
   describe "an alert committed while Redis refuses its notification" do
     let(:gateway) { create(:gateway, :online, cluster: cluster) }
     let(:active_fire) { tree.ews_alerts.status_active.alert_type_fire_detected }

@@ -84,8 +84,8 @@ RSpec.describe "Emergency response and actuator command flow" do
 
     after { Prosopite.resume if defined?(Prosopite) }
 
-    def hot_frame(received_at: Time.current)
-      AlertDispatchService.analyze_and_trigger!(create(:telemetry_log, tree: tree, temperature_c: 80), received_at: received_at)
+    def hot_frame(received_at: Time.current, **order)
+      AlertDispatchService.analyze_and_trigger!(create(:telemetry_log, tree: tree, temperature_c: 80), received_at: received_at, **order)
     end
 
     # Тиша типу — 5 хв.
@@ -111,7 +111,7 @@ RSpec.describe "Emergency response and actuator command flow" do
       expect(tree.ews_alerts.alert_type_fire_detected.count).to eq(1)
 
       allow(Actuator).to receive(:joins).and_call_original
-      next_hot_frame
+      travel(1.minute) { hot_frame } # обірваний протокол тиші не ставить
 
       expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
     end
@@ -145,6 +145,34 @@ RSpec.describe "Emergency response and actuator command flow" do
       travel(1.minute) { hot_frame }
 
       expect(orders).to include("ACTIVATE_SIREN" => 1)
+    end
+
+    it "does not wait it out after a duplicate frame that could not make the steps either" do
+      gateway.update_columns(last_seen_at: 3.hours.ago)
+      hot_frame
+      next_hot_frame
+      expect(ActuatorCommand.count).to eq(0)
+
+      gateway.update_columns(last_seen_at: Time.current)
+      travel(7.minutes) { hot_frame }
+
+      expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
+    end
+
+    # Тиша, поставлена після протоколу, стерегла б тип, за яким уже немає відкритої тривоги: дерево горить далі й мовчить.
+    { "ECB" => [ nil, nil ], "CCM" => [ [ 0, 7 ], [ 0, 8 ] ] }.each do |era, (first, second)|
+      it "leaves no silence behind an alert that a person closed while the steps were being made (#{era})" do
+        closings = 1
+        allow(EmergencyResponseService).to receive(:call).and_wrap_original do |respond, alert, **since|
+          respond.call(alert, **since)
+          EwsAlert.find(alert.id).resolve!(user: create(:user, :forester)) if (closings -= 1) >= 0
+        end
+
+        hot_frame(frame: first)
+        travel(1.minute) { hot_frame(frame: second) }
+
+        expect(tree.ews_alerts.alert_type_fire_detected.order(:id).pluck(:status)).to eq(%w[resolved active])
+      end
     end
 
     # Шлюз озвався, але першим доходить батч, прийнятий ще до тривоги: вікно лічиться від молодшої з двох подій.
