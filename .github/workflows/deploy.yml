@@ -61,7 +61,7 @@ jobs:
       # runs 33597709126 · 33612548198). The job talks to the GitHub API and nothing else.
       # Production keeps `audit` until ITS first real deploy has produced ITS baseline (06_07 §1a).
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -167,7 +167,7 @@ jobs:
       # the StepSecurity baseline recorded zero outbound destinations — the one job in the tree
       # where "no egress at all" is the honest policy, and where an exfiltration would be loudest.
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: ""
@@ -368,7 +368,7 @@ jobs:
       # run skipped green, and nothing else pulls from this list — so the list aged with no one to say so.
       # Production stays `audit` until its own first real deploy has produced its baseline.
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
