@@ -24,7 +24,7 @@
 `[вибір]` машини, не присуд: ніч — від полудня до полудня за UTC+3, «день» — найтепліше перед найхолоднішим, за годинами в тіні;
 ніч у рахунку, коли придатні 64 з 96 півгодин, а похибка її числа — до 0.1; запізнення одне на всі ночі, від −1 до 6 годин, і
 вибирають його лише такі ночі; не тінь — ще й година до сонця та дві після; розкид — найдальша від середнього ніч; «до 0.3» судить
-середнє, а ніч понад межу звіт називає.
+середнє, а ніч понад межу звіт називає; хід на сонці — за другою половиною тих годин: доти рама ще гріється.
 
 Стелі:
   · мертвий датчик дав би ідеальний нуль. Живого видно з файла: у струбцині, на упорі й на рамі шток стояв у різних місцях; ніде не
@@ -34,8 +34,9 @@
     ≈ 4 мкм, а вся межа 0.3 за ніч, на 12 °C холоднішу, — 3.6;
   · зсув рами, про який не сказано: від ≈ 12 мкм ночі поруч випадають самі, а дрібнішого не видно — за 5–9 мкм така ніч хибить і на 0.5;
   · волога деревини, що ходить у такт із теплом, лягає в те саме число;
-  · на сонці гріється й термометр. Тих годин у рахунку ночей немає, а «хід понад тепло» лічено від нього; повертали раму руками — у числі
-    й вони. Краще з 9 до 13: коли сонце застане найтепліші години, «дня» для ночі після не видно, і вона випаде;
+  · на сонці гріється й термометр. Тих годин у рахунку ночей немає, а «хід понад тепло» лічено від нього. Краще з 9 до 13: коли сонце
+    застане найтепліші години, «дня» для ночі після не видно, і вона випаде. Котрий із двох поворотів зрушив раму, теж не видно, тож
+    хід — від і до; а дві сходинки назустріч одна одну ховають;
   · годинник на LSI між зчитуваннями хибить на ≈ 1 % часу до найближчого, тож сонячні години певні, коли файл знято того ж дня.
 """
 
@@ -273,16 +274,17 @@ def report(text: str, scale: float, since: str, suns: list[str]) -> tuple[list[s
         out.append(f"за добу рама проходить щонайбільше {shade[most]:.1f} мкм ({tomst.iso(most)}"
                    + (", того дня зникало живлення — чи не руки?" if most in {k // DAY for k in power} else "") + f"), звичайно {median(shade.values()):.1f}")
     for name, (lo, hi) in zip(suns, hours, strict=True):
-        near, seen = around(r, air, (lo + hi) // 2, sun, (lag,)), [k for k in range(lo, hi + 1) if k in quiet and k - lag in air]
-        part = split(r, air, near, seams, lag) if seen and len(near) >= ENOUGH else None      # стільки є лише з обох боків сонця
+        near, lit = around(r, air, (lo + hi) // 2, sun, (lag,)), [k for k in range(lo, hi + 1) if k in r and k - lag in air]
+        part = split(r, air, near, seams, lag) if lit and len(near) >= ENOUGH else None       # стільки є лише з обох боків сонця
         if not part or math.isinf(part.noise):
             out.append(f"на сонці {name}: не пораховано — " + ("температура стояла" if part else
-                       f"придатних півгодин довкола {len(near)} із {2 * DAY}, на самому сонці {len(seen)}"))
+                       f"придатних півгодин довкола {len(near)} із {2 * DAY}, на самому сонці {len(lit)}"))
             continue
-        left = part.steps[next(k for k in near if k > hi)]   # рівень «до» і рівень «після» — порівну
-        peak = max((quiet[k] - part.line(k) - left / 2 for k in seen), key=abs)
-        out.append(f"на сонці {name}: рама відходить на {signed(peak, 1)} мкм понад тепло, яке показав термометр, а після стоїть на {signed(left, 1)} мкм "
-                   f"від того, де була; за ту добу, разом із руками, — {walks[seen[0] // DAY]:.1f} мкм")
+        left = part.steps[next(k for k in near if k > hi)]
+        went = mean(r[k] - part.line(k) for k in lit[len(lit) // 2:])      # друга половина сонячних годин: доти рама ще гріється
+        ends = sorted((went, went - left))                    # від місця до сонця — чи від місця після, якщо зрушив її вже перший поворот
+        out.append(f"на сонці {name}: рама відходить на {'…'.join(dict.fromkeys(signed(v, 1) for v in ends))} мкм понад тепло, яке показав термометр, а після стоїть на "
+                   f"{signed(left, 1)} мкм від того, де була; за ту добу, разом із руками, — {walks[lit[0] // DAY]:.1f} мкм")
         out.append(f"  термометр теж був на сонці: кожен градус його перегріву ховає ще {signed(part.slope, 2)} мкм ходу")
         if tomst.logger_clock(text, None, start)[0] != "lse":
             out.append("  ⚠️ годинник логера йде від LSI: ці години певні, лише коли файл знято того ж дня")
@@ -504,12 +506,19 @@ def selftest() -> int:
     def glow(hot: int, left: int, **kw) -> str:
         return paper(lambda i, v: v + hot * (114 <= i < 122) + left * (i >= 122), **kw)
     noon = ["2026-04-08,09:00,13:00"]
+
+    def sunk(lines: list[str]) -> list[float]:
+        """Хід на сонці, від і до, і де рама стала після, мкм."""
+        low, high, stays = (re.findall(r"відходить на ([^ …]+)…?(\S*) мкм.* стоїть на (\S+) мкм", pick(lines, "на сонці")) or [(999, 999, 999)])[0]
+        return [float(low), float(high or low), float(stays)]
     lines, kind = ask(glow(40, 0), suns=noon)
     check("на сонці — рівно +6 мкм, ночей це не псує", told(lines) == four and kind == "good" and pick(lines, "на сонці").endswith(
           "відходить на +6.0 мкм понад тепло, яке показав термометр, а після стоїть на +0.0 мкм від того, де була; за ту добу, разом із руками, — 8.4 мкм")
           and "щонайбільше 3.2 мкм" in pick(lines, "за добу"), lines)
     lines, _ = ask(glow(-40, 0), suns=noon)
     check("  у другий бік — теж", told(lines) == four and "відходить на -6.0 мкм" in pick(lines, "на сонці"), lines)
+    lines, _ = ask(paper(lambda i, v: v + 40 * (118 <= i < 122)), suns=noon)
+    check("  перші дві години вона ще гріється — хід лічено за другою половиною", sunk(lines) == [6, 6, 0], lines)
     lines, _ = ask(paper(lambda i, v: v + 40 * (112 <= i < 126)), suns=noon)
     check("  годинник відстав на годину, рама вистигала дві — ночі ті самі", told(lines) == four, lines)
     lines, _ = ask(paper(air=lambda i, c: 9.0 if 60 <= i < 190 else c), suns=noon)
@@ -517,9 +526,11 @@ def selftest() -> int:
     for text in (paper(lambda i, v: "NA" if 114 <= i < 122 else v), paper(air=lambda i, c: "NA" if 112 <= i < 125 else c)):
         lines, _ = ask(text, suns=noon)
         check("  на самому сонці показу чи температури немає — так і сказано", pick(lines, "на сонці").endswith("із 96, на самому сонці 0"), lines)
-    lines, _ = ask(glow(40, 20), suns=noon)
-    check("  руки лишили сходинку — її названо окремо", told(lines) == four and "відходить на +4.5 мкм" in pick(lines, "на сонці")
-          and "стоїть на +3.0 мкм" in pick(lines, "на сонці"), lines)
+    for hot, came, left in ((40, 0, 20), (0, 0, 130), (0, 130, 0), (40, 60, 70), (40, 0, -130), (-40, 130, 0)):      # хід на сонці · сходинка від кожного повороту
+        lines, _ = ask(paper(lambda i, v, a=hot, b=came, c=left: v + a * (114 <= i < 122) + b * (i >= 114) + c * (i >= 122)), suns=noon)
+        low, high, stays = sunk(lines)
+        check(f"  руки зрушили раму на {0.15 * came:+.1f} і {0.15 * left:+.1f} мкм — хід на сонці, {0.15 * hot:+.1f}, лежить у названих межах", told(lines) == four
+              and low - 0.06 <= 0.15 * hot <= high + 0.06 and high - low <= abs(stays) + 0.11 and abs(stays - 0.15 * (came + left)) < 0.06, lines)
     lines, _ = ask(paper(lambda i, v: v + 60 * (i >= 134)), suns=noon)
     check("  увечері зняли файл і натиснули на щуп, він сів на 9 мкм — дві ночі поруч випали, решта ті самі", told(lines) == [0.3] * 2
           and lines[-1] == "№ 44: 0,30 ± 0,00", lines)
@@ -536,7 +547,7 @@ def selftest() -> int:
     hides = "  термометр теж був на сонці: кожен градус його перегріву ховає ще +0.30 мкм ходу"
     check("  сказано, скільки ходу ховає нагрітий термометр", hides in lines, lines)
     lines, _ = ask(paper(air=lit), suns=noon)
-    check("  рама не рушила, а термометр перегрівся на 10 °C — «хід» лише від нього", "відходить на -3.0 мкм понад тепло" in pick(lines, "на сонці") and hides in lines, lines)
+    check("  рама не рушила, а термометр перегрівся на 10 °C — «хід» лише від нього", "відходить на -3.0 мкм понад" in pick(lines, "на сонці") and hides in lines, lines)
     lines, kind = ask(paper(swing=19, air=lit), suns=noon)
     check("  ніч на 9.5 °C холодніша лишається нехолодною, хоч би що показав нагрітий термометр", kind == "na"
           and "найбільша різниця 9.5 °C" in lines[-2], lines)
@@ -618,10 +629,10 @@ def selftest() -> int:
     check("  дотик на 15 чи 46 мкм — число поганої рами зсувається до 0.05, доброю вона не стає", max(off) <= 0.05 and not any(hid), (off, hid))
     off = []
     for seed in range(6):
-        lines, _, got, true, sunk = measured(seed, "добра", 1.0, 8.0, 4, suns=["2026-04-10,09:00,13:00"])
-        seen, hidden = (float(re.findall(x, "\n".join(lines))[0]) for x in (r"відходить на (\S+) мкм", r"ховає ще (\S+) мкм"))
-        off += [seen + 10 * hidden - sunk, *(10 * (k - true[d]) for d, k in got.items())]
-    check("  на сонці — хід той, що в моделі, до 1.5 мкм, а ночі — до 0.15", max(map(abs, off)) <= 1.5, off)
+        lines, _, got, true, went = measured(seed, "добра", 1.0, 8.0, 4, suns=["2026-04-10,09:00,13:00"])
+        low, high = (v + 10 * float(re.findall(r"ховає ще (\S+) мкм", "\n".join(lines))[0]) for v in sunk(lines)[:2])
+        off += [low - went, went - high, *(10 * abs(k - true[d]) for d, k in got.items())]
+    check("  на сонці — хід моделі лежить у названих межах чи до 1.5 мкм від них, а ночі хибять до 0.15", max(off) <= 1.5, off)
     got = [measured(seed, "лінива", 1.0, 0.0, 4, suns=["2026-04-10,09:00,13:00"])[1] for seed in range(12)]
     check("  лінива рама з нагрітим термометром доброю не стає", set(got) == {"over"}, got)
     got = [mean(measured(seed, "погана", 1.0, grip=4.0)[2].values()) for seed in range(6)]
