@@ -307,6 +307,7 @@ def report(text: str, scale: float, since: str, suns: list[str]) -> tuple[list[s
     if kind == "good":
         odd = [tomst.iso(mid // DAY) for mid, k in slopes.items() if round(abs(k), 2) > GOOD]
         said += (f"; та ніч на {', '.join(odd)} — понад межу: шум це чи рама, скаже ще одна холодна ніч" if odd else "") + (
+            f"; у рахунку {len(slopes)} з {len(cold)} холодних ночей, чому не решта — вище" if len(slopes) < len(cold) else "") + (
             "; звір із вагами: кожні 15 г подвоєного тертя штока ховають ≈ 1 мкм добового ходу")
     cell = answer(list(slopes.values()))
     if still(text, scale, start):
@@ -494,6 +495,8 @@ def selftest() -> int:
     lines, kind = ask(paper(lambda i, v: 65520 if 120 <= i < 160 else v))
     check("  двадцять годин — ночі на 9 квітня немає, і видно чому", told(lines) == [0.3] * 3
           and "ніч на 2026-04-09: день 14.0 °C, ніч 2.0 °C — не пораховано: придатних півгодин 56 із 96" in "\n".join(lines), lines)
+    check("  і «добре» каже, на скількох із холодних ночей стоїть, — а коли на всіх, мовчить", kind == "good" and "; у рахунку 3 з 4 холодних ночей, чому не решта — вище" in lines[-2]
+          and "у рахунку" not in ask(paper())[0][-2], lines)
     check("кожна десята температура — NA: ночі ті самі", told(ask(paper(air=lambda i, c: "NA" if i % 10 == 7 else c))[0]) == four)
     lines, _ = ask(paper(air=lambda i, c: "NA" if 120 <= i < 160 else c))
     check("  двадцять годин NA — холодної ночі прямою не намальовано", told(lines) == [0.3] * 3 and "ніч на 2026-04-09" not in "".join(lines), lines)
