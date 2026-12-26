@@ -17,7 +17,7 @@ lt:
       action_type: Veiksmo tipas
       afterlife:
         heading: Afterlife Economy
-        hint: Tik «Biomasės išgavimui». Kitam eiguliui patvirtinus, toks įrašas paskelbia medį negyvu — to atšaukti nebegalima.
+        hint: Tik «Biomasės išgavimui». Kitam girininkui patvirtinus, toks įrašas paskelbia medį negyvu — to atšaukti nebegalima.
         yield_kg: Išgauta biomasė (kg)
       cancel: Atšaukti
       evidence:
@@ -89,7 +89,7 @@ lt:
     show:
       biomass_claim:
         action:
-          awaiting_attestation: Laukia kito eigulio parašo — to, kuris šio darbo neatliko ir įrašo netaisė. Parašas paskelbs medį negyvu.
+          awaiting_attestation: Laukia kito girininko parašo — to, kuris šio darbo neatliko ir įrašo netaisė. Parašas paskelbs medį negyvu.
         heading: Biomasės išgavimo paraiška
         yield_label: Išgauta biomasė (kg)
       cost:
