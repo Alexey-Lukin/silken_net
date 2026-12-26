@@ -6,7 +6,8 @@ Please **do not** open a public issue for a security vulnerability.
 
 Report it privately through
 [GitHub Security Advisories](https://github.com/Alexey-Lukin/silken_net/security/advisories/new)
-(repo → **Security** → **Advisories** → *Report a vulnerability*). We aim to
+(repo → **Security** → **Advisories** → *Report a vulnerability*). No GitHub account? Write to
+**security@silkennet.com**. We aim to
 acknowledge within **72 hours** and to ship a fix or mitigation for high-severity
 issues within **14 days**.
 

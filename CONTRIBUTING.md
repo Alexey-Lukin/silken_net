@@ -31,7 +31,8 @@ tooling is set up per directory: [`tools/ml`](tools/ml/README.md),
   [GitHub issue](https://github.com/Alexey-Lukin/silken_net/issues). Tell us what
   you expected, what happened, and how to reproduce it.
 - **Security vulnerabilities:** do **not** open a public issue — follow
-  [`SECURITY.md`](SECURITY.md) (report privately via a GitHub Security Advisory).
+  [`SECURITY.md`](SECURITY.md) (report privately via a GitHub Security Advisory or by
+  e-mail).
 
 ## Contribution process
 

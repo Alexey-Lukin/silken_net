@@ -5,7 +5,7 @@
 
 **Silken Net is designing an open radio dendrometer for research groups that now read theirs by hand.** The design target: on a few chosen “witness” trees of a plot, a point dendrometer on a primary cell records how the stem swells and shrinks, keeps every reading in its own memory and sends it over LoRa 868 MHz, encrypted with its own key. Once a week a hash of the data is to go to Ethereum L1, so that a later rewrite would show; it cannot prove that a reading was right, and users need no wallet. The mission behind it: to let the living testify about itself — truthfully, inalienably and reproducibly ([`docs/00_01 §1.1`](docs/00_01_Vision_Mission_and_Roadmap.md)).
 
-> **Українською.** Мене звати Олексій Лукін. Я сам, із ШІ-помічником, роблю відкритий дендрометр — прилад, який записує, як стовбур дерева тоншає вдень, товщає вночі й росте. Готового приладу ще немає. Навесні 2027 року хочу поставити на одну сосну свій записувач поруч із фабричним дендрометром TOMST і за літо їх порівняти; у стовбурі для цього потрібні два невеликі отвори. Ні радіо, ні блокчейну в цьому досліді немає, дані лишаються у файлах. Токенів у проєкті немає. Пишіть мені: realvirtuozzz@gmail.com.
+> **Українською.** Мене звати Олексій Лукін. Я сам, із ШІ-помічником, роблю відкритий дендрометр — прилад, який записує, як стовбур дерева тоншає вдень, товщає вночі й росте. Готового приладу ще немає. Навесні 2027 року хочу поставити на одну сосну свій записувач поруч із фабричним дендрометром TOMST і за літо їх порівняти; у стовбурі для цього потрібні два невеликі отвори. Ні радіо, ні блокчейну в цьому досліді немає, дані лишаються у файлах. Токенів у проєкті немає. Пишіть мені: hello@silkennet.com.
 
 **Honest state (TRL 3): the product does not exist yet.** It is calculated, not measured in hardware: no node firmware has run on a chip, the build meant for the tree does not record readings yet, the radio is a stub, per-device encryption is not switched on, and neither the radio frame nor the database has a field for the main reading, stem movement. No weekly hash has been confirmed on any network; no buyer has been spoken to. What runs is software: the server on simulated data and the firmware tests on a computer.
 
@@ -13,7 +13,7 @@
 
 **No token, no carbon credits, nobody is paid for a tree.** An earlier design had a fuel cell in the tree, a token economy and other blockchains; all of it was cut in November–December 2026. Its test contracts are still on public test networks ([`docs/05_04 §11`](docs/05_04_Ethereum_L1_State_Anchor.md#11-стоячі-повноваження-аудит-і-компілятор)). What was cut and why, in Ukrainian: [`docs/01_03 §4`](docs/01_03_Node_Rulings.md#-4-присуди-перекорінення--свідок-росту--живлення-вузла) and [`docs/00_01 §1`](docs/00_01_Vision_Mission_and_Roadmap.md#-1-місія-the-mission).
 
-**Who “we” are.** One person, Oleksii Lukin, working with an AI agent and paying for all of it from a day job. If you measure trees, tell me what is wrong with the comparison above: realvirtuozzz@gmail.com.
+**Who “we” are.** One person, Oleksii Lukin, working with an AI agent and paying for all of it from a day job. If you measure trees, tell me what is wrong with the comparison above: hello@silkennet.com.
 
 ---
 
