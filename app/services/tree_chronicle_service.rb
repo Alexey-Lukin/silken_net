@@ -175,7 +175,8 @@ class TreeChronicleService < ApplicationService
 
   def format_maintenance(record)
     Entry.new(
-      date: at_site(record.performed_at),
+      # Кому людину не названо, тому й година чужої роботи ні до чого: JSON не точніший за сторінку дерева [SEC.36 · SEC.18].
+      date: @viewer&.forest_commander? ? at_site(record.performed_at) : at_site(record.performed_at)&.to_date,
       event_type: :maintenance,
       icon: "⚙",
       title: TreeChronicle::TextFormatter.maintenance_title(record),

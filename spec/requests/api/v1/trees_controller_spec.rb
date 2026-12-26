@@ -256,6 +256,15 @@ RSpec.describe Api::V1::TreesController, type: :request do
         expect(response.body).to include("Vernydub", "Resin")
       end
     end
+
+    it "година роботи в JSON — лише лісникові: замовникові сторінка дерева друкує саму дату" do
+      visit = -> { get "/trees/#{own_tree.id}/chronicle", headers: headers, as: :json
+                   response.parsed_body["data"].find { |entry| entry["event_type"] == "maintenance" }["date"] }
+
+      expect(visit.call).to match(/\A\d{4}-\d\d-\d\d\z/)
+      user.update!(role: :forester)
+      expect(visit.call).to match(/T\d\d:\d\d:\d\d/)
+    end
   end
 
   # Двадцять робіт під заголовком читались би як увесь журнал дерева.

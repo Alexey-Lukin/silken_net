@@ -870,7 +870,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 
 | Поле | Тип | Опис |
 |---|---|---|
-| `date` | String | ISO 8601; зсув залежить від джерела: інсайт — північ своєї доби (`target_date`) у зоні процесу (у контейнері `+00:00`), тривога, відновлення й обслуговування — у зоні ділянки (`clusters.time_zone`), а в дерева без ділянки — UTC (`Z`) |
+| `date` | String | ISO 8601; зсув залежить від джерела: інсайт — північ своєї доби (`target_date`) у зоні процесу (у контейнері `+00:00`), тривога, відновлення й обслуговування — у зоні ділянки (`clusters.time_zone`), а в дерева без ділянки — UTC (`Z`). Обслуговування для того, кому людину не називають, — сама дата (`2026-03-10`): години сторінка дерева йому теж не друкує |
 | `event_type` | String | `homeostasis / stress / fraud / alert / recovery / maintenance` (`minting / burning` — знято зрізом W1) |
 | `severity` | String | `stable / info / warning / critical` |
 | `source_type` | String | `AiInsight / EwsAlert / MaintenanceRecord` (`BlockchainTransaction` — знято зрізом W1) |

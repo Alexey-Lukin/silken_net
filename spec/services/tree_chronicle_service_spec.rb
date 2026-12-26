@@ -511,7 +511,7 @@ RSpec.describe TreeChronicleService do
       lone_tree = create(:tree, cluster: nil)
       create(:maintenance_record, maintainable: lone_tree, performed_at: Time.utc(2026, 5, 23, 20, 0, 0))
 
-      entry = described_class.call(tree: lone_tree)[:entries].find { |e| e.event_type == :maintenance }
+      entry = described_class.call(tree: lone_tree, viewer: User.new(role: :forester))[:entries].find { |e| e.event_type == :maintenance }
 
       expect(entry.date.to_date).to eq(Date.new(2026, 5, 23))
       expect(entry.date.time_zone.name).to eq("UTC")
