@@ -60,7 +60,17 @@ RSpec.describe Dashboard::EventRow do
       MaintenanceRecord.new(action_type: "repair", user: User.new(first_name: "Taras"),
                             performed_at: 5.minutes.ago, created_at: 1.minute.ago)
     end
-    let(:html) { render_component(event: event) }
+    let(:html) { render_component(event: event, current_user: User.new(role: :forester)) }
+
+    # ⚖️ [SEC.18, founder 2026-12-26] Те саме правило, що на сторінці дерева.
+    it "замовникові й без глядача каже роботу, а замість людини — «лісник»" do
+      [ User.new(role: :subscriber), nil ].each do |viewer|
+        rendered = render_component(event: event, current_user: viewer)
+
+        expect(rendered).to include("Repair: by Forester")
+        expect(rendered).not_to include("Taras")
+      end
+    end
 
     it "renders the maintenance summary" do
       expect(html).to include("Repair")
@@ -119,7 +129,7 @@ RSpec.describe Dashboard::EventRow do
     let(:event) { MaintenanceRecord.new(action_type: "inspection", user: User.new, performed_at: 1.minute.ago) }
 
     it "calls the author unknown, never the platform" do
-      expect(render_component(event: event)).to include("Inspection: by Unknown")
+      expect(render_component(event: event, current_user: User.new(role: :forester))).to include("Inspection: by Unknown")
     end
   end
 end

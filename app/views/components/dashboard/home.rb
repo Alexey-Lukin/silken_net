@@ -26,8 +26,10 @@ module Dashboard
     # бо тут дефект виглядає як ЗАЙВИЙ стрім, а не як відсутній.
     FEED_DOMAINS = %i[alerts maintenance].freeze
 
-    def initialize(stats:, events:, trees:, organization:, map_total:)
+    # @param current_user [User, nil] хто дивиться: стрічка називає техніка не кожному (`EventRow`)
+    def initialize(stats:, events:, trees:, organization:, map_total:, current_user: nil)
       @stats = stats
+      @current_user = current_user
       @events = events
       @trees = trees
       @organization = organization
@@ -102,7 +104,7 @@ module Dashboard
           if @events.empty?
             p(class: "text-gaia-text-subtle font-mono text-tiny uppercase tracking-widest text-center py-8") { t(".feed.empty") }
           else
-            @events.each { |event| render Dashboard::EventRow.new(event: event) }
+            @events.each { |event| render Dashboard::EventRow.new(event: event, current_user: @current_user) }
           end
         end
 

@@ -644,13 +644,15 @@ class EwsAlert < ApplicationRecord
 
   # Рендер для читачів (сторінка тривоги бере всі, хроніка — по одному): text-записи як є, key-записи —
   # локаллю глядача, fail-open на `humanize` (той самий контракт, що `#message`).
-  def resolution_texts = Array(resolution_log).map { |entry| resolution_text(entry) }
+  def resolution_texts(viewer: nil) = Array(resolution_log).map { |entry| resolution_text(entry, viewer: viewer) }
 
-  def resolution_text(entry)
-    entry["text"].presence ||
-      I18n.t("#{RESOLUTION_SCOPE}.#{entry["key"]}",
-             **resolve_param_labels((entry["params"] || {}).symbolize_keys),
-             default: entry["key"].to_s.humanize)
+  # ⚖️ [SEC.18, founder 2026-12-26] Слова людини — лише тому, хто сам працює в лісі; решті, як і без глядача, — що закрив
+  # оператор.
+  def resolution_text(entry, viewer: nil)
+    return entry["text"] if entry["text"].present? && viewer&.forest_commander?
+
+    key = entry["text"].present? ? "operator_closed" : entry["key"]
+    I18n.t("#{RESOLUTION_SCOPE}.#{key}", **resolve_param_labels((entry["params"] || {}).symbolize_keys), default: key.to_s.humanize)
   end
 
   # Усі закриття, які забрало назад виправлення запису, парами «закриття, повернення» — для історії дерева.

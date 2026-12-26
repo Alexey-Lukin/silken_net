@@ -51,7 +51,7 @@ module Api
             EwsAlert.preload_named_gateways(@alerts)
             # [SEC.36] Курований вигляд — стеля й підстава в шапці `AlertBlueprint`.
             render json: {
-              data: AlertBlueprint.render_as_hash(@alerts),
+              data: AlertBlueprint.render_as_hash(@alerts, viewer: current_user),
               pagy: pagy_metadata(@pagy)
             }
           end
@@ -70,7 +70,7 @@ module Api
       def show
         respond_to do |format|
           format.json do
-            render json: { data: AlertBlueprint.render_as_hash(@alert) }
+            render json: { data: AlertBlueprint.render_as_hash(@alert, viewer: current_user) }
           end
           format.html do
             # [ARCH.31] Show = рядок у ВАЛІДНІЙ table-обгортці + SOP-панель
@@ -96,7 +96,7 @@ module Api
         @alert.resolve!(user: current_user, notes: params[:notes])
 
         respond_to do |format|
-            format.json { render json: { message: I18n.t("flash.alerts.acknowledged", id: @alert.id), alert: AlertBlueprint.render_as_hash(@alert) } }
+            format.json { render json: { message: I18n.t("flash.alerts.acknowledged", id: @alert.id), alert: AlertBlueprint.render_as_hash(@alert, viewer: current_user) } }
             format.turbo_stream do
               # `dom_id`, бо так підписано сам рядок: повз ціль Turbo промахується мовчки,
               # а сигналу від власного натискання вкладка не чує (`04_04 §8.1б`), —
@@ -164,7 +164,7 @@ module Api
 
       def render_assignment_result(kind)
         respond_to do |format|
-          format.json { render json: { message: I18n.t("flash.alerts.#{kind}", id: @alert.id), alert: AlertBlueprint.render_as_hash(@alert) } }
+          format.json { render json: { message: I18n.t("flash.alerts.#{kind}", id: @alert.id), alert: AlertBlueprint.render_as_hash(@alert, viewer: current_user) } }
           format.html { redirect_to alert_path(@alert), success: I18n.t("flash.alerts.#{kind}", id: @alert.id) }
         end
       end

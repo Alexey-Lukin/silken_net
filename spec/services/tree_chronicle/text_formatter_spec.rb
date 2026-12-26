@@ -248,7 +248,7 @@ RSpec.describe TreeChronicle::TextFormatter do
 
     it "includes duration and notes" do
       result = described_class.recovery_description(
-        closed_alert(created_at: 1.day.ago, resolution_log: [ { "text" => "Root cause identified" } ])
+        closed_alert(created_at: 1.day.ago, resolution_log: [ { "text" => "Root cause identified" } ]), viewer: User.new(role: :forester)
       )
 
       expect(result).to include("Duration: 1 day.")

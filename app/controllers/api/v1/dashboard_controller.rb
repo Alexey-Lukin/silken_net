@@ -74,7 +74,8 @@ module Api
                 events: @recent_events,
                 trees: @map_trees,
                 map_total: map_node_total(org, @map_trees),
-                organization: org
+                organization: org,
+                current_user: current_user
               )
             )
           end

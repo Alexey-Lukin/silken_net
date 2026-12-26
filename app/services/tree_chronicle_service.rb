@@ -26,7 +26,7 @@ class TreeChronicleService < ApplicationService
   DEFAULT_PER_PAGE = 20
   DAILY_SUMMARIES = 50
 
-  # @param viewer [User, nil] хто читає: імʼя й слова техніка — не кожному (`TextFormatter.maintenance_description`)
+  # @param viewer [User, nil] хто читає: імʼя й слова людини — лише тому, хто працює в лісі; `nil` fail-CLOSED
   def initialize(tree:, viewer: nil, page: 1, per_page: DEFAULT_PER_PAGE)
     @tree = tree
     @viewer = viewer
@@ -127,7 +127,7 @@ class TreeChronicleService < ApplicationService
       alert.withdrawn_closings.each do |closing, withdrawal|
         closed_at, back_at = [ closing, withdrawal ].map { |entry| Time.zone.iso8601(entry["at"]) }
         events << [ closed_at, -> { recovery_entry(alert, closed_at, [ closing ]) } ]
-        events << [ back_at, -> { alert_entry(alert, back_at, alert.resolution_text(withdrawal)) } ]
+        events << [ back_at, -> { alert_entry(alert, back_at, alert.resolution_text(withdrawal, viewer: @viewer)) } ]
       end
 
       if alert.status_resolved? && alert.resolved_at
@@ -143,7 +143,7 @@ class TreeChronicleService < ApplicationService
       event_type: :recovery,
       icon: "✓",
       title: TreeChronicle::TextFormatter.recovery_title,
-      description: TreeChronicle::TextFormatter.recovery_description(alert, closed_at: closed_at, log: log),
+      description: TreeChronicle::TextFormatter.recovery_description(alert, viewer: @viewer, closed_at: closed_at, log: log),
       severity: :stable,
       source_type: "EwsAlert",
       source_id: alert.id

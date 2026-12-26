@@ -3,8 +3,10 @@
 
 module Dashboard
   class EventRow < ApplicationComponent
-    def initialize(event:)
+    # @param current_user [User, nil] імʼя техніка — лише тому, хто працює в лісі; `nil` fail-CLOSED
+    def initialize(event:, current_user: nil)
       @event = event
+      @current_user = current_user
     end
 
     def view_template
@@ -26,13 +28,19 @@ module Dashboard
       when EwsAlert
         alert = { type: TreeChronicle::TextFormatter.alert_title(@event), cluster: @event.cluster&.name || t(".unknown_cluster") }
         @event.status_active? ? t(".threat", **alert) : t(".threat_closed", **alert)
-      # Без імені — стертий акаунт, і робота лишається людини, не «Системи». ⛔ Не `full_name`: він падає на адресу, а
-      # автор буває з чужої організації (скіл `backend` #27).
       when MaintenanceRecord
-        t(".maintenance", action: @event.action_type_label,
-                          user: @event.user.first_name || t("trees.chronicle.templates.maintenance.unknown_technician"))
+        t(".maintenance", action: @event.action_type_label, user: technician)
       else t(".system_pulse")
       end
+    end
+
+    # ⚖️ [SEC.18, founder 2026-12-26] Те саме правило, що на сторінці дерева. Без імені — стертий акаунт, і робота
+    # лишається людини, не «Системи». ⛔ Не `full_name`: він падає на адресу, а автор буває з чужої організації
+    # (скіл `backend` #27).
+    def technician
+      return User.role_label(:forester) unless @current_user&.forest_commander?
+
+      @event.user.first_name || t("trees.chronicle.templates.maintenance.unknown_technician")
     end
 
     def event_color

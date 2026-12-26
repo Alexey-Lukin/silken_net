@@ -431,8 +431,8 @@ RSpec.describe TreeChronicleService do
     end
     let!(:alert) { create(:ews_alert, :fire, tree: tree, cluster: cluster, created_at: fire_at, resolution_log: log) }
 
-    def story
-      described_class.call(tree: tree)[:entries].select { |entry| entry.source_type == "EwsAlert" }
+    def story(viewer: User.new(role: :forester))
+      described_class.call(tree: tree, viewer: viewer)[:entries].select { |entry| entry.source_type == "EwsAlert" }
                      .map { |entry| [ entry.event_type, entry.date.utc.iso8601, entry.description ] }.reverse
     end
 
@@ -453,6 +453,8 @@ RSpec.describe TreeChronicleService do
       expect(story.map(&:first)).to eq(%i[alert recovery alert recovery])
       expect(story.last.last).to include("Put out by hand")
       expect(story.last.last).not_to include("#17")
+      # ⚖️ [SEC.18, founder 2026-12-26] Слова людини — не замовникові.
+      expect(story(viewer: User.new(role: :subscriber)).last.last).to end_with("Closed by the operator.")
     end
 
     # Закрили вдруге без жодного слова: останнє слово журналу — про повернення, а не про це закриття.

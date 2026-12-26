@@ -14,8 +14,11 @@ class UserPolicy < ApplicationPolicy
   # порожньому пара розходилась: тут `same_organization?` починається з
   # `organization_id.present?` і ВІДМОВЛЯЄ, а `Scope` фільтрував по `IS NULL` і
   # віддавав org-less рядки. Обидві половини тепер відповідають на nil однаково.
+  #
+  # ⚖️ [SEC.18, founder 2026-12-26] Чужий профіль — імʼя й пошта людини — лише тому, хто сам працює в лісі; свій — кожному.
+  # Звужено знов обидві половини: на чужий номер замовник дістає 404, а не 403, що видавав би, хто існує.
   def show?
-    same_organization?(record.organization_id)
+    same_organization?(record.organization_id) && (record.id == user.id || user.forest_commander?)
   end
 
   def me?
@@ -26,7 +29,8 @@ class UserPolicy < ApplicationPolicy
     def resolve
       return scope.none if no_acting_organization?
 
-      scope.where(organization_id: organization_id)
+      members = scope.where(organization_id: organization_id)
+      user.forest_commander? ? members : members.where(id: user.id)
     end
   end
 end

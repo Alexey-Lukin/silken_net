@@ -459,7 +459,7 @@ RSpec.describe EwsAlert, type: :model do
       expect(alert.resolved_at).not_to be_nil
       expect(alert.resolver).to eq(user)
       # [I18N.1] Людська нотатка — text-запис як є (мова резолвера, не каталог).
-      expect(alert.resolution_texts).to eq([ "Irrigation activated manually" ])
+      expect(alert.resolution_texts(viewer: user)).to eq([ "Irrigation activated manually" ])
     end
 
     # [I18N.1] У БД лежить КЛЮЧ, не проза; дефолт деривується від агента закриття —
@@ -982,7 +982,24 @@ RSpec.describe EwsAlert, type: :model do
         alert.reopen!
 
         expect(alert.reload).to have_attributes(resolved_at: nil, resolver: nil)
-        expect(alert.resolution_texts).to eq([ "Closed by mistake." ])
+        expect(alert.resolution_texts(viewer: User.new(role: :forester))).to eq([ "Closed by mistake." ])
+      end
+    end
+
+    # ⚖️ [SEC.18, founder 2026-12-26] Слова людини — лише тому, хто сам працює в лісі.
+    describe "#resolution_texts" do
+      let(:alert) { described_class.new(resolution_log: [ { "text" => "Smoke from a barbecue" }, { "key" => "maintenance_restored", "params" => { "record_id" => 17 } } ]) }
+
+      it "віддає слова лісникові, адміністраторові й super_admin" do
+        texts = %i[forester admin super_admin].map { |role| alert.resolution_texts(viewer: User.new(role: role)).first }
+
+        expect(texts).to all(eq("Smoke from a barbecue"))
+      end
+
+      it "замовникові й без глядача каже, що закрив оператор, а машинні записи лишає як є" do
+        [ User.new(role: :subscriber), nil ].each do |viewer|
+          expect(alert.resolution_texts(viewer: viewer)).to eq([ "Closed by the operator.", "Restored by maintenance (record #17)." ])
+        end
       end
     end
 

@@ -50,9 +50,20 @@ RSpec.describe UserPolicy do
       expect(described_class.new(UserContext.new(super_admin, organization), other_org_user).show?).to be false
     end
 
-    it "allows subscriber to view users in the same org" do
-      same_org_user = create(:user, :forester, organization: organization)
-      expect(described_class.new(subscriber, same_org_user).show?).to be true
+    # ⚖️ [SEC.18, founder 2026-12-26] Чужий профіль несе імʼя й пошту, тож він — тому, хто сам працює в лісі.
+    it "замовникові — лише власний профіль, лісникові — і колег" do
+      colleague = create(:user, :forester, organization: organization)
+
+      expect(described_class.new(subscriber, colleague).show?).to be false
+      expect(described_class.new(subscriber, subscriber).show?).to be true
+      expect(described_class.new(colleague, subscriber).show?).to be true
+    end
+
+    it "і вибірка каже те саме, тож чужий номер — 404, а не «заборонено»" do
+      colleague = create(:user, :forester, organization: organization)
+
+      expect(described_class::Scope.new(subscriber, User).resolve).to contain_exactly(subscriber)
+      expect(described_class::Scope.new(colleague, User).resolve).to contain_exactly(subscriber, colleague)
     end
   end
 

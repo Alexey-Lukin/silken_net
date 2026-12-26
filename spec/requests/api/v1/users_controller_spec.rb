@@ -90,12 +90,20 @@ RSpec.describe Api::V1::UsersController, type: :request do
         expect(body["first_name"]).to eq(extra_user.first_name)
       end
 
-      it "works for non-admin users viewing org members" do
+      # ⚖️ [SEC.18, founder 2026-12-26] Чужий номер із власної організації — як неіснуючий: ні імені, ні натяку, що людина є.
+      it "замовникові чужий профіль — 404, власний — є" do
         get "/users/#{admin.id}", headers: subscriber_headers, as: :json
-        expect(response).to have_http_status(:ok)
+        expect(response).to have_http_status(:not_found)
+        expect(response.body).not_to include(admin.first_name)
 
-        body = response.parsed_body
-        expect(body["id"]).to eq(admin.id)
+        get "/users/#{subscriber.id}", headers: subscriber_headers, as: :json
+        expect(response.parsed_body["id"]).to eq(subscriber.id)
+      end
+
+      it "лісникові профіль колеги відкритий" do
+        get "/users/#{admin.id}", headers: { "Authorization" => "Bearer #{extra_user.generate_token_for(:api_access)}" }, as: :json
+
+        expect(response.parsed_body["id"]).to eq(admin.id)
       end
     end
 
@@ -136,7 +144,7 @@ RSpec.describe Api::V1::UsersController, type: :request do
         get "/users/#{subscriber.id}", headers: subscriber_headers
         expect(response.body).to include(heading)
 
-        get "/users/#{admin.id}", headers: subscriber_headers
+        get "/users/#{admin.id}", headers: { "Authorization" => "Bearer #{extra_user.generate_token_for(:api_access)}" }
         expect(response).to have_http_status(:ok)
         expect(response.body).not_to include(heading)
       end
@@ -156,11 +164,12 @@ RSpec.describe Api::V1::UsersController, type: :request do
       end
     end
 
+    # Адміністратором, не замовником: тому чужий номер — 404 і без межі організацій.
     it "returns 404 for a user from another organization" do
       other_org = create(:organization)
       other_user = create(:user, organization: other_org)
 
-      get "/users/#{other_user.id}", headers: subscriber_headers, as: :json
+      get "/users/#{other_user.id}", headers: admin_headers, as: :json
       expect(response).to have_http_status(:not_found)
     end
 

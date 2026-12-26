@@ -336,7 +336,7 @@ RSpec.describe EcosystemHealingWorker, type: :worker do
         described_class.new.perform(record.id)
 
         alert.reload
-        expect(alert.resolution_texts).to eq([ "Already done" ])
+        expect(alert.resolution_log).to eq([ { "text" => "Already done" } ])
       end
     end
 

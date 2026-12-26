@@ -167,6 +167,22 @@ RSpec.describe Api::V1::AlertsController, type: :request do
       expect(response.parsed_body["data"].keys).to match_array(contract_keys)
     end
 
+    # ⚖️ [SEC.18, founder 2026-12-26] Ключ зникає, а не стає null: null сказав би «ніхто не взяв», а тривогу взяли.
+    it "замовникові каже, що тривогу взяли, а номера людини не дає" do
+      curated_alert.claim!(user)
+      customer = create(:user, :subscriber, organization: user.organization)
+      customer_headers = { "Authorization" => "Bearer #{customer.generate_token_for(:api_access)}" }
+
+      get "/alerts", headers: customer_headers, as: :json
+      row = response.parsed_body["data"].find { |a| a["id"] == curated_alert.id }
+      get "/alerts/#{curated_alert.id}", headers: customer_headers, as: :json
+
+      [ row, response.parsed_body["data"] ].each do |alert|
+        expect(alert.keys).to match_array(contract_keys - %w[assigned_to_id])
+        expect(alert["assigned_at"]).to be_present
+      end
+    end
+
     it "не віддає нотатку оператора у відповіді resolve, хоча записує її в журнал" do
       note = "оператор: вогнище біля старого дуба"
 

@@ -323,6 +323,7 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         visitor = create(:user, :super_admin, organization: create(:organization), first_name: "Orest")
         create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: visitor, action_type: :cleaning)
         create(:maintenance_record, maintainable: create(:gateway, cluster: cluster), user: visitor)
+        user.update!(role: :forester)
 
         get "/dashboard", headers: headers
         expect(maintenance_feed).to contain_exactly(/Cleaning.*Orest/, /Inspection.*Orest/)
@@ -338,10 +339,22 @@ RSpec.describe Api::V1::DashboardController, type: :request do
         author = create(:user, organization: organization)
         create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
         Prosopite.pause { Gdpr::AnonymizeUserService.call(author) }
+        user.update!(role: :forester)
 
         get "/dashboard", headers: headers
 
         expect(maintenance_feed).to contain_exactly("🔧 Inspection: by Unknown")
+      end
+
+      # ⚖️ [SEC.18, founder 2026-12-26] ⚠️ Проводки глядача цей приклад не судить: без нього компонент каже те саме. Її
+      # стережуть два приклади вище, де лісник чекає імені.
+      it "tells a customer of the work and not of the person" do
+        author = create(:user, :forester, organization: organization, first_name: "Orest")
+        create(:maintenance_record, maintainable: create(:tree, cluster: cluster), user: author)
+
+        get "/dashboard", headers: headers
+
+        expect(maintenance_feed).to contain_exactly("🔧 Inspection: by Forester")
       end
 
       def maintenance_feed = Nokogiri::HTML5(response.body).css("span").map(&:text).grep(/\A🔧/)

@@ -15,10 +15,11 @@ class DashboardEventRowPreview < Lookbook::Preview
   # разом із таблицею `blockchain_transactions`.
 
   # @label Maintenance Record Event
-  # @notes Renders a maintenance intervention in the live feed.
+  # @notes Renders a maintenance intervention in the live feed, as those who work in the forest see it; a customer
+  #   reads "Forester" instead of the name.
   def maintenance_record
     record = mock_maintenance_record
-    render Dashboard::EventRow.new(event: record)
+    render Dashboard::EventRow.new(event: record, current_user: User.new(role: :forester))
   end
 
   # @label Unknown Event Type

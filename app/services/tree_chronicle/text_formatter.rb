@@ -159,7 +159,7 @@ module TreeChronicle
     # лишається рамкою з простою інтерполяцією й plural-осі не має взагалі.
     # Лічимо від ПОДІЇ (`occurred_at`): рядок старої тривоги несе новий вогонь, і закрили саме його. Закриття, старше за
     # цей вогонь, — про попередній, а його часу рядок уже не памʼятає: тривалості не називаємо.
-    def recovery_description(alert, closed_at: alert.resolved_at, log: Array(alert.resolution_log))
+    def recovery_description(alert, viewer: nil, closed_at: alert.resolved_at, log: Array(alert.resolution_log))
       duration = if closed_at && closed_at >= alert.occurred_at
                    template("recovery.duration",
                             duration: ActionController::Base.helpers.distance_of_time_in_words(
@@ -169,8 +169,8 @@ module TreeChronicle
                    ""
       end
       # [I18N.1] Рендер записів — локаллю глядача в момент показу (дім —
-      # `EwsAlert#resolution_text`); людський text-запис їде як є.
-      texts = log.map { |entry| alert.resolution_text(entry) }
+      # `EwsAlert#resolution_text`); людський text-запис їде як є — тому, хто працює в лісі.
+      texts = log.map { |entry| alert.resolution_text(entry, viewer: viewer) }
       notes = texts.any? ? " #{texts.join(" ")}" : ""
       "#{template('recovery.description')}#{" " + duration if duration.present?}#{notes}".strip
     end

@@ -223,6 +223,13 @@ RSpec.describe Alerts::Show do
       expect(rendered).not_to include("/alerts/42/release")
     end
 
+    it "tells a customer that the alert is held, not who holds it" do
+      rendered = render_for(build_stubbed(:user, :subscriber), build_alert(id: 42, assignee: forester, assigned_at: Time.utc(2026, 8, 24, 9)))
+
+      expect(rendered).to include("Forester", "since")
+      expect(rendered).not_to include(forester.full_name)
+    end
+
     it "hides the actions from subscriber and fails closed without an actor" do
       [ build_stubbed(:user, :subscriber), nil ].each do |actor|
         rendered = render_for(actor)
@@ -262,9 +269,37 @@ RSpec.describe Alerts::Show do
     # Закриває й адмін платформи, що перемкнувся в чужу організацію: імʼя — так, його адреса — ні.
     it "never prints the address of a person from another organization" do
       stranger = build_stubbed(:user, :super_admin, first_name: nil, last_name: nil)
+      closing = closing_of(actor: build_stubbed(:user, :forester), resolver: stranger)
 
-      expect(closing_of(resolver: stranger).text).to include("Unknown")
-      expect(closing_of(resolver: stranger).text).not_to include(stranger.email_address)
+      expect(closing.text).to include("Unknown")
+      expect(closing.text).not_to include(stranger.email_address)
+    end
+
+    it "names the person and gives their words to those who work in the forest" do
+      closer = build_stubbed(:user, :forester, first_name: "Taras", last_name: "Vernydub")
+      closing = closing_of(actor: build_stubbed(:user, :admin), resolver: closer, resolution_log: [ { "text" => "Smoke from a barbecue" } ])
+
+      expect(closing.text).to include("Taras Vernydub", "Smoke from a barbecue")
+    end
+
+    # ⚖️ [SEC.18, founder 2026-12-26] Замовник знає, що тривогу закрила людина, — не хто й не якими словами.
+    it "tells the rest that a forester closed it, and nothing more" do
+      closer = build_stubbed(:user, :forester, first_name: "Taras", last_name: "Vernydub")
+
+      [ build_stubbed(:user, :subscriber), nil ].each do |actor|
+        closing = closing_of(actor: actor, resolver: closer, resolution_log: [ { "text" => "Smoke from a barbecue" } ])
+
+        expect(closing.text).to include("Forester", "Closed by the operator.")
+        expect(closing.text).not_to match(/Taras|Vernydub|barbecue/)
+      end
+    end
+
+    # Закрив запис, який правив ще хтось: людина була, а хто саме, запис не памʼятає.
+    it "calls the closer of a co-edited record a person, never the system" do
+      by_record = { resolution_log: [ { "key" => "maintenance_restored", "params" => { "record_id" => 17 } } ] }
+
+      expect(closing_of(actor: build_stubbed(:user, :forester), **by_record).text).to include("Unknown")
+      expect(closing_of(actor: build_stubbed(:user, :subscriber), **by_record).text).to include("Forester")
     end
   end
 

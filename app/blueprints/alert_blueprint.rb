@@ -24,7 +24,11 @@
 class AlertBlueprint < Blueprinter::Base
   identifier :id
 
-  fields :status, :severity, :alert_type, :created_at, :occurred_at, :resolved_at, :assigned_to_id, :assigned_at
+  fields :status, :severity, :alert_type, :created_at, :occurred_at, :resolved_at, :assigned_at
+
+  # ⚖️ [SEC.18, founder 2026-12-26] Номер людини — лише тому, хто сам працює в лісі (`viewer:`; не передано — немає).
+  # ⛔ Ключ зникає, а не стає `null`: `null` каже «ніхто не взяв», а `assigned_at` поруч — що взяли.
+  field(:assigned_to_id, if: ->(_name, _alert, options) { options[:viewer]&.forest_commander? })
 
   field(:message) { |alert| alert.message }
   field(:coordinates) { |alert| alert.coordinates }
