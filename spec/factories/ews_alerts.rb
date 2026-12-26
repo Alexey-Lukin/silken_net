@@ -36,13 +36,11 @@ FactoryBot.define do
     # лишається від старої, тож його задає приклад.
     trait :fire_recurred do
       fire
-      transient do
-        crossed_at { 1.hour.ago }
-        announced_at { crossed_at }
-      end
+      transient { crossed_at { 1.hour.ago } }
+      announced_at { crossed_at }
       message_key { "fire_recurred" }
       message_params do
-        { temperature_c: 85, fire_limit: 60, crossed_at: crossed_at.utc.iso8601, announced_at: announced_at.utc.iso8601(6) }
+        { temperature_c: 85, fire_limit: 60, crossed_at: crossed_at.utc.iso8601 }
       end
     end
   end

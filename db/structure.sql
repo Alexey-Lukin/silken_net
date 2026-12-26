@@ -545,7 +545,8 @@ CREATE TABLE public.ews_alerts (
     resolution_log jsonb DEFAULT '[]'::jsonb NOT NULL,
     assigned_to_id bigint,
     assigned_at timestamp(6) without time zone,
-    notification_pending boolean DEFAULT true NOT NULL
+    notification_pending boolean DEFAULT true NOT NULL,
+    announced_at timestamp(6) without time zone
 );
 
 
@@ -2479,6 +2480,13 @@ CREATE UNIQUE INDEX index_ethereum_anchors_on_tx_hash ON public.ethereum_anchors
 
 
 --
+-- Name: index_ews_alerts_on_announced_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_ews_alerts_on_announced_at ON public.ews_alerts USING btree (COALESCE(announced_at, created_at) DESC, id DESC);
+
+
+--
 -- Name: index_ews_alerts_on_assigned_to_id_and_status; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3449,6 +3457,8 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261226170100'),
+('20261226170000'),
 ('20261225120000'),
 ('20261225080000'),
 ('20261225010000'),

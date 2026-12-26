@@ -448,6 +448,8 @@ class EmergencyResponseService
   # `device_type` (крок, який нема кому виконати) ⊥ `actuator_id` + `ews_alert_id` + `occurred_at` (факт чи
   # попередження ОДНІЄЇ події) ⊥ `device_type` + `occurred_hour` (крок, що спізнився). Імʼя кожного поля йде bind-параметром у сам оператор
   # `->>`, тож нова вісь не приносить ані другого запиту, ані склеєного SQL.
+  # ⛔ Ключі `expired` і `unconfirmed` не зводити в один: крок, що протух цілком, кличе двічі, і це два різні речення —
+  # «чи виконано, НЕВІДОМО» про виданий наказ і «НЕ виконано» про решту годин поливу чи про сирену нового вогню.
   private_class_method def self.undeliverable_alert_exists?(cluster_id, key, dedup)
     dedup.reduce(EwsAlert.unresolved.alert_type_emergency_response_undeliverable
                          .where(cluster_id: cluster_id, message_key: key)) do |scope, (field, value)|

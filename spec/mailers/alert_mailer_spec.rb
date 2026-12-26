@@ -143,7 +143,7 @@ RSpec.describe AlertMailer, type: :mailer do
 
       # Новина — вже вогонь, і речення про виправлений запис ховало б його.
       it "is an ordinary alarm once a new fire has been announced in the same row" do
-        alert.update!(attributes_for(:ews_alert, :fire_recurred, crossed_at: Time.utc(2026, 12, 24, 13)).slice(:message_key, :message_params))
+        alert.update!(attributes_for(:ews_alert, :fire_recurred, crossed_at: Time.utc(2026, 12, 24, 13)).slice(:message_key, :message_params, :announced_at))
 
         expect(mail.subject).to eq("🚨 [S-NET] Critical alert: Fire Detected — #{cluster.name}")
         expect(mail.text_part.decoded).to include("CRITICAL ALERT — S-NET", "Time: 24.12.26 // 15:00 EET")

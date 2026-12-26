@@ -237,6 +237,18 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(alert_reads.size).to eq(1)
     end
 
+    # Адресу броадкасту дає організація кластера: без прелоаду кожне занулене дерево ходило б по обох окремо.
+    it "адресує всі масово занулені дерева без запитів на кожне" do
+      restore_broadcasts!(:tree_map)
+      3.times { create(:tree, cluster: create(:cluster)).update_column(:latest_stress_index, 0.7) }
+      reads = []
+      reader = ->(*, payload) { reads << payload[:sql][/FROM "(clusters|organizations)"/, 1] }
+
+      ActiveSupport::Notifications.subscribed(reader, "sql.active_record") { described_class.reset_stress_outside([]) }
+
+      expect(reads.compact.tally).to eq("clusters" => 1, "organizations" => 1)
+    end
+
     # ⊥ Дзеркало, без якого приклади вище проходили б на «броадкасти все підряд»:
     # незмінене значення руху не дає. Знаменник ~10¹² дерев (`00_01 §1.1`), тож
     # безумовний броадкаст на кожному нічному проході — не марнотратство, а DoS.

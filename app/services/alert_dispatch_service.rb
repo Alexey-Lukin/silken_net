@@ -328,7 +328,7 @@ class AlertDispatchService
       # батча чи наступний гарячий кадр, бо зроблені кроки тривога памʼятає сама (`EwsAlert#answered_steps`).
       alert.update!(message_key: cooled ? "fire_reported_late" : "fire_recurred",
                     notification_pending: true, assigned_to_id: nil, assigned_at: nil,
-                    message_params: { **heat, announced_at: Time.current.utc.iso8601(6) })
+                    announced_at: Time.current, message_params: heat)
     end
 
     if new_fire

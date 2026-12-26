@@ -936,6 +936,18 @@ RSpec.describe Downlink::PendingQueueService do
       expect(expired_alerts).to be_empty
     end
 
+    # Одне з двох речень замість обох сховало б або годину, яка могла й політись, або ті, яких точно не буде.
+    it "says both what may have run and what never left, when one device's whole step expires" do
+      issued, *waiting = Array.new(3) { create(:actuator_command, :high_priority, :with_ttl, actuator: actuator, ews_alert: fire) }
+      issued.dispatch!
+      [ issued, *waiting ].each { expire!(_1) }
+
+      poll
+
+      expect(EwsAlert.alert_type_emergency_response_undeliverable.pluck(:message_key))
+        .to contain_exactly("emergency_response_unconfirmed", "emergency_response_expired")
+    end
+
     # Королева приходить по накази, коли їхнє вікно вже минуло, а пожежу погасили без неї. Чи про це казати, вирішує одне:
     # чи горіло ще тоді, коли відповідь мала прийти.
     describe "коли пожежу вже закрито" do

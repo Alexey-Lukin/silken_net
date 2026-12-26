@@ -185,7 +185,10 @@ document.addEventListener("turbo:before-visit", (event) => {
 
 // Перечитування, про яке людина не просила, робочої сторінки не забирає: на обрив Turbo відповідає повним
 // перезавантаженням, тобто сторінкою «немає інтернету», а на 5xx — сторінкою помилки, з якої вороття немає.
-// Лишаємо, що є, і кажемо, що воно могло застаріти; те саме — для фрейма, що не довантажився.
+// Лишаємо, що є, і кажемо, що воно могло застаріти; те саме — для фрейма, що не довантажився. Слова про форму, що не
+// дійшла, це не заступає: обриває їх той самий звʼязок, а не знати про свою дію людині дорожче.
+const sayStale = () => { if (!notice?.isConnected) say("refresh_lost") }
+
 function refreshLost(event) {
   if (event.target === document.documentElement) {
     const visit = Turbo.navigator.currentVisit
@@ -195,7 +198,7 @@ function refreshLost(event) {
   }
   event.preventDefault()
   behind = true
-  if (!notice?.isConnected) say("refresh_lost")
+  sayStale()
 }
 
 document.addEventListener("turbo:fetch-request-error", (event) => {
@@ -224,13 +227,15 @@ addEventListener("online", () => { if (behind) catchUp() })
 // 🔴 Судить САМ СОКЕТ, а не атрибут: `connected` знімає й морф, а в радіотіні не знімає ніхто — старий сокет на закриття не
 // відповідає, і ActionCable кидає його мовчки. Те саме підтвердження на тому самому сокеті — не обрив: знімок,
 // намальований першим, і свіжа сторінка просять один стрім, і обидва підтвердження дістаються їй.
+// Де наздогнати нічим (`catch_up` немає), про обрив кажемо: пропущеного там уже не буде, а виглядає сторінка підключеною.
 const heardOn = new WeakMap()
 new MutationObserver(async (records) => {
   const { connection: { webSocket } } = await cable.getConsumer()
   for (const { target } of records) {
     if (!target.hasAttribute("connected") || heardOn.get(target) === webSocket) continue
 
-    if (heardOn.has(target) || behind || Date.now() - asked > 5000) catchUp()
+    const again = heardOn.has(target)
+    if ((again || behind || Date.now() - asked > 5000) && !catchUp() && again) sayStale()
     heardOn.set(target, webSocket)
   }
 }).observe(document, { subtree: true, attributeFilter: ["connected"] })
@@ -244,5 +249,5 @@ let closed = 0
 setInterval(async () => {
   const { connection: { monitor } } = await cable.getConsumer()
   closed = listens() && !monitor.isRunning() ? closed + 1 : 0
-  if (closed === 2 && !catchUp()) say("refresh_lost")
+  if (closed === 2 && !catchUp()) sayStale()
 }, 2000)

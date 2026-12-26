@@ -320,7 +320,7 @@ RSpec.describe Alerts::Show do
 
     # Новина — вже вогонь, як і в листі про нього.
     it "drops the explanation once a new fire has been announced in the same row" do
-      reopened.assign_attributes(attributes_for(:ews_alert, :fire_recurred, crossed_at: Time.utc(2026, 12, 24, 13)).slice(:message_key, :message_params))
+      reopened.assign_attributes(attributes_for(:ews_alert, :fire_recurred, crossed_at: Time.utc(2026, 12, 24, 13)).slice(:message_key, :message_params, :announced_at))
 
       expect(render_component(alert: reopened)).not_to include(reason)
     end

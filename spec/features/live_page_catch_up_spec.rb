@@ -179,6 +179,31 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     expect(page).to have_text("envelope heard")
   end
 
+  # Пропущеного вона не поверне, а виглядає підключеною — і тоді, коли її стара адреса вже нікому не потрібна.
+  it "каже про пропуск там, де наздогнати його сторінка не вміє" do
+    open_live "/telemetry/live"
+    expect(page).to have_no_css("#flash_assertive", text: /out of date/i)
+
+    asleep { nil }
+
+    expect(page).to have_css("#flash_assertive", text: /out of date/i)
+  end
+
+  # Форму й сокет обриває той самий звʼязок, тож ці слова сходяться завжди, а не знати про власну дію дорожче.
+  it "не заступає цим слів про форму, що не дійшла" do
+    open_live "/telemetry/live"
+    offline do
+      find("form[action='/logout'] button").click
+      expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+    end
+
+    asleep { nil }
+
+    expect(page).to have_css("turbo-cable-stream-source[connected]", visible: :all)
+    sleep 0.3 # спостерігач питає сокет асинхронно
+    expect(page).to have_css("#flash_assertive", text: /connection was lost/i)
+  end
+
   it "показує після «Назад» і те, що сталося, поки людина читала тривогу" do
     read = fire
     open_live "/alerts"

@@ -377,6 +377,15 @@ RSpec.describe EwsAlert, type: :model do
         expect(ordered).to eq([ late_recurred, late, recurred, plain ])
         expect(ordered.map(&:announced_at)).to eq(ordered.map(&:announced_at).sort.reverse) # SQL і Ruby — одне правило
       end
+
+      # Вираз індексу й скоупу — одна формула у двох домах: розійдуться — стрічка мовчки сортуватиме всю історію.
+      it "is served by its index" do
+        plan = described_class.transaction do
+          described_class.connection.execute("SET LOCAL enable_sort = off; SET LOCAL enable_seqscan = off")
+          described_class.latest_first.limit(3).explain.inspect
+        end
+        expect(plan).to include("index_ews_alerts_on_announced_at")
+      end
     end
   end
 
