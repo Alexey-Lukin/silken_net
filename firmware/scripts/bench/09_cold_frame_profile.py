@@ -8,7 +8,7 @@ docs/protocols/hardware/cold_frame_bench_sheet.md; тут лише профіл�
 
 Скопіювати на плату як cold_frame.py (mpremote cp 09_cold_frame_profile.py :cold_frame.py), у REPL:
     import cold_frame as cf
-    cf.hold("rx")       # калібрування: рівень тримається до HOLD_MAX_S (Ctrl-C — теж off)
+    cf.hold("rx", 120)  # калібрування: стільки секунд (без числа — 60; понад HOLD_MAX_S — ValueError; Ctrl-C — теж off)
     cf.temps()          # [(ROM, °C), …] обох DS18B20 — запиши, котрий ROM на якому елементі
     cf.pulse(53)        # крок 1 дерева аркуша; cf.pulse(43) — крок 2
 Після pulse() плата перезавантажується сторожовим таймером за ≈ 2 с — штатно: зависання з піном

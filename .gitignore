@@ -156,3 +156,7 @@ image-*.png
 # aborted deploy is visible, a credential file sitting untracked in the working tree
 # is not. `git add -A` would stage it.
 gha-creds-*.json
+
+# Дампи Flash зі стенда: на сторінці 124 буває ключ плати (docs/03_01). Решту файлів сеансу
+# (CSV, протоколи) комітять свідомо, дампа — ніколи.
+/bench_artifacts/**/*.bin
