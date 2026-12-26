@@ -29,6 +29,7 @@ lv:
           description: 'Tehniķis %{technician}: %{notes}'
           no_notes: Nav piezīmju
           unknown_technician: Nezināms
+          withheld: Darbu veica mežsargs.
         not_available: N/P
         recovery:
           description: Incidents slēgts.

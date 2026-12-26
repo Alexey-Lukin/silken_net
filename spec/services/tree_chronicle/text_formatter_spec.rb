@@ -293,7 +293,7 @@ RSpec.describe TreeChronicle::TextFormatter do
       end
 
       it "includes technician name and notes" do
-        result = described_class.maintenance_description(record)
+        result = described_class.maintenance_description(record, viewer: User.new(role: :forester))
         expect(result).to include("Technician Taras Shevchenko")
         expect(result).to include("Replaced ADC module")
       end
@@ -305,7 +305,7 @@ RSpec.describe TreeChronicle::TextFormatter do
       end
 
       it "falls back to Unknown technician" do
-        result = described_class.maintenance_description(record)
+        result = described_class.maintenance_description(record, viewer: User.new(role: :forester))
         expect(result).to include("Technician Unknown")
       end
     end
@@ -316,7 +316,7 @@ RSpec.describe TreeChronicle::TextFormatter do
       end
 
       it "shows 'No notes' fallback" do
-        result = described_class.maintenance_description(record)
+        result = described_class.maintenance_description(record, viewer: User.new(role: :forester))
         expect(result).to include("No notes")
       end
     end
@@ -327,7 +327,7 @@ RSpec.describe TreeChronicle::TextFormatter do
       end
 
       it "shows 'No notes' fallback for blank notes" do
-        result = described_class.maintenance_description(record)
+        result = described_class.maintenance_description(record, viewer: User.new(role: :forester))
         expect(result).to include("No notes")
       end
     end
@@ -338,10 +338,26 @@ RSpec.describe TreeChronicle::TextFormatter do
       end
 
       it "truncates notes to 120 characters" do
-        result = described_class.maintenance_description(record)
+        result = described_class.maintenance_description(record, viewer: User.new(role: :forester))
         # truncate(120) adds "..." so total ≤ 120
         notes_part = result.split(": ", 2).last
         expect(notes_part.length).to be <= 120
+      end
+    end
+
+    %i[forester admin super_admin].each do |role|
+      it "називає людину тому, хто працює в лісі: #{role}" do
+        record = MaintenanceRecord.new(user: User.new(first_name: "Taras", last_name: "Shevchenko"), notes: "Replaced ADC module")
+
+        expect(described_class.maintenance_description(record, viewer: User.new(role: role))).to include("Taras Shevchenko", "Replaced ADC")
+      end
+    end
+
+    it "тому, хто в лісі не працює, не називає ні людини, ні її слів" do
+      record = MaintenanceRecord.new(user: User.new(first_name: "Taras", last_name: "Shevchenko"), notes: "Replaced ADC module")
+
+      [ User.new(role: :subscriber), nil ].each do |viewer|
+        expect(described_class.maintenance_description(record, viewer: viewer)).to eq("Done by a forester.")
       end
     end
   end

@@ -15,7 +15,7 @@
 # Мітки alert_type — `alerts.types.*`, решта шаблонів — `trees.chronicle.templates.*`.
 #
 # Використання:
-#   result = TreeChronicleService.call(tree: tree, page: 1, per_page: 20)
+#   result = TreeChronicleService.call(tree: tree, viewer: current_user, page: 1, per_page: 20)
 #   result[:entries]  # => Array<TreeChronicleService::Entry>
 #   result[:pagy]     # => Pagy instance
 #   result[:older_not_shown]  # => скільки старіших добових звітів лишилось за стелею
@@ -26,8 +26,10 @@ class TreeChronicleService < ApplicationService
   DEFAULT_PER_PAGE = 20
   DAILY_SUMMARIES = 50
 
-  def initialize(tree:, page: 1, per_page: DEFAULT_PER_PAGE)
+  # @param viewer [User, nil] хто читає: імʼя й слова техніка — не кожному (`TextFormatter.maintenance_description`)
+  def initialize(tree:, viewer: nil, page: 1, per_page: DEFAULT_PER_PAGE)
     @tree = tree
+    @viewer = viewer
     @page = [ page.to_i, 1 ].max
     @per_page = [ [ per_page.to_i, 1 ].max, 100 ].min
   end
@@ -177,7 +179,7 @@ class TreeChronicleService < ApplicationService
       event_type: :maintenance,
       icon: "⚙",
       title: TreeChronicle::TextFormatter.maintenance_title(record),
-      description: TreeChronicle::TextFormatter.maintenance_description(record),
+      description: TreeChronicle::TextFormatter.maintenance_description(record, viewer: @viewer),
       severity: :info,
       source_type: "MaintenanceRecord",
       source_id: record.id

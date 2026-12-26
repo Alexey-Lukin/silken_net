@@ -10,7 +10,8 @@ module Trees
     #   читалась би як «тривог немає»
     # @param maintenance_history [Array<MaintenanceRecord>] pre-loaded records (includes :user) — найновіші, до стелі
     # @param maintenance_total [Integer] скільки їх Є [UI.4]
-    # @param current_user [User, nil] актор — лише для поради зареєструвати плату: пункту меню решта не має; `nil` fail-CLOSED
+    # @param current_user [User, nil] актор — для поради зареєструвати плату (пункту меню решта не має) і для імені та слів
+    #   техніка; `nil` fail-CLOSED
     def initialize(tree:, latest_log:, active_alerts:, maintenance_history:, maintenance_total:, current_user: nil)
       raise ArgumentError, "tree must respond to :did" unless tree.respond_to?(:did)
 
@@ -167,7 +168,11 @@ module Trees
       end
     end
 
+    # ⚖️ [SEC.18, founder 2026-12-26] Хто в лісі не працює, бачить роботу й дату, а не людину: замість імені — «лісник», хто б
+    # запис не подав, слів техніка немає зовсім — тире читалось би «спостережень не було».
     def render_maintenance_ledger
+      named = @current_user&.forest_commander?
+
       div(class: "space-y-4") do
         panel_heading(t(".headings.maintenance"), @maintenance_history.size, @maintenance_total)
 
@@ -177,7 +182,7 @@ module Trees
               tr do
                 th(scope: "col", class: "p-4") { t(".table.technician") }
                 th(scope: "col", class: "p-4") { t(".table.action") }
-                th(scope: "col", class: "p-4") { t(".table.observations") }
+                th(scope: "col", class: "p-4") { t(".table.observations") } if named
                 th(scope: "col", class: "p-4 text-right") { t(".table.timestamp") }
               end
             end
@@ -185,9 +190,11 @@ module Trees
               if @maintenance_history.any?
                 @maintenance_history.each do |record|
                   tr(class: "hover:bg-gaia-surface-sunken transition-colors") do
-                    td(class: "p-4 text-gaia-text-strong", data_label: t(".table.technician")) { record.technician_name || t(".ledger.unknown_technician") }
+                    td(class: "p-4 text-gaia-text-strong", data_label: t(".table.technician")) do
+                      named ? record.technician_name || t(".ledger.unknown_technician") : User.role_label(:forester)
+                    end
                     td(class: "p-4 uppercase text-gaia-primary-strong", data_label: t(".table.action")) { record.action_type_label }
-                    td(class: "p-4 text-gaia-text-muted italic", data_label: t(".table.observations")) { record.notes&.truncate(50) || "—" }
+                    td(class: "p-4 text-gaia-text-muted italic", data_label: t(".table.observations")) { record.notes&.truncate(50) || "—" } if named
                     # [SEC.37] Дата візиту — у зоні ділянки дерева: біля опівночі UTC-дата інша.
                     td(class: "p-4 text-right text-gaia-text-muted", data_label: t(".table.timestamp")) do
                       record.performed_at&.in_time_zone(@tree.cluster&.time_zone || "UTC")&.strftime("%d.%m.%y") || "—"
@@ -195,7 +202,7 @@ module Trees
                   end
                 end
               else
-                tr { td(colspan: 4, class: "p-10 text-center text-gaia-text-subtle uppercase tracking-widest") { t(".table.empty") } }
+                tr { td(colspan: named ? 4 : 3, class: "p-10 text-center text-gaia-text-subtle uppercase tracking-widest") { t(".table.empty") } }
               end
             end
           end

@@ -90,7 +90,7 @@ module Api
       # JSON: Масив хронологічних подій
       def chronicle
         @tree = acting_organization!.trees.find(params[:id])
-        result = TreeChronicleService.call(tree: @tree, page: text_param(:page).presence, per_page: 20)
+        result = TreeChronicleService.call(tree: @tree, viewer: current_user, page: text_param(:page).presence, per_page: 20)
 
         respond_to do |format|
           format.json do

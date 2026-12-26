@@ -183,7 +183,10 @@ module TreeChronicle
       MaintenanceRecord.action_type_label(record.action_type)
     end
 
-    def maintenance_description(record)
+    # ⚖️ [SEC.18, founder 2026-12-26] Імʼя й слова техніка — лише тому, хто сам працює в лісі; `nil` fail-CLOSED.
+    def maintenance_description(record, viewer:)
+      return template("maintenance.withheld") unless viewer&.forest_commander?
+
       template("maintenance.description",
                technician: record.technician_name || template("maintenance.unknown_technician"),
                notes: record.notes.presence&.truncate(120) || template("maintenance.no_notes"))

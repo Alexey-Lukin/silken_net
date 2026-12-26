@@ -31,6 +31,7 @@ uk:
           description: 'Технік %{technician}: %{notes}'
           no_notes: Без нотаток
           unknown_technician: Невідомий
+          withheld: Роботу виконав лісник.
         not_available: н/д
         recovery:
           description: Інцидент закрито.

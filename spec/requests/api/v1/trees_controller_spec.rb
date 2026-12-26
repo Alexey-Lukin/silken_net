@@ -213,7 +213,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
       get "/trees/#{own_tree.id}/chronicle", params: { page: 2 }, headers: headers, as: :json
 
       expect(response).to have_http_status(:ok)
-      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, page: "2", per_page: 20)
+      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, viewer: user, page: "2", per_page: 20)
       expect(response.parsed_body).to eq(expected_json_response)
     end
 
@@ -222,13 +222,39 @@ RSpec.describe Api::V1::TreesController, type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.content_type).to include("text/html")
-      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, page: nil, per_page: 20)
+      expect(TreeChronicleService).to have_received(:call).with(tree: own_tree, viewer: user, page: nil, per_page: 20)
     end
 
     it "returns 404 for a tree from another organization" do
       get "/trees/#{other_tree.id}/chronicle", headers: headers, as: :json
 
       expect(response).to have_http_status(:not_found)
+    end
+  end
+
+  # ⚖️ [SEC.18, founder 2026-12-26] Глядача мусять дістати обидві половини сторінки: журнал робіт і життєпис.
+  describe "імʼя й слова техніка на сторінці дерева" do
+    before do
+      author = create(:user, :forester, organization: organization, first_name: "Taras", last_name: "Vernydub")
+      create(:maintenance_record, maintainable: own_tree, user: author, action_type: :inspection, performed_at: 1.day.ago,
+                                  notes: "Resin on the north side of the stem.")
+    end
+
+    [ [ "журнал робіт", "", "text/html" ], [ "життєпис", "/chronicle", "text/html" ],
+      [ "життєпис у JSON", "/chronicle", "application/json" ] ].each do |surface, path, type|
+      it "#{surface}: замовник бачить роботу, а не людину" do
+        get "/trees/#{own_tree.id}#{path}", headers: headers.merge("Accept" => type)
+
+        expect(response.body).to include("Inspection")
+        expect(response.body).not_to match(/Vernydub|Resin/)
+      end
+
+      it "#{surface}: лісник бачить обох" do
+        user.update!(role: :forester)
+        get "/trees/#{own_tree.id}#{path}", headers: headers.merge("Accept" => type)
+
+        expect(response.body).to include("Vernydub", "Resin")
+      end
     end
   end
 
@@ -242,8 +268,9 @@ RSpec.describe Api::V1::TreesController, type: :request do
     expect(response.body).to include("20 of 21 shown")
   end
 
-  # Сторінку дерева й хроніку читає вся організація власника.
+  # Імʼя техніка читають усі, хто в організації власника працює в лісі, — а його пошта їм не належить.
   it "never shows the address of a nameless technician from another organization" do
+    user.update!(role: :forester)
     outsider = create(:user, :super_admin, organization: other_organization, first_name: nil, last_name: nil)
     tree = create(:tree, cluster: own_cluster)
     create_list(:maintenance_record, 2, user: outsider, maintainable: tree)

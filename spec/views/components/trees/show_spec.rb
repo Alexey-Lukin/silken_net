@@ -262,12 +262,25 @@ RSpec.describe Trees::Show do
     it "displays table headers" do
       expect(html).to include("Technician")
       expect(html).to include("Action")
-      expect(html).to include("Observations")
       expect(html).to include("Timestamp")
     end
 
-    it "displays technician name" do
-      expect(html).to include("Ivan Koval")
+    # ⚖️ [SEC.18, founder 2026-12-26] Кому людина на цій сторінці — людина, а кому робота й дата.
+    %i[forester admin super_admin].each do |role|
+      it "називає техніка і його слова тому, хто працює в лісі: #{role}" do
+        rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history,
+                                    current_user: User.new(role: role))
+        expect(rendered).to include("Ivan Koval", "Replaced corroded electrode", "Observations")
+      end
+    end
+
+    it "решті показує роботу й дату, а замість людини — роль" do
+      [ User.new(role: :subscriber), nil ].each do |viewer|
+        rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history, current_user: viewer)
+
+        expect(rendered).to include("Forester", "Repair", maintenance_history.sole.performed_at.strftime("%d.%m.%y"))
+        expect(rendered).not_to match(/Ivan|Koval|corroded|Observations/)
+      end
     end
 
     # [I18N.1] Мітка, не сирий токен — і в не-базовій локалі, де вони не збігаються.
@@ -282,8 +295,20 @@ RSpec.describe Trees::Show do
     it "truncates long notes to 50 characters" do
       long_notes = "A" * 100
       record = build_maintenance_record(notes: long_notes)
-      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ])
+      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ],
+                                  current_user: User.new(role: :forester))
       expect(rendered).to include("A" * 47 + "...")
+    end
+
+    # Порожній рядок охоплює рівно стільки стовпців, скільки їх у глядача.
+    it "порожній журнал займає всю ширину і для замовника, і для лісника" do
+      { subscriber: 3, forester: 4 }.each do |role, columns|
+        page = Nokogiri::HTML5(render_component(tree: tree, latest_log: latest_log, maintenance_history: [],
+                                                current_user: User.new(role: role)))
+
+        expect(page.css("table thead th").size).to eq(columns)
+        expect(page.at_css("table tbody td")["colspan"]).to eq(columns.to_s)
+      end
     end
 
     it "shows empty state when no maintenance records" do
@@ -450,7 +475,8 @@ RSpec.describe Trees::Show do
     it "renders 'Unknown' technician when maintenance record has no user" do
       record = MaintenanceRecord.new(user: nil, action_type: :inspection,
                                      notes: "Quick recalibration", performed_at: 1.day.ago)
-      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ])
+      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ],
+                                  current_user: User.new(role: :forester))
       expect(rendered).to include("Unknown")
     end
 
@@ -466,7 +492,8 @@ RSpec.describe Trees::Show do
     it "renders '—' when maintenance notes are nil" do
       record = MaintenanceRecord.new(user: User.new(first_name: "Olha", last_name: "K"),
                                      action_type: :inspection, notes: nil, performed_at: 1.day.ago)
-      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ])
+      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: [ record ],
+                                  current_user: User.new(role: :forester))
       expect(rendered).to include("—")
     end
 

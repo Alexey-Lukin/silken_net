@@ -29,6 +29,7 @@ en:
           description: 'Technician %{technician}: %{notes}'
           no_notes: No notes
           unknown_technician: Unknown
+          withheld: Done by a forester.
         not_available: N/A
         recovery:
           description: Incident closed.
