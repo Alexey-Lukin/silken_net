@@ -35,6 +35,13 @@ RSpec.describe "scripts/docs_band.rb — ліхтар незастейджени
     [ out[/docs_band: (\d+) untracked/, 1].to_i, out.lines.filter_map { |l| l[/\A  \? (.+)$/, 1] } ]
   end
 
+  # Ключ, якого смуга не знає, раніше мовчки запускав її всю.
+  it "на незнайомий ключ відмовляє й жодного кроку не пускає" do
+    out, status = Open3.capture2e(env, RbConfig.ruby, File.join(dir, "scripts/docs_band.rb"), "--help")
+
+    expect([ status.success?, out ]).to match([ false, /\Adocs_band: не знаю «--help»/ ])
+  end
+
   # SPDX-гейт читає індекс, тож новий файл у БУДЬ-ЯКІЙ його теці смуга мусить назвати сама.
   it "бачить новий файл у кожній теці, яку судить SPDX-гейт" do
     files = SpdxHeaders::ALLOW.map { |prefix, exts, _| "#{prefix}probe#{exts.first}" }

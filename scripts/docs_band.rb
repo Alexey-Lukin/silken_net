@@ -128,6 +128,9 @@ def untracked_in_scope
   end
 end
 
+unknown = ARGV - [ "--list" ]
+abort("docs_band: не знаю «#{unknown.join(' ')}» — є лише --list; повна смуга — без ключів") if unknown.any?
+
 steps = band_steps
 list_only = ARGV.include?("--list")
 
