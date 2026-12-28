@@ -1,36 +1,16 @@
 ---
 # SPDX-License-Identifier: AGPL-3.0-or-later
-lorenz_core:
-  source: app/services/silken_net/attractor.rb
-  consts:
-  - BASE_SIGMA
-  - BASE_RHO
-  - BASE_BETA
-  - DT
-  - ITERATIONS
-  - SIGMA_LIMITS
-  - RHO_LIMITS
-  sha256: a83eeb9cf609868c536a3a456f26dafd8f13943c50846d2ecece5c8a2bac62bb
-  mirrors:
-  - CLAUDE.md §5 «Критичні інваріанти» (Lorenz константи-block)
-  - docs/03_04_mruby_Lorenz_Attractor.md (§1.2 const table + §3 iterate listing)
-  note: 'SSOT = this code — the SERVER half; the device computes no Lorenz (00_07
-    FW.2). On drift: reconcile the mirrors + full bin/rspec, then `rake docs:repin`.
-    The pin leaves with step (5).'
-  repinned: '2026-12-28'
 wire_payload_format:
   source: app/services/telemetry_unpacker_service.rb
   consts:
-  - PAYLOAD_FORMAT
   - CCM_SENSOR_PAYLOAD_FORMAT
-  sha256: 2c3c392e3e9773f5a4d8ff295783b6498d1adbc953536b5c16cb5e40b2f09b7b
+  sha256: 421e5fd2b0b5303a0706b3d5389f03734b45b75dd0a2c0ea481e3a49723b6423
   mirrors:
-  - CLAUDE.md §5 «Критичні інваріанти» — Ruby unpack string of the 16-byte ECB payload
   - docs/03_05_Hardware_Symmetric_Crypto_and_Security.md §2.1 — wire-budget ledger
     / CCM wire-rev2
-  note: 'Wire decode formats — a silent change here breaks the whole uplink decode.
+  note: 'Wire decode format — a silent change here breaks the whole uplink decode.
     On drift: reconcile mirrors + full bin/rspec, then `rake docs:repin`.'
-  repinned: '2026-07-03'
+  repinned: '2026-12-28'
 solc_pragma:
   source: contracts/foundry.toml
   consts:
@@ -64,8 +44,7 @@ metabolic_gp_core:
     contract is spec-covered — attractor_spec «CCM-era contract parity», boundaries
     + sweep)
   - docs/03_04_mruby_Lorenz_Attractor.md §4.3 — m(delta_t) formula + GP table
-  - CLAUDE.md §5 «Критичні інваріанти» (growth_points = m(delta_t); CRITICAL_Z_* —
-    lorenz_core)
+  - CLAUDE.md §5 «Критичні інваріанти» (growth_points = m(delta_t))
   note: 'Post-E.63 the growth points of a frame are m(delta_t), not Z — so these consts
     set the points in telemetry_logs and in the anchor leaf. GP_HOMEO_MAX=31 is also
     the 5-bit wire ceiling (status<<5|gp). [FW.66 S4] metabolic_core.rb is the ONE

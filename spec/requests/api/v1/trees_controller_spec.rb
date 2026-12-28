@@ -75,16 +75,12 @@ RSpec.describe Api::V1::TreesController, type: :request do
       expect(response.parsed_body["tree"]["id"]).to eq(own_tree.id)
     end
 
-    # [ARCH.84] Приклад сам зізнавався в назві («with null values») і водночас
-    # вимагав `eq(0)` від однієї з чотирьох величин. Нуль тут не нейтральний:
-    # `z` — координата атрактора Лоренца, а `CRITICAL_Z_MIN` = 2.0, тож нуль
-    # читається як статус `stress`, приписаний вузлу, який просто
-    # ніколи не виходив в ефір. Три сусідні поля були чесні весь час.
+    # [ARCH.84] Нуль тут не нейтральний: 0 °C читається як мороз біля вузла, який просто ніколи не виходив в ефір.
     it "includes telemetry data with null values when no logs exist" do
       get "/trees/#{own_tree.id}", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
       telemetry = response.parsed_body["telemetry"]
-      expect(telemetry["z_value"]).to be_nil
+      expect(telemetry.keys).to contain_exactly("temperature", "voltage", "last_sync")
       expect(telemetry["temperature"]).to be_nil
       expect(telemetry["voltage"]).to be_nil
       expect(telemetry["last_sync"]).to be_nil
@@ -93,21 +89,20 @@ RSpec.describe Api::V1::TreesController, type: :request do
     # ⊥ Ліхтар до піна вище: сам лише `be_nil` не розрізняє «не виміряно» і
     # «виміряний нуль», а нуль тут ДОСЯЖНИЙ — без цієї пари фікс, що поверне
     # `|| 0`, червонив би рівно один приклад і читався б як регресія формату.
-    it "reports a measured zero z_value as zero, not as absence" do
-      hear!(z_value: 0.0)
+    it "reports a measured zero temperature as zero, not as absence" do
+      hear!(temperature_c: 0.0)
 
       get "/trees/#{own_tree.id}", headers: headers, as: :json
-      expect(response.parsed_body.dig("telemetry", "z_value").to_f).to eq(0.0)
-      expect(response.parsed_body.dig("telemetry", "z_value")).not_to be_nil
+      expect(response.parsed_body.dig("telemetry", "temperature").to_f).to eq(0.0)
+      expect(response.parsed_body.dig("telemetry", "temperature")).not_to be_nil
     end
 
     it "includes telemetry data when logs exist" do
-      hear!(z_value: 1.5, temperature_c: 25.0, voltage_mv: 3500)
+      hear!(temperature_c: 25.0, voltage_mv: 3500)
 
       get "/trees/#{own_tree.id}", headers: headers, as: :json
       expect(response).to have_http_status(:ok)
       telemetry = response.parsed_body["telemetry"]
-      expect(telemetry["z_value"].to_f).to eq(1.5)
       expect(telemetry["temperature"].to_f).to eq(25.0)
       expect(telemetry["voltage"].to_i).to eq(3500)
       expect(telemetry["last_sync"]).to be_present
@@ -131,7 +126,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
     it "віддає інсайти РІВНО тим переліком, який друкує сторінка — без сирих блобів" do
       create(:ai_insight, analyzable: own_tree, probability_score: 0.7,
                           prediction_data: { "yield_impact" => -0.04, "internal_note" => "не для клієнта" },
-                          reasoning: { "avg_z" => 2.4 }, fraud_detected: true)
+                          reasoning: { "max_temp" => 31.4 }, fraud_detected: true)
 
       get "/trees/#{own_tree.id}", headers: headers, as: :json
 
@@ -326,7 +321,7 @@ RSpec.describe Api::V1::TreesController, type: :request do
       siblings.each { |tree| expect(response.body).to include(tree.did.last(6)) }
     end
 
-    # Хроніка внизу вантажиться окремим фреймом, а дуга стресу без виміру не малюється: доти сторінка дерева, що
+    # Хроніка внизу вантажиться окремим фреймом, а індекс стресу без виміру порожній: доти сторінка дерева, що
     # горить, про пожежу не казала нічого.
     it "says at the top which alerts are active on the tree, the critical one first, and leads to them" do
       fault = create(:ews_alert, tree: own_tree, cluster: own_cluster, severity: :low, alert_type: :firmware_fault)

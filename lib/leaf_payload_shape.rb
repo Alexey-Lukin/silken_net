@@ -6,12 +6,11 @@
 # Без Rails і залежностей. Формулу будує `Mrv::TelemetryLeaf`; що вона дає рівно ці ключі, пінить
 # його спека проти цього модуля, тож набір ключів має один дім.
 #
-# Ключі — ТОЧНІ, не мінімальні: payload «без версії» (v1) із підкладеним `raw_record` інакше
-# минав би перевірку DID кадру. Невідома версія — відмова: старий верифікатор, що не знає
-# нової форми, мусить падати, а не мовчки пропускати її перевірки.
+# Ключі — ТОЧНІ, не мінімальні: зайвий ключ у payload аудитор прочитав би як засвідчений, хоч його
+# ніхто не судив. Невідома версія чи payload без неї — відмова: старий верифікатор, що не знає нової
+# форми, мусить падати, а не мовчки пропускати її перевірки.
 module LeafPayloadShape
   KEYS = {
-    1 => %w[telemetry_log_id device_uid z_value bio_status created_at].freeze,
     2 => %w[leaf_version telemetry_log_id device_uid raw_record qatt_envelope_sha256 ema_delta_t_s
             growth_points created_at].freeze
   }.freeze
@@ -30,25 +29,17 @@ module LeafPayloadShape
 
   module_function
 
-  # v1 версії не декларує (його формулу пінить золотий вектор), v2 — ключем `leaf_version`.
-  def version_of(payload)
-    return nil unless payload.is_a?(Hash)
-
-    payload.key?("leaf_version") ? payload["leaf_version"] : 1
-  end
-
   # Список порушень форми; порожній — форма ціла.
   def errors(payload)
     return [ "payload не є обʼєктом JSON" ] unless payload.is_a?(Hash)
 
-    version = version_of(payload)
+    version = payload["leaf_version"]
     keys = KEYS[version]
     return [ "невідома версія листа #{version.inspect}" ] unless keys
 
     errs = []
     errs << "ключі v#{version}: #{payload.keys.sort.inspect} ≠ #{keys.sort.inspect}" unless payload.keys.sort == keys.sort
-    errs.concat(raw_record_errors(payload) + v2_content_errors(payload)) if version == 2
-    errs
+    errs.concat(raw_record_errors(payload) + v2_content_errors(payload))
   end
 
   # Бали кадру гомеостазу з цим входом за формулою v2 — база до коефіцієнта породи й відра E.64.

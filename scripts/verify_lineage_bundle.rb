@@ -16,8 +16,8 @@
 #      падіння (⚖️ ARCH.70: причину — переїзд, ретеншн чи підміну — емітент не ізолює); мітка
 #      статусу з файлу виводиться, а не приймається — розбіжна мітка = відмова
 #   4. збережений субкорінь + tier2-шлях → state_root якоря
-#   5. форма листа за версією (lib/leaf_payload_shape.rb): точні ключі v1/v2, у v2 — DID у перших
-#      4 байтах сирого кадру = device_uid; невідома версія — відмова; той самий сирий кадр під
+#   5. форма листа за версією (lib/leaf_payload_shape.rb): точні ключі, DID у перших 4 байтах
+#      сирого кадру = device_uid; невідома версія чи лист без неї — відмова; той самий сирий кадр під
 #      РІЗНИМИ листами — відмова (ловить ДОСЛІВНИЙ повтор — кадр, що виглядає унікальним, власник
 #      ключа вигадає)
 #   6. один telemetry_log_id на весь бандл — один leaf_cid (той самий лист легально стоїть під
@@ -167,7 +167,7 @@ bundle.fetch("anchors").each do |anchor|
       # 5. Форма за версією й повтор сирого кадру під РІЗНИМИ листами
       shape_errors = LeafPayloadShape.errors(payload)
       shape_errors.each { |err| failures << "#{wlabel} / log #{log_id}: #{err}" }
-      v2_payloads[leaf["leaf_cid"]] = payload if LeafPayloadShape.version_of(payload) == 2 && shape_errors.empty?
+      v2_payloads[leaf["leaf_cid"]] = payload if shape_errors.empty?
       # 6. Той самий запис — завжди той самий лист
       first_cid_for_id = (id_cid[log_id] ||= leaf["leaf_cid"])
       failures << "#{wlabel} / log #{log_id}: той самий запис стоїть під іншим листом" unless first_cid_for_id == leaf["leaf_cid"]

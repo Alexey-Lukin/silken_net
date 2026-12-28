@@ -16,11 +16,8 @@ module SilkenNet
   #   • Does device bio_status agree with expert labels?       → cohens_kappa
   #   • Is a stress detector safe (low false positives)?       → binary_metrics[:fpr]
   #
-  # ⛔ "Does Z add predictive value over the direct signals" is NOT among them and
-  # must not be re-added: Z = DCI-only was settled by the data-processing
-  # inequality, not by a field season, and the acceptance criterion that would
-  # have measured it was itself a false-positive trap — its baseline omitted
-  # `temp`, which Z carries via ρ = 28 + 0.2·temp (05_05 §8.1).
+  # Nothing here is about Lorenz any more: nobody computes Z, and why it said
+  # nothing about the tree is 05_05 §8.1. The module name is historical.
   module LorenzValidationService
     module_function
 
@@ -93,13 +90,11 @@ module SilkenNet
     end
 
     # Top-level report over paired samples. Each sample is a Hash with at least
-    # :stress_index and :ground_truth_decline (higher = sicker). If :z_value or
-    # :sap_flow is present, it also gets its own MARGINAL Spearman ρ against
-    # decline — the sap one feeds the VPD-confounder question (05_05 §8.4).
+    # :stress_index and :ground_truth_decline (higher = sicker). If :sap_flow is
+    # present, it also gets its own MARGINAL Spearman ρ against decline — it feeds
+    # the VPD-confounder question (05_05 §8.4).
     # Ряд, який несе хоч один зразок, мусить нести кожен.
-    # ⚠️ Marginal ρ is DESCRIPTIVE, never a verdict on Z: a non-zero
-    # spearman_z_vs_decline is the expected signature of Z carrying weather, not
-    # evidence that Z is predictive. No incremental figure is derived here.
+    # ⚠️ Marginal ρ is DESCRIPTIVE: no incremental figure is derived here.
     # ⛔ [E.64] Обовʼязкову пару перевіряємо ЯВНО, і це не педантизм: `nil.to_f`
     # дає `0.0`, тож зразки без ключа (інша назва колонки в чужому датасеті —
     # найімовірніший перший ужиток) віддавали б `spearman_stress_vs_decline: 0.0`
@@ -108,7 +103,7 @@ module SilkenNet
     # клас `ФОЛБЕК` (гілка є, виміру немає) на найдорожчому можливому місці.
     # 🔴 ПРОДОВИХ ВИКЛИКАЧІВ У СЕРВІСУ НУЛЬ: перший запуск буде людським, у полі, з CSV.
     MANDATORY_KEYS = %i[stress_index ground_truth_decline].freeze
-    DESCRIPTIVE_RHOS = { z_value: :spearman_z_vs_decline, sap_flow: :spearman_sap_vs_decline }.freeze
+    DESCRIPTIVE_RHOS = { sap_flow: :spearman_sap_vs_decline }.freeze
 
     class MissingSampleKeyError < ArgumentError; end
 

@@ -91,7 +91,7 @@ module Trees
       end
     end
 
-    # Перше, що треба знати про дерево, — чи на ньому тривога. Дуга стресу цього не каже: без виміру вона не малюється.
+    # Перше, що треба знати про дерево, — чи на ньому тривога. Індекс стресу цього не каже: без виміру він порожній.
     def render_active_alerts
       critical = @active_alerts.any?(&:severity_critical?)
 
@@ -120,50 +120,33 @@ module Trees
       div(class: "p-8 border border-gaia-border bg-gaia-surface-sunken") do
         h3(class: "text-tiny uppercase tracking-[0.4em] text-gaia-text-muted mb-10") { t(".headings.biometrics") }
 
-        div(class: "grid grid-cols-1 lg:grid-cols-2 gap-12 items-center") do
-          div(class: "relative h-56 w-56 mx-auto") do
-            render_radial_svg
-            div(class: "absolute inset-0 flex flex-col items-center justify-center") do
-              # `&.to_f` тримає ФОРМАТ: `z_value` — колонка `decimal`, тобто BigDecimal
-              # із точністю схеми. Зникнути вона вже не може (`ApplicationComponent`
-              # заповнив Phlex-хук `format_object`), але без цього тут друкувалась би
-              # сира точність замість числа під `text-6xl`. Фолбек `|| "---"` бере рядок без
-              # `z` — CCM-ера Лоренца не має (FW.66 (Б), `03_04 §8`) — і дерево без жодного
-              # рядка. Дім → `04_04 §2`.
-              span(class: "text-6xl font-extralight text-gaia-text-strong") { @latest_log&.z_value&.to_f || "---" }
-              # [ARCH.86] Підпис називає ВЕЛИЧИНУ, а не одиницю: Z безрозмірний.
-              span(class: "text-tiny text-gaia-text-subtle font-mono uppercase") { t(".biometrics.lorenz_z") }
-            end
-          end
-
-          div(class: "space-y-6") do
-            # [ARCH.99] Мітки називають ВИМІРЯНЕ, не бажане. `voltage_mv` — це мВ VDDA
-            # (шина живлення MCU через VREFINT-калібрування, `03_01` FW.50), НЕ заряд
-            # іоністора: реального Vcap-каналу на вузлі не існує. `temperature_c` —
-            # температура кристала STM32 (внутрішній датчик), не ксилеми.
-            # ⚠️ Підпис `core_sub` тут не новий — він казав правду («температура
-            # внутрішнього ядра») роками, суперечачи власному ж заголовку.
-            # [ARCH.84] 🔴 `|| 0` тут був ЖИВИЙ, на відміну від сусіда нижче: обидві
-            # колонки `telemetry_logs` nullable (`voltage_mv integer`, `temperature_c
-            # numeric`), а `@latest_log` ще й `nil` після retention-зрізу — тож дерево
-            # без виміру рапортувало «0 mV» і «0 °C», тобто справний сенсор на нулі.
-            # Знайдено 2026-08-16: прохід, що полагодив стрес-рядок нижче, ці два не
-            # побачив, хоч і написав поруч коментар саме про цей клас.
-            metric_row(t(".biometrics.supply_voltage"),
-                       measured_value(@latest_log&.voltage_mv, "mV"),
-                       sub: t(".biometrics.supply_sub"),
-                       unmeasured: @latest_log&.voltage_mv.nil?)
-            metric_row(t(".biometrics.core_temperature"),
-                       measured_value(@latest_log&.temperature_c, "°C"),
-                       sub: t(".biometrics.core_sub"),
-                       unmeasured: @latest_log&.temperature_c.nil?)
-            # [ARCH.84] `|| 0` тут був мертвим (колонка мала `DEFAULT 0.0 NOT NULL`) і
-            # оживши, друкував би «0.0%» — ту саму брехню, лише з іншого боку. Дім
-            # стану «не виміряно» вже збудовано сайтом 1 того ж пункту.
-            metric_row(t(".biometrics.stress_index"),
-                       measured_percent(@tree.current_stress, precision: 1),
-                       unmeasured: @tree.current_stress.nil?)
-          end
+        div(class: "space-y-6") do
+          # [ARCH.99] Мітки називають ВИМІРЯНЕ, не бажане. `voltage_mv` — це мВ VDDA
+          # (шина живлення MCU через VREFINT-калібрування, `03_01` FW.50), НЕ заряд
+          # іоністора: реального Vcap-каналу на вузлі не існує. `temperature_c` —
+          # температура кристала STM32 (внутрішній датчик), не ксилеми.
+          # ⚠️ Підпис `core_sub` тут не новий — він казав правду («температура
+          # внутрішнього ядра») роками, суперечачи власному ж заголовку.
+          # [ARCH.84] 🔴 `|| 0` тут був ЖИВИЙ, на відміну від сусіда нижче: обидві
+          # колонки `telemetry_logs` nullable (`voltage_mv integer`, `temperature_c
+          # numeric`), а `@latest_log` ще й `nil` після retention-зрізу — тож дерево
+          # без виміру рапортувало «0 mV» і «0 °C», тобто справний сенсор на нулі.
+          # Знайдено 2026-08-16: прохід, що полагодив стрес-рядок нижче, ці два не
+          # побачив, хоч і написав поруч коментар саме про цей клас.
+          metric_row(t(".biometrics.supply_voltage"),
+                     measured_value(@latest_log&.voltage_mv, "mV"),
+                     sub: t(".biometrics.supply_sub"),
+                     unmeasured: @latest_log&.voltage_mv.nil?)
+          metric_row(t(".biometrics.core_temperature"),
+                     measured_value(@latest_log&.temperature_c, "°C"),
+                     sub: t(".biometrics.core_sub"),
+                     unmeasured: @latest_log&.temperature_c.nil?)
+          # [ARCH.84] `|| 0` тут був мертвим (колонка мала `DEFAULT 0.0 NOT NULL`) і
+          # оживши, друкував би «0.0%» — ту саму брехню, лише з іншого боку. Дім
+          # стану «не виміряно» вже збудовано сайтом 1 того ж пункту.
+          metric_row(t(".biometrics.stress_index"),
+                     measured_percent(@tree.current_stress, precision: 1),
+                     unmeasured: @tree.current_stress.nil?)
         end
       end
     end
@@ -305,28 +288,6 @@ module Trees
       div(class: "flex justify-between") do
         span(class: "text-gaia-text-muted") { "#{label}:" }
         span(class: "text-gaia-text") { value }
-      end
-    end
-
-    # 🔴 [ARCH.84] Без виміру дуга НЕ малюється взагалі — лишається сама канавка.
-    # Тут не можна «взяти інше число»: довжина дуги і Є твердженням про вимір, а
-    # `|| 0` давав offset 0, тобто ПОВНЕ кільце смарагдом із сяйвом — найсильніший
-    # образ «усе ідеально» в усьому UI, і саме його бачило кожне невиміряне дерево.
-    def render_radial_svg
-      stress_factor = @tree.current_stress
-      svg(class: "h-56 w-56 -rotate-90 transform") do
-        circle(cx: "112", cy: "112", r: "88", class: "fill-none stroke-gaia-border stroke-1")
-        next if stress_factor.nil?
-
-        circle(
-          cx: "112", cy: "112", r: "88",
-          class: tokens(
-            "fill-none stroke-[3] transition-all duration-1000",
-            "stroke-status-danger-accent animate-pulse": @active_alerts.any?,
-            "stroke-gaia-primary-strong": @active_alerts.empty?
-          ),
-          style: "stroke-dasharray: 552; stroke-dashoffset: #{552 * (1 - stress_factor)};"
-        )
       end
     end
 

@@ -31,10 +31,14 @@ module TreeChronicle
     end
 
     def homeostasis_description(insight)
-      template("homeostasis.description", z_value: insight.avg_z || template("not_available"))
+      template("homeostasis.description", stress: stress_label(insight))
     end
 
     # --- AiInsight: Stress ---
+    def stress_label(insight)
+      insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available")
+    end
+
     def stress_title
       template("stress.title")
     end
@@ -47,7 +51,7 @@ module TreeChronicle
     # стан, не синонім невиміру. Одиниця йде зі ЗНАЧЕННЯМ, не в шаблоні: «N/A» її не має.
     def stress_description(insight)
       template("stress.description",
-               stress: insight.stress_index ? "#{(insight.stress_index * 100).round(1)}%" : template("not_available"),
+               stress: stress_label(insight),
                max_temp: insight.max_temp ? "#{insight.max_temp}°C" : template("not_available"))
     end
 

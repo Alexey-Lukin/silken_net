@@ -7,7 +7,7 @@ uk:
       event_types:
         alert: Тривога
         fraud: Перевірка цілісності
-        homeostasis: Гомеостаз
+        homeostasis: Добовий звіт
         maintenance: Обслуговування
         recovery: Відновлення
         stress: Стрес
@@ -25,8 +25,8 @@ uk:
           description: 'AI-вартовий виявив аномалію: відхилення від базової лінії кластера > %{deviation}'
           title: Аномалія AI-вартового
         homeostasis:
-          description: 'Середнє Z за добу: %{z_value}. Z задає смугу статусу — це печатка обчислення, а не вимір дерева.'
-          title: Статус «гомеостаз»
+          description: 'Індекс стресу: %{stress}.'
+          title: Підвищеного стресу не виявлено
         maintenance:
           description: 'Технік %{technician}: %{notes}'
           no_notes: Без нотаток
@@ -57,7 +57,6 @@ uk:
       biometrics:
         core_sub: Внутрішній датчик MCU
         core_temperature: Температура кристала
-        lorenz_z: Z Лоренца (безрозмірна)
         stress_index: Індекс стресу
         supply_sub: Шина MCU, калібрування VREFINT
         supply_voltage: Напруга живлення
@@ -80,7 +79,7 @@ uk:
         coordinates: Координати
       security:
         cipher_suite: Набір шифрів
-        cipher_value: AES-128-ECB (LoRa-канал, post-ARCH.42)
+        cipher_value: AES-128-CCM (LoRa-канал)
         integrity: Цілісність
         integrity_value: Анкер провіжінено · ключ v%{version}
         key_identity: Ідентифікатор ключа

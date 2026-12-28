@@ -7,7 +7,7 @@ lv:
       event_types:
         alert: Trauksme
         fraud: Integritātes pārbaude
-        homeostasis: Homeostāze
+        homeostasis: Dienas pārskats
         maintenance: Apkope
         recovery: Atjaunošanās
         stress: Stress
@@ -23,8 +23,8 @@ lv:
           description: 'AI sargs konstatēja anomāliju: novirze no klastera bāzlīnijas > %{deviation}'
           title: AI sarga anomālija
         homeostasis:
-          description: 'Vidējā Z dienā: %{z_value}. Z nosaka statusa joslu — tas ir aprēķina zīmogs, nevis koka mērījums.'
-          title: Statuss „homeostāze”
+          description: 'Stresa indekss: %{stress}.'
+          title: Paaugstināts stress nav konstatēts
         maintenance:
           description: 'Tehniķis %{technician}: %{notes}'
           no_notes: Nav piezīmju
@@ -55,7 +55,6 @@ lv:
       biometrics:
         core_sub: MCU iekšējais sensors
         core_temperature: Kristāla temperatūra
-        lorenz_z: Lorenca Z (bezdimensiju)
         stress_index: Stresa indekss
         supply_sub: MCU barošanas šina, VREFINT kalibrēta
         supply_voltage: Barošanas spriegums
@@ -78,7 +77,7 @@ lv:
         coordinates: Koordinātas
       security:
         cipher_suite: Šifru komplekts
-        cipher_value: AES-128-ECB (LoRa kanāls, post-ARCH.42)
+        cipher_value: AES-128-CCM (LoRa kanāls)
         integrity: Integritāte
         integrity_value: Enkurs nodrošināts · atslēga v%{version}
         key_identity: Atslēgas identitāte

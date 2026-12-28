@@ -357,10 +357,10 @@ RSpec.describe Tree, type: :model do
       admit = ->(epoch, fc) { CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: epoch, frame_counter: fc) }
       travel_to(1.year.ago) do
         admit[0, 30]
-        create(:telemetry_log, :ccm_leaf, tree: tree, fc: 30)
+        create(:telemetry_log, tree: tree, fc: 30)
       end
       travel_to(2.hours.ago) { admit[1, 7] }
-      newest = create(:telemetry_log, :ccm_leaf, tree: tree, fc: 8, created_at: 1.hour.ago)
+      newest = create(:telemetry_log, tree: tree, fc: 8, created_at: 1.hour.ago)
       admit[1, 30]
 
       expect(tree.latest_telemetry_log).to eq(newest)

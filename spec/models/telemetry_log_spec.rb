@@ -18,10 +18,15 @@ RSpec.describe TelemetryLog, type: :model do
   end
 
   # ⚖️ [ARCH.102, 2026-12-25] Порожня колонка читається як вимір, якого вузол не робить. Сокорух повертають разом із
-  # датчиком у BOM і рядком у wire-ledger (`04_01 §3`) — тим самим комітом прибирають його й звідси.
+  # датчиком у BOM і рядком у wire-ledger (`04_01 §3`) — тим самим комітом прибирають його й звідси. Координат Лоренца
+  # не рахує ні вузол, ні сервер (FW.2).
   describe "columns" do
     it "declares neither a sap flow no sensor measures nor a root of the archive that is gone" do
       expect(described_class.column_names).not_to include("sap_flow", "archive_root")
+    end
+
+    it "declares nothing of the Lorenz attractor nobody computes" do
+      expect(described_class.column_names.grep(/z_value|lorenz|cold_start/)).to be_empty
     end
   end
 
@@ -159,27 +164,22 @@ RSpec.describe TelemetryLog, type: :model do
     let(:tree) { create(:tree) }
 
     it "refuses to re-label or re-frame a row after INSERT (attr_readonly)" do
-      log = create(:telemetry_log, :ccm_leaf, tree: tree)
-      expect { log.update!(leaf_version: 1) }.to raise_error(ActiveRecord::ReadonlyAttributeError)
+      log = create(:telemetry_log, tree: tree)
+      expect { log.update!(leaf_version: 3) }.to raise_error(ActiveRecord::ReadonlyAttributeError)
       expect { log.update!(raw_record: Random.bytes(30)) }.to raise_error(ActiveRecord::ReadonlyAttributeError)
     end
 
-    it "the CHECK refuses v2 without a 30-byte frame and v1 with one — even past the model" do
-      expect { create(:telemetry_log, tree: tree, leaf_version: 2, raw_record: nil) }
-        .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
-      expect { create(:telemetry_log, tree: tree, leaf_version: 1, raw_record: Random.bytes(30)) }
-        .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, raw_record: Random.bytes(29)) }
-        .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, raw_record: Random.bytes(31)) }
-        .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, leaf_version: 3) }
-        .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
+    it "the CHECK refuses a row without a 30-byte frame and any version but 2 — even past the model" do
+      [ { raw_record: nil }, { raw_record: Random.bytes(29) }, { raw_record: Random.bytes(31) },
+        { leaf_version: 1 }, { leaf_version: 1, raw_record: nil }, { leaf_version: 3 } ].each do |row|
+        expect { create(:telemetry_log, tree: tree, **row) }
+          .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
+      end
     end
 
     # ⚖️ [S8b] Вміст листа v2 понад кадр: бали — ще й база мінту, тож ні переписати, ні дробити.
     it "refuses to rewrite the envelope hash, the formula input or the points after INSERT" do
-      log = create(:telemetry_log, :ccm_leaf, tree: tree)
+      log = create(:telemetry_log, tree: tree)
 
       expect { log.update!(qatt_envelope_sha256: Random.bytes(32)) }.to raise_error(ActiveRecord::ReadonlyAttributeError)
       expect { log.update!(ema_delta_t_s: 600) }.to raise_error(ActiveRecord::ReadonlyAttributeError)
@@ -188,22 +188,22 @@ RSpec.describe TelemetryLog, type: :model do
 
     it "the CHECK holds v2 points whole and present, the EMA in u16 and the hash at 32 bytes" do
       [ nil, 10.5, -2 ].each do |points|
-        expect { create(:telemetry_log, :ccm_leaf, tree: tree, growth_points: points) }
+        expect { create(:telemetry_log, tree: tree, growth_points: points) }
           .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_leaf_version_shape/)
       end
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, ema_delta_t_s: 65_536) }
+      expect { create(:telemetry_log, tree: tree, ema_delta_t_s: 65_536) }
         .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_ema_delta_t_s_range/)
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, qatt_envelope_sha256: Random.bytes(31)) }
+      expect { create(:telemetry_log, tree: tree, qatt_envelope_sha256: Random.bytes(31)) }
         .to raise_error(ActiveRecord::StatementInvalid, /telemetry_logs_qatt_envelope_sha256_shape/)
     end
 
     # Висячий хеш у заякореному листі верифікатор читав би підробкою назавжди — тож його не пускає FK.
     it "the FK refuses an envelope hash that points at no stored envelope" do
-      expect { create(:telemetry_log, :ccm_leaf, tree: tree, qatt_envelope_sha256: Random.bytes(32)) }
+      expect { create(:telemetry_log, tree: tree, qatt_envelope_sha256: Random.bytes(32)) }
         .to raise_error(ActiveRecord::InvalidForeignKey)
     end
 
-    it "has no schema default — a writer that forgets the version fails loudly, not as v1" do
+    it "has no schema default — a writer that forgets the version fails loudly" do
       expect(described_class.column_defaults["leaf_version"]).to be_nil
       expect { create(:telemetry_log, tree: tree, leaf_version: nil) }
         .to raise_error(ActiveRecord::NotNullViolation)

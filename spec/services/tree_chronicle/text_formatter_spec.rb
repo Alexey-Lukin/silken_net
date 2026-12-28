@@ -38,35 +38,18 @@ RSpec.describe TreeChronicle::TextFormatter do
 
   describe ".homeostasis_title" do
     it "returns the homeostasis title" do
-      expect(described_class.homeostasis_title).to eq("Homeostasis status band")
+      expect(described_class.homeostasis_title).to eq("No Elevated Stress Detected")
     end
   end
 
   describe ".homeostasis_description" do
-    context "when avg_z is present" do
-      let(:insight) { OpenStruct.new(avg_z: 29.4) }
-
-      # ⛔ [E.64 ⚖️ 2026-09-05] Рядок ніс ДВІ хиби, і обидві пінились тут як норма:
-      # «σ» як одиницю для БЕЗРОЗМІРНОГО Z (σ — параметр Прандтля, інша величина;
-      # клас ARCH.86 «unit: kOhm») і слово «stable» — твердження про поведінку,
-      # виведене з ОДНОГО добового середнього. Вердикт «гомеостаз» лишається (він
-      # зі `stress_index`, багатосигнального); Z тепер подано як те, чим є — число.
-      it "shows Z as a plain number, with no fabricated unit and no stability claim" do
-        result = described_class.homeostasis_description(insight)
-        expect(result).to include("29.4")
-        expect(result).not_to include("σ")
-        expect(result).not_to include("stable")
-      end
+    # Запис народжує виміряний індекс стресу — його одного речення й називає, без вердикту про «стабільність».
+    it "names the measured stress index and nothing else" do
+      expect(described_class.homeostasis_description(OpenStruct.new(stress_index: 0.124))).to eq("Stress index: 12.4%.")
     end
 
-    context "when avg_z is nil" do
-      let(:insight) { OpenStruct.new(avg_z: nil) }
-
-      it "falls back to N/A" do
-        result = described_class.homeostasis_description(insight)
-        expect(result).to include("N/A")
-        expect(result).not_to include("σ")
-      end
+    it "falls back to N/A" do
+      expect(described_class.homeostasis_description(OpenStruct.new(stress_index: nil))).to eq("Stress index: N/A.")
     end
   end
 

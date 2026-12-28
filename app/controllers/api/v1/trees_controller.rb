@@ -52,11 +52,7 @@ module Api
             render json: {
               tree: TreeBlueprint.render_as_hash(@tree, view: :show),
               telemetry: {
-                # [ARCH.84] ⛔ Не повертати `|| 0`: `z` — координата атрактора
-                # Лоренца, а `CRITICAL_Z_MIN` = 2.0, тож нуль читається як статус
-                # `stress`, а не «немає даних». Три сусідні поля були чесні
-                # весь час — розходився лише цей.
-                z_value: @latest_log&.z_value,
+                # [ARCH.84] ⛔ Без `|| 0`: порожнє означає «немає даних», а не виміряний нуль.
                 temperature: @latest_log&.temperature_c,
                 voltage: @latest_log&.voltage_mv,
                 last_sync: @latest_log&.created_at

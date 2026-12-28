@@ -57,7 +57,7 @@ uk:
       queen_uplink_lost: "🆘 Королева %{uid} втратила ВСІ uplink’и (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). Крик дійшов через Helium — телеметрія буферизується, потрібен виїзд."
       queen_uplink_lost_reported: "🆘 Королева %{uid} втратила ВСІ uplink’и (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). Крик дійшов через Helium — телеметрія буферизується, потрібен виїзд."
       soldier_reset_fault: "⚙️ ЗБІЙ ПРОШИВКИ: вузол дерева перезавантажився через %{cause} — завис або впав наш код. Потрібен re-flash/OTA; вина НЕ операторська. DID: %{did}"
-      telemetry_divergence_detected: "⚠️ DCI-РОЗБІЖНІСТЬ: стан Лоренца пристрою й сервера не збігся за %{target_date}. Це сигнал для перевірки, а не вирок про фрод."
+      telemetry_divergence_detected: "⚠️ РОЗБІЖНІСТЬ ТЕЛЕМЕТРІЇ за %{target_date}: дані дерева не пройшли перевірки сервера. Це сигнал для перевірки, а не вирок про фрод."
       tree_silent: "🌳 Вузол %{did} мовчить ~%{silent_for_h} год (останній ефір %{last_seen_at}, поріг %{threshold_h} год). Мовчазне здоров’я і смерть/крадіжка нерозрізнимі до heartbeat — виїхати слухати."
     resolutions:
       gateway_returned: Королева %{uid} повернулась в ефір (%{seen_at}).

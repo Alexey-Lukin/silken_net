@@ -17,7 +17,7 @@ RSpec.describe SilkenNet::LoadTest::FrameLedger do
   end
 
   def land(frame, at:)
-    create(:telemetry_log, :ccm_leaf, tree: tree, created_at: at, queen_uid: frame.queen_uid, rssi: frame.rssi,
+    create(:telemetry_log, tree: tree, created_at: at, queen_uid: frame.queen_uid, rssi: frame.rssi,
                                       raw_record: [ frame.air ].pack("H*"))
   end
 

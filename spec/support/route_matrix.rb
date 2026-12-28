@@ -104,7 +104,7 @@ module RouteMatrix
     gateway = create(:gateway, id:, cluster:, uid: world.uid(copy), latest_voltage_mv: world.voltage_mv, pending_firmware_id: @firmware.id, **place)
     [ tree, gateway ].each { |device| HardwareKeyService.provision(device) }
     CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: 0, frame_counter: 1)
-    create(:telemetry_log, id:, tree:, queen_uid: heard_by)
+    create(:telemetry_log, id:, tree:, fc: 1, queen_uid: heard_by)
     create(:gateway_telemetry_log, id:, gateway:)
     QattEnvelope.record!(envelope: name, gateway:, public_key_hex: "ab" * 32, received_at: Time.current)
     create(:provisioning_session, id:, operator: people["admin"], supervisor: people["super_admin"], device_uid: tree.did)

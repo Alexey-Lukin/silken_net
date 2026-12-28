@@ -7,7 +7,7 @@ lt:
       event_types:
         alert: Pavojus
         fraud: Vientisumo patikra
-        homeostasis: Homeostazė
+        homeostasis: Dienos ataskaita
         maintenance: Priežiūra
         recovery: Atsigavimas
         stress: Stresas
@@ -24,8 +24,8 @@ lt:
           description: 'DI sargybinis aptiko anomaliją: nuokrypis nuo klasterio bazinės linijos > %{deviation}'
           title: DI sargybinio anomalija
         homeostasis:
-          description: 'Vidutinė Z per parą: %{z_value}. Z nustato statuso juostą — tai skaičiavimo antspaudas, o ne medžio matavimas.'
-          title: Statusas „homeostazė“
+          description: 'Streso indeksas: %{stress}.'
+          title: Padidėjusio streso neaptikta
         maintenance:
           description: 'Technikas %{technician}: %{notes}'
           no_notes: Pastabų nėra
@@ -56,7 +56,6 @@ lt:
       biometrics:
         core_sub: MCU vidinis jutiklis
         core_temperature: Kristalo temperatūra
-        lorenz_z: Lorenco Z (bedimensis)
         stress_index: Streso indeksas
         supply_sub: MCU maitinimo šina, kalibruota VREFINT
         supply_voltage: Maitinimo įtampa
@@ -79,7 +78,7 @@ lt:
         coordinates: Koordinatės
       security:
         cipher_suite: Šifro rinkinys
-        cipher_value: AES-128-ECB (LoRa kanalas, post-ARCH.42)
+        cipher_value: AES-128-CCM (LoRa kanalas)
         integrity: Vientisumas
         integrity_value: Inkaras parengtas · raktas v%{version}
         key_identity: Rakto tapatybė

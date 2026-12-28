@@ -57,7 +57,7 @@ en:
       queen_uplink_lost: "🆘 Queen %{uid} lost ALL uplinks (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). The cry arrived via Helium — telemetry is buffering, a visit is required."
       queen_uplink_lost_reported: "🆘 Queen %{uid} lost ALL uplinks (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). The cry arrived via Helium — telemetry is buffering, a visit is required."
       soldier_reset_fault: "⚙️ FIRMWARE FAULT: the tree node rebooted via %{cause} — our own code hung or crashed. Re-flash/OTA required; NOT the operator's fault. DID: %{did}"
-      telemetry_divergence_detected: "⚠️ DCI DIVERGENCE: device and server Lorenz state disagreed for %{target_date}. A signal to investigate, not a fraud verdict."
+      telemetry_divergence_detected: "⚠️ TELEMETRY DIVERGENCE on %{target_date}: the tree's data failed a server check. A signal to investigate, not a fraud verdict."
       tree_silent: "🌳 Node %{did} has been silent for ~%{silent_for_h} h (last transmission %{last_seen_at}, threshold %{threshold_h} h). Silent health and death/theft are indistinguishable until a heartbeat — go and listen."
     resolutions:
       gateway_returned: Queen %{uid} is back on the air (%{seen_at}).

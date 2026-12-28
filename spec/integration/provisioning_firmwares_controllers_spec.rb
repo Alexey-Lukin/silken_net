@@ -229,7 +229,7 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
     let!(:gateway) { create(:gateway, cluster: cluster) }
 
     it "GET /trees/:id/telemetry returns tree history" do
-      create(:telemetry_log, tree: tree, voltage_mv: 3800, temperature_c: 22, z_value: 25.0)
+      create(:telemetry_log, tree: tree, voltage_mv: 3800, temperature_c: 22)
 
       get "/trees/#{tree.id}/telemetry",
           headers: { "Authorization" => "Bearer #{admin_token}", "Accept" => "application/json" }
@@ -237,7 +237,7 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json["did"]).to eq(tree.did)
-      expect(json["z_value"]).to be_an(Array)
+      expect(json["temperature"]).to eq([ 22.0 ])
     end
 
     it "GET /gateways/:id/telemetry returns gateway history" do

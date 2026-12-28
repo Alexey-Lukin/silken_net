@@ -153,26 +153,20 @@ RSpec.describe SilkenNet::LorenzValidationService do
       expect(r[:spearman_stress_vs_decline]).to be_within(1e-6).of(1.0)
     end
 
-    it "reports each signal's own marginal rho against decline" do
+    it "reports the sap signal's own marginal rho against decline" do
       # sap_flow falls as decline rises (perfect inverse monotonic) → -1.0;
-      # Z is constant noise → zero variance → 0.0. Both are DESCRIPTIVE: the
-      # harness derives no incremental figure from the pair (05_05 §8.1).
-      samples = [
-        { stress_index: 0.1, ground_truth_decline: 1, z_value: 5, sap_flow: 9 },
-        { stress_index: 0.5, ground_truth_decline: 5, z_value: 5, sap_flow: 5 },
-        { stress_index: 0.9, ground_truth_decline: 9, z_value: 5, sap_flow: 1 }
-      ]
-      r = described_class.report(samples)
+      # a constant series has zero variance → 0.0. Both are DESCRIPTIVE.
+      samples = [ 9, 5, 1 ].each_with_index.map { |sap, i| { stress_index: 0.1 + (i * 0.4), ground_truth_decline: i, sap_flow: sap } }
 
-      expect(r[:spearman_sap_vs_decline]).to be_within(1e-6).of(-1.0)
-      expect(r[:spearman_z_vs_decline]).to eq(0.0)
+      expect(described_class.report(samples)[:spearman_sap_vs_decline]).to be_within(1e-6).of(-1.0)
+      expect(described_class.report(samples.map { |s| s.merge(sap_flow: 5) })[:spearman_sap_vs_decline]).to eq(0.0)
     end
 
     # Перший зразок ряд має, котрийсь далі — ні: `nil.to_f` намалював би кореляцію з пропуску.
     it "refuses a descriptive series with a gap in any sample, not only in the first" do
       samples = [
-        { stress_index: 0.1, ground_truth_decline: 1, z_value: 5, sap_flow: 9 },
-        { stress_index: 0.5, ground_truth_decline: 5, z_value: 5, sap_flow: nil }
+        { stress_index: 0.1, ground_truth_decline: 1, sap_flow: 9 },
+        { stress_index: 0.5, ground_truth_decline: 5, sap_flow: nil }
       ]
 
       expect { described_class.report(samples) }
@@ -187,11 +181,10 @@ RSpec.describe SilkenNet::LorenzValidationService do
     end
 
     # Колонка, порожня в усіх зразках, — ряд, якого не міряли, а не дірявий.
-    it "omits the z_vs_sap block for samples that carry only stress_index" do
+    it "omits the sap block for samples that carry only stress_index" do
       samples = [ { stress_index: 0.1, ground_truth_decline: 1, sap_flow: "" } ]
       r = described_class.report(samples)
 
-      expect(r).not_to have_key(:spearman_z_vs_decline)
       expect(r).not_to have_key(:spearman_sap_vs_decline)
     end
 

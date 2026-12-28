@@ -7,9 +7,9 @@ en:
       panic: Panic
       partial: Partial
     bio_statuses:
-      anomaly: Anomaly
-      homeostasis: Homeostasis
-      stress: Stress
+      anomaly: Reserved code 2
+      homeostasis: Device OK
+      stress: Reserved code 1
       vm_error: VM fault
     live_stream:
       header_eyebrow: Neural Link Output

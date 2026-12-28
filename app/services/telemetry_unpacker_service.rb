@@ -241,8 +241,7 @@ class TelemetryUnpackerService < ApplicationService
     return {} if @trees_cache.empty?
 
     previous_ccm_rows.each_with_object({}) do |log, frames|
-      fc = log.frame_counter
-      frames[log.tree_id] = { fc: fc, ema: log.ema_delta_t_s } if fc && log.ema_delta_t_s
+      frames[log.tree_id] = { fc: log.frame_counter, ema: log.ema_delta_t_s } if log.ema_delta_t_s
     end
   rescue StandardError => e
     Rails.logger.warn "⚠️ [SEC.42 (б)] попередні кадри CCM не прочитано (#{e.class}: #{e.message}) — " \
@@ -251,8 +250,8 @@ class TelemetryUnpackerService < ApplicationService
   end
 
   # Останній рядок кожного дерева конверта — One-Home `latest_per_tree` (один `DISTINCT ON`) у вікні
-  # `EmaRecurrence::PREVIOUS_FRAME_WINDOW` (чому межа тут законна — шапка того модуля). Береться лише рядок
-  # CCM-кадру телеметрії: FC із `raw_record`, EMA є.
+  # `EmaRecurrence::PREVIOUS_FRAME_WINDOW` (чому межа тут законна — шапка того модуля). Паніка пари не
+  # дає: EMA в неї NULL.
   def previous_ccm_rows
     TelemetryLog.where(created_at: Telemetry::EmaRecurrence::PREVIOUS_FRAME_WINDOW.ago..)
                 .latest_per_tree(@trees_cache.values.map(&:id))
@@ -427,8 +426,8 @@ class TelemetryUnpackerService < ApplicationService
     Rails.logger.error "🛑 [CCM Telemetry Error] DID #{hex_did || 'UNKNOWN'}: #{e.message}\n#{trace}"
   end
 
-  # [ARCH.102] Panic-кадр не є рядком виміру: пристрій шле його з Фази 2, ДО кроку
-  # Лоренца Фази 3, а сенсорні поля кадру — legacy-нулі й код паніки. Тож рядок
+  # [ARCH.102] Panic-кадр не є рядком виміру: пристрій шле його з Фази 2, а
+  # сенсорні поля кадру — legacy-нулі. Тож рядок
   # пишеться з NULL («не виміряно»): підставлений нуль є фабрикацією (`00_05 §7`),
   # і NULL роблять чесними всіх читачів одразу — AVG/MAX його пропускають,
   # `mark_seen!` оновлює присутність, не напругу, екрани кажуть «не виміряно».
@@ -561,7 +560,7 @@ class TelemetryUnpackerService < ApplicationService
   # ⚠️ Лічильник спрацьовує ДО авторитетного допуску SEC.40 (`commit_telemetry`), як і
   # `TELEMETRY_CCM_DECRYPT_OK_TOTAL`: дубль, що прослизнув пре-фільтр у гонці воркерів, лічиться
   # двічі — завищує число, стану правила `gt 0` не змінює. ⛔ Резервні коди тут — лише гроші:
-  # рядок і далі пише сирий код у `bio_status`, і UI/інсайти/лист v1 читають його біологією
+  # рядок і далі пише сирий код у `bio_status`, і UI та інсайти показують його як є
   # (стеля названа в `03_05 §2.1`; чесна прошивка цих кодів не шле — їх пропускає лише чужий контракт).
   def ccm_growth_points(hex_did, status_byte, bio_status, ema_delta_t_s)
     return 0 if status_byte.anybits?(PANIC_FLAG_BIT) || bio_status == :vm_error

@@ -1104,11 +1104,6 @@ CREATE TABLE public.telemetry_logs (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1121,7 +1116,7 @@ CREATE TABLE public.telemetry_logs (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 )
 PARTITION BY RANGE (created_at);
@@ -1166,11 +1161,6 @@ CREATE TABLE public.telemetry_logs_default (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1183,7 +1173,7 @@ CREATE TABLE public.telemetry_logs_default (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 );
 
@@ -1208,11 +1198,6 @@ CREATE TABLE public.telemetry_logs_y2026m08 (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1225,7 +1210,7 @@ CREATE TABLE public.telemetry_logs_y2026m08 (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 );
 
@@ -1250,11 +1235,6 @@ CREATE TABLE public.telemetry_logs_y2026m09 (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1267,7 +1247,7 @@ CREATE TABLE public.telemetry_logs_y2026m09 (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 );
 
@@ -1292,11 +1272,6 @@ CREATE TABLE public.telemetry_logs_y2026m10 (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1309,7 +1284,7 @@ CREATE TABLE public.telemetry_logs_y2026m10 (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 );
 
@@ -1334,11 +1309,6 @@ CREATE TABLE public.telemetry_logs_y2026m11 (
     tree_id bigint NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     voltage_mv integer,
-    z_value numeric,
-    lorenz_state_x double precision,
-    lorenz_state_y double precision,
-    lorenz_state_z double precision,
-    cold_start_flag boolean DEFAULT false NOT NULL,
     time_unsynced_fallback boolean DEFAULT false NOT NULL,
     humidity numeric,
     pressure numeric,
@@ -1351,7 +1321,7 @@ CREATE TABLE public.telemetry_logs_y2026m11 (
     qatt_envelope_sha256 bytea,
     ema_delta_t_s integer,
     CONSTRAINT telemetry_logs_ema_delta_t_s_range CHECK (((ema_delta_t_s IS NULL) OR ((ema_delta_t_s >= 0) AND (ema_delta_t_s <= 65535)))),
-    CONSTRAINT telemetry_logs_leaf_version_shape CHECK ((((leaf_version = 1) AND (raw_record IS NULL)) OR ((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points))))),
+    CONSTRAINT telemetry_logs_leaf_version_shape CHECK (((leaf_version = 2) AND (raw_record IS NOT NULL) AND (octet_length(raw_record) = 30) AND (growth_points IS NOT NULL) AND (growth_points >= (0)::numeric) AND (growth_points = trunc(growth_points)))),
     CONSTRAINT telemetry_logs_qatt_envelope_sha256_shape CHECK (((qatt_envelope_sha256 IS NULL) OR (octet_length(qatt_envelope_sha256) = 32)))
 );
 
@@ -3457,6 +3427,7 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228200000'),
 ('20261228140000'),
 ('20261226170100'),
 ('20261226170000'),

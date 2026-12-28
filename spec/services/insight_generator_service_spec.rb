@@ -39,7 +39,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       silent.update_column(:latest_stress_index, 0.42)
 
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -60,11 +60,11 @@ RSpec.describe InsightGeneratorService, type: :service do
       under_saw.update_column(:latest_stress_index, 0.42)
 
       create(:telemetry_log, tree: under_saw, panic: true,
-        temperature_c: nil, voltage_mv: nil, z_value: nil, acoustic_events: nil,
+        temperature_c: nil, voltage_mv: nil, acoustic_events: nil,
         growth_points: 0, bio_status: :homeostasis, metabolism_s: nil,
         created_at: date.beginning_of_day + 11.hours)
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -93,7 +93,7 @@ RSpec.describe InsightGeneratorService, type: :service do
 
       # Живий кластер поруч — щоб прохід не був порожнім і мав що обробляти.
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -126,7 +126,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       # Сусід із телеметрією тримає кластер «із даними», щоб прохід дійшов до циклу.
       loud = create(:tree, cluster: cluster, status: :active)
       create(:telemetry_log, tree: loud,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -150,7 +150,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     # приклад вище проходив би на будь-якій поведінці, що просто все занулює.
     it "лишає виміряне значення дереву, яке слало телеметрію" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -186,7 +186,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     def loud_neighbour(in_cluster)
       create(:tree, cluster: in_cluster, status: :active).tap do |t|
         create(:telemetry_log, tree: t,
-          temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 25.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
@@ -265,7 +265,7 @@ RSpec.describe InsightGeneratorService, type: :service do
   describe "#perform" do
     it "creates daily health summary insights for each tree" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -277,7 +277,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(insight.average_temperature).to eq(25.0)
       expect(insight.total_growth_points).to eq(10)
       expect(insight.fraud_detected).to be false
-      expect(insight.summary).to include("ГОМЕОСТАЗ")
+      expect(insight.summary).to include("контракт пристрою відпрацював")
     end
 
     # 🔴 Пін на ОГОЛОШЕНУ інертність fraud-гарда (`#detect_fraud?` → false):
@@ -295,14 +295,14 @@ RSpec.describe InsightGeneratorService, type: :service do
         # Два сусіди тримають центр базлайну; третє дерево тепліше за нього на ~50%.
         [ normal_tree1, normal_tree2 ].each do |t|
           create(:telemetry_log, tree: t,
-            temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+            temperature_c: 25.0, voltage_mv: 3500,
             acoustic_events: 0, growth_points: 10,
             bio_status: :homeostasis, metabolism_s: 1000,
             created_at: date.beginning_of_day + 12.hours)
         end
 
         create(:telemetry_log, tree: warm_edge_tree,
-          temperature_c: 50.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 50.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
@@ -339,7 +339,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     # виміряним нулем, з якого кластер дістав би «здоровʼя 100 %», а хроніка — «гомеостаз».
     it "[E.64 (Б)] gives a homeostasis day no stress verdict — nil, not a measured 0.0" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -353,7 +353,7 @@ RSpec.describe InsightGeneratorService, type: :service do
 
     it "is idempotent - reruns delete and recreate insights" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -370,7 +370,7 @@ RSpec.describe InsightGeneratorService, type: :service do
 
     it "creates cluster-level aggregation insights" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -395,7 +395,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       loud = tree
       4.times { create(:tree, cluster: cluster, tree_family: tree.tree_family) }
       create(:telemetry_log, tree: loud,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -481,7 +481,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       dead = create(:tree, cluster: cluster, tree_family: tree.tree_family)
       [ tree, dead ].each do |t|
         create(:telemetry_log, tree: t,
-          temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 25.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
@@ -501,7 +501,7 @@ RSpec.describe InsightGeneratorService, type: :service do
 
     it "returns processed count and date" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -516,7 +516,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       tree_without_logs = create(:tree, cluster: cluster, status: :active)
 
       create(:telemetry_log, tree: tree_with_logs,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -533,7 +533,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       another_tree = create(:tree, cluster: cluster, status: :active)
       # Create a telemetry log on a different date so the tree has data but not for target date
       create(:telemetry_log, tree: another_tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: (date - 5.days).beginning_of_day + 12.hours)
@@ -543,52 +543,9 @@ RSpec.describe InsightGeneratorService, type: :service do
       expect(AiInsight.find_by(analyzable: another_tree, insight_type: :daily_health_summary, target_date: date)).to be_nil
     end
 
-    it "generates stress summary for status 1" do
-      create(:telemetry_log, tree: tree,
-        temperature_c: 40.0, voltage_mv: 3500, z_value: 0.5,
-        acoustic_events: 0, growth_points: 5,
-        bio_status: :stress, metabolism_s: 1000,
-        created_at: date.beginning_of_day + 12.hours)
-
-      described_class.call(date)
-
-      insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
-      # Рядок називає СТАН сигналу (положення Z), не діагноз про світ за ним
-      expect(insight.summary).to include("СТРЕС: Z нижче критичного мінімуму")
-      # [E.64] Супутня температура поруч без застереження читалась би діагнозом.
-      expect(insight.summary).to include("причину сигнал не називає")
-    end
-
-    it "generates anomaly summary for status 2" do
-      create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
-        acoustic_events: 0, growth_points: 5,
-        bio_status: :anomaly, metabolism_s: 1000,
-        created_at: date.beginning_of_day + 12.hours)
-
-      described_class.call(date)
-
-      insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
-      # Рядок називає СТАН сигналу (Z поза обвідною), не «хворобу чи шкідників»
-      expect(insight.summary).to include("АНОМАЛІЯ: Z вийшов за обвідну гомеостазу")
-    end
-
-    it "generates firmware-fault summary for status 3 (vm_error)" do
-      create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
-        acoustic_events: 0, growth_points: 5,
-        bio_status: :vm_error, metabolism_s: 1000,
-        created_at: date.beginning_of_day + 12.hours)
-
-      described_class.call(date)
-
-      insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
-      expect(insight.summary).to include("ЗБІЙ ПРОШИВКИ")
-    end
-
     it "handles errors gracefully and returns false for problematic trees" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -611,7 +568,7 @@ RSpec.describe InsightGeneratorService, type: :service do
           # Учорашнє 0.6 колишнього члена статусу мусить зійти в `nil`, а не дожити.
           tree.update_column(:latest_stress_index, 0.6)
           create(:telemetry_log, tree: tree,
-            temperature_c: 40.0, voltage_mv: 3500, z_value: 3.0,
+            temperature_c: 40.0, voltage_mv: 3500,
             acoustic_events: 0, growth_points: 0,
             bio_status: status, metabolism_s: 1000,
             created_at: date.beginning_of_day + 12.hours)
@@ -635,13 +592,13 @@ RSpec.describe InsightGeneratorService, type: :service do
       # `fraud_count > 0` живе в describe «фрод-хвіст лишається задротованим».
       it "каже, скількох вузлів оброблено, а не «фрод», навіть при різкому відхиленні" do
         create(:telemetry_log, tree: normal_tree,
-          temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 25.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
 
         create(:telemetry_log, tree: warm_edge_tree,
-          temperature_c: 50.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 50.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
@@ -716,7 +673,7 @@ RSpec.describe InsightGeneratorService, type: :service do
   describe "VPD gate end-to-end (inert by declaration)" do
     it "plumbs avg_vpd into reasoning yet leaves stress_index unchanged (gate inert)" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 40.0, voltage_mv: 3500, z_value: 3.0, vpd: 0.1,
+        temperature_c: 40.0, voltage_mv: 3500, vpd: 0.1,
         acoustic_events: 0, growth_points: 5,
         bio_status: :stress, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -734,28 +691,9 @@ RSpec.describe InsightGeneratorService, type: :service do
   # доба ВИМІРЯНА: прочитана тишею, вона випала б зі знаменника свідків слешингу, хоча бали
   # за ті самі кадри нараховано. І температура в інсайті — NULL, не вигаданий нуль.
   describe "a day of live frames without temperature (FW.50 sentinel)" do
-    it "still writes the insight, with average_temperature NULL and no fabricated temperature in the summary" do
+    it "still writes the insight, with average_temperature NULL instead of a fabricated zero" do
       create(:telemetry_log, tree: tree,
-        temperature_c: nil, voltage_mv: 3300, z_value: 1.5,
-        acoustic_events: 0, growth_points: 10,
-        bio_status: :stress, metabolism_s: 1000,
-        created_at: date.beginning_of_day + 12.hours)
-
-      described_class.call(date)
-
-      insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
-      expect(insight).to be_present
-      expect(insight.average_temperature).to be_nil
-      expect(insight.summary).to include("температуру не виміряно")
-    end
-  end
-
-  # [FW.66 (Б)] CCM-рядок z не має, тож доба лише з таких рядків дає `AVG(z_value)` = NULL —
-  # і хроніка мусить сказати «немає даних», а не надрукувати виміряний нуль (backend #64).
-  describe "a day of rows without z (CCM era)" do
-    it "keeps reasoning avg_z nil instead of a fabricated 0.0" do
-      create(:telemetry_log, tree: tree,
-        temperature_c: 20.0, voltage_mv: 3300, z_value: nil,
+        temperature_c: nil, voltage_mv: 3300,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -763,28 +701,47 @@ RSpec.describe InsightGeneratorService, type: :service do
       described_class.call(date)
 
       insight = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date)
-      expect(insight.reasoning.fetch("avg_z")).to be_nil
+      expect(insight).to be_present
+      expect(insight.average_temperature).to be_nil
+      expect(insight.max_temp).to be_nil
     end
+  end
 
-    # Код 0 тут — «контракт відпрацював», 1 і 2 — резерв: де стоїть Z, не знає ні вузол, ні сервер.
-    %i[homeostasis stress anomaly].each do |status|
-      it "claims nothing about the position of Z on a #{status} day" do
-        create(:telemetry_log, tree: tree, z_value: nil, bio_status: status, created_at: date.beginning_of_day + 12.hours)
-
-        described_class.call(date)
-
-        summary = AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date).summary
-        expect(summary).to start_with("Z за добу не рахувався")
-        expect(summary).not_to match(/у межах|нижче критичного|за обвідну/)
+  # [E.64] Статус каже, чи відпрацював контракт пристрою, а не як почувається дерево, — і речення доби каже рівно це.
+  describe "the day's sentence speaks only of what the frame says" do
+    def summary_of(*statuses)
+      statuses.each_with_index do |status, i|
+        create(:telemetry_log, tree: tree, bio_status: status, created_at: date.beginning_of_day + (10 + i).hours)
       end
+      described_class.call(date)
+      AiInsight.find_by(analyzable: tree, insight_type: :daily_health_summary, target_date: date).summary
     end
 
-    it "still names a firmware fault, which needs no Z" do
-      create(:telemetry_log, tree: tree, z_value: nil, bio_status: :vm_error, created_at: date.beginning_of_day + 12.hours)
+    it "says the contract ran in every frame, and nothing about the tree" do
+      expect(summary_of(:homeostasis, :homeostasis))
+        .to eq("У всіх виміряних кадрах доби контракт пристрою відпрацював; про стан дерева цей запис нічого не каже.")
+    end
 
-      described_class.call(date)
+    it "names a firmware fault even when the other frames of the day ran" do
+      expect(summary_of(:vm_error, :homeostasis)).to start_with("ЗБІЙ ПРОШИВКИ: щонайменше в одному кадрі доби")
+    end
 
-      expect(AiInsight.find_by(analyzable: tree, target_date: date).summary).to include("ЗБІЙ ПРОШИВКИ")
+    # Вузол шле panic-кадр до контракту: статус у ньому нічого не каже ні за контракт, ні за добу.
+    it "does not let a panic frame speak for the day" do
+      create(:telemetry_log, tree: tree, bio_status: :stress, panic: true, ema_delta_t_s: nil, growth_points: 0,
+                             created_at: date.beginning_of_day + 9.hours)
+
+      expect(summary_of(:homeostasis)).to start_with("У всіх виміряних кадрах доби")
+    end
+
+    # Коди 1 і 2 — резерв: діагнозу з них немає, хоч enum і зберіг їхні старі імена.
+    { stress: 1, anomaly: 2 }.each do |status, code|
+      it "calls the reserved code #{code} reserved, not a diagnosis" do
+        summary = summary_of(status)
+
+        expect(summary).to start_with("РЕЗЕРВНИЙ СТАТУС #{code}:")
+        expect(summary).not_to match(/стрес|аномал/i)
+      end
     end
   end
 
@@ -818,8 +775,8 @@ RSpec.describe InsightGeneratorService, type: :service do
     let(:service) { described_class.new }
 
     it "навіть найгірший вхід (anomaly + сатурована акустика + спека) дає nil" do
-      worst = Struct.new(:max_status, :avg_temp, :max_acoustic, :avg_z)
-                    .new(TelemetryLog.bio_statuses.fetch("anomaly"), 55.0, 255, 9.9)
+      worst = Struct.new(:max_status, :avg_temp, :max_acoustic)
+                    .new(TelemetryLog.bio_statuses.fetch("anomaly"), 55.0, 255)
       expect(service.send(:calculate_stress_index, worst)).to be_nil
     end
   end
@@ -831,7 +788,7 @@ RSpec.describe InsightGeneratorService, type: :service do
   describe "фрод-хвіст лишається задротованим (детектор застаблено)" do
     it "обнуляє ріст, ставить стрес 1.0, шле алерт і рахує фрод в агрегаті" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -879,7 +836,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       # Two telemetry rows establish a non-degenerate cluster baseline.
       [ tree_with_logs, tree ].each do |t|
         create(:telemetry_log, tree: t,
-          temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+          temperature_c: 25.0, voltage_mv: 3500,
           acoustic_events: 0, growth_points: 10,
           bio_status: :homeostasis, metabolism_s: 1000,
           created_at: date.beginning_of_day + 12.hours)
@@ -896,7 +853,7 @@ RSpec.describe InsightGeneratorService, type: :service do
     # кластерний рядок ліг, тож добір пропущених діб її вже не питав. Те саме — рядок, який поклав паралельний прохід.
     it "fails the whole chunk when the database refuses a row, so that the retry writes the day anew" do
       create(:telemetry_log, tree: tree,
-        temperature_c: 25.0, voltage_mv: 3500, z_value: 0.5,
+        temperature_c: 25.0, voltage_mv: 3500,
         acoustic_events: 0, growth_points: 10,
         bio_status: :homeostasis, metabolism_s: 1000,
         created_at: date.beginning_of_day + 12.hours)
@@ -916,7 +873,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       tree_panic_only = create(:tree, cluster: cluster, status: :active)
       [ tree, tree_panic_only ].each do |t|
         create(:telemetry_log, tree: t, panic: true,
-          temperature_c: nil, voltage_mv: nil, z_value: nil,
+          temperature_c: nil, voltage_mv: nil,
           acoustic_events: nil, growth_points: 0,
           bio_status: :homeostasis, metabolism_s: nil,
           created_at: date.beginning_of_day + 12.hours)

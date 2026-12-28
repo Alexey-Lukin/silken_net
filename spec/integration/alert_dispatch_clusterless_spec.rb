@@ -30,13 +30,9 @@ RSpec.describe "AlertDispatchService with clusterless trees" do
     end
 
     # [SLASH-1 P0] status=3 = софт-збій прошивки → firmware_fault, НЕ vandalism_breach.
-    # z_value у межах породи: vm_error більше не обриває аналіз, тож фабричний
-    # z=0.35 (поза смугою 2..45) сам собою вже НІЧОГО не додає — серверну Z-гілку
-    # знято 2026-09-05 (E.64), а пристрійний status-гейт посухи — FW.66 (Б).
     it "creates firmware_fault alert for a vm_error frame" do
       log = create(:telemetry_log, tree: tree, bio_status: :vm_error,
-                                   temperature_c: 25, voltage_mv: 3500, acoustic_events: 0,
-                                   z_value: 25.0)
+                                   temperature_c: 25, voltage_mv: 3500, acoustic_events: 0)
       expect { AlertDispatchService.analyze_and_trigger!(log) }
         .to change(EwsAlert, :count).by(1)
 
@@ -70,9 +66,8 @@ RSpec.describe "AlertDispatchService with clusterless trees" do
     it "uses family fire_resistance_rating as fallback" do
       tree_family.update!(fire_resistance_rating: 80)
       log = create(:telemetry_log, tree: tree, temperature_c: 75, bio_status: :homeostasis,
-                                   voltage_mv: 3500, acoustic_events: 0, z_value: 25.0)
+                                   voltage_mv: 3500, acoustic_events: 0)
       # 75°C < 80 threshold, so NO fire alert
-      # z_value 25.0 is within the factory band (2.0–45.0), so NO drought alert
       expect { AlertDispatchService.analyze_and_trigger!(log) }
         .not_to change(EwsAlert, :count)
     end

@@ -19,8 +19,7 @@ RSpec.describe AlertDispatchService, type: :service do
       instance_double(TelemetryLog, {
         tree: tree, bio_status_vm_error?: false, firmware_report_reverted?: false, reset_fault?: false,
         voltage_mv: 3500, temperature_c: 25,
-        bio_status_anomaly?: false, panic?: false, bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_anomaly?: false, panic?: false, bio_status_stress?: false
       }.merge(overrides))
     end
 
@@ -43,11 +42,9 @@ RSpec.describe AlertDispatchService, type: :service do
   # СТАН, що повторюється кожним кадром, тож firmware_fault лише на ПЕРЕХОДІ в причину-збій
   # відносно попереднього доїхалого кадру того ж дерева. Рядки справжні: перехід читає БД.
   describe "soldier reset cause (FW.59 — transition, not frame)" do
-    # Причину несе лише CCM-кадр, і попередника йому дає номер (тут — росте щохвилини); ECB-рядок (`nil`) — ні того, ні того.
+    # Попередника кадрові дає номер — тут він росте щохвилини.
     def frame(cause, at:, on: tree, fc: 10_000 - ((Time.current - at) / 1.minute).round, **fields)
-      return create(:telemetry_log, tree: on, created_at: at) if cause.nil?
-
-      create(:telemetry_log, :ccm_leaf, tree: on, fc: fc, reset_cause: cause, created_at: at, **fields)
+      create(:telemetry_log, tree: on, fc: fc, reset_cause: cause, created_at: at, **fields)
     end
 
     def soldier_reset_alerts = EwsAlert.where(message_key: "soldier_reset_fault")
@@ -68,8 +65,7 @@ RSpec.describe AlertDispatchService, type: :service do
       expect { described_class.analyze_and_trigger!(log) }.not_to change(EwsAlert, :count)
     end
 
-    it "reads the first fault frame after an ECB predecessor (no field) as a transition" do
-      frame(nil, at: 2.hours.ago)
+    it "reads a fault in the very first frame of a tree as a transition" do
       log = frame(:hardfault, at: 1.hour.ago)
 
       expect { described_class.analyze_and_trigger!(log) }.to change(soldier_reset_alerts, :count).by(1)
@@ -127,8 +123,7 @@ RSpec.describe AlertDispatchService, type: :service do
         tree: tree, bio_status_vm_error?: false, firmware_report_reverted?: true, reset_fault?: false,
         firmware_report_contract_id: 42,
         voltage_mv: 3500, temperature_c: 25,
-        bio_status_anomaly?: false, panic?: false, bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_anomaly?: false, panic?: false, bio_status_stress?: false
       }.merge(overrides))
     end
 
@@ -171,8 +166,7 @@ RSpec.describe AlertDispatchService, type: :service do
         temperature_c: 25,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -195,8 +189,7 @@ RSpec.describe AlertDispatchService, type: :service do
         temperature_c: 80,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -219,8 +212,7 @@ RSpec.describe AlertDispatchService, type: :service do
         temperature_c: 80,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -330,8 +322,7 @@ end
         temperature_c: 70,  # above default 60 but below family's 80
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -348,8 +339,7 @@ end
         temperature_c: 80,  # exactly at family's fire_resistance_rating
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -370,8 +360,7 @@ end
         temperature_c: 85,  # above family's 80 but below cluster's 90
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -390,8 +379,7 @@ end
         temperature_c: 95,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -834,8 +822,7 @@ end
         temperature_c: 25,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
       expect {
         described_class.analyze_and_trigger!(log)
@@ -855,8 +842,7 @@ end
         temperature_c: 25,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       expect {
@@ -875,8 +861,7 @@ end
         temperature_c: 25,
         bio_status_anomaly?: false,
         panic?: false,
-        bio_status_stress?: false,
-        z_value: 20.0
+        bio_status_stress?: false
       )
 
       described_class.analyze_and_trigger!(log)

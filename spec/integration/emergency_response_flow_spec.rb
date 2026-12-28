@@ -160,8 +160,8 @@ RSpec.describe "Emergency response and actuator command flow" do
     end
 
     # Тиша, поставлена після протоколу, стерегла б тип, за яким уже немає відкритої тривоги: дерево горить далі й мовчить.
-    { "ECB" => [ nil, nil ], "CCM" => [ [ 0, 7 ], [ 0, 8 ] ] }.each do |era, (first, second)|
-      it "leaves no silence behind an alert that a person closed while the steps were being made (#{era})" do
+    { "unnumbered frames" => [ nil, nil ], "numbered frames" => [ [ 0, 7 ], [ 0, 8 ] ] }.each do |kind, (first, second)|
+      it "leaves no silence behind an alert that a person closed while the steps were being made (#{kind})" do
         closings = 1
         allow(EmergencyResponseService).to receive(:call).and_wrap_original do |respond, alert, **since|
           respond.call(alert, **since)

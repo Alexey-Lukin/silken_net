@@ -55,9 +55,9 @@ class TelemetryLog < ApplicationRecord
   # Стара назва tamper_detected інвертувала semantics: софт-збій читався «вандалізмом»
   # (тобто доказом провини жертви OTA-бага).
   enum :bio_status, {
-    homeostasis: 0,      # Z у смузі статусу (у ранній моделі — «здоровий хаос»); стану дерева не свідчить [E.64]
-    stress: 1,           # Z нижче смуги (у ранній моделі — «посуха»)
-    anomaly: 2,          # Z над ρ-відносною стелею (у ранній моделі — «хвороба»)
+    homeostasis: 0,      # Контракт пристрою відпрацював; про стан дерева не каже нічого [E.64]
+    stress: 1,           # Резерв: чесна прошивка цього коду не шле, його пропускає лише чужий контракт
+    anomaly: 2,          # Резерв — те саме
     vm_error: 3          # Софт-збій прошивки (mruby VM / unprovisioned) — НЕ tamper
   }, prefix: true
 
@@ -84,37 +84,36 @@ class TelemetryLog < ApplicationRecord
 
   # [FW.59] Причина останнього СПРАВЖНЬОГО ребуту Солдата — `diag[7..5]` CCM-кадру (коди й
   # кошик збоїв — `ResetCause`). Стан, а не подія: повторюється КОЖНИМ кадром, доки вузол не
-  # ребутнеться знову. NULL — кадр поля не має (ECB-ера), а не «не повідомлено» (`unknown`).
+  # ребутнеться знову.
   enum :reset_cause, ResetCause::CAUSES.each_with_index.to_h, prefix: true
 
   # --- КЛІМАТ (BME280, HW.32 — ADR 02_01 §3.4) ---
   # humidity (% RH), pressure (hPa), vpd (kPa) — усі nullable/sparse: hot-path шле
   # лише VPD-індекс, raw RH/тиск приходять у періодичному climate frame. `vpd` —
   # прямий confounder сокоруху (guard хибного стресу, 05_05 §7).
-  # ⚠️ DCI-guard: жодне з цих НЕ входить у Lorenz-Z (firmware↔backend bit-identity).
 
   # --- ВАЛІДАЦІЇ ---
   # [KENOSIS TITAN]: Валідації видалено з hot path.
   # На масштабі мільйонів пакетів/хв дані перевіряються
-  # в TelemetryUnpackerService.valid_sensor_data? до створення запису.
+  # в TelemetryUnpackerService (`SAFE_*_RANGE`) до створення запису.
   # ActiveRecord валідації на кожному INSERT — зайві цикли CPU.
 
-  # ⚖️ [FW.66 (Б) · S8] Версія листа й сирий кадр ефіру CCM-рядка законного писача після INSERT не
+  # ⚖️ [FW.66 (Б) · S8] Версія листа й сирий кадр ефіру законного писача після INSERT не
   # мають, а в корінь тижневого L1-якоря рядок потрапляє без жодного стемпу (пломбу `merkle_leaf`
-  # з її гардом знято: писача — зрізом W5, колонку — зрізом W1). Форму пари тримає CHECK
-  # `telemetry_logs_leaf_version_shape` (v1 — без кадру, v2 — рівно 30 Б); диспетчер версій —
-  # `Mrv::TelemetryLeaf`. S8b: так само поля, що їх лист v2 несе понад кадр, — конверт, вхід
+  # з її гардом знято: писача — зрізом W5, колонку — зрізом W1). Форму рядка тримає CHECK
+  # `telemetry_logs_leaf_version_shape` (версія 2, кадр — рівно 30 Б, бали — цілі); формула листа —
+  # `Mrv::TelemetryLeaf`. S8b: так само поля, що їх лист несе понад кадр, — конверт, вхід
   # формули й бали (жоден писач не оновлює їх після INSERT).
   attr_readonly :raw_record, :leaf_version, :qatt_envelope_sha256, :ema_delta_t_s, :growth_points
 
   # --- ПОРЯДОК ПРИСТРОЮ ---
   # [FW.2 · ARCH.35] Рядки лягають у порядку ПРИЙОМУ, а бэклог кільця Королеви приходить після живих кадрів, тож «що було
-  # раніше» на CCM каже лише номер кадру — байти 5..7 запису ефіру (`[DID:4][gossip:1][FC:3 BE]`). ECB-рядок номера не
-  # має, там порядок — прийом. ⚠️ Нова епоха ключа лічить спочатку: порівнюй номери лише в межах `epoch_frames`.
+  # раніше» каже лише номер кадру — байти 5..7 запису ефіру (`[DID:4][gossip:1][FC:3 BE]`). ⚠️ Нова епоха ключа лічить
+  # спочатку: порівнюй номери лише в межах `epoch_frames`.
   FRAME_COUNTER_SQL = "(get_byte(telemetry_logs.raw_record, 5) * 65536 + get_byte(telemetry_logs.raw_record, 6) * 256 " \
                       "+ get_byte(telemetry_logs.raw_record, 7))"
 
-  def frame_counter = raw_record && ("\x00".b + raw_record.byteslice(5, 3)).unpack1("N")
+  def frame_counter = ("\x00".b + raw_record.byteslice(5, 3)).unpack1("N")
 
   # Кадри дерева тієї самої епохи ключа. Епохи рядок не несе, а межу її знає вікно повтору: воно народжується з першим
   # прийнятим кадром нової, і той же кадр закриває двері старій.
@@ -147,24 +146,22 @@ class TelemetryLog < ApplicationRecord
   # `created_at` тут НЕМАЄ і бути не може — питання саме́ звучить «останній, хоч би
   # коли він був», тож будь-яке вікно ЗМІНИЛО Б ВІДПОВІДЬ (дерево, що мовчить довше
   # вікна, віддало б порожньо замість останнього відомого рядка). Це рівно та пастка,
-  # на якій PERF.1 уже спіткнувся з `2.months` у пошуку хвоста Лоренца. Отже
+  # на якій PERF.1 уже спіткнувся з вікном `2.months`. Отже
   # виграш тут — у КІЛЬКОСТІ запитів (N → 1), а не в обсязі скану: партиції
   # проходяться всі, як і доти. Дешевший план потребує іншої форми — денормалізованого
   # вказівника на Дереві (дзеркало `latest_stress_index`) — окреме рішення з власною
   # ціною (старіння писача); заводити лише при виміряному болі, не превентивно.
   #
-  # [FW.2 · ARCH.35] «Останній» на CCM — кадр, якого не обігнав новіший: вершина вікна повтору (`CcmReplayWindow#top_fc`)
-  # НАЙНОВІШОЇ епохи ключа. Нова лічить спочатку й колись повторює номер старої, тож рядок мусив і лягти вже за неї. Між
-  # вершиною та ECB-рядками судить вставка, як і доти. ⛔ Підзапит — лише про ці дерева: без межі Postgres хешує вікна
-  # всього флоту на кожен конверт.
+  # [FW.2 · ARCH.35] «Останній» — кадр, якого не обігнав новіший: вершина вікна повтору (`CcmReplayWindow#top_fc`)
+  # НАЙНОВІШОЇ епохи ключа. Нова лічить спочатку й колись повторює номер старої, тож рядок мусив і лягти вже за неї.
+  # ⛔ Підзапит — лише про ці дерева: без межі Postgres хешує вікна всього флоту на кожен конверт.
   scope :latest_per_tree, ->(tree_ids) {
     tops = CcmReplayWindow.joins("JOIN trees ON trees.did = ccm_replay_windows.device_uid").where(trees: { id: tree_ids })
                           .select("DISTINCT ON (trees.id) trees.id AS tree_id, ccm_replay_windows.top_fc, ccm_replay_windows.created_at")
                           .order("trees.id, ccm_replay_windows.key_epoch DESC")
     with(tops: tops).where(tree_id: tree_ids)
-      .joins("LEFT JOIN tops ON tops.tree_id = telemetry_logs.tree_id")
-      .where("telemetry_logs.raw_record IS NULL OR " \
-             "(#{FRAME_COUNTER_SQL} = tops.top_fc AND telemetry_logs.created_at >= tops.created_at)")
+      .joins("JOIN tops ON tops.tree_id = telemetry_logs.tree_id")
+      .where("#{FRAME_COUNTER_SQL} = tops.top_fc AND telemetry_logs.created_at >= tops.created_at")
       .select("DISTINCT ON (telemetry_logs.tree_id) telemetry_logs.*").order(:tree_id, created_at: :desc)
   }
 
@@ -185,7 +182,7 @@ class TelemetryLog < ApplicationRecord
   # CCM-кадр після фліпу, що вже несе збій, — перехід). Дерево в стані збою платить цей запит
   # КОЖНИМ кадром, тож спершу закрите вікно (зрізає партиції разом із default, скіл
   # telemetry-pipeline #6), а безмежний пошук — лише коли у вікні попередника немає.
-  # [FW.2] «Попередній» — за номером кадру (причину несе лише CCM): за прийомом старий кадр зі старою
+  # [FW.2] «Попередній» — за номером кадру: за прийомом старий кадр зі старою
   # причиною, що ліг після живого, робив би наступний живий «новим» збоєм. Тому й вікну віримо, лише
   # коли в ньому кадр із номером на один меншим: сусід міг лягти ще до вікна, а в ньому — сам бэклог.
   PREVIOUS_FRAME_WINDOW = 2.days
@@ -240,8 +237,8 @@ class TelemetryLog < ApplicationRecord
   # 🔴 Підстава — НЕ «нуль читачів»: продакшну не було, тож це вимір
   # недобудованості, а не смерті. Знято тому, що КОНСТРУКЦІЯ хибна — сигнал
   # закриття не спростовує сигнал відкриття:
-  #   · `severe_drought` народжувався ДВОМА гілками (пристрійний `z < 2.0` АБО
-  #     серверний `Attractor.homeostatic?` поза per-family смугою), а `healthy?`
+  #   · `severe_drought` народжувався ДВОМА гілками (статус пристрою АБО
+  #     серверна смуга породи), а `healthy?`
   #     другу не перевіряв ЖОДНОГО разу — ⚠️ друга гілка знята 2026-09-05 (E.64), а перша —
   #     2026-10-10 (FW.66 (Б): `severe_drought` без авто-писача),
   #     тож підстава лишається чинною ЯК ІСТОРІЯ рішення ARCH.84, а не як опис коду — для родини з `critical_z_min > 2.0`

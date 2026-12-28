@@ -14,7 +14,7 @@ RSpec.describe AiInsight, type: :model do
     it "excludes the cluster AGGREGATE — it carries no feature vector, only an average" do
       tree_row = create(:ai_insight, analyzable: tree, insight_type: :daily_health_summary,
                                      target_date: Date.yesterday, stress_index: 0.2,
-                                     average_temperature: 21.0, reasoning: { "avg_z" => 27.0 })
+                                     average_temperature: 21.0, reasoning: { "max_temp" => 27.0 })
       cluster_row = create(:ai_insight, analyzable: cluster, insight_type: :daily_health_summary,
                                         target_date: Date.yesterday, stress_index: 0.2)
 

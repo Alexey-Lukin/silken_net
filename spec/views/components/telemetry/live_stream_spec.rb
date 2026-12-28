@@ -155,8 +155,8 @@ RSpec.describe Telemetry::LiveStream do
     it "віддає мітки bio_status і стану батчу в локалі глядача" do
       markup = I18n.with_locale(:uk) { render_component(organization: organization) }
 
-      expect(markup).to include("--gaia-bio-anomaly: 'Аномалія'")
-      expect(markup).to include("--gaia-bio-stress: 'Стрес'")
+      expect(markup).to include("--gaia-bio-anomaly: 'Резервний код 2'")
+      expect(markup).to include("--gaia-bio-stress: 'Резервний код 1'")
       expect(markup).to include("--gaia-bstate-attention: 'Увага'")
       expect(markup).to include("--gaia-bstate-ok: 'Норма'")
     end
@@ -167,8 +167,8 @@ RSpec.describe Telemetry::LiveStream do
       uk = I18n.with_locale(:uk) { render_component(organization: organization) }
       en = I18n.with_locale(:en) { render_component(organization: organization) }
 
-      expect(uk).to include("--gaia-bio-anomaly: 'Аномалія'")
-      expect(en).to include("--gaia-bio-anomaly: 'Anomaly'")
+      expect(uk).to include("--gaia-bio-anomaly: 'Резервний код 2'")
+      expect(en).to include("--gaia-bio-anomaly: 'Reserved code 2'")
     end
 
     # ⊥ Периметр: кожне значення enum'а мусить дістати властивість, інакше рядок із

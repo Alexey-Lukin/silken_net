@@ -57,16 +57,10 @@ RSpec.describe Trees::Show do
     t
   end
 
-  # 🔴 [TEST.12] Реальний незбережений `TelemetryLog`: усі три поля — колонки
-  # `decimal`, тобто прод віддає BigDecimal, а `OpenStruct` віддавав Ruby-`Float`.
-  # Доти це ховало живий дефект — Phlex не вмів друкувати BigDecimal узагалі, тож
-  # сюїта бачила «28.7» там, де прод малював порожній `text-6xl`. ⚠️ Корінь знято
-  # (`ApplicationComponent#format_object`), тому саме ЦЕЙ пін більше не червоніє на
-  # знятому `&.to_f` — виміряно мутацією; сьогодні ту вимогу тримає лише
-  # `spec/quality/phlex_bigdecimal_render_spec.rb`. Дім класу → `04_04 §2`.
-  def build_latest_log(z_value: 28.7, voltage_mv: 3800, temperature_c: 22, created_at: 5.minutes.ago)
+  # 🔴 [TEST.12] Реальний незбережений `TelemetryLog`: температура — колонка `decimal`,
+  # тобто прод віддає BigDecimal, а `OpenStruct` віддавав би Ruby-`Float`. Дім класу → `04_04 §2`.
+  def build_latest_log(voltage_mv: 3800, temperature_c: 22, created_at: 5.minutes.ago)
     TelemetryLog.new(
-      z_value: z_value,
       voltage_mv: voltage_mv,
       temperature_c: temperature_c,
       created_at: created_at
@@ -192,13 +186,17 @@ RSpec.describe Trees::Show do
   end
 
   describe "biometric panel" do
-    it "displays z_value from latest_log" do
-      expect(html).to include("28.7")
+    # Панель несе три виміряні величини й нічого понад них.
+    it "shows the supply, the core temperature and the stress index — and no dial above them" do
+      panel = Nokogiri::HTML5(html).at_xpath("//h3[contains(., 'Live')]/..")
+
+      expect(panel.css("p.uppercase").map(&:text)).to eq([ "Supply Voltage", "Core Temperature", "Stress Index" ])
+      expect(panel.css("svg")).to be_empty
     end
 
-    it "displays --- when no latest_log z_value" do
-      rendered = render_component(tree: tree, latest_log: nil, maintenance_history: maintenance_history)
-      expect(rendered).to include("---")
+    it "says NOT MEASURED three times for a tree that was never heard" do
+      rendered = render_component(tree: build_tree(current_stress: nil), latest_log: nil, maintenance_history: maintenance_history)
+      expect(rendered.scan(I18n.t("ui.measurement.not_measured")).size).to eq(3)
     end
 
     it "displays voltage" do
@@ -226,35 +224,6 @@ RSpec.describe Trees::Show do
       expect(rendered).to include(I18n.t("ui.measurement.not_measured"))
       expect(rendered).not_to include("0 mV")
       expect(rendered).not_to include("0 °C")
-    end
-
-    # [ARCH.86] Підпис під `text-6xl`-числом називає безрозмірну ВЕЛИЧИНУ,
-    # а не одиницю: «kΩ Impedance» стояло на координаті атрактора Лоренца.
-    it "labels the big number as the dimensionless Lorenz Z" do
-      expect(html).to include("Lorenz Z (dimensionless)")
-      expect(html).not_to include("Impedance")
-    end
-  end
-
-  describe "radial SVG" do
-    it "renders SVG element" do
-      expect(html).to include("<svg")
-    end
-
-    it "calculates correct stroke-dashoffset" do
-      # offset = 552 * (1 - 0.35) = 552 * 0.65 = 358.8
-      expect(html).to include("stroke-dashoffset: 358.8")
-    end
-
-    it "uses emerald stroke when not under threat" do
-      expect(html).to include("stroke-gaia-primary-strong")
-    end
-
-    it "uses red pulse stroke when under threat" do
-      rendered = render_component(tree: tree, latest_log: latest_log, maintenance_history: maintenance_history,
-                                  active_alerts: [ EwsAlert.new(id: 5, severity: :critical, alert_type: :fire_detected, created_at: Time.current) ])
-      expect(rendered).to include("stroke-status-danger-accent")
-      expect(rendered).to include("animate-pulse")
     end
   end
 
@@ -404,14 +373,14 @@ RSpec.describe Trees::Show do
       rendered = render_component(tree: t, latest_log: latest_log, maintenance_history: maintenance_history)
 
       expect(rendered).to include("NOT_PROVISIONED")
-      expect(rendered).not_to include("AES-128-ECB")
+      expect(rendered).not_to include("AES-128-CCM")
       expect(rendered).not_to include("Anchor provisioned")
       expect(rendered).not_to include("Channel Encrypted")
     end
 
     # ⊥ Дзеркало: доводить, що приклад вище не просто «нічого не рендерить».
     it "показує всі чотири рядки, коли ключ Є" do
-      expect(html).to include("AES-128-ECB", "Channel Encrypted", "Anchor provisioned")
+      expect(html).to include("AES-128-CCM", "Channel Encrypted", "Anchor provisioned")
     end
 
     # 🔴 «Verified Hardware Anchor» було твердженням БЕЗ ДЖЕРЕЛА: поля
@@ -424,8 +393,7 @@ RSpec.describe Trees::Show do
     end
 
     it "displays cipher suite info" do
-      # Post-ARCH.42: Tree LoRa channel — AES-128-ECB (locale label).
-      expect(html).to include("AES-128-ECB")
+      expect(html).to include("AES-128-CCM")
     end
 
     # [UI.7] Приклад на кнопку ротації знято разом із самою кнопкою (interim-стаб

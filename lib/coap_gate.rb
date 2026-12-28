@@ -94,8 +94,7 @@ module CoapGate
         # perform_async, тож Королева не почує 2.04 (і не почистить CIFO),
         # якщо батч не став у чергу.
         # [ARCH.41] Мітка прийому ставиться ТУТ — у демоні, що першим побачив
-        # датаграму. Вона їде job-аргументом, тож переживає Sidekiq-ретрай і
-        # лишається тією самою добою для cold-start деривації Лоренца.
+        # датаграму. Вона їде job-аргументом, тож переживає Sidekiq-ретрай.
         UnpackTelemetryWorker.perform_async(encoded_payload, gateway_ip, result.gateway_uid,
                                             Time.now.utc.iso8601)
       rescue StandardError

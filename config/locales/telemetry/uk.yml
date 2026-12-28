@@ -7,9 +7,9 @@ uk:
       panic: Паніка
       partial: Частково
     bio_statuses:
-      anomaly: Аномалія
-      homeostasis: Гомеостаз
-      stress: Стрес
+      anomaly: Резервний код 2
+      homeostasis: Пристрій справний
+      stress: Резервний код 1
       vm_error: Збій ПЗ
     live_stream:
       header_eyebrow: Вихідний нейроканал

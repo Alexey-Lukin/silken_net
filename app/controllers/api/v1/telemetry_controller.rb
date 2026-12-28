@@ -6,9 +6,9 @@ module Api
     class TelemetryController < BaseController
       before_action :authorize_uplink!, only: :gateway_uplink
 
-      # 16 KB is a generous ceiling for a single Gateway batch: 21-byte
-      # encrypted records × ~700 entries × Base64 overhead (4/3) ≈ 19,600 bytes.
-      # Real-world batches flush at 45 entries, so 16 KB is ~16× headroom.
+      # 16 KB is a generous ceiling for a single Gateway batch: 31-byte
+      # encrypted records × ~390 entries × Base64 overhead (4/3) ≈ 16 KB.
+      # Real-world batches flush at 45 entries, so 16 KB is ~8× headroom.
       # Without this an attacker holding a Bearer token could POST megabyte
       # payloads that occupy Puma worker threads and reach Sidekiq queues.
       MAX_UPLINK_PAYLOAD_SIZE = 16.kilobytes
@@ -49,26 +49,16 @@ module Api
         logs = @tree.telemetry_logs.where(created_at: days.days.ago..Time.current).order(:created_at)
 
         # Оптимізація: використовуємо pluck замість map для зменшення навантаження на пам'ять
-        plucked = logs.pluck(:created_at, :z_value, :temperature_c)
+        plucked = logs.pluck(:created_at, :temperature_c)
 
-        # [ARCH.86] `z_value` віддається під власним іменем і БЕЗ одиниці: це
-        # безрозмірна координата атрактора Лоренца, а не фізична величина.
-        # Публікувати її зобов'язує відтворюваність — Z входить у Merkle-лист v1
-        # (ключі — `LeafPayloadShape::KEYS`), тож без нього зовнішній аудитор
-        # не перерахує корінь вікна і не перевірить наш якір. CCM-рядок Z не несе:
-        # його лист v2 стоїть на сирому кадрі ефіру (`05_02 §E.60`).
-        # ⛔ Похідного «індексу стресу» тут немає СВІДОМО: Z — DCI/anti-fraud
-        # сигнал, а не оракул здоров'я, і роль його вирішує ground-truth-протокол
-        # (`05_05 §8`). Справжня метрика живе добовим зерном на AiInsight —
-        # розмазати її по телеметричних мітках означало б виготовити роздільність,
-        # якої модель не має.
+        # ⛔ «Індексу стресу» тут немає СВІДОМО: ця метрика живе добовим зерном на
+        # AiInsight — розмазати її по телеметричних мітках означало б виготовити
+        # роздільність, якої модель не має.
         render json: {
           did: @tree.did,
           timestamps: plucked.map { |row| row[0].to_i },
-          # [ARCH.102] NULL лишається null (рядок без виміру — напр. panic): z = 0
-          # лежить нижче `CRITICAL_Z_MIN` і читався б як статус `stress`, а 0 °C — як мороз.
-          z_value: plucked.map { |row| row[1]&.to_f&.round(2) },
-          temperature: plucked.map { |row| row[2]&.to_f&.round(2) }
+          # [ARCH.102] NULL лишається null (рядок без виміру — напр. panic): 0 °C читався б як мороз.
+          temperature: plucked.map { |row| row[1]&.to_f&.round(2) }
         }
       end
 
@@ -79,7 +69,7 @@ module Api
       #   1. Сценаріїв, де CoAP/UDP заблоковано (корпоративні фаєрволи, LTE UDP обмеження)
       #   2. Phase 3 Starlink Mini з TCP/IP мостом (ESP32-S3, HW.18)
       # Приймає Base64-кодований бінарний батч зашифрованих пакетів від Gateway.
-      # Формат ідентичний CoAP uplink: [IV:16][AES-256-CBC encrypted 21-byte records]
+      # Формат ідентичний CoAP uplink: [IV:16][AES-256-CBC encrypted 31-byte records]
       #
       # [A-8 FIX]: Controller is fully stateless — zero DB writes in the HTTP hot-path.
       # mark_seen! is handled inside UnpackTelemetryWorker — and only for a batch proven to

@@ -57,7 +57,7 @@ lv:
       queen_uplink_lost: "🆘 Queen %{uid} zaudēja VISAS augšupsaites (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). Sauciens atnāca caur Helium — telemetrija buferizējas, nepieciešams izbraukums."
       queen_uplink_lost_reported: "🆘 Queen %{uid} zaudēja VISAS augšupsaites (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). Sauciens atnāca caur Helium — telemetrija buferizējas, nepieciešams izbraukums."
       soldier_reset_fault: "⚙️ PROGRAMMAPARATŪRAS KĻŪME: koka mezgls pārstartējās %{cause} dēļ — mūsu pašu kods pakārās vai avarēja. Nepieciešams re-flash/OTA; tā NAV operatora vaina. DID: %{did}"
-      telemetry_divergence_detected: "⚠️ DCI NESAKRITĪBA: ierīces un servera Lorenca stāvoklis nesakrita par %{target_date}. Tas ir signāls pārbaudei, nevis krāpšanas spriedums."
+      telemetry_divergence_detected: "⚠️ TELEMETRIJAS NESAKRITĪBA %{target_date}: koka dati neizturēja servera pārbaudi. Tas ir signāls pārbaudei, nevis krāpšanas spriedums."
       tree_silent: "🌳 Mezgls %{did} klusē ~%{silent_for_h} h (pēdējā pārraide %{last_seen_at}, slieksnis %{threshold_h} h). Klusa veselība un nāve/zādzība nav atšķiramas līdz heartbeat — jāizbrauc klausīties."
     resolutions:
       gateway_returned: Vārteja %{uid} atkal ēterā (%{seen_at}).

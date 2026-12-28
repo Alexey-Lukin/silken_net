@@ -631,9 +631,9 @@ dialog[open]::backdrop {
 /* [UI.16 / I18N.1] Мітки ЗНАЧЕНЬ, опубліковані сторінкою (див. врізку вище).
  * Поза блоком карток свідомо: підпис колонки потрібен лише в картці, а
  * мітка статусу є САМИМ значенням і потрібна на обох ширинах. */
-[data-bio-label="homeostasis"]::before { content: var(--gaia-bio-homeostasis, "HOMEOSTASIS"); }
-[data-bio-label="stress"]::before      { content: var(--gaia-bio-stress, "STRESS"); }
-[data-bio-label="anomaly"]::before     { content: var(--gaia-bio-anomaly, "ANOMALY"); }
+[data-bio-label="homeostasis"]::before { content: var(--gaia-bio-homeostasis, "DEVICE OK"); }
+[data-bio-label="stress"]::before      { content: var(--gaia-bio-stress, "CODE 1"); }
+[data-bio-label="anomaly"]::before     { content: var(--gaia-bio-anomaly, "CODE 2"); }
 [data-bio-label="vm-error"]::before    { content: var(--gaia-bio-vm-error, "VM_ERR"); }
 
 [data-batch-state="ok"]::before        { content: var(--gaia-bstate-ok, "OK"); }

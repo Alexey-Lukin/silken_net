@@ -31,7 +31,7 @@ require "rails_helper"
 #
 # ⚠️ Що НЕ рятує від сирої точності: `.round(2)` — на BigDecimal він повертає
 # BigDecimal. Голий `.to_f` БЕЗ округлення лишається чесною формою для
-# БЕЗРОЗМІРНИХ величин (z_value — координата атрактора; lat/lng у data-хеші
+# БЕЗРОЗМІРНИХ величин (lat/lng у data-хеші
 # для JS) — і рівно тому перша вісь його пропускає, а друга судить лише пару.
 #
 # 🔴 Стелі, названі бо вже коштували живих сайтів:
@@ -133,7 +133,7 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
     # гілка екстрактора лишається без предмета в схемі — вона ловить першу нову.
     # ⊕ [ARCH.123] `naas_contracts.total_service_fee` пішов із таблицею — другою моделлю тут
     # тепер калібрування.
-    expect(decimal_names).to include("growth_points", "z_value", "temperature_offset_c")
+    expect(decimal_names).to include("growth_points", "temperature_c", "temperature_offset_c")
   end
 
   # ⊕ [DOC-T.131 · W1] Дім балів (`POINTS_PRECISION` / `formatted_points`) знято разом з останнім
@@ -153,7 +153,7 @@ RSpec.describe "Phlex не друкує BigDecimal", type: :model do
       #{bare_decimal_renders.join("\n      ")}
 
       Лік: клич дім формату (`formatted_amount` — гроші, `04_04 §2`; дому
-      балів після W1 немає). Для БЕЗРОЗМІРНОЇ величини (координата, z_value)
+      балів після W1 немає). Для БЕЗРОЗМІРНОЇ величини (координата)
       чесна форма — `.to_f` без округлення. ⚠️ `.round(2)` НЕ рятує — на
       BigDecimal він повертає BigDecimal.
     MSG

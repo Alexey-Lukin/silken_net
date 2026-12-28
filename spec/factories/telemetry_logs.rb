@@ -2,78 +2,27 @@
 # frozen_string_literal: true
 
 FactoryBot.define do
+  # Рядок телеметрії — кадр ефіру CCM (30 Б). Перші 4 байти кадру — DID дерева, байти 5..7 — номер кадру (`fc`), як у
+  # справжньому; решта — довільні (шифртекст офлайн не читається). Номер росте від рядка до рядка, як у вузла.
+  # Акустики кадр не везе, тож її тут немає (NULL).
   factory :telemetry_log do
+    transient { sequence(:fc) }
+
     tree
+    leaf_version { 2 }
+    raw_record do
+      [ tree.did.delete_prefix("SNET-").to_i(16) ].pack("N") + Random.bytes(1) + [ fc ].pack("N").byteslice(1, 3) + Random.bytes(22)
+    end
     bio_status { :homeostasis }
     voltage_mv { 4200 }
     temperature_c { 22.5 }
-    acoustic_events { 0 } # [HW.30] пʼєзо зрізано — на дроті лише 0 (або 0xFE, ARCH.41-B)
     metabolism_s { 120 }
+    # [S8b] Бали — формула листа v2 від входу (`LeafPayloadShape.v2_credited_points`):
+    # EMA 7200 с → мінімум гомеостазу 5 × масштаб 2 = 10.
+    ema_delta_t_s { 7200 }
     growth_points { 10 }
-    # Direct normal-пакет: стартовий DEFAULT_TTL=3 без жодного relay
-    # (5 — wire-неможливе для non-panic; TelemetryLog::INITIAL_TTL_*).
+    # Прямий кадр: стартовий DEFAULT_TTL=3 (soldier/main.c), жодної ретрансляції.
     mesh_ttl { 3 }
-    # 🔴 [TEST.12] Було 0.35 — та сама до-FW.8 реліквія, яку трейт `:optimal` нижче
-    # уже полагодив у себе й лишив тут: реальні Z ідуть у 2.0..45.0. Дефолт мусить
-    # бути ВАЛІДНИЙ, але НЕоптимальний, інакше трейт перестає щось означати.
-    z_value { 25.0 }
     rssi { -65 }
-    # [FW.66 (Б) · S8] Версію листа називає писач (дефолту в схемі немає); ECB-рядок — v1.
-    leaf_version { 1 }
-
-    trait :healthy do
-      bio_status { :homeostasis }
-      temperature_c { 22.5 }
-      acoustic_events { 0 }
-    end
-
-    trait :stressed do
-      bio_status { :stress }
-      temperature_c { 35.0 }
-      acoustic_events { 0 }
-    end
-
-    trait :anomaly do
-      bio_status { :anomaly }
-      temperature_c { 55.0 }
-      acoustic_events { 0 }
-    end
-
-    # [SLASH-1] status=3 = софт-збій прошивки (vm_error), НЕ tamper —
-    # з HW.30 пилки на дроті немає зовсім (PANIC_FLAG писача-Солдата не має).
-    trait :vm_errored do
-      bio_status { :vm_error }
-    end
-
-    trait :optimal do
-      bio_status { :homeostasis }
-      voltage_mv { 4200 }
-      temperature_c { 22.5 }
-      acoustic_events { 0 }
-      # Lorenz attractor optimum (середина серверної смуги).
-      # Раніше факторі вживали 0.35 — реліквія до-FW.8 normalised range;
-      # реальні Z значення йдуть у 2.0..45.0, з sweet spot ≈ 29.0.
-      z_value { 29.0 }
-    end
-
-    trait :hot do
-      temperature_c { 55.0 }
-    end
-
-    # [FW.66 (Б) · S8] CCM-рядок: лист v2 над сирим кадром ефіру (30 Б), Z немає. Перші 4 байти —
-    # DID дерева, байти 5..7 — номер кадру (`fc`), як у справжньому; решта — довільні (шифртекст
-    # офлайн не читається).
-    trait :ccm_leaf do
-      transient { fc { Random.rand(2**24) } }
-
-      leaf_version { 2 }
-      z_value { nil }
-      raw_record do
-        [ tree.did.delete_prefix("SNET-").to_i(16) ].pack("N") + Random.bytes(1) + [ fc ].pack("N").byteslice(1, 3) + Random.bytes(22)
-      end
-      # [S8b] Бали листа v2 — формула v2 від входу (`LeafPayloadShape.v2_credited_points`):
-      # EMA 7200 с → мінімум гомеостазу 5 × масштаб 2 = базові 10 фабрики.
-      ema_delta_t_s { 7200 }
-    end
   end
 end

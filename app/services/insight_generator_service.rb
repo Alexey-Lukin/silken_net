@@ -101,7 +101,7 @@ class InsightGeneratorService < ApplicationService
   # Використовується GenerateClusterInsightWorker для обробки чанку кластерів.
   # Кожен воркер отримує масив cluster_ids та обробляє їх незалежно.
 
-  # Повертає Hash { cluster_id => { temp:, z: } } для кластерів, що мають дані.
+  # Повертає Hash { cluster_id => { temp: } } для кластерів, що мають дані.
   # Якщо cluster_ids передано — фільтрує тільки вказані кластери.
   def cluster_baselines(cluster_ids = nil)
     prefetch_cluster_baselines(cluster_ids)
@@ -170,16 +170,8 @@ class InsightGeneratorService < ApplicationService
     scope = scope.where(trees: { cluster_id: cluster_ids }) if cluster_ids
 
     scope.group("trees.cluster_id")
-         .select(
-           "trees.cluster_id",
-           "AVG(temperature_c) as avg_temp",
-           "AVG(z_value) as avg_z"
-         ).each_with_object({}) do |row, hash|
-           hash[row.cluster_id] = {
-             temp: row.avg_temp.to_f,
-             z: row.avg_z&.to_f
-           }
-         end
+         .select("trees.cluster_id", "AVG(temperature_c) as avg_temp")
+         .each_with_object({}) { |row, hash| hash[row.cluster_id] = { temp: row.avg_temp.to_f } }
   end
 
   # ⚡ [ANTI-N+1]: Агрегація статистики для всіх дерев кластера одним GROUP BY
@@ -192,11 +184,11 @@ class InsightGeneratorService < ApplicationService
                   "AVG(temperature_c) as avg_temp",
                   "MAX(temperature_c) as max_temp",
                   "AVG(voltage_mv) as avg_vcap",
-                  "AVG(z_value) as avg_z",
                   "AVG(vpd) as avg_vpd",
                   "MAX(acoustic_events) as max_acoustic",
                   "SUM(growth_points) as total_growth",
-                  "MAX(bio_status) as max_status",
+                  # Panic-кадр вузол шле до контракту, тож його нуль не доводить, що контракт відпрацював.
+                  "MAX(bio_status) FILTER (WHERE NOT panic) as max_status",
                   # [FW.50 · ARCH.102] Доба ВИМІРЯНА, якщо є хоч один не-panic рядок: panic
                   # сенсорів не несе, а температура вже не свідок виміру — CCM-кадр із
                   # сентинелом пише її NULL при живих решті полях.
@@ -267,7 +259,7 @@ class InsightGeneratorService < ApplicationService
       stress_index = apply_weather_confounder(stress_index, stats.avg_vpd&.to_f)
     end
 
-    summary = is_fraud ? "🚨 КРИТИЧНО: Виявлено фрод-телеметрію (аномальне відхилення від кластера)." : generate_summary(stats.max_status.to_i, stats.avg_temp&.to_f, stats.avg_z)
+    summary = is_fraud ? "🚨 КРИТИЧНО: Виявлено фрод-телеметрію (аномальне відхилення від кластера)." : generate_summary(stats.max_status)
 
     AiInsight.create!(
       analyzable: tree,
@@ -280,12 +272,8 @@ class InsightGeneratorService < ApplicationService
       summary: summary,
       fraud_detected: is_fraud,
       reasoning: {
-        # [FW.66 (Б)] CCM-рядок z не має (Лоренца в CCM-ері немає), тож доба лише з
-        # CCM-рядків дає NULL, а `.to_f` зробив би з нього виміряний нуль, який хроніка
-        # друкує замість «немає даних» (backend #64).
-        avg_z: stats.avg_z&.to_f&.round(4),
-        # [FW.66 · wire-rev2.2] CCM-рядок акустики не везе (NULL) — `.to_i` зробив би з нього
-        # виміряний нуль, той самий клас, що `avg_z` рядком нижче (backend #64).
+        # [FW.66 · wire-rev2.2] Кадр акустики не везе (NULL) — `.to_i` зробив би з нього
+        # виміряний нуль (backend #64).
         max_acoustic: stats.max_acoustic&.to_i,
         max_temp: stats.max_temp&.to_f&.round(1),
         avg_vcap: stats.avg_vcap&.to_i,
@@ -334,8 +322,8 @@ class InsightGeneratorService < ApplicationService
   #
   # ⚠️ Наслідки не косметичні — `is_fraud` обнуляє `final_growth` і виставляє
   # `stress_index = 1.0`, тобто хибне звинувачення стирає дереву добу.
-  # ⊕ Іншого антифроду немає: DCI (device-Z ≡ server-Z, лише ECB-ера) ловить збиту
-  # прошивку, а того, хто завжди каже «гомеостаз», пропускає (`03_04 §7.3`).
+  # ⊕ Іншого антифроду немає: MIC і вікно повтору свідчать, що кадр склав власник
+  # ключа, а не що він сказав правду (`03_04 §7.3`).
   # 🔓 Тригер повернення: поява ДРУГОГО виміряного пер-деревного сигналу.
   def detect_fraud?(_stats, _baseline)
     false
@@ -543,27 +531,14 @@ class InsightGeneratorService < ApplicationService
     stats&.measured_rows.to_i.positive?
   end
 
-  def generate_summary(status, temp, z)
-    return "ЗБІЙ ПРОШИВКИ: пристрій не зміг порахувати біостатус (mruby VM error) — потрібен re-flash/OTA." if status == 3
-    # [FW.66 (Б)] CCM-рядок Z не має, а код 0 там — лише «контракт відпрацював»: речення нижче твердили б про
-    # положення, якого за добу ніхто не рахував.
-    return "Z за добу не рахувався: ні про його положення, ні про стан дерева цей запис нічого не каже." if z.nil?
-
+  # Найвищий код статусу серед виміряних кадрів доби: 0 — контракт відпрацював, 3 — збій прошивки, 1 і 2 — резерв.
+  # ⛔ Жодне з цих речень не каже про дерево, бо статус його не міряє [E.64], а йдуть вони в
+  # `AiInsight#summary` просто на екран.
+  def generate_summary(status)
     case status
-    # ⛔ Рядок називає СТАН, не причину: атрактор класифікує положення Z відносно
-    # обвідної (03_04 §4.2) і про світ за цим сигналом не свідчить. Доти тут стояли
-    # «хвороба або шкідники» (класу «комаха» в TinyML немає взагалі) та «реагує на
-    # зовнішнє середовище» при супутній температурі — обидва читались як діагноз,
-    # і обидва йдуть у `AiInsight#summary` просто на екран.
-    when 2 then "АНОМАЛІЯ: Z вийшов за обвідну гомеостазу; причину сигнал не називає."
-    # [E.64] Та сама заборона — і на цій гілці її бракувало: «СТРЕС» тут імʼя ПОЛОЖЕННЯ Z,
-    # а пристрійний статус живий і морозом, і спекою, тож супутня температура поруч без
-    # застереження читалась би діагнозом («стрес від морозу»).
-    when 1 then "СТРЕС: Z нижче критичного мінімуму; причину сигнал не називає (#{temp ? "супутня температура #{temp.round(1)}°C" : 'температуру не виміряно'})."
-    # ⛔ [E.64] Дзеркало заборони вище, і воно було пропущене: позитивна гілка
-    # виносила з того самого Z вердикт «стан ідеальний». Атрактор свідчить про
-    # ПОЛОЖЕННЯ Z, і мовчання про аномалію не є твердженням про здоровʼя.
-    else "ГОМЕОСТАЗ: Z у межах обвідної; про здоровʼя дерева цей сигнал не свідчить."
+    when 0 then "У всіх виміряних кадрах доби контракт пристрою відпрацював; про стан дерева цей запис нічого не каже."
+    when 3 then "ЗБІЙ ПРОШИВКИ: щонайменше в одному кадрі доби контракт пристрою не відпрацював (mruby VM error) — потрібен re-flash/OTA."
+    else "РЕЗЕРВНИЙ СТАТУС #{status}: наша прошивка такого коду не шле; про стан дерева він нічого не каже."
     end
   end
 end

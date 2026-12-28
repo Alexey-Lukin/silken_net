@@ -116,7 +116,7 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
     it "creates a fire alert when temperature exceeds threshold" do
       log = create(:telemetry_log, tree: tree, temperature_c: 70,
                                    bio_status: :homeostasis, voltage_mv: 3500,
-                                   acoustic_events: 0, z_value: 25.0)
+                                   acoustic_events: 0)
 
       expect { AlertDispatchService.analyze_and_trigger!(log) }
         .to change(EwsAlert, :count).by(1)
@@ -128,26 +128,20 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
       expect(alert.cluster).to eq(cluster)
     end
 
-    # ⛔ [E.64 ⚖️ 2026-09-05] Наскрізне дзеркало юніт-піна: НИЗЬКИЙ Z сам собою
-    # алерту БІЛЬШЕ НЕ дає — серверну Z-гілку знято як Z-похідний вердикт про
-    # здоровʼя (роль Z = DCI-only, `05_05 §8.1`), тож судить лише ПРИСТРІЙНИЙ
-    # `bio_status`. Приклад свідомо лишає `z_value: 0.1` — значення, що доти
-    # гарантовано підіймало алерт, — інакше пін не відрізнити від «взяли інші дані».
-    it "НЕ створює алерт на низькому z_value, якщо пристрій каже homeostasis" do
+    it "НЕ створює алерт на кадрі, холоднішому за поріг, якщо контракт відпрацював" do
       log = create(:telemetry_log, tree: tree, temperature_c: 20,
                                    bio_status: :homeostasis, voltage_mv: 3500,
-                                   acoustic_events: 0, z_value: 0.1)
+                                   acoustic_events: 0)
 
       expect { AlertDispatchService.analyze_and_trigger!(log) }
         .not_to change(EwsAlert, :count)
     end
 
-    # [FW.66 (Б)] Пристрійний stress — статус із z нашого `K_seed`, і росте він із морозом,
-    # а не з посухою (`03_04 §5.3`): вердикту про воду з нього немає.
+    # [FW.66 (Б)] Код stress — резерв: вердикту про воду з нього немає.
     it "НЕ створює drought-алерт і тоді, коли ПРИСТРІЙ повідомив stress" do
       log = create(:telemetry_log, tree: tree, temperature_c: 20,
                                    bio_status: :stress, voltage_mv: 3500,
-                                   acoustic_events: 0, z_value: 0.1)
+                                   acoustic_events: 0)
 
       expect { AlertDispatchService.analyze_and_trigger!(log) }
         .not_to change(EwsAlert, :count)
@@ -156,13 +150,13 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
     it "respects silence filter — does not duplicate alerts within window" do
       log1 = create(:telemetry_log, tree: tree, temperature_c: 70,
                                     bio_status: :homeostasis, voltage_mv: 3500,
-                                    acoustic_events: 0, z_value: 25.0)
+                                    acoustic_events: 0)
       AlertDispatchService.analyze_and_trigger!(log1)
       expect(EwsAlert.count).to eq(1)
 
       log2 = create(:telemetry_log, tree: tree, temperature_c: 75,
                                     bio_status: :homeostasis, voltage_mv: 3500,
-                                    acoustic_events: 0, z_value: 25.0)
+                                    acoustic_events: 0)
       # Silence filter should prevent duplicate fire alert
       expect { AlertDispatchService.analyze_and_trigger!(log2) }
         .not_to change(EwsAlert, :count)

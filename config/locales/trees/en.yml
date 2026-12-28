@@ -7,7 +7,7 @@ en:
       event_types:
         alert: Alert
         fraud: Integrity check
-        homeostasis: Homeostasis
+        homeostasis: Daily report
         maintenance: Maintenance
         recovery: Recovery
         stress: Stress
@@ -23,8 +23,8 @@ en:
           description: 'AI Guard detected anomaly: deviation from the cluster baseline > %{deviation}'
           title: AI Guard Anomaly
         homeostasis:
-          description: 'Mean Z for the day: %{z_value}. Z sets the status band — a seal of the computation, not a measurement of the tree.'
-          title: Homeostasis status band
+          description: 'Stress index: %{stress}.'
+          title: No Elevated Stress Detected
         maintenance:
           description: 'Technician %{technician}: %{notes}'
           no_notes: No notes
@@ -55,7 +55,6 @@ en:
       biometrics:
         core_sub: MCU internal sensor
         core_temperature: Core Temperature
-        lorenz_z: Lorenz Z (dimensionless)
         stress_index: Stress Index
         supply_sub: MCU rail, VREFINT-calibrated
         supply_voltage: Supply Voltage
@@ -78,7 +77,7 @@ en:
         coordinates: Coordinates
       security:
         cipher_suite: Cipher Suite
-        cipher_value: AES-128-ECB (LoRa Channel, post-ARCH.42)
+        cipher_value: AES-128-CCM (LoRa Channel)
         integrity: Integrity
         integrity_value: Anchor provisioned · key v%{version}
         key_identity: Key Identity

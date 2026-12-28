@@ -22,13 +22,14 @@ RSpec.describe TreeChronicleService do
     context "with AiInsight events" do
       it "formats homeostasis events when stress_index < 0.2" do
         create(:ai_insight, :daily_health_summary, analyzable: tree,
-               target_date: 1.day.ago, stress_index: 0.1, reasoning: { "avg_z" => "24.3" })
+               target_date: 1.day.ago, stress_index: 0.1)
 
         result = described_class.call(tree: tree)
         entry = result[:entries].first
 
         expect(entry.event_type).to eq(:homeostasis)
-        expect(entry.title).to eq("Homeostasis status band")
+        expect(entry.title).to eq("No Elevated Stress Detected")
+        expect(entry.description).to eq("Stress index: 10.0%.")
         expect(entry.severity).to eq(:stable)
         expect(entry.source_type).to eq("AiInsight")
       end
@@ -228,8 +229,7 @@ RSpec.describe TreeChronicleService do
     context "with stress_index boundary values" do
       it "formats homeostasis for stress_index 0.29 (below stress threshold)" do
         create(:ai_insight, :daily_health_summary, analyzable: tree,
-               target_date: 1.day.ago, stress_index: 0.29,
-               reasoning: { "avg_z" => "24.3" })
+               target_date: 1.day.ago, stress_index: 0.29)
 
         result = described_class.call(tree: tree)
         entry = result[:entries].first

@@ -109,7 +109,7 @@ RSpec.describe Mrv::LineageReportService do
     anchor_confirmed!
     clean = bundle
 
-    payload = copy(clean).tap { |b| first_window(b)["leaves"][0]["payload"]["z_value"] = "999.99" }
+    payload = copy(clean).tap { |b| first_window(b)["leaves"][0]["payload"]["growth_points"] = 62 }
     expect(run_lineage_verifier(payload)).to match([ false, a_string_including("payload → CID mismatch") ])
 
     # Підмінений субкорінь із чесною міткою «розбіжне» мусить падати на tier2, а не тонути в лічбі.
@@ -143,7 +143,7 @@ RSpec.describe Mrv::LineageReportService do
   # наступний тижневий, що ланцюжився повз нього, легально несуть той самий лист. Той самий запис
   # чи кадр під ІНШИМ листом і лист двічі в одному вікні — ні.
   it "легальний лист під двома перекритими якорями ⊥ підміни запису, кадру й повтор у вікні" do
-    create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 2.hours.ago)
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
     late = anchor_confirmed!(status: :manual_review)
     weekly = travel_to(1.minute.from_now) { anchor_confirmed! }
     late.update!(status: :confirmed)
@@ -171,7 +171,7 @@ RSpec.describe Mrv::LineageReportService do
   # ⚖️ [FW.66 (Б) · S8] Верифікатор судить форму v2: підміна DID кадру дає САМЕ повідомлення
   # перевірки форми (CID перераховано — падати на ньому підміна не може).
   it "лист v2 у вікні проходить верифікатор, а кадр чужого DID — ні" do
-    create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 2.hours.ago)
+    create(:telemetry_log, tree: tree, created_at: 2.hours.ago)
     anchor_confirmed!
     data = bundle
     expect(first_window(data)["leaves"][0]["payload"]["leaf_version"]).to eq(2)
@@ -404,7 +404,7 @@ RSpec.describe Mrv::LineageReportService do
       sha = QattEnvelope.record!(envelope: envelope, gateway: gateway, public_key_hex: hw_key.reload.ed25519_public_key_hex,
                                  received_at: 150.minutes.ago)
       leaves.times do
-        create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 2.hours.ago, qatt_envelope_sha256: sha,
+        create(:telemetry_log, tree: tree, created_at: 2.hours.ago, qatt_envelope_sha256: sha,
                                           ema_delta_t_s: 3600, growth_points: growth_points)
       end
       anchor_confirmed!
@@ -481,7 +481,7 @@ RSpec.describe Mrv::LineageReportService do
       travel_to(3.hours.ago) { hw_key.register_attestation_key!(queen_key.raw_public_key.unpack1("H*"), user_id: operator.id) }
       sha = QattEnvelope.record!(envelope: envelope, gateway: gateway, public_key_hex: hw_key.reload.ed25519_public_key_hex,
                                  received_at: 150.minutes.ago)
-      create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 2.hours.ago, qatt_envelope_sha256: sha,
+      create(:telemetry_log, tree: tree, created_at: 2.hours.ago, qatt_envelope_sha256: sha,
                                         ema_delta_t_s: 3600, growth_points: 38)
       late = anchor_confirmed!(status: :manual_review)
       travel_to(1.minute.from_now) { anchor_confirmed! }

@@ -28,7 +28,7 @@ RSpec.describe "bench:ledger" do # rubocop:disable RSpec/DescribeClass
   end
 
   it "кадр у базі — друкує звіт і виходить із нулем" do
-    create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 59.minutes.ago, queen_uid: frame.queen_uid, rssi: frame.rssi,
+    create(:telemetry_log, tree: tree, created_at: 59.minutes.ago, queen_uid: frame.queen_uid, rssi: frame.rssi,
                                       raw_record: [ frame.air ].pack("H*"))
 
     expect { run_task }.to output(/✅ кожен із 1/).to_stdout

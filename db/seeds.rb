@@ -445,10 +445,9 @@ cherkasy_measured_trees = 0
 # фактичний зріз гуляє: на n=100 виміряно 77 % сосни — це ≈1.7σ, тобто НОРМА, а не
 # розбіжність із константою. ⛔ Не «виправляти» 0.69 під побачений зріз: біноміальний
 # розкид на сотні дерев ±~4.6 п.п. за σ, і підгін під один прогін зафіксував би шум.
-# ⛔ Решту порід НЕ заводити «для реалізму»: кожна нова `TreeFamily` потребує
-# per-species Z-порогів, а ті сьогодні є ЗАПОВНЮВАЧЕМ (⚖️ founder: «наврядчи можна
-# подумати, що я правильно заніс те, чого не знаю») — вигадати їх означало б
-# відтворити рівно ту мітку без вимірювача, яку E.64 знімав тричі.
+# ⛔ Решту порід НЕ заводити «для реалізму»: виміряного порогу порода не несе жодного (⚖️ founder:
+# «наврядчи можна подумати, що я правильно заніс те, чого не знаю»), тож нова `TreeFamily` була б
+# рівно тією міткою без вимірювача, яку E.64 знімав тричі.
 # ⛔ І таксацію з набору сюди НЕ заводити — ані колонками, ані міграцією. Набір несе
 # медіани виділу (площа · вік · висота · діаметр · запас · повнота — числа й популяція
 # в `tools/ground_truth/README.md`), і в `trees` таких колонок немає ЖОДНОЇ. Додати
@@ -468,6 +467,40 @@ cherkasy_measured_trees = 0
 # ⏳ Тригер перегляду — перша демонстрація, де забракне саме масштабу; оголошує founder.
 # 🔴 Присуд стоїть ТУТ, бо спокуса досипати виникає саме в цьому файлі, а не в трекері.
 PINE_SHARE_IN_MIX = 0.69
+
+# 🌳 ДЕМО-КАДР складає двійник вузла (`Hil::SoldierNode`), а не літерали: тоді сирий запис, вхід EMA, бали й TTL сходяться
+# самі, а ключ дерева цей запис справді відкриває. Перші кадри — прогрів EMA («не виміряно»), тож рядком лягає останній.
+# Вікно повтору народжується з тією ж міткою, що й рядок: без нього `TelemetryLog.latest_per_tree` кадру не знайшов би, а
+# симулятор лісу почав би лічбу кадрів спочатку.
+# ⛔ Статус — лише «контракт відпрацював»: вузол знає ще один код, збій прошивки, а про стан дерева статус не каже нічого.
+demo_node = Hil::SoldierNode.new
+hear_frame = lambda do |tree, queen_uid:, voltage_mv:, temperature_c:, metabolism_s:, rssi:, heard_at: Time.current|
+  frame = Array.new(Hil::SoldierNode::EMA_WARMUP_SAMPLES) do
+    demo_node.transmit(tree, metabolism_s: metabolism_s, voltage_mv: voltage_mv, temperature_c: temperature_c)
+  end.last
+  CcmReplayWindow.create!(device_uid: tree.did, key_epoch: tree.hardware_key.epoch, top_fc: frame.frame_counter, floor_fc: 0,
+                          seen: "1".ljust(CcmReplayWindow::WINDOW, "0"), created_at: heard_at)
+  TelemetryLog.create!(
+    tree: tree,
+    queen_uid: queen_uid,
+    rssi: rssi,
+    leaf_version: 2,
+    raw_record: frame.air,
+    ema_delta_t_s: frame.ema_delta_t_s,
+    growth_points: frame.growth_points * TelemetryUnpackerService::GROWTH_POINTS_WIRE_SCALE,
+    mesh_ttl: Hil::SoldierNode::MESH_TTL,
+    bio_status: :homeostasis,
+    reset_cause: Hil::SoldierNode::RESET_CAUSE,
+    firmware_version_id: TelemetryLog::FW_REPORT_SEMANTIC_BIT, # заводський контракт — той самий, що в кадрі двійника
+    voltage_mv: voltage_mv,
+    temperature_c: temperature_c,
+    metabolism_s: metabolism_s,
+    created_at: heard_at
+  )
+end
+# Речення добового звіту — генераторове: демо не каже про дерево того, чого не каже сам застосунок.
+quiet_day = InsightGeneratorService.new.send(:generate_summary, 0)
+
 100.times do |i|
   gateway = gateways.sample
   family = rand < PINE_SHARE_IN_MIX ? pine : oak
@@ -489,67 +522,19 @@ PINE_SHARE_IN_MIX = 0.69
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
   HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
 
-  # Симуляція стану
-  is_anomaly = rand < 0.05
-  status = is_anomaly ? :anomaly : :homeostasis
+  # 🔥 Десь кожне двадцяте дерево міряє спеку, 41 °C, і число тут НЕСУЧЕ: `fire_limit` цього кластера — 60 °C (§2), а пожежна
+  # гілка `AlertDispatchService` стоїть ПЕРШОЮ, тож вищий замір той самий живий код класифікував би як
+  # `fire_detected`/`critical`. Статус у спекотного кадру той самий, що в решти: дерева він не міряє.
+  # Добове середнє інсайту нижче — 38 °C: середнє, ВИЩЕ за кожен свій замір, є станом, якого світ не має.
+  is_hot = rand < 0.05
   # Напруга шини цього пакета — ОДИН вираз на два записи (`TelemetryLog.voltage_mv` і
   # денормалізований `trees.latest_voltage_mv`): два літерали розійшлись би тихо, і база
   # суперечила б сама собі про ОДИН вимір.
-  packet_voltage_mv = is_anomaly ? 3100 : 3800
-  packet_metabolism_s = 15 # той самий принцип: `metabolism_s` і GP-дзеркало нижче читають ОДИН вираз
+  packet_voltage_mv = is_hot ? 3100 : 3800
+  packet_temperature_c = is_hot ? 41 : 22
 
-  # [СИНХРОНІЗОВАНО]: Сира телеметрія (Uplink Pulse).
-  # Z values відповідають реальному діапазону Lorenz attractor:
-  #   homeostasis — z ≥ stress-підлоги смуги І z ≤ ρ-ВІДНОСНОЇ стелі,
-  #   anomaly     — z вище тієї стелі.
-  # 🔴 [E.64] Стеля НЕ дорівнює верхній межі смуги: `SilkenNet::Attractor.anomaly_ceiling`
-  # дає ρ(temp) + (max − BASE_RHO). Смуга — заводська 2.0/45.0 для будь-якої породи
-  # (нею одною рахує пристрій), тож при 41 °C стеля = 36.2 + 17 = **53.2**, і 55.0 стоїть
-  # над нею — пара (`z_value`, `bio_status`) сходиться з тим, що порахувало б відвантажене ядро.
-  # ⛔ Не «повертати» z під абсолютну верхню межу: теплий день більше не тригерить
-  # хибної аномалії, і саме заради цього стелю зробили ρ-відносною. Спека — тригерить
-  # (межа — 03_04, E.64-фікс): саме це й міряє ✅ нижче.
-  # ✅ Досяжність зміряна, а не припущена: при 41 °C і акустиці 0 (HW.30 — пʼєзо зрізано,
-  # байт завжди 0) z доходить до ~61, і стелю 53.2 перетинає ~19 % cold-start зерен
-  # (8 000 прогонів `calculate_z_from_state`, переміряно 2026-09-29; вибірка випадкова,
-  # тож ±пара пунктів між прогонами). При 150 детекціях акустики було ~36 %: вона лише
-  # штовхала σ, тож без неї аномалія рідша, але досяжна.
-  #
-  # 🔥 `temperature_c` аномалії — 41 °C, і число тут НЕСУЧЕ. Доти стояло 65 °C, тобто
-  # ВИЩЕ за `fire_limit` цього кластера (60 °C, §2), а пожежна гілка
-  # `AlertDispatchService` стоїть ПЕРШОЮ і робить `return` — отже кожен «дестабілізований
-  # атрактор» демо живий код класифікував би як `fire_detected`/`critical`. Хибним було
-  # саме число: 65 °C на стовбурі є пожежею за власним означенням платформи, хай би який
-  # поріг із трьох ланок спрацював.
-  # ⚠️ І чесно про те, що НЕ змінилось: кадр із `bio_status: :anomaly` навіть під порогом
-  # алерту НЕ піднімає — ні `chainsaw_detected` (гілку «anomaly → пилка» знято з HW.30:
-  # це вердикт, виведений із Z, E.64), ні `attractor_destabilised` (серверну гілку
-  # «Z поза обвідною» знято 2026-09-05; medium-алерт народжується лише зі stress-кадру, а
-  # сам stress не недосяжний, а рідкісний і морозний — 03_04 §5.3).
-  # Сюжет «дестабілізація» демо тримає окремим EwsAlert у §8.
-  # ⊕ Добове середнє інсайту нижче поїхало слідом (45 → 38 °C): середнє, ВИЩЕ за кожен
-  # свій замір, є станом, якого світ не має.
-  TelemetryLog.create!(
-    tree: tree,
-    leaf_version: 1, # ECB-рядок із Z — лист v1 (05_02 §E.60)
-    queen_uid: gateway.uid,
-    voltage_mv: packet_voltage_mv,
-    temperature_c: is_anomaly ? 41.0 : 22.0,
-    acoustic_events: 0, # [HW.30] пʼєзо з Солдата зрізано — байт на дроті завжди 0
-    metabolism_s: packet_metabolism_s,
-    # [E.64] ДЗЕРКАЛО формули, не літерал: stored = wire × 2,
-    # а wire-GP при гомеостазі = `expected_homeostasis_gp(metabolism_s)` ∈ 5..31 — тобто
-    # stored ЗАВЖДИ парне й ∈ 10..62. Колишні `5`/`4` жодна прошивка не спакувала б (той
-    # самий клас, що `rand` симулятора й 48.5-«аномалія»). ⚠️ `metabolism_s` демо стоїть на
-    # placeholder-порогах `DELTA_T_FAST/SLOW_S` (E.63), тож дзеркало тримає ПАРНІСТЬ
-    # із формулою, а не «правильне» число. Anomaly — 0: GP не емісійний поза гомеостазом.
-    growth_points: is_anomaly ? 0 : SilkenNet::Attractor.expected_homeostasis_gp(packet_metabolism_s) * 2,
-    mesh_ttl: 5,
-    bio_status: status,
-    z_value: is_anomaly ? 55.0 : 28.5,
-    rssi: -rand(60..90),
-    created_at: last_heard_at
-  )
+  hear_frame.call(tree, queen_uid: gateway.uid, voltage_mv: packet_voltage_mv, temperature_c: packet_temperature_c,
+                        metabolism_s: 15, rssi: -rand(60..90), heard_at: last_heard_at)
 
   # 🔊 [ARCH.109] Канал «вузол чули» має право писати ЛИШЕ той, хто його справді почув.
   # Сід створює сам уплінк рядком вище, тож підстава є — і мітка йде РІВНО поруч із ним,
@@ -581,13 +566,13 @@ PINE_SHARE_IN_MIX = 0.69
     analyzable: tree,
     insight_type: :daily_health_summary,
     target_date: AiInsight.reporting_date,
-    average_temperature: is_anomaly ? 38.0 : 21.0,
+    average_temperature: is_hot ? 38.0 : 21.0,
     # ⚖️ [E.64 (Б)] Без прямого сигналу генератор стресу не виміряє — сід пише те саме, бо
     # він і є даними canopy: число тут показувало б «здоровʼя», якого код
-    # не народжує. Аномальну історію несуть телеметрія й алерти, не вигаданий стрес.
+    # не народжує. Спеку несуть телеметрія й температури звіту, не вигаданий стрес.
     stress_index: nil,
-    summary: is_anomaly ? "Критично: Виявлено аномальний тепловий фон." : "Стабільно: Вузол у стані гомеостазу.",
-    reasoning: { max_z: (is_anomaly ? 55.0 : 28.5), source: "Simulation" }
+    summary: quiet_day,
+    reasoning: { max_temp: packet_temperature_c, source: "Simulation" }
   )
 
   # [ARCH.84 · E.64 (Б)] Денормалізацію сід тримає в парі з інсайтом, як `InsightGeneratorService`:
@@ -597,9 +582,7 @@ end
 puts "🌴 Висаджуємо 20 Солдатів у Amazon Sector..."
 # Один вираз напруги на два записи — дзеркало сіда Черкас (див. `packet_voltage_mv`).
 amazon_packet_voltage_mv = 3600
-# Той самий принцип для `metabolism_s`: один вираз на колонку й на GP-дзеркало [E.64]
-# (Amazon і Кодекс-ліси нижче).
-demo_metabolism_s = 20
+demo_metabolism_s = 20 # Amazon і Кодекс-ліси нижче
 20.times do |i|
   family = oak
   did = "SNET-#{format('%08X', 200 + i)}"
@@ -615,21 +598,8 @@ demo_metabolism_s = 20
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
   HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
 
-  # Дуб (oak): band 8..40, optimum 24 → ставимо homeostasis ~ 24.
-  TelemetryLog.create!(
-    tree: tree,
-    leaf_version: 1,
-    queen_uid: amazon_gw.uid,
-    voltage_mv: amazon_packet_voltage_mv,
-    temperature_c: 32.0,
-    acoustic_events: 0, # [HW.30] байт на дроті завжди 0
-    metabolism_s: demo_metabolism_s,
-    growth_points: SilkenNet::Attractor.expected_homeostasis_gp(demo_metabolism_s) * 2, # [E.64] дзеркало — див. перший TelemetryLog сіду
-    mesh_ttl: 5,
-    bio_status: :homeostasis,
-    z_value: 24.0,
-    rssi: -rand(55..80)
-  )
+  hear_frame.call(tree, queen_uid: amazon_gw.uid, voltage_mv: amazon_packet_voltage_mv, temperature_c: 32,
+                        metabolism_s: demo_metabolism_s, rssi: -rand(55..80))
 
   # [ARCH.109] Дзеркало сіда вище: мітку «чули» ставить той самий уплінк, що й рядком вище.
   tree.mark_seen!(amazon_packet_voltage_mv)
@@ -640,8 +610,8 @@ demo_metabolism_s = 20
     target_date: AiInsight.reporting_date,
     average_temperature: 31.0,
     stress_index: nil, # [E.64 (Б)] дзеркало сіду Черкас вище
-    summary: "Стабільно: Тропічний вузол у нормі.",
-    reasoning: { max_z: 24.0, source: "Simulation" }
+    summary: quiet_day,
+    reasoning: { max_temp: 32, source: "Simulation" }
   )
 
   # [ARCH.84 · E.64 (Б)] Дзеркало сіда вище: інсайт «не виміряно» — колонка лишається NULL.
@@ -701,20 +671,7 @@ codex_forests.each_with_index do |(slug, family), idx|
       tiny_ml_model: family == pine ? pine_acoustic_model : nil
     )
     HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
-    TelemetryLog.create!(
-      tree: tree,
-      leaf_version: 1,
-      queen_uid: gw_uid,
-      voltage_mv: 3800,
-      temperature_c: 18.0,
-      acoustic_events: 0, # [HW.30] байт на дроті завжди 0
-      metabolism_s: demo_metabolism_s,
-      growth_points: SilkenNet::Attractor.expected_homeostasis_gp(demo_metabolism_s) * 2, # [E.64] дзеркало — див. перший TelemetryLog сіду
-      mesh_ttl: 5,
-      bio_status: :homeostasis,
-      z_value: family == pine ? 29.0 : 24.0,
-      rssi: -rand(55..80)
-    )
+    hear_frame.call(tree, queen_uid: gw_uid, voltage_mv: 3800, temperature_c: 18, metabolism_s: demo_metabolism_s, rssi: -rand(55..80))
     tree.mark_seen!(3800)
     codex_trees << tree
   end
@@ -874,7 +831,7 @@ AiInsight.create!(
   stress_index: nil, # [E.64 (Б)] кластерне середнє без виміряного стресу свідків — `nil`
   summary: "Сектор #{cherkasy_forest.name}: Оброблено #{cherkasy_measured_trees} вузлів.",
   reasoning: {
-    avg_z: 28.5, max_temp: 24.0, source: "ClusterHealthCheckWorker",
+    max_temp: 24.0, source: "ClusterHealthCheckWorker",
     measured_trees: cherkasy_measured_trees, total_trees: cherkasy_forest.trees.active.count
   }
 )
@@ -895,9 +852,9 @@ AiInsight.create!(
   insight_type: :daily_health_summary,
   target_date: AiInsight.reporting_date,
   stress_index: nil, # [E.64 (Б)] дзеркало рядка вище
-  summary: "Підвищений стрес через виявлену пожежу на периферії.",
+  summary: "Сектор #{amazon_sector.name}: Оброблено #{amazon_sector.trees.active.count} вузлів.",
   reasoning: {
-    avg_z: 41.5, max_temp: 62.0, source: "ClusterHealthCheckWorker",
+    max_temp: 62.0, source: "ClusterHealthCheckWorker",
     measured_trees: amazon_sector.trees.active.count, total_trees: amazon_sector.trees.active.count
   }
 )

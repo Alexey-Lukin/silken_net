@@ -66,7 +66,10 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
         def heard(queen, ago, cluster: own_cluster, queen_cluster: cluster)
           create(:gateway, uid: queen, cluster: queen_cluster)
           tree = create(:tree, cluster: cluster, last_seen_at: ago.ago)
-          create(:telemetry_log, tree: tree, queen_uid: queen, created_at: ago.ago)
+          travel_to(ago.ago) do
+            CcmReplayWindow.admit!(device_uid: tree.did, key_epoch: 0, frame_counter: 1)
+            create(:telemetry_log, tree: tree, fc: 1, queen_uid: queen)
+          end
         end
 
         def placeholder
@@ -123,8 +126,8 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
     let(:other_tree) { create(:tree, cluster: other_cluster, tree_family: tree_family) }
 
     before do
-      create(:telemetry_log, tree: own_tree, z_value: 0.35, temperature_c: 22.5, created_at: 1.day.ago)
-      create(:telemetry_log, tree: own_tree, z_value: 0.40, temperature_c: 23.0, created_at: 2.hours.ago)
+      create(:telemetry_log, tree: own_tree, temperature_c: 22.5, created_at: 1.day.ago)
+      create(:telemetry_log, tree: own_tree, temperature_c: 23.0, created_at: 2.hours.ago)
     end
 
     it "returns telemetry history for a tree in the user's organization" do
@@ -135,14 +138,9 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
 
       body = response.parsed_body
       expect(body["did"]).to eq(own_tree.did)
-      # [ARCH.86] Одиниці немає СВІДОМО: Z безрозмірний. `impedance`/`stress_index`
-      # знято — обидва були підписом на величині, якої пристрій не міряє.
-      expect(body).not_to have_key("unit")
-      expect(body).not_to have_key("impedance")
-      expect(body).not_to have_key("stress_index")
-      expect(body["z_value"]).to be_an(Array)
-      expect(body["timestamps"]).to be_an(Array)
-      expect(body["temperature"]).to be_an(Array)
+      # Ключі — рівно виміряне: ні координати Лоренца, якої ніхто не рахує, ні «індексу стресу» на мітках кадрів.
+      expect(body.keys).to contain_exactly("did", "timestamps", "temperature")
+      expect(body["temperature"]).to eq([ 22.5, 23.0 ])
       expect(body["timestamps"].length).to eq(2)
     end
 
@@ -150,7 +148,7 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
     # запис `1.day.ago` із `before` — він рівно на межі, тож належність
     # вирішували б мікросекунди між побудовою фікстури й запитом.
     it "supports days parameter" do
-      create(:telemetry_log, tree: own_tree, z_value: 0.10, temperature_c: 18.0, created_at: 5.days.ago)
+      create(:telemetry_log, tree: own_tree, temperature_c: 18.0, created_at: 5.days.ago)
 
       get "/trees/#{own_tree.id}/telemetry",
           params: { tree_id: own_tree.id, days: 3 },
@@ -160,18 +158,16 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
       expect(response.parsed_body["timestamps"].length).to eq(2)
     end
 
-    # [ARCH.102] Рядок без виміру (panic) лишається null, а не 0.0: z = 0 лежить нижче
-    # `CRITICAL_Z_MIN` і читався б як статус `stress`, а 0 °C — як мороз.
+    # [ARCH.102] Рядок без виміру (panic) лишається null, а не 0.0: 0 °C читався б як мороз.
     it "keeps an unmeasured row as null instead of fabricating 0.0" do
-      create(:telemetry_log, tree: own_tree, panic: true, z_value: nil, temperature_c: nil,
+      create(:telemetry_log, tree: own_tree, panic: true, temperature_c: nil,
                              created_at: 1.hour.ago)
 
       get "/trees/#{own_tree.id}/telemetry", params: { tree_id: own_tree.id }, headers: headers, as: :json
 
       body = response.parsed_body
-      expect(body["z_value"].last).to be_nil
       expect(body["temperature"].last).to be_nil
-      expect(body["z_value"].first).to eq(0.35)
+      expect(body["temperature"].first).to eq(22.5)
     end
 
     it "returns 404 for a tree from another organization" do
@@ -195,8 +191,8 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
     # «затиснуто до 365» не відрізнити від «затискача немає» (`99999.days.ago`
     # повертає рівно ті самі рядки). Пара «в межах ⊥ поза стелею» це розрізняє.
     it "clamps `days` parameter to MAX_HISTORY_DAYS (365)" do
-      create(:telemetry_log, tree: own_tree, z_value: 0.20, temperature_c: 20.0, created_at: 100.days.ago)
-      create(:telemetry_log, tree: own_tree, z_value: 0.15, temperature_c: 19.0, created_at: 400.days.ago)
+      create(:telemetry_log, tree: own_tree, temperature_c: 20.0, created_at: 100.days.ago)
+      create(:telemetry_log, tree: own_tree, temperature_c: 19.0, created_at: 400.days.ago)
 
       get "/trees/#{own_tree.id}/telemetry",
           params: { days: 99_999 }, headers: headers, as: :json

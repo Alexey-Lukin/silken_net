@@ -55,7 +55,7 @@ RSpec.describe CidGenerator do
       end
 
       it "equals the CID of its own canonical_json string form" do
-        payload = { device_uid: "SNET-1", z_value: 23.45 }
+        payload = { device_uid: "SNET-1", temperature_c: 23.45 }
         expect(described_class.cidv1(payload)).to eq(
           described_class.cidv1(described_class.canonical_json(payload))
         )

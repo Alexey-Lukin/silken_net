@@ -7,9 +7,9 @@ lt:
       panic: Panika
       partial: Dalinis
     bio_statuses:
-      anomaly: Anomalija
-      homeostasis: Homeostazė
-      stress: Stresas
+      anomaly: Rezervinis kodas 2
+      homeostasis: Įrenginys veikia
+      stress: Rezervinis kodas 1
       vm_error: PĮ triktis
     live_stream:
       header_eyebrow: Neuralinio ryšio išvestis

@@ -15,6 +15,8 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
   before { sign_in_as(forester, password: password) }
 
+  after { page.current_window.resize_to(1440, 900) }
+
   def fire = create(:ews_alert, :fire, cluster: cluster, tree: create(:tree, cluster: cluster))
 
   def row_of(alert) = "#ews_alert_#{alert.id}"
@@ -58,7 +60,14 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
     accept_confirm { within(row_of(alert)) { click_button(type: "submit") } }
   end
 
-  # Фрейм лінивий: запит іде, щойно його видно.
+  # Фрейм лінивий: запит іде, щойно його видно. Тож вікно низьке, і до хроніки треба догортати: у високому вона встигала
+  # довантажитись раніше, ніж приклад зламає їй мережу.
+  def open_tree_above_its_chronicle
+    page.current_window.resize_to(1440, 500)
+    visit_ok "/trees/#{tree.id}"
+    expect(page.evaluate_script("document.querySelector('turbo-frame#tree_chronicle').getBoundingClientRect().top > innerHeight")).to be(true)
+  end
+
   def reach_chronicle = page.execute_script("document.querySelector('turbo-frame#tree_chronicle').scrollIntoView()")
 
   def prefetched = wait_until("performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/alerts'))")
@@ -740,7 +749,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
       "сесія дожила свого строку"           => ->(*) { page.driver.browser.cookies.clear }
     }.each do |reason, happens|
       it "каже й про фрейм, що не довантажився: #{reason}" do
-        visit_ok "/trees/#{tree.id}"
+        open_tree_above_its_chronicle
         instance_exec(chronicle, &happens)
 
         reach_chronicle
@@ -752,7 +761,7 @@ RSpec.describe "Жива сторінка доганяє пропущене", :j
 
     # Два дзеркала: слово каже лише про те, чого людині бракуватиме. Пішовши зі сторінки, вона сама скасувала запит фрейма.
     it "мовчить про запит, скасований навмисно" do
-      visit_ok "/trees/#{tree.id}"
+      open_tree_above_its_chronicle
       page.execute_script("document.addEventListener('turbo:before-fetch-response', () => { window.begun = true })")
       rest = Queue.new
       next_answer_in_pieces(chronicle) { rest.pop }

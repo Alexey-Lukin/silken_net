@@ -57,7 +57,7 @@ lt:
       queen_uplink_lost: "🆘 Queen %{uid} prarado VISUS ryšius aukštyn (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min). Šauksmas atėjo per Helium — telemetrija buferizuojama, reikalingas išvykimas."
       queen_uplink_lost_reported: "🆘 Queen %{uid} prarado VISUS ryšius aukštyn (%{reason}; vcap=%{vcap_mv}, uptime=%{uptime_min}min, reported_at=%{reported_at}). Šauksmas atėjo per Helium — telemetrija buferizuojama, reikalingas išvykimas."
       soldier_reset_fault: "⚙️ PROGRAMINĖS ĮRANGOS GEDIMAS: medžio mazgas persikrovė dėl %{cause} — pakibo arba lūžo mūsų kodas. Reikalingas re-flash/OTA; tai NE operatoriaus kaltė. DID: %{did}"
-      telemetry_divergence_detected: "⚠️ DCI NEATITIKIMAS: įrenginio ir serverio Lorenzo būsena nesutapo už %{target_date}. Tai signalas patikrinti, o ne sukčiavimo verdiktas."
+      telemetry_divergence_detected: "⚠️ TELEMETRIJOS NEATITIKIMAS %{target_date}: medžio duomenys nepraėjo serverio patikros. Tai signalas patikrinti, o ne sukčiavimo verdiktas."
       tree_silent: "🌳 Mazgas %{did} tyli ~%{silent_for_h} h (paskutinis siuntimas %{last_seen_at}, slenkstis %{threshold_h} h). Tyli sveikata ir mirtis/vagystė neatskiriamos iki heartbeat — reikia išvykti klausytis."
     resolutions:
       gateway_returned: Šliuzas %{uid} vėl eteryje (%{seen_at}).

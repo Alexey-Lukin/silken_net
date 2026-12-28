@@ -7,9 +7,9 @@ lv:
       panic: Panika
       partial: Daļējs
     bio_statuses:
-      anomaly: Anomālija
-      homeostasis: Homeostāze
-      stress: Stress
+      anomaly: Rezerves kods 2
+      homeostasis: Ierīce darbojas
+      stress: Rezerves kods 1
       vm_error: PN kļūme
     live_stream:
       header_eyebrow: Neirālā saites izeja
