@@ -56,6 +56,9 @@ These are the canonical homes. Read them before acting; never copy their content
 - [ ] bin/rails docs:toc           → run if headings changed, then re-check green (regen, not in the band)
 - [ ] fact edited ONLY at its home (`00_06 §2`); mirrors labelled
 - [ ] no volatile counts · no blocker section in canon · Cross-references at top
+- [ ] a cut, or a changed public promise? The records ABOUT us outside the tree are read by no gate: OpenSSF entry
+      (bestpractices.dev/projects/13358) · repo description and social preview · silkennet.com · the latest release notes
+      (2026-12-28: the badge page still minted tokens four weeks after the cut)
 ```
 
 **Wiki publish — ZERO-TOUCH** (since 2026-06-24): `.github/workflows/wiki.yml` publishes on every push to `main` touching `docs/**` (off-switch: repo var `DISABLE_WIKI_AUTOSYNC=true`). Do **NOT** run `wiki:sync PUSH=1` by hand after a normal canon-push — it RACES the CI run (non-fast-forward reject). A manual `bin/rails wiki:sync` (dry-run) stays a useful link-check before a big restructure. Detail → `[[project_wiki_sync]]`.

@@ -30,8 +30,7 @@ SSOT One-Home: цей skill лише **маршрутизує**; факти жи
 ## Несучі інваріанти (не очевидні з коду)
 
 **Тіла — у [`invariants.md`](invariants.md); відкрий його, перш ніж міняти інфру, секрет, boot-гард,
-метрику чи алерт.** Нижче — один згенерований рядок на інваріант: рядок є НОСІЄМ, що має спинити
-посеред дії; механізм, інцидент і межі — у companion. Нумерація append-only з 2026-09-19 — цитуй
+метрику чи алерт.** Рядок нижче — носій, що спиняє посеред дії; решта — у companion. Нумерація append-only з 2026-09-19 — цитуй
 `deploy §Інваріанти #N`.
 
 <!-- DEPLOY-INVARIANTS-INDEX:AUTO — generated from invariants.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
@@ -82,8 +81,7 @@ SSOT One-Home: цей skill лише **маршрутизує**; факти жи
 ## Gotchas (верифіковані, не з канону)
 
 **Тіла — у [`gotchas.md`](gotchas.md); відкрий його, перш ніж запускати деплой, імпорт, drift-план,
-консольний зонд чи прилад на живому слоті.** Один згенерований рядок на гочу; номери — адреси
-(`6a` — окремий пункт), цитуй `deploy §Gotchas #N`.
+консольний зонд чи прилад на живому слоті.** Номери — адреси, цитуй `deploy §Gotchas #N`.
 
 <!-- DEPLOY-GOTCHAS-INDEX:AUTO — generated from gotchas.md by `ruby scripts/guard_craft_index.rb --write`; edit rules THERE, never here -->
 
@@ -123,6 +121,8 @@ SSOT One-Home: цей skill лише **маршрутизує**; факти жи
 33. kamal-proxy під TLS мовчки відкидає `X-Forwarded-For`: без `proxy.forward_headers: true` застосунок бачить приватну адресу анкера, і safelist Rack::Attack звільняє весь інтернет
 34. Серія лічильника З МІТКОЮ народжується першим же інкрементом — одразу зі значенням 1, тож `increase()` першої події не бачить
 35. Роль, що публікує порт хоста, валить кожен прогін kamal після першого — а на canopy цього не видно
+36. Реліз: тіло понад 125 000 знаків валить release-please вже ПІСЛЯ тега
+37. `silkennet.com` віддає Worker із `deploy/site`, публікований руками, а не стек
 
 <!-- /DEPLOY-GOTCHAS-INDEX -->
 
