@@ -14,5 +14,5 @@ compile_commands.json
 # Locally-downloaded Arm GNU toolchain (if not installed system-wide).
 .toolchain/
 
-# NB: firmware/common/lorenz_bytecode.h and logmel_*.h are GENERATED but
+# NB: firmware/common/ccm_bytecode.h and logmel_*.h are GENERATED but
 # COMMITTED mirrors (drift-gated) — they are intentionally NOT ignored.

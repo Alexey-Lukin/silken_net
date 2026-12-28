@@ -81,8 +81,8 @@ module FactoryFlashing
     # @param bcast_key_hex [String, nil] 32 hex; required (обидва типи й обидві
     #   гілки) — FW.2 (в) cluster control-plane ключ (derive_broadcast_key):
     #   Tree → KEYB-слот, Gateway → її KEYL-слот (без нього Королева цеглиться
-    #   на boot, а Солдат без KEYB в обох ерах мовчить Королеві: з 2026-09-28 KEYB —
-    #   амбієнт і ECB-білда, тож глухне не лише downlink, а й аплінк).
+    #   на boot, а Солдат без KEYB не чує маяка й OTA і шле зойки 0x55/0x56/0x57, яких
+    #   вона не прочитає; телеметрія йде ключем сесії й доїжджає).
     # @param kv_journal_words [Hash, nil] Tree-only, кожен провіжн — образ журналу
     #   Flash-KV (FlashKvImage.words): обидві його сторінки стираються, навіть та,
     #   у яку образ нічого не пише (FW.17, 03_05 §3.8).
@@ -174,9 +174,8 @@ module FactoryFlashing
         # Load_Ota_Seal_Pubkey лишає перевірку fail-closed і жоден OTA не застосовується.
         words.merge!(block_words(FLASH_OTA_KEY_ADDR, KPUB_MAGIC, @ota_seal_pub_hex))
         # [FW.2 (в)] KEYB — cluster control-plane (та сама стор. 125, +40):
-        # без нього Солдат (в обох ерах — з 2026-09-28 KEYB амбієнт і ECB-білда)
-        # деградує у fallback (амбієнт = KEYL): Королева не прочитає його аплінк,
-        # а він — її downlink.
+        # без нього Солдат деградує у fallback (амбієнт = KEYL): Королева не прочитає його
+        # зойків, а він — її downlink. Телеметрія йде ключем сесії й доїжджає.
         words.merge!(block_words(FLASH_BCAST_KEY_ADDR, KEYB_MAGIC, @bcast_key_hex))
         # [FW.17] Re-provision: свіжий журнал (0x15 + якір FC 0x14 = 1, SEC.41), версії ратчета немає →
         # вузол на K0_e з v = 0 (03_05 §3.8).

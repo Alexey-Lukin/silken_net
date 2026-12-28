@@ -383,9 +383,8 @@ end
   end
 
   describe "[FW.18b] TTL-байт як бітфілд [thr_invalid:5 | TTL:3]" do
-    # Freeze-contract: ці ж golden-байти заморожені у firmware
-    # (test_soldier_logic.c, test_fw18b_pack_golden_wire) — One-Home
-    # firmware/common/ttl_byte.h. 0x3B = Pack(ttl=3, invalid=7);
+    # Golden-байти ECB-кадру, якого прошивка вже не шле (розбір іде кроком (5) зрізу ECB,
+    # 00_07 FW.2). 0x3B = Pack(ttl=3, invalid=7);
     # 0xFD = Pack(ttl=5, invalid=31, wire-сатурація). [HW.30] Prometheus-метрику
     # знято (TinyML на Солдаті паркується, писача немає) — декодування й
     # warn-лог лишаються сторожею старої прошивки, їх і пінимо.

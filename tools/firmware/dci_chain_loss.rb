@@ -21,9 +21,9 @@
 #   ruby tools/firmware/dci_chain_loss.rb claim=homeostasis lost_at=-1   # фальсифікатор: статус ВИБРАНО, не обчислено
 #
 # ⛔ СТЕЛІ, ОГОЛОШЕНІ ВГОЛОС:
-#   • обидві сторони — СЕРВЕРНЕ ядро; паритет ядер mruby ⟷ CRuby — предмет Gate L
-#     (`tools/firmware/dci_epsilon_sweep.sh`), а Gate L ланцюжить обидва боки в double, тобто
-#     звуження між кадрами не бачить — його бачить цей прилад і пін `spec/lib/hil/soldier_node_spec.rb`;
+#   • обидві сторони — СЕРВЕРНЕ ядро, і паритету з пристроєм уже немає з чим міряти (контракт Лоренца
+#     пішов із прошивки, 00_07 FW.2); звуження між кадрами бачить цей прилад і пін
+#     `spec/lib/hil/soldier_node_spec.rb`;
 #   • смуга — лише заводська (2.0 … 45.0, ρ-відносна стеля) — нею одною й судить DCI
 #     (`Tree::DEVICE_DEFAULT_LORENZ_BAND`; видачу смуги FW.8 знято, FW.66);
 #   • температура — синтетична добова синусоїда 10 ± 8 °C: частка кадрів поза смугою залежить
@@ -43,8 +43,8 @@ require "silken_net/seed_derivation"
 
 A = SilkenNet::Attractor
 SD = SilkenNet::SeedDerivation
-BAND_MIN = 2.0                  # дзеркало firmware LORENZ_DEFAULT_Z_MIN_X100 / 100
-BAND_MAX = 45.0                 # дзеркало firmware LORENZ_DEFAULT_Z_MAX_X100 / 100
+BAND_MIN = 2.0                  # Tree::GLOBAL_LORENZ_Z_MIN
+BAND_MAX = 45.0                 # Tree::GLOBAL_LORENZ_Z_MAX
 RTC_DEFAULT_EPOCH_DAY = 10_957  # дзеркало TelemetryUnpackerService::FIRMWARE_RTC_DEFAULT_EPOCH_DAY
 DAY0 = 20_300                   # довільна «сьогоднішня» доба моделі
 

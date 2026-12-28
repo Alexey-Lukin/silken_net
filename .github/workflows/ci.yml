@@ -299,7 +299,7 @@ jobs:
       - name: '[FW.46] Bytecode mirror stamps match their contract sources (stdlib)'
         if: ${{ matrix.lane == 'host' }}
         # Light drift gate: sha256(sources) == the stamp inside each committed
-        # *_bytecode.h (ECB lorenz_ · CCM ccm_, FW.66 S4). No mruby build — the deep mrbc regen-diff
+        # *_bytecode.h (FW.66 S4). No mruby build — the deep mrbc regen-diff
         # runs in the firmware_arm_build job. docs/03_01 §12.4.
         run: python3 tools/firmware/check_bytecode.py
 
@@ -370,10 +370,10 @@ jobs:
       - name: Verdict boundary — setup complete
         run: echo "setup complete — every step below carries the verdict (OPS.47)"
 
-      - name: '[FW.46] Bytecode mirrors == contract sources (deep mrbc regen-diff)'
+      - name: '[FW.46] Bytecode mirror == contract sources (deep mrbc regen-diff)'
         run: tools/firmware/gen_bytecode.sh --check
 
-      - name: '[FW.46] Minimal mruby VM runs both committed contracts (ECB + CCM)'
+      - name: '[FW.46] Minimal mruby VM runs the committed contract'
         run: tools/firmware/run_bytecode_vm.sh
 
       - name: '[FW.46] Cross-compile owned code (logmel.c) + arm-none-eabi-size'
@@ -394,8 +394,8 @@ jobs:
         # stm32wlxx-hal-driver/cmsis-device-wl. Реконфіг тут (не в кроці вище),
         # бо hal_check потребує build-generated mruby ARM include з кроку
         # mruby cross-compile. docs/03_01 §12.4.
-        # hal_check_ccm = ті самі TU з FW2_CCM_ENABLED=1: гейтований CCM-тракт
-        # компілюється проти WL-HAL (клас «API не існує у WL» — FW.2).
+        # hal_check_gated = ті самі TU з увімкненими гейтами (SILKEN_GATED_DEFS у CMake): код, що
+        # чекає фліпу, компілюється проти WL-HAL (клас «API не існує у WL» — FW.2).
         # lorawan_mac_check = LoRaMac-node + glue Королеви (ARCH.34): доти його не
         # будував жоден крок, і він не збирався (без hal_glue у include-шляхах —
         # stm32wlxx_hal_conf.h not found) при зелених двох сусідах (FW.65, 2026-09-27).
@@ -406,7 +406,7 @@ jobs:
         # якого валить лінк, а запас кожного друкує його рядок `FLASH:` (образ називає рядок
         # `Linking C executable` над ним — лінки паралельні, порядок довільний).
         # soldier_lora_e5_selftest — образ-самотест RUNBOOK 2.1 · 2.2 · 2.2б (POST CCM/sym і BME280).
-        # soldier_lora_e5_gated — логер із гейтованим набором hal_check_ccm (один список
+        # soldier_lora_e5_gated — логер із гейтованим набором hal_check_gated (один список
         # SILKEN_GATED_DEFS у CMake): гейтовані гілки не лише компілюються, а й лінкуються —
         # лінк-бомба (ARCH.26) не чекає дня фліпу.
         # soldier_lora_e5_radio — образ дня першого кадру (FW.70, ⚖️ 2026-11-29; RUNBOOK 2.1a): СПРАВЖНІЙ
@@ -420,7 +420,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$PWD/firmware/cmake/arm-none-eabi.cmake" \
             -DCMSISCORE="$PWD/firmware/extern/CMSIS_6/CMSIS/Core" \
             -DSILKEN_WITH_HAL=ON
-          cmake --build firmware/build --target hal_check hal_check_ccm lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_torn
+          cmake --build firmware/build --target hal_check hal_check_gated lorawan_mac_check soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_torn
 
       - name: '[FW.70] Віртуальна плата mini — зібрані образи проти RM0461 (кремнію не атестує)'
         # Ті самі .elf, що підуть у чип, на моделі STM32WLE5: самотест, доба сну, мороз, хибний BERR,
@@ -466,7 +466,7 @@ jobs:
 
       - name: '[FW.26] ARM static-RAM gate — реальні .data+.bss обох main.c проти леджера'
         # Перший НЕ-плацхолдерний RAM-гейт: arm-none-eabi-size на .obj обох лейнів — hal_check
-        # (бойовий) і hal_check_ccm (з гейтами фліпу FW.2). Леджер — шапка check_ram_budget.sh;
+        # (бойовий) і hal_check_gated (з усіма гейтами). Леджер — шапка check_ram_budget.sh;
         # tensor arena з HW.30 на Солдат не лягає (інференсу немає).
         # [FW.46] Образ mini — справжній лінк: статика ELF проти бюджету Солдата; його стек-
         # резерв — дзеркало One-Home FW.55 (docs/03_01, «Стек — окремо від статики»), і
@@ -495,7 +495,7 @@ jobs:
       - name: '[FW.55] QEMU-M4 bit-parity — host golden ↔ Cortex-M4 mruby (mps2-an386)'
         # Той самий committed-байткод на реальному M4 код-шляху (software-double
         # __aeabi_*, як на STM32WLE5JC) через qemu-system-arm. Гейт = byte-exact
-        # diff зчеплених кейсів. Закриває FW.7/FW.19 ARM↔x86 residual до
+        # diff кейсів. Закриває FW.7/FW.19 ARM↔x86 residual до
         # тонкого silicon-confirm. docs/03_01 §12.7.
         run: REQUIRE_QEMU=1 firmware/scripts/qemu_parity.sh
 

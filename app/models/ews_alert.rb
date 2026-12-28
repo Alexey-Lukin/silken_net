@@ -90,8 +90,8 @@ class EwsAlert < ApplicationRecord
     # [SLASH-1] Софт-збій прошивки пристрою. Vendor-attributable, ops-тріаж (re-flash /
     # OTA), НЕ біо-сигнал, НЕ збій звʼязку (вузол ЖИВИЙ — радіо працює) і НЕ вина оператора.
     # ПИСАЧІВ ТРИ, і в них різне залізо під однаковою атрибуцією:
-    #   · Soldier — wire status=3 (BIO_STATUS_VM_ERROR: mruby-crash / VM-OOM /
-    #     unprovisioned; зламаний лише mruby, радіо працює);
+    #   · Soldier — wire status=3 (BIO_STATUS_VM_ERROR: mruby-crash / VM-OOM;
+    #     зламаний лише mruby, радіо працює);
     #   · [FW.59] Soldier — ПЕРЕХІД причини ребуту в CCM diag[7..5] у збій (IWDG / WWDG /
     #     HardFault / нелегальний low-power; ключ `soldier_reset_fault`) — лише на переході,
     #     бо причина повторюється щокадру (⚖️ 2026-10-10, врізка в 04_02);

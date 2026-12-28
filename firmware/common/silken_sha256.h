@@ -2,21 +2,16 @@
 /*
  * silken_sha256.h — Pure-C SHA-256 (FIPS 180-4) + HMAC-SHA256 (RFC 2104).
  *
- * [SEC.11 / FW.30] Закриває TODO(FW.30-mbedtls): деривація
- * cold-start стану Лоренца більше не чекає на mbedTLS-лінк — той самий
- * header-only код працює і на STM32WLE5JC (Cortex-M4), і в host-тестах.
- * Контракт = SilkenNet::SeedDerivation (OpenSSL): байт-у-байт ідентичний
- * digest для тих самих входів. Parity доведено у
- * firmware/test/test_seed_derivation.c (KAT FIPS/RFC 4231 + крос-перевірка
- * проти OpenSSL на живих векторах).
+ * [FW.30] Без mbedTLS: той самий header-only код працює і на STM32WLE5JC
+ * (Cortex-M4), і в host-тестах. Контракт — OpenSSL бекенду: байт-у-байт той
+ * самий digest для тих самих входів, firmware/test/test_sha256.c (KAT FIPS/RFC 4231
+ * + крос-перевірка проти OpenSSL на живих векторах).
  *
  * Без HAL-залежностей, без алокацій, без таблиць у RAM (K-константи у
  * .rodata/Flash). ~50 байт стеку на контекст + блок.
  *
- * Споживачі:
- *   - firmware/common/lorenz_seed.h  (HMAC для initial_state)
- *   - firmware/soldier/main.c        (через lorenz_seed.h)
- *   - firmware/test/test_seed_derivation.c (parity vs OpenSSL)
+ * Споживачі: ратчет ключа (key_ratchet.h, обидва вузли) · Королева — запасний IV батча
+ * (queen/coap_iv.h) і MAC poll-запиту та відповіді (queen/pull_mac.h).
  */
 
 #ifndef SILKEN_SHA256_H
@@ -212,7 +207,7 @@ static inline void Silken_Hmac_Sha256(const uint8_t *key, size_t key_len,
 /* HMAC-SHA256 над конкатенацією (a ‖ b) без суцільного буфера — споживач
  * queen/coap_iv.h (label ‖ ctx). Тотожно Silken_Hmac_Sha256 над злитим a‖b
  * (пін — test_soldier_logic.c), а той — байт-у-байт OpenSSL::HMAC
- * (test_seed_derivation). b_len==0 дозволено (тоді це HMAC лише над a). */
+ * (test_sha256.c). b_len==0 дозволено (тоді це HMAC лише над a). */
 static inline void Silken_Hmac_Sha256_Concat(const uint8_t *key, size_t key_len,
                                        const uint8_t *a, size_t a_len,
                                        const uint8_t *b, size_t b_len,

@@ -19,8 +19,8 @@ Repo custom-instructions for Copilot Chat, PR review, and completions. For any n
 
 Not a restatement of facts (those live in `CLAUDE.md`) — just the traps + where to look:
 
-- **LoRa crypto = AES-`128`-ECB** (NOT 256 — common stale assumption); CoAP = AES-256-CBC → `§5`.
-- **Backend Lorenz = Float (IEEE 754 double)**, NOT BigDecimal (post-FW.7, bit-identical to firmware mruby) → `§6`.
+- **LoRa crypto = AES-`128`** (NOT 256 — common stale assumption): telemetry CCM, control frames ECB; CoAP = AES-256-CBC → `§5`.
+- **Backend Lorenz = Float (IEEE 754 double)**, NOT BigDecimal (post-FW.7); server-only — the device computes no Lorenz → `§6`.
 - **StatusByte changed post-FW.29** = `[PanicFlag:1 | status:2 | growth_points:5]` (don't assume 6-bit GP) → `§5`. Ruby unpack: `"N n c C n C C a4"`.
 - **`db/structure.sql`**, never `schema.rb`. Thin controllers — logic only in `app/services/` / `app/workers/`.
 - **Sidekiq `:strict: true`** strict queue-drain order → `§5` (don't change a worker's queue without justification).

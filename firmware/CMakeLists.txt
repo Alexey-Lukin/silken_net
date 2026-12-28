@@ -125,13 +125,10 @@ if(CMAKE_CROSSCOMPILING)
       MRB_NO_STDIO MRB_CONSTRAINED_BASELINE_PROFILE MRB_NO_BOXING)
     target_compile_options(hal_check PRIVATE -Wall -Wextra -Os)
 
-    # [FW.2] CCM compile-варіант: ті самі два TU з -DFW2_CCM_ENABLED=1 —
-    # гейтований CCM-тракт (двофазний CRYP-флоу, B0, GenerateAuthTAG,
-    # 31B-flush, CCM RX-гілки) компілюється проти справжнього WL-HAL.
-    # Раніше цей код НЕ бачив залізного HAL ніколи (гейт вирізав його і з
-    # compile-lane) — саме так пережив рев'ю неіснуючий у WL
-    # HAL_CRYPEx_AESCCM_Encrypt (знахідка 2026-07-03). Окремий таргет, щоб
-    # [FW.26] RAM-гейт міряв обидва образи нарізно: бойовий (гейти 0) і фліпнутий.
+    # Гейтований варіант: ті самі два TU з увімкненими гейтами — щоб код, який чекає
+    # свого фліпу, бачив справжній WL-HAL уже зараз. Без цього лейна пережив рев'ю
+    # неіснуючий у WL HAL_CRYPEx_AESCCM_Encrypt (FW.2, знахідка 2026-07-03). Окремий
+    # таргет, щоб [FW.26] RAM-гейт міряв обидва образи нарізно: бойовий і з гейтами.
     # + ARCH34_HELIUM_ENABLED=1: Queen KV-mount/Bind_Nvm-обв'язка (гейтована
     # гілка ARCH.34, HAL_FLASH_*) бачить WL-HAL цією ж лінзою.
     # + ARCH35_RING_ENABLED=1: гейтована ARCH.35 flash-ring-обв'язка (#if-блоки
@@ -154,7 +151,7 @@ if(CMAKE_CROSSCOMPILING)
     # standby_wake.h, HAL_PWR_EnterSTANDBYMode / HAL_PWREx_DisableSRAMRetention / PWR_FLAG_SB —
     # проти справжнього WL-HAL: імена SRAM2-функцій у WL інші, ніж у L4, і саме цей клас («API не
     # існує у WL») ловить лише компілятор.
-    # Гейтований набір — ОДИН список для двох споживачів: hal_check_ccm (компілює, тут) і
+    # Гейтований набір — ОДИН список для двох споживачів: hal_check_gated (компілює, тут) і
     # soldier_lora_e5_gated (лінкує, нижче), тож розійтись вони не можуть.
     set(SILKEN_GATED_DEFS
       ARCH34_HELIUM_ENABLED=1
@@ -166,11 +163,11 @@ if(CMAKE_CROSSCOMPILING)
       FW20_MESH_RELAY_ENABLED=1
       FW20_Q2_CMD_RELAY_ENABLED=1
       FW54_STANDBY_ENABLED=1)
-    add_library(hal_check_ccm OBJECT
+    add_library(hal_check_gated OBJECT
       hal_glue/soldier_hal_check.c
       hal_glue/queen_hal_check.c
       common/flash_ring.c)
-    target_include_directories(hal_check_ccm PRIVATE
+    target_include_directories(hal_check_gated PRIVATE
       hal_glue common
       ${SILKEN_EXTERN}/subghz-phy/radio_driver
       ${SILKEN_EXTERN}/cmsis-device-wl/Include
@@ -180,11 +177,11 @@ if(CMAKE_CROSSCOMPILING)
       ${SILKEN_MRUBY_ARM_INC}
       ${SILKEN_EXTERN}/monocypher/src
       ${SILKEN_EXTERN}/monocypher/src/optional)
-    target_compile_definitions(hal_check_ccm PRIVATE
+    target_compile_definitions(hal_check_gated PRIVATE
       STM32WLE5xx USE_HAL_DRIVER
       MRB_NO_STDIO MRB_CONSTRAINED_BASELINE_PROFILE MRB_NO_BOXING
       ${SILKEN_GATED_DEFS})
-    target_compile_options(hal_check_ccm PRIVATE -Wall -Wextra -Os)
+    target_compile_options(hal_check_gated PRIVATE -Wall -Wextra -Os)
 
     # [ARCH.34] LoRaMac-node compile-lane: vendored MAC (EU868/ClassA профіль
     # queen/lorawan_glue/lorawan_conf.h) + owned glue + adapter крос-компілюються
@@ -284,9 +281,9 @@ if(CMAKE_CROSSCOMPILING)
     #    POST-ів у ньому немає, бо запас FLASH під журналом був мізерний (636 Б на CI до розділу), а
     #    міряти його треба тулчейном CI (docs/03_01 §12.4);
     #  · soldier_lora_e5_selftest — образ-самотест RUNBOOK 2.1 · 2.2 · 2.2б: POST CCM/sym і BME280, без логера;
-    #  · soldier_lora_e5_gated — логер із набором SILKEN_GATED_DEFS: hal_check_ccm гейтовані гілки
+    #  · soldier_lora_e5_gated — логер із набором SILKEN_GATED_DEFS: hal_check_gated гейтовані гілки
     #    лише КОМПІЛЮЄ, а посилання без дефініції (ARCH.26) бачить тільки лінк, тож кожна гілка, яку
-    #    відкриє фліп (CCM, Standby, MPU, CAD/TDMA, ratchet, mesh), лінкується вже сьогодні. Доказ
+    #    відкриє фліп (Standby, MPU, CAD/TDMA, ratchet, естафета маяка), лінкується вже сьогодні. Доказ
     #    лінку, не образ для прошивки: радіо — та сама заглушка. Пару «POST + гейти» не лінкує ніхто —
     #    свідомо: гейтованих гілок POST не має.
     #  · soldier_lora_e5_radio — четвертий (⚖️ 2026-11-29): образ дня першого кадру (RUNBOOK 2.1a), справжній SubGHz-
@@ -334,7 +331,7 @@ if(CMAKE_CROSSCOMPILING)
     target_compile_definitions(soldier_lora_e5_cycle_lse PRIVATE FW70_LOGGER_ENABLED=1 FW70_LOGGER_CYCLE_ENABLED=1 FW70_LOGGER_LSE_ENABLED=1)
     target_compile_definitions(soldier_lora_e5_torn PRIVATE FW70_LOGGER_ENABLED=1 FW70_TORN_BENCH_ENABLED=1)
     # [FW.70 ⚖️ founder 2026-11-29] soldier_lora_e5_radio — образ дня першого кадру (RUNBOOK 2.1a): СПРАВЖНІЙ
-    # SubGHz-драйвер замість заглушки, без логера й POST-ів. CCM тут увімкнено прапором образу, фліпом це не є; маяка в
+    # SubGHz-драйвер замість заглушки, без логера й POST-ів. Маяка в
     # той день немає, тож hello замість телеметрії (grace холодного старту) вимкнено: кожен RST дає кадр CCM, а за ним
     # зойк 0x56. ⛔ Лише на плату «2 — друга»: факти модуля звірені лише за столом, тож пастку radio_conf.h знімають
     # тільки на час збірки дня, а без ключа кластера образ радіо не будить (MX_SUBGHZ_Init). Мʼякий таймер і

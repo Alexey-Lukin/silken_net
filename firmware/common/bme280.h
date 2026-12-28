@@ -27,9 +27,7 @@
  *   4. Bme280_Sense_Vpd_Index — увесь замір одного циклу з ключем живлення: його кличе
  *      SENSE, тож host-тест перевіряє сам код кадру, а не копію (гоча firmware #19).
  *
- * 🚨 DCI-guard: VPD НЕ входить у входи Атрактора Лоренца (ті — temp/acoustic;
- * delta_t і vcap з E.63 Z не рухають) → firmware↔backend bit-identity не зачіпається.
- * VPD живе виключно на шарі погодного confounder'а (03_04 DCI).
+ * VPD живе виключно на шарі погодного confounder'а: балів він не рухає (03_04 §4.3).
  *
  * Дріт: байт 19 `vpd_index` CCM wire-rev2.2 (03_05 §2.1 wire-budget ledger; lora_ccm.h) —
  * лише VPD, 0 = «немає сенсора» (`FW2_VPD_INDEX_NONE`, рівність із MIN − 1 пінить
@@ -336,7 +334,7 @@ static inline int Bme280_Forced_Read(const Bme280_Ops *ops, void *io, Bme280_Raw
     return BME280_OK;
 }
 
-/* ── Замір для кадру (SENSE, CCM-ера) ────────────────────────────────────
+/* ── Замір для кадру (SENSE) ─────────────────────────────────────────────
  * Уся послідовність одного циклу, щоб main.c тримав лише HAL-клей (гоча firmware #19):
  * ключ TPS22860 ON → settle → калібрування → forced → компенсація → індекс VPD → OFF.
  * Калібрування читається щоразу: гейт дає сенсору POR, а статичного кешу Standby не переживе

@@ -137,14 +137,14 @@ one = flat(main)
 units = {MAIN: main, **{path: strip(path.read_text(encoding="utf-8")) for path in INCLUDERS}}
 
 # 1. RX-гілка маяка — рівно один виклик Silken_Beacon_Receive: одразу після розшифрування RX,
-#    із тим самим кадром, станом і дослівним швом, і першим споживачем — відміткою
-#    локального тіку; Silken_Beacon_Commit напряму — ніде.
+#    із тим самим кадром, станом і дослівним швом, і гілка маяка — одразу за ним;
+#    Silken_Beacon_Commit напряму — ніде.
 receive = re.compile(r"(?<!\w)Silken_Beacon_Receive\(")
 pinned_call = (
     "HAL_CRYP_Decrypt(&hcryp,(uint32_t*)incoming_lora_payload,blocks,(uint32_t*)decrypted_rx_payload,1000);"
     "const SilkenBeaconRx beacon=Silken_Beacon_Receive(&soldier_calendar_ops,decrypted_rx_payload,incoming_lora_size,"
     f"&soldier_unix_ts,&{BASE},&wakeups_since_sync);"
-    "if(beacon.is_beacon){if(beacon.committed)soldier_unix_ts_local_tick=HAL_GetTick();"
+    "if(beacon.is_beacon){time_source_authoritative=beacon.authoritative;"
 )
 receive_lines = hits(main, re.compile(r"Silken_Beacon_Receive\s*\("), MAIN)
 expect("викликів Silken_Beacon_Receive", 1, len(receive.findall(one)), receive_lines)

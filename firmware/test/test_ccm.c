@@ -78,7 +78,7 @@ static int Ccm_Encrypt_TwoPhase(uint32_t key_w[4],
                           pt, out_ct, FW2_CCM_PLAINTEXT_LEN, out_mic);
 }
 
-/* Розшифрування + звірка MIC викликачем (так само, як Queen_Parse_CCM_LoRa_Packet):
+/* Розшифрування + звірка MIC викликачем (так само, як Dl_Ccm_Open):
  * HAL_OK ЛИШЕ якщо обчислений тег == wire MIC. */
 static int Ccm_Decrypt_TwoPhase(uint32_t key_w[4],
                                 const uint8_t nonce[FW2_CCM_NONCE_LEN],
@@ -311,7 +311,7 @@ static int test_sensor_payload_pack_roundtrip(void) {
     ASSERT_EQ(voc, 2926);
     ASSERT_EQ(diag, 0xAD);
     ASSERT_EQ(vpd, 0x42);
-    ASSERT_EQ(ema, 4321); /* [E.63 (г)] wire-rev2.1 bytes 12..13 плейну */
+    ASSERT_EQ(ema, 4321); /* [E.63 (г)] bytes 12..13 плейну */
     printf("  test_sensor_payload_pack_roundtrip                         ✅\n");
     return 0;
 }
@@ -344,7 +344,7 @@ static int test_soldier_to_queen_roundtrip(void) {
     memcpy(&air[FW2_CCM_AAD_LEN], ct, FW2_CCM_PLAINTEXT_LEN);
     memcpy(&air[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN], mic, FW2_CCM_MIC_LEN);
 
-    /* Parse as Queen (manual — replicates Queen_Parse_CCM_LoRa_Packet). */
+    /* Parse as the receiver does: DID and FC from the cleartext AAD. */
     uint8_t recv_nonce[FW2_CCM_NONCE_LEN];
     uint8_t recv_aad[FW2_CCM_AAD_LEN];
     uint32_t recv_did =
@@ -541,7 +541,7 @@ static int test_diag_byte_pack(void) {
     return 0;
 }
 
-/* [FW.66 S4 (а)] Контракт CCM-ери бачить plaintext, складений зі статусом 0, а TX лише
+/* [FW.66 S4 (а)] Контракт бачить plaintext, складений зі статусом 0, а TX лише
  * вписує байт статусу — тож «скласти зі статусом S» мусить дорівнювати «скласти з 0 і
  * вписати S»: інакше контракт рахував би бали над іншими байтами, ніж ті, що в ефірі. */
 static int test_ccm_pt_set_status_equals_packing_with_status(void) {
@@ -558,7 +558,7 @@ static int test_ccm_pt_set_status_equals_packing_with_status(void) {
     return 0;
 }
 
-/* [FW.66 S4] Межа того, що міст бере від контракту CCM-ери: валідний байт статусу без паніки й
+/* [FW.66 S4] Межа того, що міст бере від контракту: валідний байт статусу без паніки й
  * без коду vm_error (його пише сам міст); усе інше — збій контракту, не тихо обрізаний байт. */
 static int test_ccm_contract_status_gate(void) {
     for (long long v = 0; v <= 0x5F; v++) ASSERT_EQ(Ccm_Contract_Status_Ok(v), 1);      /* status 0..2 */
@@ -714,7 +714,7 @@ static int test_panic_marshalling_ccm(void) {
     ASSERT_EQ(u_vpd, FW2_VPD_INDEX_NONE);
     ASSERT_EQ(u_diag, FW2_DIAG_TIME_UNCERTAIN_BIT);
 
-    /* Справжній відкат доїжджає і в зойку — єдиний сигнал відкату CCM-ери не губиться. */
+    /* Справжній відкат доїжджає і в зойку — єдиний сигнал відкату не губиться. */
     Pack_CCM_Panic_Payload(Fw_Report_To_Ccm7(0xC000u | 42u), mesh_ctrl, 0x00, pt);
     ASSERT_EQ(pt[3], 0x80 | 42);
     printf("  test_panic_marshalling_ccm                                 ✅\n");

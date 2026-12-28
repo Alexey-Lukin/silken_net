@@ -64,7 +64,7 @@ SilkenNet розміщується як **внутрішня R&D-продукт-
 | Ось | Що містить | Носій | Чому |
 |---|---|---|---|
 | **Operational-vehicle** | dev-робота, MSA-підпис, білінг/інвойсинг, liability-щит, Дія.City-режим | **Наявна UA-компанія** | Shell-послуги — саме те, для чого операційна компанія існує; multi-founder тут нешкідливо |
-| **IP / value-owner** | copyright на код (`SilkenNet::Attractor`, `bio_contract.rb`…), trademark SilkenNet™, «цінність місії» | **Фізособа founder'а** | SilkenNet = solo-mission → титул має жити в особи, що несе місію; спільна особа зробила б власність на місію неоднозначною |
+| **IP / value-owner** | copyright на код (`SilkenNet::Attractor`, `ccm_contract.rb`…), trademark SilkenNet™, «цінність місії» | **Фізособа founder'а** | SilkenNet = solo-mission → титул має жити в особи, що несе місію; спільна особа зробила б власність на місію неоднозначною |
 
 **🔴 Ризик, який знімає структурування:** без явного оформлення титул на SilkenNet-IP лишається **двозначним для обох сторін** — зокрема й operational-vehicle не має безспірної підстави використовувати IP у delivery. Чи є тут службовий твір і за яким дефолтом — питання юристу, не наш висновок ([`ip_carve_out_draft`](ip_carve_out_draft.md) §2, §8 пп. 1 і 12). Канонізована постава — [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md), `/NOTICE`.
 

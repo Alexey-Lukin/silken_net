@@ -27,7 +27,7 @@
  * One-Home: тут ЛИШЕ pure-математика слів RBAR/RASR (ARMv7-M PMSA, дзеркало
  * CMSIS armv7m_mpu.h — host не має CMSIS, тож рахуємо самі; біти звіряє
  * host-тест golden'ами). Сам запис у MPU-регістри (Silken_Mpu_Apply) — у
- * main.c за гейтом SEC21_MPU_ENABLED: компіляцію стереже hal_check_ccm,
+ * main.c за гейтом SEC21_MPU_ENABLED: компіляцію стереже hal_check_gated,
  * АКТИВАЦІЯ bench-gated — QEMU mps2 MPU не моделює вірогідно, реальний
  * MemManage-trap доводиться лише на кремнії (00_07 SEC.21). TEX/C/B/S
  * консервативні (normal memory, WT) — фінальні атрибути = bench-tuning.

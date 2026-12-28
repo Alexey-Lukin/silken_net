@@ -11,9 +11,8 @@
  *     Trust-origin ladder, wire 03_05 §2.2а). Rails верифікує gateway-origin
  *     проти HardwareKey.ed25519_public_key_hex — LoRa-ключа НЕ торкається.
  *
- * Навіщо L1, а не blind-forward сирого ct: Rails per-Tree LoRa-ключа не має в
- * ЖОДНІЙ ері (ECB: Королева знімає шар сама; CCM: 0x57=cluster KEYB, Rails не
- * має) → re-decrypt дав би сміття, канарка мертва fail-open. Королева вже
+ * Навіщо L1, а не blind-forward сирого ct: 0x57 їде під cluster KEYB, а не ключем
+ * сесії, яким Rails відкриває телеметрію → re-decrypt дав би сміття, канарка мертва fail-open. Королева вже
  * тримає plaintext — форвардимо його, не ciphertext. Per-event device-підпис
  * фізично неможливий (64B у 16B кадр, канон 05_02, §Trust-origin ladder — ⛔ не номер РЯДКА) → L1 Queen-attest =
  * правильний рівень назавжди, L2-Merkle його не торкнеться.

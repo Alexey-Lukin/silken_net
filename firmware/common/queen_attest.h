@@ -25,9 +25,9 @@
 //   [4]    lora_rx_drops u8    — сатурований лічильник переповнень RX-рингу
 //   [5]    coap_fail  u8       — лічильник провалених flush-розмов по колу (mod 256)
 //   [6]    csq        u8       — 3GPP 0..31 | 99=no-signal | 0xFF=не читали
-//   [7]    flags      u8       — bit0: CCM-ера (FW2), bit1: ring (ARCH.35),
-//                                 bit2: були 16B-легасі-дропи цей аптайм
-//                                 (atomic-cutover видимість, FW.2 гейт (а)),
+//   [7]    flags      u8       — bit0: CCM-телеметрія (стоїть завжди; бекенд звіряє
+//                                 ним свій розбір), bit1: ring (ARCH.35),
+//                                 bit2: вільний,
 //                                 bit3: були DID=0 CCM-спуф-дропи,
 //                                 bit4 rsv (бронь ↓),
 //                                 bit5..7: reset-cause [FW.59]
@@ -90,11 +90,9 @@
 /* Health-flags (byte 7 health-блоку) */
 #define QATT_HFLAG_CCM_ERA      0x01u
 #define QATT_HFLAG_RING         0x02u
-/* [FW.2 гейт (а)] Wire-видимість вікна atomic-cutover'а: до цих бітів
-   ccm_legacy_telemetry_drops/ccm_spoof_drops жили лише в RAM (SWD-only) —
-   оператор не бачив, чи лишились непрошиті Солдати. Біт, не лічильник:
-   геометрія header'а (residue==1) недоторкана; точне число — SWD. */
-#define QATT_HFLAG_LEGACY_DROPS 0x04u
+/* 0x04 — вільний: ніс слід 16-Б телеметрії старих Солдатів. Бекенд ще читає його
+   (GatewayTelemetryLog::HFLAG_LEGACY_DROPS), прошивка не ставить.
+   CCM_SPOOF — чули air-кадр з DID=0; біт, не лічильник (точне число — SWD). */
 #define QATT_HFLAG_CCM_SPOOF    0x08u
 
 /* [FW.59] Reset-cause у старших трьох бітах health-flags. Дім САМОГО коду —
@@ -125,11 +123,10 @@ _Static_assert(QATT_HDR_OFFSET >= QATT_PREFIX_MAX,
                "prefix area must fit the longest domain+UID prefix");
 _Static_assert(QATT_RESIDUE == 1u, "signed-vs-legacy length residue contract");
 _Static_assert((QATT_CT_OFFSET % 16u) == 0u, "ct must stay 16-aligned for HAL_CRYP");
-/* [FW.59] Reset-поле не сміє наїхати ані на чотири живі прапорці, ані на
+/* [FW.59] Reset-поле не сміє наїхати ані на живі прапорці, ані на
  * заброньований bit4 — інакше причина ребута мовчки перепише чужий сигнал. */
 _Static_assert((QATT_HFLAG_RESET_MASK & (QATT_HFLAG_CCM_ERA | QATT_HFLAG_RING |
-                                         QATT_HFLAG_LEGACY_DROPS | QATT_HFLAG_CCM_SPOOF |
-                                         QATT_HFLAG_RESERVED_BIT)) == 0u,
+                                         QATT_HFLAG_CCM_SPOOF | QATT_HFLAG_RESERVED_BIT)) == 0u,
                "reset-cause field must not collide with health flags or the SEC.21 booking");
 _Static_assert((QATT_HFLAG_RESET_MASK >> QATT_HFLAG_RESET_SHIFT) == 0x07u,
                "reset-cause field is exactly three bits wide");

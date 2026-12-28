@@ -10,7 +10,7 @@
  * Дизайн (02_05 §2.1):
  *   • NOR не вміє 0→1 без erase, erase — цілим сектором 4 КБ → ring
  *     обертається ПО СЕКТОРАХ; повний ring → FIFO-drop найстарішого сектора.
- *   • Слот = wire-запис батча CCM-ери (DID:4 BE + |RSSI| + хвіст ефіру):
+ *   • Слот = wire-запис батча (DID:4 BE + |RSSI| + хвіст ефіру):
  *     його складає той самий Cifo_Write_Record, що й батч (queen/cifo_ring.h).
  *     Розкладку сектора й магію виведено з FLASH_RING_RECORD_SIZE: нова ширина
  *     запису — одна правка тут, а сектори старої ширини читаються як порожні.
@@ -49,7 +49,7 @@ typedef struct {
 } FlashRingOps;
 
 #define FLASH_RING_SECTOR_SIZE      4096u
-#define FLASH_RING_RECORD_SIZE      31u   /* wire-запис батча (03_05 §2.1); рівність QUEEN_CCM_RECORD_LEN тримає cifo_ring.h */
+#define FLASH_RING_RECORD_SIZE      31u   /* wire-запис батча (03_05 §2.1); рівність EDGE_RECORD_LEN тримає cifo_ring.h */
 #define FLASH_RING_HDR_SIZE         8u
 /* Слот коштує свої байти плюс два біти в бітмапах. */
 #define FLASH_RING_SLOTS_PER_SECTOR ((FLASH_RING_SECTOR_SIZE - FLASH_RING_HDR_SIZE) * 8u / (FLASH_RING_RECORD_SIZE * 8u + 2u))

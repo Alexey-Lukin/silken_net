@@ -22,9 +22,8 @@
 #include "cifo_cache.h"
 #include "rx_route.h"
 
-/* Запис кільця — запис CCM-батча (rx_route.h): слот складає Cifo_Write_Record для обох. */
-_Static_assert(FLASH_RING_RECORD_SIZE == QUEEN_CCM_RECORD_LEN, "запис кільця й батча розійшлись");
-_Static_assert(EDGE_SLOT_PAYLOAD_MAX + 5u == FLASH_RING_RECORD_SIZE, "кільце везе лише CCM-слот");
+/* Запис кільця — запис батча (rx_route.h): слот складає Cifo_Write_Record для обох. */
+_Static_assert(FLASH_RING_RECORD_SIZE == EDGE_RECORD_LEN, "запис кільця й батча розійшлись");
 
 typedef struct {
     FlashRing ring;
@@ -38,15 +37,13 @@ static inline void Cifo_Ring_Load_Slot(const uint8_t rec[FLASH_RING_RECORD_SIZE]
     slot->rssi = (int8_t)(-(int16_t)rec[4]);
     slot->snr  = 0;
     memcpy(slot->payload, &rec[5], FLASH_RING_RECORD_SIZE - 5u);
-    slot->fmt       = EDGE_FMT_CCM_AIR;
     slot->is_active = 2u;
 }
 
 static inline int Cifo_Ring_Store(CifoRing *q, const EdgeCache *slot)
 {
     uint8_t rec[FLASH_RING_RECORD_SIZE];
-    if (slot->fmt != EDGE_FMT_CCM_AIR) return 0;
-    (void)Cifo_Write_Record(slot, rec);
+    Cifo_Write_Record(slot, rec);
     return FlashRing_Append(&q->ring, rec);
 }
 

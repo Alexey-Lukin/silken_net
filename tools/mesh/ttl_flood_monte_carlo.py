@@ -5,7 +5,7 @@ ARCH.74 — Monte Carlo TTL-flood: P_delivery(q, TTL) для майбутньо�
 
 🔴 **Чесний framing (несучий, не оздоба):** це НЕ виправдання поточних wire-констант
 `PANIC_TTL=5`/`DEFAULT_TTL=3` у `firmware/soldier/main.c` — вони живуть у STAR-топології
-(CCM-ера, `03_01 §1.9.1`: Сценарій Б mesh-relay гейтований `#if !FW2_CCM_ENABLED`, тож на
+(`03_01 §1.9.1`: чужої телеметрії Солдат не ретранслює, тож на
 живому wire TTL-байт по суті не маршрутизує). Ця робота — **ARCH.43-readiness**: math-фундамент
 для mesh, який повертається лише з wire-rev3-класом (post-TRL 6). Percolation-ТЕОРІЯ (q_c/Markov)
 лишається Open Research (`06_08`) — тут лише Monte Carlo, не аналітична теорія.

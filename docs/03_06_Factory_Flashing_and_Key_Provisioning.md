@@ -20,7 +20,7 @@
 |--------|------|
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Крипто-режими (AES CCM/CBC/ECB), пакети, IV, SE050 §3.7, ротація §3.8 |
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | RTC/Flash-KV мапа; сторінка Protected Flash публічного ключа печатки OTA (KPUB) |
-| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | K_seed → (x₀,y₀,z₀) cold-start (§2.1) |
+| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | K_seed → (x₀,y₀,z₀) серверного ланцюга (§2.1) |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `FactoryFlashing::*`, `HardwareKeyService`, `OtaPackagerService`, `OtaSealKeyService` |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Відкриті: SEC.2 RDP-2, SEC.3 factory bench, FW.23 bench OTA-печатки |
 
@@ -93,7 +93,8 @@
            ota_pub  = per-cluster Ed25519 pubkey (FW.23, seed info "silken-ota-ed25519-v1")
            # ⚖️ делеговано 2026-09-27 (врізка під блоком): Гілка B пише
            # ТОЙ САМИЙ набір Protected Flash, що Гілка A — KEYL · LSED · KEYB ·
-           # KPUB, бо в кожного MCU-споживач (CRYP · Lorenz-VM · OTA-печатка)
+           # KPUB: їх споживає MCU (CRYP · OTA-печатка), а LSED на пристрої
+           # не читає ніхто — його знімає крок (6) зрізу ECB (FW.2)
        - Зберігає (DID → HardwareKey, silicon_uid_hex → Tree; tamper-detect:
          підміна чіпа → wrong-board guard / паспорт-mismatch)
        - ECC keypair + X.509 device cert (ARCH.27 evolution; peaq DID — знято зрізом W5)
@@ -131,13 +132,13 @@
      Лак → Box → Field (shipping-mode ✂️ не потрібен — 03_05 §3.5)
 ```
 
-> ⚖️ **Набір ключів Гілки B — делеговано 2026-09-27 ([`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker)): той самий, що в Гілці A — KEYL · LSED · KEYB · KPUB у Protected Flash тим самим SWD `-w32` (кроки 3–4 конвеєра Гілки B); SE додає лише ідентичність** (задум; сьогодні SE-транскрипт пише туди тільки копію KPUB — публічного ключа печатки OTA — у Slot 3 під відкриту post-TRL-7 міграцію, а слоти ідентичності 1/2 — TODO до eval-kit). **Підстава:** кожен із чотирьох має MCU-споживача, а не SE-споживача — KEYL і KEYB живлять CRYP радіо-AES, LSED — Lorenz-VM (cold-start), KPUB — перевірку печатки OTA, яку рахує MCU (з 2026-10-06 — публічний ключ Ed25519 на місці симетричного K_ota, §4; SE-резидентність дала б тут цілісність слота, не секретність — [`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker)); а за ратифікованою роллю SE (SEC.14, provisioning-only, «мертвий SE ≠ мертва телеметрія», [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security)) жоден runtime-шлях через SE не йде. Отже присуд вимушений роллю, не смаком. Для Королеви SE немає за жодної гілки, тож її Гілка B = Гілка A повністю, включно з EDSK. **Ціна:** runtime-ключі Гілки B не отримують SE-нездобутності — їх захищає RDP ([`03_05 §3.3`](03_05_Hardware_Symmetric_Crypto_and_Security)), як у Гілці A; «data zone lock» у таблиці «Подвійний lock» і колонка «Гілка B» у §5.D стережуть лише вміст SE. **Найслабша ланка** — саме це очікування: хто читає «Гілка B = SE» як «ключі в SE», той переоцінює захист KEYL. Застосовано в коді того ж дня (`CommandBuilder#protected_flash_commands` — однаковий транскрипт обох гілок; `SecureElementProvisioner` Slot 0 не емітить); доти Гілка B не писала жодного SWD-ключа — KEYL-less Солдат цеглився на першому boot, Королева не мала навіть KEYC. Носії — `spec/services/factory_flashing/command_builder_spec.rb` (транскрипт B ≡ A для обох типів пристроїв) · `session_spec.rb` (KEYL через SWD; Королева з KEYC і EDSK) · `secure_element_provisioner_spec.rb` (Slot 0 порожній).
+> ⚖️ **Набір ключів Гілки B — делеговано 2026-09-27 ([`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker)): той самий, що в Гілці A — KEYL · LSED · KEYB · KPUB у Protected Flash тим самим SWD `-w32` (кроки 3–4 конвеєра Гілки B); SE додає лише ідентичність** (задум; сьогодні SE-транскрипт пише туди тільки копію KPUB — публічного ключа печатки OTA — у Slot 3 під відкриту post-TRL-7 міграцію, а слоти ідентичності 1/2 — TODO до eval-kit). **Підстава:** кожен із чотирьох має MCU-споживача, а не SE-споживача — KEYL і KEYB живлять CRYP радіо-AES, LSED — Lorenz-VM (cold-start), KPUB — перевірку печатки OTA, яку рахує MCU (з 2026-10-06 — публічний ключ Ed25519 на місці симетричного K_ota, §4; SE-резидентність дала б тут цілісність слота, не секретність — [`00_07` SE050-MIGRATION](00_07_Action_Plan_Tracker)); а за ратифікованою роллю SE (SEC.14, provisioning-only, «мертвий SE ≠ мертва телеметрія», [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security)) жоден runtime-шлях через SE не йде. Отже присуд вимушений роллю, не смаком. Для Королеви SE немає за жодної гілки, тож її Гілка B = Гілка A повністю, включно з EDSK. **Ціна:** runtime-ключі Гілки B не отримують SE-нездобутності — їх захищає RDP ([`03_05 §3.3`](03_05_Hardware_Symmetric_Crypto_and_Security)), як у Гілці A; «data zone lock» у таблиці «Подвійний lock» і колонка «Гілка B» у §5.D стережуть лише вміст SE. **Найслабша ланка** — саме це очікування: хто читає «Гілка B = SE» як «ключі в SE», той переоцінює захист KEYL. Застосовано в коді того ж дня (`CommandBuilder#protected_flash_commands` — однаковий транскрипт обох гілок; `SecureElementProvisioner` Slot 0 не емітить); доти Гілка B не писала жодного SWD-ключа — KEYL-less Солдат цеглився на першому boot, Королева не мала навіть KEYC. Носії — `spec/services/factory_flashing/command_builder_spec.rb` (транскрипт B ≡ A для обох типів пристроїв) · `session_spec.rb` (KEYL через SWD; Королева з KEYC і EDSK) · `secure_element_provisioner_spec.rb` (Slot 0 порожній). ⊕ 2026-12-28: у LSED MCU-споживача більше немає — прошивка Лоренца не рахує; блок знімає крок (6) зрізу ECB ([`00_07`](00_07_Action_Plan_Tracker) FW.2), решта присуду чинна.
 
 **Подвійний lock (defense in depth, тільки Гілка B):**
 
 | Шар захисту | Що блокує | Атака, від якої захищає |
 |-------------|-----------|--------------------------|
-| **ATECC608B data zone lock** (легасі-скетч; SE05x — per-object policy) | Запис і читання data-слотів SE. Сьогодні транскрипт пише туди рівно один ключ — копію KPUB у Slot 3 (під відкриту post-TRL-7 міграцію OTA-auth; з 2026-10-06 це публічний ключ, тож секрету lock сьогодні не стереже жодного), а слоти ідентичності 1/2 — TODO до eval-kit. Runtime-шлях через SE не йде: CRYP, Lorenz-VM і перевірка OTA-печатки беруть ключі з Protected Flash, і їх стереже рядок «STM32 RDP Level 1/2» (врізка «Набір ключів Гілки B») | DPA/EM side-channel, fault injection (chip self-erase при detection), chip swap |
+| **ATECC608B data zone lock** (легасі-скетч; SE05x — per-object policy) | Запис і читання data-слотів SE. Сьогодні транскрипт пише туди рівно один ключ — копію KPUB у Slot 3 (під відкриту post-TRL-7 міграцію OTA-auth; з 2026-10-06 це публічний ключ, тож секрету lock сьогодні не стереже жодного), а слоти ідентичності 1/2 — TODO до eval-kit. Runtime-шлях через SE не йде: CRYP і перевірка OTA-печатки беруть ключі з Protected Flash, і їх стереже рядок «STM32 RDP Level 1/2» (врізка «Набір ключів Гілки B») | DPA/EM side-channel, fault injection (chip self-erase при detection), chip swap |
 | **STM32 RDP Level 1/2** | SWD flash dump | Прямий read firmware через debug port |
 | **Backend (atecc_serial pin)** | ATECC swap на іншому board | Адверсар викрадає ATECC з одного board і ставить на інший — backend reject при провіженінгу через mismatch (device_uid, серійник SE) пари — ⚠️ ціль, не код: сьогодні серійник лише пишеться в `provisioning_sessions.se_serial_hex` + аудит, пін у `HardwareKey` не реалізовано ([`00_07`](00_07_Action_Plan_Tracker) SE050-MIGRATION) |
 
@@ -206,7 +207,7 @@ CoAP-магістраль (Queen ↔ Rails) — тільки на Gateway-ряд
 **Властивості HKDF:**
 - Якщо зловмисник знає `unique_device_key[i]`, він не може відновити `master_key` або `unique_device_key[j]` — однонаправлена функція
 - Два пристрої з однаковим `device_uid` отримають однаковий ключ (детерміновано) — важливо для Rails, який звіряє MIC кожного DID його власним ключем (Королева per-device ключів не тримає — сліпий кур'єр)
-- SHA-256 рахується програмно (backend — OpenSSL; Soldier cold-start — pure-C `silken_sha256.h`, FW.30): STM32WLE5JC має апаратний AES, але **не** HASH/SHA-блок
+- SHA-256 рахується програмно (backend — OpenSSL; прошивка — pure-C `silken_sha256.h`, FW.30): STM32WLE5JC має апаратний AES, але **не** HASH/SHA-блок
 
 ### Схема Provisioning (повна послідовність)
 
@@ -319,10 +320,10 @@ STEP 4: Queen і ключі Soldiers — ✅ ВИРІШЕНО (FW.2 (в), 2026-0
 ═══════════════════════════════════════════════════════════════════════
 
 Рішення: Queen НЕ ЗНАЄ session-ключів Солдатів взагалі.
-  CCM-ера: Королева — сліпий кур'єр (queen/rx_route.h) — demux по
+  Королева — сліпий кур'єр (queen/rx_route.h) — demux по
   cleartext DID з AAD, MIC верифікує Rails per-DID. Єдиний LoRa-ключ
   Королеви = cluster control-plane KEYB (її KEYL-слот несе
-  broadcast-значення) — ним вона шифрує downlink і читає 0x55/0x56.
+  broadcast-значення) — ним вона шифрує downlink і читає 0x55/0x56/0x57.
   Канон моделі: 03_05 §3.1.
 
 Історичні варіанти (розглянуто, відхилено):
@@ -361,11 +362,9 @@ OpenSSL::KDF.hkdf(master_key, salt: device_uid.to_s, info: COAP_HKDF_INFO,
 
 `Load_AES_Key()` на порожньому слоті кличе `Error_Handler()`, і плата скидається без кінця: партію без провіжну не випустити. Далі `MX_CRYP_Init()` ставить `KeySize = CRYP_KEYSIZE_128B`, а `pKey` — у Королеви `aes_key`, у Солдата `bcast_key` ([`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security)). Порядок на старті й тіла `Load_*` тримають піни цілей `soldier` і `queen`, а читача й розкладку — ті самі слова, які пише конвеєр: `command_builder_spec` ⟷ `test_soldier_logic.c` · `test_queen_logic.c` · `test_ota_seal.c`.
 
-### [FW.30] Lorenz K_seed — зчитування з Protected Flash Sector
+### [FW.30] Lorenz K_seed — блок у Protected Flash Sector
 
-K_seed зберігається одразу після AES ключа у тій самій Protected Flash сторінці (`FLASH_SEED_ADDR` = `0x0803E014`, магія `"LSED"`, 32 байти); читає його `Load_Lorenz_Seed()` Солдата, лише в ECB-збірці (FW.66 (Б) · S5).
-
-> **Відмінності від Load_AES_Key():** (1) відсутність K_seed не є фатальною — `Error_Handler()` НЕ викликається (warm continuation через RTC — за кодом; на кремнії не ганялось); (2) big-endian byte order для сумісності з HMAC-SHA256; (3) magic marker `"LSED"` відрізняється від `"KEYL"` для захисту від помилкового cross-read.
+K_seed зберігається одразу після AES ключа у тій самій Protected Flash сторінці (`FLASH_SEED_ADDR` = `0x0803E014`, магія `"LSED"`, 32 байти, старший байт кожного слова попереду). Пише його конвеєр, а прошивка не читає: Лоренца на пристрої немає. K_seed тримає сервер (§3), тож блок піде разом із ним — кроки (5)–(6) зрізу ECB ([`00_07`](00_07_Action_Plan_Tracker) FW.2).
 
 ### [ARCH.27] Node Role — окремий Flash slot після K_seed (2026-05-03)
 
@@ -401,7 +400,7 @@ STM32CubeProgrammer → Option Bytes → Write Protection:
 
 | Параметр | LoRa-канал (Tree + Queen) | CoAP-канал (Queen only) | Обґрунтування |
 |----------|---------------------------|--------------------------|---------------|
-| KDF алгоритм | HKDF-SHA256 (RFC 5869) | HKDF-SHA256 | Стандарт NIST SP 800-56C; SHA256 — software (backend OpenSSL / Soldier pure-C `silken_sha256.h`) |
+| KDF алгоритм | HKDF-SHA256 (RFC 5869) | HKDF-SHA256 | Стандарт NIST SP 800-56C; HKDF рахує лише бекенд (OpenSSL) |
 | Master key size | 256 bits | 256 bits | Master input — однаковий 256-bit secret для обох KDF-outputs |
 | Output key size | **128 bits (16 bytes)** — ARCH.42 | 256 bits (32 bytes) | LoRa: AES-128 (свідомий вибір, **не** SE-constraint — SE050 вміє 256, 03_05 §3.7); CoAP: AES-256 (Queen Flash, no SE constraint) |
 | Info string | `"silken-aes-128-lora-key"` (session) · `"silken-aes-128-broadcast-key"` (KEYB cluster, salt=`"cluster:<id>"` — FW.2 (в)) | `"silken-aes-256-device-key"` | Domain separation — усі KDF outputs ortho (вкл. `"silken-ota-ed25519-v1"` §4) |
@@ -418,7 +417,9 @@ STM32CubeProgrammer → Option Bytes → Write Protection:
 
 > **Cross-ref:** [`00_07` — SEC.11](00_07_Action_Plan_Tracker) — ✅ DONE 2026-05-02 (hard cutover, pre-prod)
 
-**Мета:** криптографічно стійкий механізм виведення початкової точки `(x₀, y₀, z₀)` атрактора Лоренца для кожного Soldier-вузла. Замінює попередній підхід "raw DID як seed", який мав фундаментальні безпекові вади. Деталі — у [`03_04 §2.1 + §3` Крок 1](03_04_mruby_Lorenz_Attractor); тут — лише cryptographic protocol layer.
+> **Споживач — лише сервер.** Прошивка Лоренца не рахує й `K_seed` не читає; ланцюг веде `TelemetryUnpackerService` для ECB-розбору — до кроку (5) зрізу ECB, а сід деривує й шиє фабрика — до кроку (6) ([`00_07`](00_07_Action_Plan_Tracker) FW.2).
+
+**Мета:** криптографічно стійкий механізм виведення початкової точки `(x₀, y₀, z₀)` атрактора Лоренца для кожного дерева. Замінює попередній підхід "raw DID як seed", який мав фундаментальні безпекові вади. Деталі — у [`03_04 §2.1 + §3` Крок 1](03_04_mruby_Lorenz_Attractor); тут — лише cryptographic protocol layer.
 
 ### Чотири фундаментальні вади до SEC.11
 
@@ -449,38 +450,28 @@ Backend storage:
   )
 
 Soldier storage:
-  K_seed → protected Flash sector (поряд з K_aes; той самий RDP захист).
-  НІКОЛИ не передається через LoRa або UART; обидві сторони деривують
-  незалежно з PROVISIONING_MASTER_KEY.
+  K_seed → protected Flash sector (поряд з K_aes; той самий RDP захист);
+  пише конвеєр, прошивка не читає.
+  НІКОЛИ не передається через LoRa або UART; фабрика й сервер деривують
+  його незалежно з PROVISIONING_MASTER_KEY.
 
 ═══════════════════════════════════════════════════════════════════════
-COLD START (boot після VBAT loss; рідка подія, місяці-роки)
+ПОЧАТКОВА ТОЧКА (SeedDerivation.initial_state — рядка-попередника немає)
 ═══════════════════════════════════════════════════════════════════════
 
-epoch_day = current_unix_ts / 86400              # daily rotation, UTC
+epoch_day = received_at / 86400                  # daily rotation, UTC
 salt_info = "init|" || pack_be(epoch_day, 8)     # 13 bytes total
 digest    = HMAC-SHA256(K_seed, salt_info)       # 32 bytes
 x₀ = bytes_to_signed_unit_float(digest[ 0.. 7])  # ∈ [-1, +1]
 y₀ = bytes_to_signed_unit_float(digest[ 8..15])
 z₀ = bytes_to_signed_unit_float(digest[16..23])
-# Зберегти (x₀,y₀,z₀) у RTC DR16-DR18 з magic "LZST" (FW.6)
 
 bytes_to_signed_unit_float(b8):
   u64 = unpack_be_uint64(b8)
   return (u64 / (UINT64_MAX / 2.0)) - 1.0
 
 ═══════════════════════════════════════════════════════════════════════
-STEADY-STATE (FW.6 continuation; кожне пробудження)
-═══════════════════════════════════════════════════════════════════════
-
-(x_prev, y_prev, z_prev) = read RTC DR16-DR18 (warm) АБО cold-start (rare)
-[payload_byte, x_f, y_f, z_f] = mruby calculate_state(
-                                  x_prev, y_prev, z_prev,
-                                  temp, acoustic, delta_t_s, vcap_mv, z_min, z_max)
-write RTC DR16-DR18 = (float)(x_f, y_f, z_f); DR19 = "LZST"   # float32: так стан і живе між кадрами
-
-═══════════════════════════════════════════════════════════════════════
-SERVER MIRROR (TelemetryUnpackerService, byte-identical mathematics)
+СЕРВЕРНИЙ ЛАНЦЮГ (TelemetryUnpackerService, ECB-розбір)
 ═══════════════════════════════════════════════════════════════════════
 
 IF prev_telemetry_log.lorenz_state_(x|y|z) IS NULL:
@@ -494,10 +485,10 @@ ELSE:
   cold_start_flag = false
   (x₀,y₀,z₀) = (prev.lorenz_state_x, prev.lorenz_state_y, prev.lorenz_state_z)
 
-(x₀,y₀,z₀) = Attractor.as_rtc_state(x₀, y₀, z₀)    # [FW.66] float32, як RTC Солдата (і cold-start теж)
+(x₀,y₀,z₀) = Attractor.as_rtc_state(x₀, y₀, z₀)    # [FW.66] float32 (і cold-start теж)
 server_z, x_f, y_f, z_f = Attractor.calculate_z_from_state(
                             x₀, y₀, z₀, temp, acoustic, delta_t_s, vcap_mv)
-# check_z_divergence! судить z_f (double) — так класифікує й пристрій, до звуження
+# check_z_divergence! судить z_f (double), до звуження
 log.update!(lorenz_state_(x|y|z): Attractor.as_rtc_state(x_f, y_f, z_f),
             cold_start_flag: cold_start_flag)
 ```
@@ -515,9 +506,9 @@ log.update!(lorenz_state_(x|y|z): Attractor.as_rtc_state(x_f, y_f, z_f),
 | Compromise `PROVISIONING_MASTER_KEY` | 🚨 Каскадне — ранбук [`06_04 §5.8`](06_04_Secrets_Checklist) A |
 | Replay вчорашнього валідного пакета | ❌ (`epoch_day` змінився, Z більше не валідний) (⚠️ не тримається — нота під таблицею) |
 | Підроблений `cold_start_flag = true` від device | ❌ Структурно неможливо: прапорця НЕМА на дроті (ані `PAYLOAD_FORMAT`, ані `CCM_SENSOR_PAYLOAD_FORMAT`) — сервер деривує його сам із наявності попереднього хвоста траєкторії (`TelemetryUnpackerService#compute_server_z`) |
-| ARM ↔ x86 IEEE-754 drift > 0.001 | ⚫ Без предмета з 2026-10-10: числову DCI FW.31 знято (FW.66 (Б)). Емпірично < 1e-12 (дрейф ядра); ⚠️ запас ε рахується від кванта дроту q/2 = 0.00098, тобто лише 2.2·10⁻⁵ — нота під «Висновком Gate L», [`03_04 §7.1`](03_04_mruby_Lorenz_Attractor) |
+| ARM ↔ x86 IEEE-754 drift > 0.001 | ⚫ Без предмета з 2026-10-10: числову DCI FW.31 знято (FW.66 (Б)). Емпірично < 1e-12 (дрейф ядра); ⚠️ запас ε рахується від кванта дроту q/2 = 0.00098, тобто лише 2.2·10⁻⁵ — нота «ε живе на КВАНТІ дроту», [`03_04 §7.1`](03_04_mruby_Lorenz_Attractor) |
 
-> ⚠️ **Два рядки таблиці вище стверджують сильніше за систему (виправлено 2026-10-05 після адверсарної перевірки; [`00_07`](00_07_Action_Plan_Tracker) FW.66).** `K_seed` статичний, а `epoch_day` публічний, тож злитий `K_seed` не обмежує жодна ротація — ні добова, ні будь-який якір: обмежити можна лише злитий СТАН. А стан у сталому режимі не ротується взагалі: `epoch_day` входить лише в cold start пристрою, DCI судить СЕРВЕРНИЙ ланцюг, а сервер не ре-якориться ніколи, тож злитий стан ланцюга (з RTC DR16–DR18 чи з `telemetry_logs`) дає передбачати серверний z без строку — cold start пристрою його не скидає ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Для грошового напряму не потрібне ні те, ні те: категорійна DCI судить лише членство в смузі, а в ній чесний ланцюг ≈ 99 % кадрів, тож фальсифікатор, що завжди заявляє homeostasis, не дістає жодного fraud (0 на 40 000 кадрів) — рядок «Sniff → відтворити Z» правдивий про ЧИСЛО z, а не про категорію, яку судить DCI. Повтор старого кадру DCI так само не відсікає, а ще й крокує серверний ланцюг і нараховує бали вдруге (`Wallet#credit_telemetry!` від вердикту DCI не залежить — його обмежує лише відро E.64) [⊕ 2026-12-04: гаманець і відро знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)) — бали повтору лишаються в його рядку й листі якоря, і стелі над ними більше немає]. Від повтору поодинокого LoRa-кадру телеметрії захищає FC CCM-ери — з 2026-10-05 ковзне вікно бекенда на (DID, епоха) без строку давності ([`00_07`](00_07_Action_Plan_Tracker) SEC.40; доти — кеш на 25 год, після якого не захищало нічого); в ECB-ері поодинокий кадр не захищений нічим — конверт Королеви несе nonce QATT на 30 діб, панічні кадри — лічильник SEC.10. Рядки лишено як запис дизайну SEC.11 — читати їх разом із цією нотою.
+> ⚠️ **Два рядки таблиці вище стверджують сильніше за систему (виправлено 2026-10-05 після адверсарної перевірки; [`00_07`](00_07_Action_Plan_Tracker) FW.66).** `K_seed` статичний, а `epoch_day` публічний, тож злитий `K_seed` не обмежує жодна ротація — ні добова, ні будь-який якір: обмежити можна лише злитий СТАН. А стан у сталому режимі не ротується взагалі: `epoch_day` входить лише в початкову точку, DCI судить СЕРВЕРНИЙ ланцюг, а сервер не ре-якориться ніколи, тож злитий стан ланцюга (з `telemetry_logs`) дає передбачати серверний z без строку ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Для грошового напряму не потрібне ні те, ні те: категорійна DCI судить лише членство в смузі, а в ній чесний ланцюг ≈ 99 % кадрів, тож фальсифікатор, що завжди заявляє homeostasis, не дістає жодного fraud (0 на 40 000 кадрів) — рядок «Sniff → відтворити Z» правдивий про ЧИСЛО z, а не про категорію, яку судить DCI. Повтор старого ECB-кадру DCI так само не відсікає, а ще й крокує серверний ланцюг і нараховує бали вдруге (`Wallet#credit_telemetry!` від вердикту DCI не залежить — його обмежує лише відро E.64) [⊕ 2026-12-04: гаманець і відро знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)) — бали повтору лишаються в його рядку й листі якоря, і стелі над ними більше немає]. Від повтору поодинокого LoRa-кадру телеметрії захищає FC CCM-кадру — ковзне вікно бекенда на (DID, епоха) без строку давності ([`00_07`](00_07_Action_Plan_Tracker) SEC.40). Рядки лишено як запис дизайну SEC.11 — читати їх разом із цією нотою.
 
 ### Реалізація
 
@@ -527,12 +518,9 @@ log.update!(lorenz_state_(x|y|z): Attractor.as_rtc_state(x_f, y_f, z_f),
 | Backend AR Encryption поле | `HardwareKey#lorenz_seed_hex` (validated `presence: true`) |
 | Backend dispatch | `app/services/telemetry_unpacker_service.rb` (ECB-шлях без K_seed губить кадр цього дерева з `MissingLorenzSeedError` у Sentry — джоба падає, лише коли з батча не лягло нічого; CCM-шлях K_seed не читає — FW.66 (Б)) |
 | Backend attractor entry-point | `Attractor.calculate_z_from_state(x₀, y₀, z₀, …)` |
-| Firmware pure-C bridge (FW.30) | `firmware/soldier/main.c` → `silken_sha256.h` (HKDF/HMAC, без mbedTLS) — лише ECB-збірка: CCM-збірка `K_seed` не читає, у RAM не копіює й стану Лоренца в RTC не тримає (FW.66 (Б) · S5, 2026-10-11; блок `LSED` у Flash лишається до зносу ECB-ланцюга) |
-| Firmware mruby entry-point | `firmware/bio_contracts/bio_contract.rb#calculate_state(x_prev, y_prev, z_prev, …)` |
-| Host-parity test | `firmware/test/test_seed_derivation.c` (OpenSSL HKDF/HMAC = `silken_sha256.h` на MCU) |
 | Backend specs | `spec/services/silken_net/seed_derivation_spec.rb` |
 
-> **Cross-ref:** [`03_04 §2.1` First-Boot vs Continuation](03_04_mruby_Lorenz_Attractor#21-звідки-беруться-вхідні-параметри); [`05_02 §Dual` Computation Integrity](05_02_Proof_of_Growth_Pipeline); SEC.9 master-key rotation.
+> **Cross-ref:** [`03_04 §2.1` Холодний старт ⊥ продовження](03_04_mruby_Lorenz_Attractor#21-звідки-беруться-вхідні-параметри); [`05_02 §Dual` Computation Integrity](05_02_Proof_of_Growth_Pipeline); SEC.9 master-key rotation.
 
 ---
 
@@ -554,7 +542,7 @@ log.update!(lorenz_state_(x|y|z): Attractor.as_rtc_state(x_f, y_f, z_f),
 | Backend specs | `spec/services/ota_seal_key_service_spec.rb` · `ota_packager_service_spec.rb` · `spec/integration/ota_firmware_flow_spec.rb` · factory-специ | золотий вектор · детермінізм повторного пакування (байт-у-байт) · relabel / truncation / tamper / чужий кластер → `Ed25519::VerifyError` · маніфест · KPUB-транскрипт |
 | Firmware host-tests | `firmware/test/test_ota_seal.c` · `test_soldier_logic.c` · `test_queen_logic.c` | золотий вектор Ruby перевіряють прошивка, Monocypher і OpenSSL · стрімінг ≡ `crypto_ed25519_check` · кожен змінений вхід ламає перевірку · збирання 7 блоків (поза порядком, дублікат, seg 6 = 9 Б, криві блоки) · `Ota_Seal_Try_Finalize` APPLY·WAIT·REJECT · реле Королеви 7 блоків, FW.52б воскресіння рівно на сьомому |
 
-**Ціна (виміряно 2026-10-06; Cortex-M4 soft-float, `-Os`, `--gc-sections`):** +11 024 Б `.text` (≈10.8 КіБ: Monocypher-перевірка + SHA-512; гармошка з викликом `Ota_Seal_Verify` проти без, верхня оцінка — спільні з образом функції libc пораховано двічі; рядок у [`03_01 §12`](03_01_Firmware_Lifecycle_and_DMA)) · пік стеку перевірки ≈2.0 КБ (статичний граф GCC `-fcallgraph-info=su`; найбільший кадр — `crypto_eddsa_check_equation` 1 128 Б) проти ~0.3 КБ HMAC · `.bss` Солдата +32 Б (печатка 64 Б замість тегу 32 Б), Королеви +48 Б (7 блоків замість 4) — RAM-гейт [FW.26] зелений · ефір +3 рефлекс-постріли (16 Б @ SF9 ≈ 165 мс кожен; трейлер 7 блоків замість 4). 🔴 **Найслабша ланка (з подання 10-06, відкрита):** запас флешу Солдата до board-freeze не виміряно — повного `.elf` нема ([`03_01 §12.4`](03_01_Firmware_Lifecycle_and_DMA)), тож +10.8 КБ стоять у черзі поруч із mruby ~117 КБ без доведеного «влазить». ⊕ 2026-12-24 — відповідь дав лінкер: образ mini з печаткою, mruby і справжнім радіодрайвером — 211 556 Б (CI на 388b48067, ECB-ера, [`03_01 §12.4`](03_01_Firmware_Lifecycle_and_DMA)), а на платі вузла під код лишаються сторінки 0–121, 249 856 Б (122–127 — KV, ключі, OTA), тобто запас ≈ 38 КБ. Не враховано HAL і пін-мапу плати вузла (нога [`FW.26`](00_07_Action_Plan_Tracker)); на mini той самий образ має лише 1 436 Б запасу, бо поруч лежить журнал логера. 🟡 **Лишається (bench, клас C):** час перевірки на кремнії (QEMU-M4 смуга [`03_01 §12.7`](03_01_Firmware_Lifecycle_and_DMA) виконує ISA, але не цикло-точна) + e2e на STM32: валідний APPLY + підмінений байт тіла → REJECT — RUNBOOK §2.5 (тестовим контрактом CCM-ери, 740 Б, і одним Солдатом; рій — окрема нога [`FW.68`](00_07_Action_Plan_Tracker)).
+**Ціна (виміряно 2026-10-06; Cortex-M4 soft-float, `-Os`, `--gc-sections`):** +11 024 Б `.text` (≈10.8 КіБ: Monocypher-перевірка + SHA-512; гармошка з викликом `Ota_Seal_Verify` проти без, верхня оцінка — спільні з образом функції libc пораховано двічі; рядок у [`03_01 §12`](03_01_Firmware_Lifecycle_and_DMA)) · пік стеку перевірки ≈2.0 КБ (статичний граф GCC `-fcallgraph-info=su`; найбільший кадр — `crypto_eddsa_check_equation` 1 128 Б) проти ~0.3 КБ HMAC · `.bss` Солдата +32 Б (печатка 64 Б замість тегу 32 Б), Королеви +48 Б (7 блоків замість 4) — RAM-гейт [FW.26] зелений · ефір +3 рефлекс-постріли (16 Б @ SF9 ≈ 165 мс кожен; трейлер 7 блоків замість 4). 🔴 **Найслабша ланка (з подання 10-06, відкрита):** запас флешу Солдата до board-freeze не виміряно — повного `.elf` нема ([`03_01 §12.4`](03_01_Firmware_Lifecycle_and_DMA)), тож +10.8 КБ стоять у черзі поруч із mruby ~117 КБ без доведеного «влазить». ⊕ 2026-12-24 — відповідь дав лінкер: образ mini з печаткою, mruby і справжнім радіодрайвером — 211 556 Б (CI на 388b48067, ECB-ера, [`03_01 §12.4`](03_01_Firmware_Lifecycle_and_DMA)), а на платі вузла під код лишаються сторінки 0–121, 249 856 Б (122–127 — KV, ключі, OTA), тобто запас ≈ 38 КБ. Не враховано HAL і пін-мапу плати вузла (нога [`FW.26`](00_07_Action_Plan_Tracker)); на mini той самий образ має лише 1 436 Б запасу, бо поруч лежить журнал логера. 🟡 **Лишається (bench, клас C):** час перевірки на кремнії (QEMU-M4 смуга [`03_01 §12.7`](03_01_Firmware_Lifecycle_and_DMA) виконує ISA, але не цикло-точна) + e2e на STM32: валідний APPLY + підмінений байт тіла → REJECT — RUNBOOK §2.5 (тестовим контрактом, 740 Б, і одним Солдатом; рій — окрема нога [`FW.68`](00_07_Action_Plan_Tracker)).
 
 > **Cross-ref:** [`00_07` — FW.23](00_07_Action_Plan_Tracker)
 > **Залежність:** FW.1 (per-device HKDF) — ✅ (03_05 §3.1); спільна master-secret інфраструктура.
@@ -701,7 +689,7 @@ main.c на APPLY: Write_OTA_Contract_To_Flash (до 3 записів) → Ota_V
 ### Стелі печатки й відкриті дефекти доставки (адверсарне рев'ю, 2026-10-06)
 
 Рев'ю застосування в рамці атакувальника (KEYB відомий, дамп вузла, захоплена Королева; модель асемблера Солдата, ~268 тис. ворожих кадрів) **непідписаного запису не знайшло**: перевірка й запис у Flash беруть той самий `ota_buffer`/`data_len`, той самий `received_ota_version` годує і свіжість, і commit, а довжина підписаного повідомлення прив'язує `data_len` до total. Знайшло інше:
-- 🔴 **Доставка — стелі, ширші за FW.23** ([`FW.67`](00_07_Action_Plan_Tracker), ⚖️ founder 2026-10-06). Стель ЧОТИРИ, з різними порогами: покриття перезапиту `0x55` — 72 чанки (`OTA_REQ_BITMAP_MAX_BYTES × 8`; тіло ≤ 788 Б — у рої чанк із індексом ≥ 72, пропущений першим проходом, не добирається) · `ota_buffer` — 93 чанки ≈ 1 019 Б · Flash-слот — одна сторінка, 2 040 Б (ще 8 — контрольне слово, SEC.20) · RAM-стан збирання (як він переживе Standby, вирішує ⚖️ RAM-стану [`FW.54`](00_07_Action_Plan_Tracker)). Гейт диспетчера відмовляє кампанії понад стелі Королеви, `ota_buffer` і бітмапи перезапиту ДО burn (третю — з 2026-10-11, `SOLDIER_REREQUEST_MAX_CHUNKS`). ⚖️ Місткість не піднімали до реалізації гілки (Б), бо після неї пристроєвий контракт тоншає, і правило таке: контракт, що перетне стелю, піднімає її тією ж ревізією — від нижчої: сторінкування перезапиту `0x55` обабіч · `ota_buffer` ↑ · друга Flash-сторінка (сусідню звірити з freeze-контрактом [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)). ⊕ **Виміряно 2026-10-11 (FW.66 S4):** контракт CCM-ери — 740 Б, 68 LoRa-чанків — не перетинає жодної, тож підйому не було; пін `deployment_dispatcher_service_spec` («fits the real CCM-era contract…») пакує справжній `ccm_bytecode.h` і червоніє, щойно контракт виросте понад бітмапу перезапиту. ⊕ **2026-12-24 — буфер Королеви окремої стелі не дає:** він виведений з найнижчої (`OTA_MAX_CHUNKS` = 2 CoAP-чанки, `_Static_assert` у `queen/ota_window.h`), тож ревізія, що підніме перезапит понад 93 чанки, мусить підняти і його — інакше не збереться. Контракт ECB-ери (3 019 Б) OTA не доставляється й не буде — ECB-ланцюг зноситься після фліпу. Недобраний трейлер Солдат перепитує зойком `0x55`, а Королева віддає борг рефлекс-пострілом на наступні кадри того ж дерева (механізм і присуди — [`03_02 §5.1.3`](03_02_Queen_Gateway_Firmware)); живий рій — стенд, [`FW.68`](00_07_Action_Plan_Tracker).
+- 🔴 **Доставка — стелі, ширші за FW.23** ([`FW.67`](00_07_Action_Plan_Tracker), ⚖️ founder 2026-10-06). Стель ЧОТИРИ, з різними порогами: покриття перезапиту `0x55` — 72 чанки (`OTA_REQ_BITMAP_MAX_BYTES × 8`; тіло ≤ 788 Б — у рої чанк із індексом ≥ 72, пропущений першим проходом, не добирається) · `ota_buffer` — 93 чанки ≈ 1 019 Б · Flash-слот — одна сторінка, 2 040 Б (ще 8 — контрольне слово, SEC.20) · RAM-стан збирання (як він переживе Standby, вирішує ⚖️ RAM-стану [`FW.54`](00_07_Action_Plan_Tracker)). Гейт диспетчера відмовляє кампанії понад стелі Королеви, `ota_buffer` і бітмапи перезапиту ДО burn (третю — з 2026-10-11, `SOLDIER_REREQUEST_MAX_CHUNKS`). ⚖️ Місткість не піднімали до реалізації гілки (Б), бо після неї пристроєвий контракт тоншає, і правило таке: контракт, що перетне стелю, піднімає її тією ж ревізією — від нижчої: сторінкування перезапиту `0x55` обабіч · `ota_buffer` ↑ · друга Flash-сторінка (сусідню звірити з freeze-контрактом [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)). ⊕ **Виміряно 2026-10-11 (FW.66 S4):** контракт — 740 Б, 68 LoRa-чанків — не перетинає жодної, тож підйому не було; пін `deployment_dispatcher_service_spec` («fits the real CCM-era contract…») пакує справжній `ccm_bytecode.h` і червоніє, щойно контракт виросте понад бітмапу перезапиту. ⊕ **2026-12-24 — буфер Королеви окремої стелі не дає:** він виведений з найнижчої (`OTA_MAX_CHUNKS` = 2 CoAP-чанки, `_Static_assert` у `queen/ota_window.h`), тож ревізія, що підніме перезапит понад 93 чанки, мусить підняти і його — інакше не збереться. Недобраний трейлер Солдат перепитує зойком `0x55`, а Королева віддає борг рефлекс-пострілом на наступні кадри того ж дерева (механізм і присуди — [`03_02 §5.1.3`](03_02_Queen_Gateway_Firmware)); живий рій — стенд, [`FW.68`](00_07_Action_Plan_Tracker).
 - **Печатка прив'язує кластер, версію й total — і більше нічого.** Ні canary-когорти, ні `target_hardware_type`/`tree_family` (диспетчер Rails такої прошивки не розгортає — [`04_02`](04_02_Business_Logic_and_Services)), ні ери дроту (її звіряє лише диспетчер Rails із пульсом Королеви, ⚖️ FW.66 S4 — Солдат перевіряє тільки магію `RITE`), ні строку, ні відкликання: власник KEYB чи захоплена Королева може доставити будь-яку перехоплену справжню кампанію свого кластера з версією вище за приплив вузла — зокрема відкликану чи canary-only — на будь-якого Солдата кластера.
 - **Малопорядковий публічний ключ приймає будь-яку печатку** (перевірка Monocypher кофакторна), а читач слота (`firmware/common/flash_keys.h`) відкидає лише нульовий. Шлях туди — лише запис сторінки 125, а хто її пише, той і так ставить свій ключ; HKDF-ключ бекенду малопорядковим не буває.
 - **Тегу типу в підписаному нема:** OTA моделі (`TinyMlModel`), якщо її колись збудують, запечатала б модель тим самим ключем, з id іншої таблиці як версією, — будуючи цей шлях, додай тег типу.
@@ -750,7 +738,7 @@ main.c на APPLY: Write_OTA_Contract_To_Flash (до 3 записів) → Ota_V
 
 > ⚖️ **[FW.17] Провіжн дерева — два присуди founder 2026-09-29, ратифіковано за рекомендацією.** Обидва знайшла реалізація форми «re-provision = нова епоха ключа» ([`03_05 §3.8`](03_05_Hardware_Symmetric_Crypto_and_Security), ⚖️ 2026-09-28).
 >
-> **(1) K_seed на re-provision — поточним master.** Сесія передеривовує KEYL і KPUB/KEYB, а K_seed (LSED) брала з рядка `HardwareKey`, тож «перепровіжн флоту», яким ранбук [`06_04 §5.8`](06_04_Secrets_Checklist) A.3 лікує компрометацію master, лишав би DCI-сід старим і скомпрометованим. Тепер `reprovision_tree_key!` деривує K_seed (`SeedDerivation.derive_seed(did, master_key:)`) і пише його в рядок тією ж транзакцією, що й епоху. **Підстава:** K_seed = HKDF(master, DID), тож під незмінним master крок ідемпотентний (той самий сід), а під новим — рівно те, що обіцяє ранбук. **Ціна:** рядок і LSED змінюються разом лише в живому прогоні, а dry-run лише планує; K_seed живить тільки ХОЛОДНИЙ старт Лоренца, тож новий сід набирає сили з першою холодною деривацією вузла. **Найслабша ланка:** як теплий стан Лоренца в RTC (DR16–DR19 переживає SWD, поки RTC-домен живлений) поводиться проти бекендової траєкторії після зміни сіда — не відкривано й не міряно.
+> **(1) K_seed на re-provision — поточним master.** Сесія передеривовує KEYL і KPUB/KEYB, а K_seed (LSED) брала з рядка `HardwareKey`, тож «перепровіжн флоту», яким ранбук [`06_04 §5.8`](06_04_Secrets_Checklist) A.3 лікує компрометацію master, лишав би DCI-сід старим і скомпрометованим. Тепер `reprovision_tree_key!` деривує K_seed (`SeedDerivation.derive_seed(did, master_key:)`) і пише його в рядок тією ж транзакцією, що й епоху. **Підстава:** K_seed = HKDF(master, DID), тож під незмінним master крок ідемпотентний (той самий сід), а під новим — рівно те, що обіцяє ранбук. **Ціна:** рядок і LSED змінюються разом лише в живому прогоні, а dry-run лише планує; K_seed живить тільки ХОЛОДНИЙ старт Лоренца, тож новий сід набирає сили з першою холодною деривацією вузла. **Найслабша ланка:** як теплий стан Лоренца в RTC (DR16–DR19 переживає SWD, поки RTC-домен живлений) поводиться проти бекендової траєкторії після зміни сіда — не відкривано й не міряно. ⊕ 2026-12-28: предмета немає — пристрій стану Лоренца не тримає й сіда не читає; новий сід набирає сили лише на сервері.
 >
 > **(2) Свіжий журнал Flash-KV — і на ПЕРШОМУ провіжні.** Той самий образ (`FlashKvImage`, стирання сторінок 122–123), що й на re-provision [⊕ ⚖️ 2026-12-23: разом із ними стирається й сторінка контракту 126 — [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA), SEC.20]. **Підстава:** плата, що вже бувала на стенді (dev-прошивка, скинута БД), несе чужий журнал — вціліла версія ратчета `0x13` дала б boot `ratchet^v(K0)` ≠ K0, тобто глухий вузол, а вцілілий DLFC `0x12` = N глушив би команди нового рядка Rails, доки лічильник Rails не переросте N; `0x15` = приплив кластера закриває повтор старого підписаного OTA й для нового вузла. ⊕ **Якір FC `0x14` = 1 (⚖️ founder 2026-10-05, [`00_07`](00_07_Action_Plan_Tracker) SEC.41):** лічильник кадрів CCM під свіжим ключем стартує біля нуля [⊕ 2026-12-24, машинне: лише якщо після прошивки з плати зняли живлення — DR15 переживає SWD, а якір читають за порожнього DR15], а не з HRNG рівномірно в [1, 0xFFFFFE], тож 24-бітний простір увесь попереду, а пересів із HRNG лишається справжнім fallback мертвого Flash. **Ціна:** стирання двох сторінок на кожному першому провіжні (на новому чипі — no-op) і один рядок `-w32`. **Найслабша ланка:** на новому чипі сторінки й так чисті, тож виграш — лише для перевикористаних плат, частки яких у партії ніхто не знає.
 >
@@ -863,7 +851,7 @@ PROVISIONING_MASTER_KEY
 | Вектор атаки | Гілка A (Protected Flash STM32) | Гілка B (ATECC608B / STSAFE-A110) |
 |-------------|----------------------------------|-----------------------------------|
 | **Фізичне вилучення ключа з чіпа** | RDP Level 1: ускладнено (voltage glitching можливий на старих ревізіях); RDP Level 2: практично неможливо | Лише вміст SE (сьогодні — копія KPUB у Slot 3, публічна; ідентичність — ціль): ATECC data zone lock + DPA-hardened silicon — key never leaves chip в plaintext; fault injection → self-erase. Runtime-ключі — як Гілка A (RDP) |
-| **Chip swap (ворог замінює STM32/ATECC на інший)** | UID кремнію прив'язано до дерева (`trees.silicon_uid_hex`, FW.54): на провіжні чужу плату відкидає wrong-board guard, а в полі інший чип із нашою прошивкою оголосить інший DID, якого Rails не знайде в реєстрі. Чип, що видає себе за це дерево, спиняє лише ключ: у CCM-ері — MIC під KEYL; в ECB-ері ключ один на кластер, тож чип із ним пройде | ATECC serial (9 байт, factory-burned) мусить пінитись у пару `(device_uid, серійник SE)` — ⚠️ ціль: сьогодні він лише в `provisioning_sessions.se_serial_hex`, `HardwareKey` колонки не має. Чужий ATECC → provisioning API reject з 409 |
+| **Chip swap (ворог замінює STM32/ATECC на інший)** | UID кремнію прив'язано до дерева (`trees.silicon_uid_hex`, FW.54): на провіжні чужу плату відкидає wrong-board guard, а в полі інший чип із нашою прошивкою оголосить інший DID, якого Rails не знайде в реєстрі. Чип, що видає себе за це дерево, спиняє лише ключ — MIC під KEYL | ATECC serial (9 байт, factory-burned) мусить пінитись у пару `(device_uid, серійник SE)` — ⚠️ ціль: сьогодні він лише в `provisioning_sessions.se_serial_hex`, `HardwareKey` колонки не має. Чужий ATECC → provisioning API reject з 409 |
 | **Replay provisioning request** | `POST /provisioning/register` — дубль відхиляється: `409`, коли ключ під цим DID уже є, `422` за унікальністю DID, доки його немає; заводське дерево форма добудовує координатами один раз ([`04_03 §5.2`](04_03_REST_API_v1_Reference)) | Те саме + ATECC serial pinning |
 | **Factory insider attack (оператор копіює ключ)** | Ризик: SWD adapter може перехопити байти під час write якщо не використовується HSM injection | Не нижчий, ніж у Гілці A: runtime-ключі йдуть тим самим SWD `-w32` з хоста, копія в Slot 3 з 2026-10-06 публічна, тож її I²C-запис секрету не несе, а ідентичність у легасі-скетчі народжується на хості (крок 3 §1); нижчим ризик стане лише з on-chip keygen SE05x — ціль, не код |
 | **Cold-boot attack на factory laptop RAM** | Ризик: `device_key` у RAM до wipe (~мс) | Той самий, що в Гілці A: runtime-ключі деривує Rails-хост і пише SWD, а ідентичність сьогодні теж народжується на хості (кроки 3–4 §1) — поза RAM хоста її виведе лише on-chip keygen SE05x, а це ціль, не код (`SecureElementProvisioner`: TODO) |

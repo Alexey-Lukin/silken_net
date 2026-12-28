@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# firmware/scripts/qemu_parity.sh — [FW.55] біт-parity mruby Lorenz:
+# firmware/scripts/qemu_parity.sh — [FW.55] біт-parity контракту mruby:
 # host-голден ↔ реальний Cortex-M4 код-шлях на qemu-system-arm (mps2-an386).
 #
-# Той самий committed-байткод (lorenz_bytecode.h), той самий minimal-gembox
-# mruby; кейси зчеплені (вихід N → вхід N+1). Гейт = byte-exact diff дампів
-# C-ліній (StatusByte + IEEE-754 біти x/y/z). Закриває FW.7/FW.19 residual
+# Той самий committed-байткод (ccm_bytecode.h), той самий minimal-gembox
+# mruby. Гейт = byte-exact diff дампів C-ліній: EMA-вхід → байт статусу, і
+# ланцюг Float-методів VM із бітами double (навіщо обидва — parity_core.h). Закриває FW.7/FW.19 residual
 # «ARM↔x86 Float drift» до тонкого silicon-confirm (один прогін на платі).
 #
 #   firmware/scripts/qemu_parity.sh            # локально (skip, якщо немає qemu)
@@ -138,7 +138,7 @@ if ! diff -u "$OUT/host_cases.txt" "$OUT/arm_cases.txt" > "$OUT/parity.diff"; th
   exit 1
 fi
 n_cases="$(wc -l < "$OUT/host_cases.txt" | tr -d ' ')"
-echo "✅ [FW.55] біт-parity ARM(M4/QEMU) ≡ host: $n_cases зчеплених кейсів, byte-exact"
+echo "✅ [FW.55] біт-parity ARM(M4/QEMU) ≡ host: $n_cases кейсів, byte-exact"
 
 # ── WLE5-фіт: QEMU-числа переносяться на кремній (той самий libmruby/newlib
 #    → ідентична послідовність malloc'ів) — «не влазить у 64КБ» ловимо ТУТ. ──

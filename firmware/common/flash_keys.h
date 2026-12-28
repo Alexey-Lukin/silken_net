@@ -25,7 +25,7 @@
 #define FLASH_KEY_WORDS           4             /* AES-128 LoRa (ARCH.42): Солдат — ключ сесії, Королева — значення KEYB */
 #define FLASH_KEY_MAGIC           0x4B45594CUL  /* "KEYL" */
 
-/* Солдат. K_seed — таємниця холодного старту Лоренца; роль — одне слово-магія без ключа. */
+/* Солдат. K_seed пише завод, а прошивка не читає (00_07 FW.2, крок 6); роль — одне слово-магія без ключа. */
 #define FLASH_SEED_ADDR           (FLASH_KEY_ADDR + 20)
 #define FLASH_SEED_WORDS          8
 #define FLASH_SEED_MAGIC          0x4C534544UL  /* "LSED" */
@@ -58,7 +58,7 @@
  * формату: стара прошивка не прочитає ключ як K_ota, нова — K_ota як ключ.
  * Якщо magic відсутній — ota_seal_pubkey_valid=0: вузол НЕ застосує жоден OTA (fail-
  * safe — без ключа нема як довести походження). НЕ Error_Handler() (телеметрія
- * й Lorenz працюють без нього). Канон: docs/03_06 §4. */
+ * працює без нього). Канон: docs/03_06 §4. */
 #define FLASH_OTA_KEY_ADDR        0x0803E800UL
 #define FLASH_OTA_PUBKEY_WORDS    8
 #define FLASH_OTA_PUBKEY_MAGIC    0x4B505542UL  /* "KPUB" */

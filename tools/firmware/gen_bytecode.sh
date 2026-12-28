@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # tools/firmware/gen_bytecode.sh — [FW.46 · FW.66 S4] regenerate the committed mruby
-# bytecode mirrors of BOTH on-device contracts:
-#   firmware/common/lorenz_bytecode.h — ECB era: metabolic_core.rb + bio_contract.rb
-#   firmware/common/ccm_bytecode.h    — CCM era: metabolic_core.rb + ccm_contract.rb
-# The metabolic formula lives ONCE (metabolic_core.rb) and mrbc compiles it into each
-# contract, so the two eras cannot carry two drifting copies of the money formula.
+# bytecode mirror of the on-device contract:
+#   firmware/common/ccm_bytecode.h — metabolic_core.rb + ccm_contract.rb
+# The growth-point formula lives ONCE (metabolic_core.rb); an OTA contract compiles it in too.
 #
 # Builds the host mruby (if mrbc is absent) and runs `mrbc -B <symbol> <sources…>`,
 # wrapping the output with an include guard, the source list and a sha256 stamp of
@@ -28,7 +26,6 @@ BC="firmware/bio_contracts"
 
 # symbol | include guard | output | sources (space-separated, compile order)
 TARGETS=(
-  "lorenz_bytecode|SILKEN_LORENZ_BYTECODE_H|firmware/common/lorenz_bytecode.h|$BC/metabolic_core.rb $BC/bio_contract.rb"
   "ccm_bytecode|SILKEN_CCM_BYTECODE_H|firmware/common/ccm_bytecode.h|$BC/metabolic_core.rb $BC/ccm_contract.rb"
 )
 

@@ -137,7 +137,7 @@ P_SLEEP_VSTOR_STOP2 = 9.26e-6       # W
 P_EDLC_LEAK_1UA_ILLUSTRATION = 4.5e-6  # W
 E_CYCLE = 33.33e-3           # J — E_active_from_VSTOR per wake cycle (no inference since the piezo cut, ⚖️ 2026-09-29, 02_01 §6)
 P_SLEEP_VSTOR = 4.18e-6      # W — sleep drain from VSTOR between cycles
-BASELINE_DELTA_T_S = 60      # s — firmware baseline (bio_contract.rb)
+BASELINE_DELTA_T_S = 60      # s — former firmware baseline (now a sentinel, ARCH.102); kept as model input
 
 # ── Structural alloy candidates — Stage-2 coin bake-off (01_02 §2.5, HW.24) ──
 # Composition (wt%) + mechanical/thermal props feeding the V/Al-release (script 51) comparative; the Lamé

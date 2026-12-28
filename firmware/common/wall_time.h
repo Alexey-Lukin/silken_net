@@ -53,15 +53,14 @@ static inline uint32_t Silken_Wake_Delta_Seconds(uint32_t wall_now, uint32_t *ba
 }
 
 /*
- * Що йде в mruby і на дріт як вхід балів (контракт «wire = вхід GP», E.63 (г)):
- * EMA — лише прогріта, інакше сентинел (пара status 0 / GP 0 — 03_04 §4.3).
- * Сатурація u16 — ширина поля на дроті.
+ * Що йде на дріт як вхід балів («wire = вхід GP», E.63 (г)): EMA — лише прогріта,
+ * інакше сентинел (пара status 0 / GP 0 — 03_04 §4.3). Сатурація — ширина поля на дроті.
  */
-static inline uint32_t Silken_Wake_Lorenz_Delta_T(uint8_t ema_warm, uint32_t ema_s,
-                                                  uint32_t unknown)
+static inline uint16_t Silken_Wire_Ema_Delta_T(uint8_t ema_warm, uint32_t ema_s,
+                                               uint16_t unknown)
 {
     if (!ema_warm) return unknown;
-    return (ema_s > 0xFFFFu) ? 0xFFFFu : ema_s;
+    return (ema_s > 0xFFFFu) ? 0xFFFFu : (uint16_t)ema_s;
 }
 
 /*
@@ -82,7 +81,7 @@ static inline uint32_t Silken_Wall_Elapsed_Seconds(uint32_t wall_now, uint32_t s
  * плюс його тягнення навантаженням («десятки ppm», 02_01 §3.1) із запасом; ⚠️ передумова —
  * RTC на LSE: на LSI (відсотки) чесний маяк клемпився б щоразу. Мітку синку губить кожен
  * скид SRAM, а календар у backup-домені тим часом несе дрейф від синку, тож без мітки межа
- * бере найдовшу тишу, яку дозволяє сторож синку на каденсі CCM-ери (1440 пробуджень ×
+ * бере найдовшу тишу, яку дозволяє сторож синку на каденсі кадру (1440 пробуджень ×
  * ≈ 1.8 год ≈ 108 діб), із запасом. Межа обмежує КРОК, не суму кроків.
  */
 #define SILKEN_BEACON_BACKSTEP_FLOOR_S      2u
@@ -175,7 +174,6 @@ static inline void Silken_Beacon_Build(uint8_t plain[SILKEN_BEACON_PLAINTEXT_SIZ
 
 typedef struct {
     uint8_t  is_beacon;      /* кадр — маяк часу (довжина, маркер, магія) */
-    uint8_t  committed;      /* календар поставлено, і запис ліг (Silken_Beacon_Commit) */
     uint8_t  authoritative;  /* біт авторитетності */
     uint32_t beacon_ts;      /* 0 — Королева ще не знала часу: розібрано, не застосовано */
 } SilkenBeaconRx;
@@ -193,7 +191,7 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
                                                    uint16_t size, volatile uint32_t *sync_mark,
                                                    uint32_t *wake_base, uint16_t *watchdog_wakeups)
 {
-    SilkenBeaconRx rx = { 0u, 0u, 0u, 0u };
+    SilkenBeaconRx rx = { 0u, 0u, 0u };
     if (size != SILKEN_BEACON_PLAINTEXT_SIZE || plain[0] != SILKEN_BEACON_MARKER ||
         plain[10] != SILKEN_BEACON_MAGIC_BYTE) {
         return rx;
@@ -203,7 +201,7 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
     rx.beacon_ts     = ((uint32_t)plain[1] << 24) | ((uint32_t)plain[2] << 16) |
                        ((uint32_t)plain[3] << 8)  | (uint32_t)plain[4];
     if (rx.beacon_ts != 0u) {
-        rx.committed = Silken_Beacon_Commit(ops, rx.beacon_ts, sync_mark, wake_base, watchdog_wakeups);
+        (void)Silken_Beacon_Commit(ops, rx.beacon_ts, sync_mark, wake_base, watchdog_wakeups);
     }
     return rx;
 }
@@ -216,7 +214,7 @@ static inline SilkenBeaconRx Silken_Beacon_Receive(const SilkenCalendarOps *ops,
  *   Byte 0     : SYNC_REQ_MARKER (0x56)
  *   Byte 1..4  : DID big-endian
  *   Byte 5..8  : secs_since_sync big-endian (uint32; 0 = ніколи не чули)
- *   Byte 9     : TTL (PANIC_TTL — пакет повинен пробитися через mesh)
+ *   Byte 9     : TTL (PANIC_TTL; службових кадрів сусіди не ретранслюють, тож читача немає)
  *   Byte 10    : SYNC_REQ_MAGIC_BYTE ('S' = 0x53): маркер — це й старший байт чийогось DID, тож
  *                Королева впізнає зойк лише за обома
  *   Byte 11..12: vcap_mv big-endian [ARCH.41-C] — мВ VDDA у hello
@@ -297,8 +295,8 @@ static inline void Build_Time_Sync_Request_Payload(uint8_t out[SYNC_REQ_PACKET_S
  * [FW.49 S1] Чи несе wall-значення справжній UTC? Незсинхований календар
  * біжить від RTC-default 2000-01-01 (946684800) — щоб перетнути цей поріг
  * (2020-09) без time-sync, вузол мусив би пропрацювати ~20 років. Дельтам
- * UTC не потрібен (календар free-running і так); абсолютність потрібна
- * epoch_day (SEC.11 cold-start деривація).
+ * UTC не потрібен (календар free-running і так); абсолютність потрібна межі кроку
+ * назад (SEC.42) і міткам журналу логера.
  */
 #define SILKEN_WALL_UTC_MIN 1600000000u
 

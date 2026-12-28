@@ -37,7 +37,7 @@
 #define SIM7070_UDP_CID 0
 
 /* Стеля <datalen> в AT+CASEND: V1.03 §12.2.5 дає 1459, з V1.04 — 1460; беремо
- * меншу. Найбільший батч проти неї, обидві ери — 03_02 §3; host-пін
+ * меншу. Найбільший батч проти неї — 03_02 §3; host-пін
  * test_batch_against_casend_ceiling. */
 #define SIM7070_CASEND_MAX 1459u
 

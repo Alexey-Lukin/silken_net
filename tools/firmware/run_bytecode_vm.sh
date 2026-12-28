@@ -3,7 +3,7 @@
 # tools/firmware/run_bytecode_vm.sh — [FW.46] Build + run the minimal-VM bytecode
 # harness (firmware/test/test_bytecode_vm.c). Builds the minimal-gembox host
 # mruby on demand, links the harness against it, and runs the committed bytecode
-# through mrb_load_irep — proving the minimal gembox executes bio_contract.rb.
+# through mrb_load_irep — proving the minimal gembox executes ccm_contract.rb.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"

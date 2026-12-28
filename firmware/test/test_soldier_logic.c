@@ -4,12 +4,9 @@
  *
  * Приклади кличуть ті самі заголовки, що й soldier/main.c. Самого main.c хост не компілює: послідовності
  * викликів, які приклад мусить повторити, тримають дослівні піни цілі soldier (Makefile), решту — збірка
- * під чип і стенд. Копіями лишились — і доводять вони копію, а не прошивку (гоча firmware #19): ECB-кадр
- * (Pack/Unpack_Soldier_Payload) і ECB-mesh (Mesh_*) — підуть із фліпом FW.2; кадр паніки
- * (Build_Panic_Payload*) — без викликача з HW.30; байт статусу (Pack/Unpack_BioContract) і цикл Лоренца
- * (test_lorenz_c_mirror_*) — дзеркала Ruby-контракту. Вибір FW.5 — не копія: delta_t-половина кличе
- * справжню функцію в обох ерах, vcap-половина повторює вираз ECB-збірки, а рядки обох у main.c — за піном.
- * Перш ніж оживити котрусь із копій, витягни справжню.
+ * під чип і стенд. Копій прошивки тут немає (гоча firmware #19): кадр CCM і паніку в ньому судить
+ * test_ccm.c, контракт — test_bytecode_vm.c на справжньому байткоді. Потрібна ще одна функція main.c —
+ * винось її в заголовок, а не переписуй сюди.
  *
  * Build: make -C firmware/test
  */
@@ -18,186 +15,18 @@
 #include <string.h>
 #include <stdint.h>
 
-#include "../common/ttl_byte.h" /* [FW.18b] байт 11: [thr_invalid:5|TTL:3] */
 #include "../common/stack_canary.h" /* [SEC.21] guard-сів (I-CG: ніколи не нуль) */
 #include "../common/fw_report.h" /* [SEC.20] wire-звіт contract-стану [sem:1|rev:1|id14] */
 #include "../common/mpu_regions.h" /* [SEC.21] MPU region-math (draft, pure-half) */
 #include "../common/device_event.h" /* [SEC.21] uplink 0x57 device-event пакувальник */
 #include "../common/flash_keys.h" /* слоти ключів Protected Flash і їхній читач — ті самі, що в обох main.c */
-#include "../common/lorenz_seed.h" /* [FW.30] доба й деривація холодного старту; parity з OpenSSL — test_seed_derivation.c */
 #include "../soldier/ota_assembly.h" /* збирання OTA разом зі станом — той самий код, що в main.c */
-
-/* ════════════════════════════════════════════════════════════════════
- * CONSTANTS (from soldier/main.c)
- * ════════════════════════════════════════════════════════════════════ */
-#define MRUBY_CONTRACT_FLASH_ADDR  0x0803F000
-#define MESH_DID_CACHE_SIZE        3  /* [FW.21] 3 slots; DR8/DR9/DR11 mesh, DR10/DR12 EMA */
-#define PANIC_FLAG_BIT             0x80  /* [FW.29] Bit 7 of StatusByte: panic flag */
-
-/* ════════════════════════════════════════════════════════════════════
- * КОПІЇ, що лишились (котрі й чому — шапка файла)
- * ════════════════════════════════════════════════════════════════════ */
-
-/* ---------- Payload packing (Phase 2) ---------- */
-static void Pack_Soldier_Payload(
-    uint8_t* lora_payload,
-    uint32_t tree_did,
-    uint16_t vcap_voltage,
-    int8_t   temperature,
-    uint8_t  acoustic_events,
-    uint16_t delta_t_seconds,
-    uint8_t  bio_contract_byte,
-    uint8_t  ttl,
-    uint16_t firmware_version_id)
-{
-    memset(lora_payload, 0, 16);
-
-    /* Bytes 0-3: DID (big-endian) */
-    lora_payload[0] = (uint8_t)(tree_did >> 24);
-    lora_payload[1] = (uint8_t)(tree_did >> 16);
-    lora_payload[2] = (uint8_t)(tree_did >> 8);
-    lora_payload[3] = (uint8_t)(tree_did & 0xFF);
-
-    /* Bytes 4-5: Vcap voltage (big-endian) */
-    lora_payload[4] = (uint8_t)(vcap_voltage >> 8);
-    lora_payload[5] = (uint8_t)(vcap_voltage & 0xFF);
-
-    /* Byte 6: Temperature (signed) */
-    lora_payload[6] = (uint8_t)temperature;
-
-    /* Byte 7: Acoustic events */
-    lora_payload[7] = acoustic_events;
-
-    /* Bytes 8-9: Metabolism (big-endian) */
-    lora_payload[8] = (uint8_t)(delta_t_seconds >> 8);
-    lora_payload[9] = (uint8_t)(delta_t_seconds & 0xFF);
-
-    /* Byte 10: Bio-contract packed byte — [FW.29] clear PANIC_FLAG_BIT */
-    lora_payload[10] = bio_contract_byte & 0x7F;
-
-    /* Byte 11 [FW.18b]: бітфілд [thr_invalid:5|TTL:3] — main.c пакує
-     * Ttl_Byte_Pack(ttl, 0) (з HW.30 лічильника немає; бітово ≡ legacy),
-     * бітфілд критий своїми тестами. */
-    lora_payload[11] = Ttl_Byte_Pack(ttl, 0);
-
-    /* Bytes 12-13: Firmware version (big-endian) [FIX: use padding] */
-    lora_payload[12] = (uint8_t)(firmware_version_id >> 8);
-    lora_payload[13] = (uint8_t)(firmware_version_id & 0xFF);
-
-    /* Bytes 14-15: Reserved (zero) */
-}
-
-/* ---------- Payload unpacking (for server-side verification) ---------- */
-typedef struct {
-    uint32_t did;
-    uint16_t vcap;
-    int8_t   temp;
-    uint8_t  acoustic;
-    uint16_t metabolism;
-    uint8_t  bio_status;
-    uint8_t  growth_points;
-    uint8_t  ttl;
-    uint16_t firmware_version;
-} UnpackedPayload;
-
-static UnpackedPayload Unpack_Soldier_Payload(const uint8_t* p)
-{
-    UnpackedPayload u;
-    u.did       = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-                  ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
-    u.vcap      = ((uint16_t)p[4] << 8) | p[5];
-    u.temp      = (int8_t)p[6];
-    u.acoustic  = p[7];
-    u.metabolism = ((uint16_t)p[8] << 8) | p[9];
-    u.bio_status    = (p[10] >> 5) & 0x03;  /* [FW.29-PACK] bits 6..5 */
-    u.growth_points = p[10] & 0x1F;          /* [FW.29-PACK] bits 4..0 */
-    u.ttl       = Ttl_Byte_Ttl(p[11]); /* [FW.18b] нижні 3 біти — як бекенд */
-    u.firmware_version = ((uint16_t)p[12] << 8) | p[13];
-    return u;
-}
 
 /* ---------- DID derivation ----------
  * [FW.54 Вісь 2] Не дзеркало, а САМ хедер (урок R9: dual-impl golden-ref
  * дрейфує від оригіналу). Golden-вектори нижче — freeze-contract з Ruby
  * (spec/services/silken_net/did_derivation_spec.rb). */
 #include "../soldier/did_derive.h"
-
-/* ---------- Mesh dedup ring (anti-pingpong) ---------- */
-static uint32_t mesh_dids[MESH_DID_CACHE_SIZE];
-static uint8_t  mesh_dids_count = 0;
-
-static void Mesh_DID_Cache_Init(void)
-{
-    memset(mesh_dids, 0, sizeof(mesh_dids));
-    mesh_dids_count = 0;
-}
-
-static uint8_t Mesh_DID_Is_Known(uint32_t did)
-{
-    uint8_t limit = mesh_dids_count < MESH_DID_CACHE_SIZE
-                  ? mesh_dids_count : MESH_DID_CACHE_SIZE;
-    for (uint8_t i = 0; i < limit; i++) {
-        if (mesh_dids[i] == did) return 1;
-    }
-    return 0;
-}
-
-static void Mesh_DID_Cache_Push(uint32_t did)
-{
-    /* Shift all entries right by 1, drop the oldest */
-    for (int i = MESH_DID_CACHE_SIZE - 1; i > 0; i--)
-        mesh_dids[i] = mesh_dids[i - 1];
-    mesh_dids[0] = did;
-    if (mesh_dids_count < MESH_DID_CACHE_SIZE)
-        mesh_dids_count++;
-}
-
-/* Full mesh relay decision logic */
-typedef enum {
-    MESH_RELAY_OK      = 0,
-    MESH_RELAY_OWN_ECHO = 1,
-    MESH_RELAY_KNOWN    = 2,
-    MESH_RELAY_TTL_ZERO = 3
-} MeshRelayResult;
-
-static MeshRelayResult Mesh_Relay_Decision(
-    uint32_t incoming_did,
-    uint32_t own_did,
-    uint8_t  incoming_ttl)
-{
-    if (incoming_ttl == 0) return MESH_RELAY_TTL_ZERO;
-    if (incoming_did == own_did) return MESH_RELAY_OWN_ECHO;
-    if (Mesh_DID_Is_Known(incoming_did)) return MESH_RELAY_KNOWN;
-    return MESH_RELAY_OK;
-}
-
-/* ---------- Bio-contract byte packing/unpacking ---------- */
-/* [FW.29-PACK] Wire layout: [PanicFlag:1 (bit 7) | Status:2 (bits 6..5) | GrowthPoints:5 (bits 4..0)]. */
-static uint8_t Pack_BioContract(uint8_t status, uint8_t growth_points)
-{
-    if (status > 3) status = 3;
-    if (growth_points > 31) growth_points = 31;
-    return (uint8_t)((status << 5) | growth_points);
-}
-
-static void Unpack_BioContract(uint8_t packed, uint8_t* status, uint8_t* growth_points)
-{
-    *status = (packed >> 5) & 0x03;
-    *growth_points = packed & 0x1F;
-}
-
-/* ---------- Panic payload builder ---------- */
-static void Build_Panic_Payload(uint8_t* payload, uint32_t did)
-{
-    memset(payload, 0, 16);
-    payload[0] = (uint8_t)(did >> 24);
-    payload[1] = (uint8_t)(did >> 16);
-    payload[2] = (uint8_t)(did >> 8);
-    payload[3] = (uint8_t)(did & 0xFF);
-    payload[7] = 0xFF;   /* Panic marker in acoustic byte */
-    payload[10] = PANIC_FLAG_BIT; /* [FW.29] Panic flag in StatusByte */
-    payload[11] = 5;     /* Extended TTL for emergency */
-}
 
 /* ════════════════════════════════════════════════════════════════════
  * TEST FRAMEWORK
@@ -233,123 +62,6 @@ static int tests_failed = 0;
 #define ASSERT_FALSE(expr) ASSERT_EQ(!!(expr), 0)
 
 /* ════════════════════════════════════════════════════════════════════
- * 1. PAYLOAD PACKING TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_pack_did_big_endian) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 0xDEADBEEF, 3000, 25, 10, 120, 0x00, 3, 0);
-    ASSERT_EQ(p[0], 0xDE);
-    ASSERT_EQ(p[1], 0xAD);
-    ASSERT_EQ(p[2], 0xBE);
-    ASSERT_EQ(p[3], 0xEF);
-}
-
-TEST(test_pack_vcap_big_endian) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0x0BB8, 0, 0, 0, 0, 3, 0); /* 3000 mV */
-    ASSERT_EQ(p[4], 0x0B);
-    ASSERT_EQ(p[5], 0xB8);
-}
-
-TEST(test_pack_temperature_signed) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, -20, 0, 0, 0, 3, 0);
-    ASSERT_EQ((int8_t)p[6], -20);
-}
-
-TEST(test_pack_temperature_positive) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 42, 0, 0, 0, 3, 0);
-    ASSERT_EQ((int8_t)p[6], 42);
-}
-
-TEST(test_pack_acoustic) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 0, 255, 0, 0, 3, 0);
-    ASSERT_EQ(p[7], 255);
-}
-
-TEST(test_pack_metabolism_big_endian) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 0, 0, 0x1234, 0, 3, 0);
-    ASSERT_EQ(p[8], 0x12);
-    ASSERT_EQ(p[9], 0x34);
-}
-
-TEST(test_pack_bio_contract) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 0, 0, 0, 0xC5, 3, 0); /* status=3, gp=5 */
-    /* [FW.29] Bit 7 masked off: 0xC5 & 0x7F = 0x45 */
-    ASSERT_EQ(p[10], 0x45);
-}
-
-TEST(test_pack_ttl) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 0, 0, 0, 0, 5, 0);
-    ASSERT_EQ(p[11], 5);
-}
-
-TEST(test_pack_firmware_version) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 1, 0, 0, 0, 0, 0, 3, 0x0042);
-    ASSERT_EQ(p[12], 0x00);
-    ASSERT_EQ(p[13], 0x42);
-}
-
-TEST(test_pack_reserved_zeroed) {
-    uint8_t p[16];
-    memset(p, 0xFF, 16);
-    Pack_Soldier_Payload(p, 1, 0, 0, 0, 0, 0, 3, 0);
-    ASSERT_EQ(p[14], 0x00);
-    ASSERT_EQ(p[15], 0x00);
-}
-
-TEST(test_pack_unpack_roundtrip) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 0xCAFEBABE, 2950, -15, 7, 300, Pack_BioContract(1, 30), 3, 42);
-    UnpackedPayload u = Unpack_Soldier_Payload(p);
-    ASSERT_EQ(u.did, (long long)0xCAFEBABE);
-    ASSERT_EQ(u.vcap, 2950);
-    ASSERT_EQ(u.temp, -15);
-    ASSERT_EQ(u.acoustic, 7);
-    ASSERT_EQ(u.metabolism, 300);
-    ASSERT_EQ(u.bio_status, 1);
-    ASSERT_EQ(u.growth_points, 30);
-    ASSERT_EQ(u.ttl, 3);
-    ASSERT_EQ(u.firmware_version, 42);
-}
-
-TEST(test_pack_max_values) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 0xFFFFFFFF, 0xFFFF, 127, 255, 0xFFFF,
-                         Pack_BioContract(3, 63), 255, 0xFFFF);
-    UnpackedPayload u = Unpack_Soldier_Payload(p);
-    ASSERT_EQ(u.did, (long long)0xFFFFFFFF);
-    ASSERT_EQ(u.vcap, 0xFFFF);
-    ASSERT_EQ(u.temp, 127);
-    ASSERT_EQ(u.acoustic, 255);
-    ASSERT_EQ(u.metabolism, 0xFFFF);
-    /* [FW.29-PACK] Pack_BioContract(3, 63) → gp clamped to 31 → (3<<5)|31 = 0x7F.
-     * Mask `& 0x7F` залишає 0x7F. Unpack: status = 3 (tamper) ✓, gp = 31.
-     * До FW.29-PACK старе packing (3<<6)|63 = 0xFF → mask = 0x7F → unpack
-     * `>>6 = 1` (stress) — silent tamper demotion. Зараз status=3 коректно зберігається. */
-    ASSERT_EQ(u.bio_status, 3);
-    ASSERT_EQ(u.growth_points, 31);
-    /* [FW.18b] TTL — 3 wire-біти: 255 на вході → маска 7. Реальні TTL
-     * (DEFAULT=3, PANIC=5) у діапазон вкладаються з запасом. */
-    ASSERT_EQ(u.ttl, 7);
-    ASSERT_EQ(u.firmware_version, 0xFFFF);
-}
-
-TEST(test_pack_zero_values) {
-    uint8_t p[16];
-    Pack_Soldier_Payload(p, 0, 0, 0, 0, 0, 0, 0, 0);
-    for (int i = 0; i < 16; i++)
-        ASSERT_EQ(p[i], 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * 2. DID GENERATION TESTS
  * ════════════════════════════════════════════════════════════════════ */
 
@@ -381,242 +93,6 @@ TEST(test_did_avalanche_single_bit) {
     ASSERT_EQ(b, 0xE203A561u);
 }
 
-/* ════════════════════════════════════════════════════════════════════
- * 3. MESH DEDUP (ANTI-PINGPONG) TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_mesh_empty_cache_unknown) {
-    Mesh_DID_Cache_Init();
-    ASSERT_FALSE(Mesh_DID_Is_Known(0x12345678));
-}
-
-TEST(test_mesh_push_then_known) {
-    Mesh_DID_Cache_Init();
-    Mesh_DID_Cache_Push(0xAAAA);
-    ASSERT_TRUE(Mesh_DID_Is_Known(0xAAAA));
-}
-
-TEST(test_mesh_3_slots_all_known) {
-    /* [FW.21] 3 slots: push 3 → all three remembered. */
-    Mesh_DID_Cache_Init();
-    for (uint32_t i = 1; i <= MESH_DID_CACHE_SIZE; i++)
-        Mesh_DID_Cache_Push(i * 0x1111);
-    for (uint32_t i = 1; i <= MESH_DID_CACHE_SIZE; i++)
-        ASSERT_TRUE(Mesh_DID_Is_Known(i * 0x1111));
-}
-
-TEST(test_mesh_4th_evicts_oldest) {
-    /* With 3 slots, pushing a 4th entry evicts the oldest. */
-    Mesh_DID_Cache_Init();
-    for (uint32_t i = 1; i <= MESH_DID_CACHE_SIZE; i++)
-        Mesh_DID_Cache_Push(i);
-    /* Push 4th — evicts DID=1 (oldest) */
-    Mesh_DID_Cache_Push(99);
-    ASSERT_FALSE(Mesh_DID_Is_Known(1)); /* evicted */
-    ASSERT_TRUE(Mesh_DID_Is_Known(2));  /* still there */
-    ASSERT_TRUE(Mesh_DID_Is_Known(3));  /* still there */
-    ASSERT_TRUE(Mesh_DID_Is_Known(99)); /* new */
-}
-
-TEST(test_mesh_pingpong_scenario) {
-    /* Two trees A and B keep bouncing a packet.
-     * With 3 slots, the immediate echo A→B→A→B is still blocked
-     * AND a one-hop A→B→C→A also stays blocked (B + C still cached when
-     * the packet returns). Deeper rings (4+ unique relayers) are intentionally
-     * accepted — TTL is the deeper-ring guard. */
-    Mesh_DID_Cache_Init();
-    uint32_t tree_b = 0xBBBB;
-
-    /* Tree A receives from B, caches B */
-    Mesh_DID_Cache_Push(tree_b);
-
-    /* 2 other trees' packets arrive — B still in 3-slot window */
-    Mesh_DID_Cache_Push(0x1000);
-    Mesh_DID_Cache_Push(0x2000);
-
-    /* Tree A receives from B again — B should still be cached */
-    ASSERT_TRUE(Mesh_DID_Is_Known(tree_b));
-}
-
-TEST(test_mesh_relay_own_echo) {
-    Mesh_DID_Cache_Init();
-    ASSERT_EQ(Mesh_Relay_Decision(0xAA, 0xAA, 3), MESH_RELAY_OWN_ECHO);
-}
-
-TEST(test_mesh_relay_ttl_zero) {
-    Mesh_DID_Cache_Init();
-    ASSERT_EQ(Mesh_Relay_Decision(0xBB, 0xAA, 0), MESH_RELAY_TTL_ZERO);
-}
-
-TEST(test_mesh_relay_known_did) {
-    Mesh_DID_Cache_Init();
-    Mesh_DID_Cache_Push(0xCC);
-    ASSERT_EQ(Mesh_Relay_Decision(0xCC, 0xAA, 3), MESH_RELAY_KNOWN);
-}
-
-TEST(test_mesh_relay_ok) {
-    Mesh_DID_Cache_Init();
-    ASSERT_EQ(Mesh_Relay_Decision(0xDD, 0xAA, 3), MESH_RELAY_OK);
-}
-
-TEST(test_mesh_relay_ttl_decrement) {
-    /* After relay decision OK, TTL should be decremented by caller */
-    uint8_t ttl = 3;
-    ttl--;
-    ASSERT_EQ(ttl, 2);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 5. CRC32 (збирання OTA — розділ 16, поруч із печаткою)
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_crc32_known_value) {
-    /* Крок, яким рахують і хвіст OTA, і сторінку контракту: ISO 3309, CRC32("123456789") = 0xCBF43926. */
-    static const uint8_t data[] = "123456789";
-    uint32_t crc = SILKEN_CRC32_INIT;
-    ASSERT_EQ((uint32_t)~crc, 0x00000000u);                       /* порожній потік */
-    for (int i = 0; i < 9; i++) crc = Silken_Crc32_Step(crc, data[i]);
-    ASSERT_EQ((uint32_t)~crc, 0xCBF43926u);
-}
-
-/* [FW.29] VM_ERROR wire-контракт: 0x60 = [panic:0|status:tamper|gp:0].
- * Старий 0xFF після FW.29-маски (&0x7F) ставав tamper + gp=31 → бекенд ×2
- * карбував 62 бали за КОЖЕН error-пакет. Пінуємо нову семантику. */
-TEST(test_vm_error_wire_byte_is_tamper_with_zero_growth) {
-    uint8_t vm_error_byte = 0x60;                  /* BIO_STATUS_VM_ERROR (main.c) */
-    uint8_t masked = vm_error_byte & 0x7F;         /* FW.29: &= ~PANIC_FLAG_BIT */
-    ASSERT_EQ(masked, 0x60);                       /* Маска не спотворює мітку */
-
-    uint8_t status_out, gp_out;
-    Unpack_BioContract(masked, &status_out, &gp_out);
-    ASSERT_EQ(status_out, 3);                      /* tamper_detected */
-    ASSERT_EQ(gp_out, 0);                          /* Жодної емісії за помилку VM */
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 6. BIO-CONTRACT BYTE TESTS [FW.29-PACK: status<<5, gp 5-bit]
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_bio_pack_homeostasis) {
-    uint8_t b = Pack_BioContract(0, 25);
-    ASSERT_EQ(b, 25); /* 0x00 | 25 = 25 */
-}
-
-TEST(test_bio_pack_stress) {
-    uint8_t b = Pack_BioContract(1, 1);
-    ASSERT_EQ(b, (1 << 5) | 1); /* 33 */
-}
-
-TEST(test_bio_pack_anomaly) {
-    uint8_t b = Pack_BioContract(2, 0);
-    ASSERT_EQ(b, (2 << 5)); /* 64 — bit 7 clear, не конфліктує з PANIC_FLAG_BIT */
-}
-
-TEST(test_bio_pack_tamper) {
-    uint8_t b = Pack_BioContract(3, 31);
-    ASSERT_EQ(b, (3 << 5) | 31); /* 0x7F = 127 — bit 7 clear */
-}
-
-TEST(test_bio_pack_clamp_status) {
-    uint8_t b = Pack_BioContract(5, 10); /* status > 3 → clamped to 3 */
-    uint8_t s, g;
-    Unpack_BioContract(b, &s, &g);
-    ASSERT_EQ(s, 3);
-    ASSERT_EQ(g, 10);
-}
-
-TEST(test_bio_pack_clamp_growth) {
-    uint8_t b = Pack_BioContract(0, 100); /* gp > 31 → clamped */
-    uint8_t s, g;
-    Unpack_BioContract(b, &s, &g);
-    ASSERT_EQ(s, 0);
-    ASSERT_EQ(g, 31);
-}
-
-TEST(test_bio_unpack_roundtrip) {
-    for (uint8_t status = 0; status <= 3; status++) {
-        for (uint8_t gp = 0; gp <= 31; gp++) {
-            uint8_t packed = Pack_BioContract(status, gp);
-            uint8_t s, g;
-            Unpack_BioContract(packed, &s, &g);
-            ASSERT_EQ(s, status);
-            ASSERT_EQ(g, gp);
-        }
-    }
-}
-
-/* test_bio_byte_0xFF_means_vm_error ВИДАЛЕНО [FW.29]: він пінував
- * БАГ — 0xFF після маски ставав tamper + gp=31 (бекенд ×2 = 62 бали за error-
- * пакет). Новий контракт (BIO_STATUS_VM_ERROR = 0x60, tamper + gp=0) пінується
- * у test_vm_error_wire_byte_is_tamper_with_zero_growth. */
-
-TEST(test_bio_anomaly_survives_panic_mask) {
-    /* [FW.29-PACK regression]: Pack_BioContract(2, 0) = 0x40 (bit 7 = 0).
-     * Старе packing давало (2<<6)|0 = 0x80 → mask `& 0x7F` → 0x00 → backend
-     * читав homeostasis. Anomaly events були тихо втрачені! */
-    uint8_t b = Pack_BioContract(2, 0);
-    ASSERT_FALSE(b & PANIC_FLAG_BIT);  /* bit 7 МАЄ бути 0 для нормального байту */
-    uint8_t masked = b & 0x7F;
-    ASSERT_EQ(masked, b);  /* mask нічого не змінює — anomaly зберігається */
-    uint8_t s, g;
-    Unpack_BioContract(masked, &s, &g);
-    ASSERT_EQ(s, 2);  /* anomaly survives */
-    ASSERT_EQ(g, 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * 7. PANIC PAYLOAD TESTS
- * ════════════════════════════════════════════════════════════════════ */
-
-TEST(test_panic_did_packed) {
-    uint8_t p[16];
-    Build_Panic_Payload(p, 0xDEADBEEF);
-    ASSERT_EQ(p[0], 0xDE);
-    ASSERT_EQ(p[1], 0xAD);
-    ASSERT_EQ(p[2], 0xBE);
-    ASSERT_EQ(p[3], 0xEF);
-}
-
-TEST(test_panic_acoustic_marker) {
-    uint8_t p[16];
-    Build_Panic_Payload(p, 1);
-    ASSERT_EQ(p[7], 0xFF);
-}
-
-TEST(test_panic_extended_ttl) {
-    uint8_t p[16];
-    Build_Panic_Payload(p, 1);
-    ASSERT_EQ(p[11], 5);
-}
-
-TEST(test_panic_other_bytes_zero) {
-    uint8_t p[16];
-    Build_Panic_Payload(p, 1);
-    ASSERT_EQ(p[4], 0);
-    ASSERT_EQ(p[5], 0);
-    ASSERT_EQ(p[6], 0);
-    ASSERT_EQ(p[8], 0);
-    ASSERT_EQ(p[9], 0);
-    /* p[10] now has PANIC_FLAG_BIT set (FW.29) — tested separately */
-}
-
-/* [FW.29] Panic flag disambiguation tests */
-TEST(test_panic_flag_set_in_emergency_payload) {
-    uint8_t p[16];
-    Build_Panic_Payload(p, 0xDEADBEEF);
-    ASSERT_TRUE(p[10] & PANIC_FLAG_BIT);
-    ASSERT_EQ(p[10], PANIC_FLAG_BIT);
-}
-
-TEST(test_normal_payload_panic_flag_clear) {
-    uint8_t p[16];
-    /* Even with bio_contract_byte that has bit 7 set, Pack masks it off */
-    Pack_Soldier_Payload(p, 0x12345678, 3000, 25, 200, 120, 0xFF, 3, 1);
-    ASSERT_FALSE(p[10] & PANIC_FLAG_BIT);
-    /* Also test that status/growth_points are preserved in lower 7 bits */
-    ASSERT_EQ(p[10], 0x7F);
-}
-
 /* [FW.54 Вісь 2] DID ніколи не нуль (0 ефіру = Королева-Сентінель) і завжди
  * детермінований: LCG-sweep UID-триплетів — жодного нуля, повторний прохід
  * біт-у-біт той самий. */
@@ -633,45 +109,25 @@ TEST(test_did_sweep_never_zero_and_deterministic) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
+ * 5. CRC32 (збирання OTA — розділ 16, поруч із печаткою)
+ * ════════════════════════════════════════════════════════════════════ */
+
+TEST(test_crc32_known_value) {
+    /* Крок, яким рахують і хвіст OTA, і сторінку контракту: ISO 3309, CRC32("123456789") = 0xCBF43926. */
+    static const uint8_t data[] = "123456789";
+    uint32_t crc = SILKEN_CRC32_INIT;
+    ASSERT_EQ((uint32_t)~crc, 0x00000000u);                       /* порожній потік */
+    for (int i = 0; i < 9; i++) crc = Silken_Crc32_Step(crc, data[i]);
+    ASSERT_EQ((uint32_t)~crc, 0xCBF43926u);
+}
+
+/* ════════════════════════════════════════════════════════════════════
  * FW.10 — TEMPERATURE-BASED TX DEFERRAL
  * ════════════════════════════════════════════════════════════════════ */
 
 /* One-Home: той самий предикат, що прошивка (firmware/common/tx_defer.h) —
  * тест б'є по справжньому коду, не по копії (freeze-contract на < і −15/4000). */
 #include "../common/tx_defer.h"
-
-/* [ARCH.102] One-Home: той самий ледж, що прошивка
- * (firmware/common/acoustic_ledger.h). Пінить не арифметику, а ПОСЛІДОВНІСТЬ:
- * лічильник споживає лише те, що доставлено, тож пробудження, яке відклало TX
- * (мороз) або відправило grace-hello замість телеметрії, більше не з'їдає
- * зафіксовану подію. Доти обнулення стояло у Фазі 2 — до того, як стане
- * відомо, чи кадр узагалі поїде, — і на дроті величина була рівно 0 або 1. */
-#include "../common/acoustic_ledger.h"
-
-TEST(test_acoustic_ledger_consumes_only_delivered) {
-    ASSERT_EQ(Acoustic_Ledger_Consume(1, 1), 0);
-    ASSERT_EQ(Acoustic_Ledger_Consume(3, 3), 0);
-}
-
-/* 🔴 ЄДИНИЙ приклад цієї групи, що РОЗРІЗНЯЄ ледж від старого обнулення —
- * мутація «завжди 0» червонить рівно його. Решта два лишаються зеленими на
- * обох реалізаціях і тому є контрактом тотальності, не доказом семантики.
- *
- * ⚠️ Стеля названа чесно: сама ПОСЛІДОВНІСТЬ (пробудження без TX не з'їдає
- * подію) живе в control-flow `main.c` — знімок у Фазі 2, споживання у Фазі 4
- * під `telemetry_sent`, — і host-сюїта туди не дістає за побудовою. Приклад,
- * який моделював би цикл локально, пінив би власну модель, а не прошивку:
- * така спроба тут була і мутацію ПЕРЕЖИЛА, тому знята. */
-TEST(test_acoustic_ledger_keeps_remainder) {
-    /* Знімок узяв 2, а поки кадр летів, детектор дорахував ще одну. */
-    ASSERT_EQ(Acoustic_Ledger_Consume(3, 2), 1);
-}
-
-TEST(test_acoustic_ledger_total_on_overshoot) {
-    /* Тотальність: від'ємного залишку не буває. */
-    ASSERT_EQ(Acoustic_Ledger_Consume(2, 5), 0);
-    ASSERT_EQ(Acoustic_Ledger_Consume(0, 1), 0);
-}
 
 TEST(test_tx_defer_cold_and_low_vcap) {
     /* -20°C, 3500 mV → MUST defer */
@@ -773,7 +229,7 @@ TEST(test_tx_defer_unmeasured_temp_transmits) {
  * ════════════════════════════════════════════════════════════════════ */
 
 #include "../common/ema_filter.h"
-#include "../common/wall_time.h"   /* Silken_Wake_Lorenz_Delta_T — the wire selector main.c calls */
+#include "../common/wall_time.h"   /* Silken_Wire_Ema_Delta_T — the wire selector main.c calls */
 
 TEST(test_ema_cold_start) {
     /* First call on uninitialised state: EMA equals raw input, no smoothing. */
@@ -945,7 +401,7 @@ TEST(test_ema_golden_wire_sequence) {
         EMA_Feed(&ema, gold[i].raw, 3300, 0u);
         ASSERT_EQ(ema.delta_t_x100, gold[i].x100);
         ASSERT_EQ(ema.count, gold[i].count);
-        ASSERT_EQ(Silken_Wake_Lorenz_Delta_T(EMA_Is_Warmed_Up(&ema), EMA_Get_DeltaT_Sec(&ema), 0u),
+        ASSERT_EQ(Silken_Wire_Ema_Delta_T(EMA_Is_Warmed_Up(&ema), EMA_Get_DeltaT_Sec(&ema), 0u),
                   gold[i].wire_ema);
     }
 }
@@ -969,127 +425,39 @@ TEST(test_ema_warm_step_pins) {
 }
 
 /* ────────────────────────────────────────────────────────────────────
- * [FW.5 B+] EMA → mruby calculate_state(args[5..6]) — selection logic
- *
- * Mirrors the firmware decision in `firmware/soldier/main.c` around the
- * `mrb_funcall_argv("calculate_state", 9, ...)` call: while the EMA
- * filter is still warming up (count < EMA_WARMUP_CYCLES) we feed the
- * "not measured" sentinel (DELTA_T_UNKNOWN_S = 0, ARCH.102) and nominal
- * 3300 mV; once warmed up, the smoothed EMA
- * values are forwarded. [E.63] delta_t now drives growth_points DIRECTLY
- * (Metabolic.homeostasis_gp, 03_04 §4.3), NOT β — β is fixed at BASE_BETA and
- * vcap is reserved. This test pins WHICH inputs the C side selects —
- * unchanged by E.63 (the selection logic is independent of the coupling).
+ * [FW.5 · ARCH.102] The growth-point input on the wire: while the EMA is still warming up
+ * (count < EMA_WARMUP_CYCLES) it is the "not measured" sentinel (0), afterwards the smoothed
+ * delta_t. Never the old "neutral" 60 s: m(60) clamps to 1.0 → GP_HOMEO_MAX, i.e. refusing to
+ * measure used to mint the MAXIMUM. That main.c passes these very arguments is held by the text
+ * pin of the `soldier` target.
  * ──────────────────────────────────────────────────────────────────── */
-
-/* [ARCH.102] Sentinel, not the old "neutral" 60 s: m(60) clamps to 1.0
- * → GP_HOMEO_MAX, i.e. refusing to measure used to mint the MAXIMUM. */
-#define FW5_UNKNOWN_DELTA_T_S 0u     /* DELTA_T_UNKNOWN_S in metabolic_core.rb / main.c */
-#define FW5_DEFAULT_VCAP_MV   3300u  /* NOMINAL_VCAP_MV     in bio_contract.rb */
-
-/* The delta_t half is the real selector main.c calls (Silken_Wake_Lorenz_Delta_T, wall_time.h);
- * the vcap half mirrors an inline expression of the ECB build only (vcap is reserved). That main.c
- * passes these very arguments is held by the text pin of the `soldier` target. */
-static void Fw5_Select_Lorenz_Inputs(const SilkenEma *ema,
-                                     uint32_t *out_dt_s,
-                                     uint16_t *out_vcap_mv) {
-    *out_dt_s    = Silken_Wake_Lorenz_Delta_T(EMA_Is_Warmed_Up(ema), EMA_Get_DeltaT_Sec(ema),
-                                              FW5_UNKNOWN_DELTA_T_S);
-    *out_vcap_mv = EMA_Is_Warmed_Up(ema) ? EMA_Get_Vcap_Mv(ema) : FW5_DEFAULT_VCAP_MV;
+static uint16_t Wire_Ema(const SilkenEma *ema)
+{
+    return Silken_Wire_Ema_Delta_T(EMA_Is_Warmed_Up(ema), EMA_Get_DeltaT_Sec(ema), 0u);
 }
 
-TEST(test_fw5_cold_boot_uses_unknown_sentinel) {
-    /* Fresh EMA (count=0) → the sentinel must be selected so the contract reports
-       «homeostasis measured, metabolism not» (status 0, GP 0) on the very first
-       wakeup after VBAT loss — never the old neutral 60 s (ARCH.102). */
+TEST(test_fw5_wire_ema_is_the_sentinel_until_warm) {
     SilkenEma ema = {0};
-    uint32_t dt_s = 0; uint16_t vcap_mv = 0;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_EQ(dt_s, FW5_UNKNOWN_DELTA_T_S);
-    ASSERT_EQ(vcap_mv, FW5_DEFAULT_VCAP_MV);
-}
-
-TEST(test_fw5_warmup_phase_uses_unknown_sentinel) {
-    /* count = 1 and count = 2 are still below EMA_WARMUP_CYCLES (3) —
-       EMA is initialised but not trusted yet, so the sentinel is used. */
-    SilkenEma ema = {0};
+    ASSERT_EQ(Wire_Ema(&ema), 0u);                      /* cold boot */
+    for (int i = 1; i < EMA_WARMUP_CYCLES; i++) {
+        EMA_Update(&ema, 1000u, 4500);
+        ASSERT_EQ(Wire_Ema(&ema), 0u);                  /* initialised, not trusted yet */
+    }
     EMA_Update(&ema, 1000u, 4500);
-    uint32_t dt_s = 0; uint16_t vcap_mv = 0;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_FALSE(EMA_Is_Warmed_Up(&ema));
-    ASSERT_EQ(dt_s, FW5_UNKNOWN_DELTA_T_S);
-    ASSERT_EQ(vcap_mv, FW5_DEFAULT_VCAP_MV);
-
-    EMA_Update(&ema, 1000u, 4500);
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_FALSE(EMA_Is_Warmed_Up(&ema));
-    ASSERT_EQ(dt_s, FW5_UNKNOWN_DELTA_T_S);
-    ASSERT_EQ(vcap_mv, FW5_DEFAULT_VCAP_MV);
+    ASSERT_EQ(Wire_Ema(&ema), 1000u);                   /* warm: forwarded, no silent fallback */
 }
 
-TEST(test_fw5_after_warmup_forwards_ema_values) {
-    /* count == 3 → warmed up → real EMA must be forwarded. */
-    SilkenEma ema = {0};
-    EMA_Update(&ema, 1000u, 4500);
-    EMA_Update(&ema, 1000u, 4500);
-    EMA_Update(&ema, 1000u, 4500);
-    ASSERT_TRUE(EMA_Is_Warmed_Up(&ema));
-
-    uint32_t dt_s = 0; uint16_t vcap_mv = 0;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_EQ(dt_s, 1000u);
-    ASSERT_EQ(vcap_mv, 4500);
-    /* And specifically NOT the firmware defaults — guards the warmup
-       transition: once warmed up we never silently fall back. */
-    ASSERT_TRUE(dt_s != FW5_UNKNOWN_DELTA_T_S);
-    ASSERT_TRUE(vcap_mv != FW5_DEFAULT_VCAP_MV);
-}
-
-TEST(test_fw5_extreme_high_vcap_clamped_by_backend_beta) {
-    /* Boundary input: vcap_mv = 5500 (over-charged supercap, max real
-       value). Selection must forward this raw EMA reading; the β-clamp
-       (BETA_MIN..BETA_MAX = 2.0..4.0) lives in bio_contract.rb and
-       protects the attractor from explosion. We assert the firmware
-       does not silently muffle this signal here. */
-    SilkenEma ema = {0};
-    for (int i = 0; i < 10; i++) EMA_Update(&ema, 60u, 5500);
-
-    uint32_t dt_s = 0; uint16_t vcap_mv = 0;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_EQ(dt_s, 60u);
-    ASSERT_EQ(vcap_mv, 5500);
-}
-
-TEST(test_fw5_extreme_fast_charge_forwarded) {
-    /* Boundary input: delta_t_s = 1 (a one-second wake interval — much
-       faster than baseline 60). [E.63] delta_t this fast → max growth_points;
-       the firmware-side selection still forwards the raw EMA. */
-    SilkenEma ema = {0};
-    for (int i = 0; i < 10; i++) EMA_Update(&ema, 1u, 3300);
-
-    uint32_t dt_s = 0; uint16_t vcap_mv = 0;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_EQ(dt_s, 1u);
-    ASSERT_EQ(vcap_mv, 3300);
-}
-
-TEST(test_fw5_zero_inputs_after_warmup_still_forwarded) {
-    /* Defensive: even if the inputs read 0/0 (sensor failure or full
-       drain), once EMA is warmed up we MUST forward the actual EMA
-       value rather than masking with defaults. Backend/`bio_contract.rb`
-       β-clamp will keep the attractor stable, but anomaly visibility
-       is preserved (server sees vcap=0 → flagged in DCI divergence). */
-    SilkenEma ema = {0};
-    for (int i = 0; i < 10; i++) EMA_Update(&ema, 0u, 0);
-
-    uint32_t dt_s = 99; uint16_t vcap_mv = 99;
-    Fw5_Select_Lorenz_Inputs(&ema, &dt_s, &vcap_mv);
-    ASSERT_EQ(dt_s, 0u);
-    ASSERT_EQ(vcap_mv, 0);
+TEST(test_fw5_wire_ema_forwards_the_extremes_once_warm) {
+    static const uint32_t dt[] = { 0u, 1u, 60u };
+    for (size_t k = 0; k < sizeof dt / sizeof dt[0]; k++) {
+        SilkenEma ema = {0};
+        for (int i = 0; i < 10; i++) EMA_Update(&ema, dt[k], 3300);
+        ASSERT_EQ(Wire_Ema(&ema), dt[k]);
+    }
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * 12. [FW.1 · FW.2 (в) · SEC.11] СЛОТИ КЛЮЧІВ У PROTECTED FLASH (flash_keys.h)
+ * 12. [FW.1 · FW.2 (в)] СЛОТИ КЛЮЧІВ У PROTECTED FLASH (flash_keys.h)
  * ════════════════════════════════════════════════════════════════════
  * Сторінки 124 і 125 — рівно тими словами, які пише конвеєр: golden-транскрипт дерева Гілки A у
  * spec/services/factory_flashing/command_builder_spec.rb. Міняєш тут → міняй там. Слот дістаємо
@@ -1207,85 +575,15 @@ TEST(test_load_seed_empty_slot_leaves_the_seed_alone) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [SEC.11 / FW.30] COLD-START DERIVATION TESTS
+ * [FW.49] Громадянський календар (wall_time.h)
  * ════════════════════════════════════════════════════════════════════ */
 
-/* [FW.30] Civil-days KAT: точна громадянська арифметика
- * (з високосними) замість старого approx_days (Y*365+M*30). RTC-default
- * 2000-01-01 → 10957 = бекендів FIRMWARE_RTC_DEFAULT_EPOCH_DAY (ARCH.41). */
+/* Точна арифметика з високосними: на ній стоїть delta_t і мітки журналу логера. */
 TEST(test_days_from_civil_known_dates) {
     ASSERT_EQ(Silken_Days_From_Civil(1970, 1, 1), 0);
-    ASSERT_EQ(Silken_Days_From_Civil(2000, 1, 1), 10957);   /* RTC-default після VBAT loss */
+    ASSERT_EQ(Silken_Days_From_Civil(2000, 1, 1), 10957);   /* RTC-default після втрати VBAT */
     ASSERT_EQ(Silken_Days_From_Civil(2024, 2, 29), 19782);  /* Високосний день існує */
     ASSERT_EQ(Silken_Days_From_Civil(2026, 6, 6), 20610);   /* День цього аудиту */
-}
-
-TEST(test_epoch_day_from_unix_boundaries) {
-    ASSERT_EQ(Silken_Epoch_Day_From_Unix(0u), 0u);
-    ASSERT_EQ(Silken_Epoch_Day_From_Unix(946684800u), 10957u);  /* 2000-01-01 00:00:00 */
-    ASSERT_EQ(Silken_Epoch_Day_From_Unix(946771199u), 10957u);  /* 2000-01-01 23:59:59 */
-    ASSERT_EQ(Silken_Epoch_Day_From_Unix(946771200u), 10958u);  /* Північ наступного дня */
-}
-
-/* [FW.20 × FW.30 × FW.49] Котру добу бере холодний старт. Сама деривація з неї — test_seed_derivation.c
- * (межі, ротація за добою, parity з OpenSSL); що main.c дає сюди саме календар, синк і вік синку — пін
- * цілі soldier. */
-TEST(test_cold_start_day_comes_from_the_calendar_first) {
-    const uint32_t sync = 20610u * 86400u;                        /* маяк опівночі 2026-06-06 */
-    /* Календар несе UTC і йде крізь сон, а тік у сні стоїть: по чотирьох добах сну правий календар. */
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(sync + 4u * 86400u, sync, 0u), 20614u);
-    /* Маяка ще не чули — лік від 2000-01-01, кандидат бекенду 10957 і далі. */
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, 0u, 0u), 10957u);
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 3u * 86400u, 0u, 5000u), 10960u);
-}
-
-TEST(test_cold_start_day_falls_back_to_the_last_sync) {
-    const uint32_t sync = 20610u * 86400u;                        /* північ 2026-06-06 */
-    /* Календар утратив UTC (скид backup-домену), а синк у RAM живий: доба синку плюс його вік. */
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 0u), 20610u);
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86399999u), 20610u);
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(946684800u + 100u, sync, 86400000u), 20611u);
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, sync, 0u), 20610u);  /* календаря не прочитано */
-    ASSERT_EQ(Silken_Cold_Start_Epoch_Day(0u, 0u, 0u), 10957u);    /* нічого не знаємо — RTC-default */
-}
-
-TEST(test_lorenz_c_mirror_stays_finite) {
-    /* Only the C MIRROR's numeric finiteness after 250 iterations. The real
-     * bridge's arity (9 args, FW.8) is pinned where the real contract runs:
-     * firmware/test/test_bytecode_vm.c (CI: tools/firmware/run_bytecode_vm.sh)
-     * and the QEMU parity lane. This name used to claim a 7-arg signature check
-     * that the body never made. */
-    /* Warm-start coords near the optimal z target */
-    float x = 0.5f, y = 0.3f, z = 0.1f;
-    int8_t temp = 20;
-    uint8_t acoustic = 5;
-    /* Default delta_t_s=60, vcap_mv=3300 (FW.5 B+ defaults) */
-
-    /* After 250 Lorenz iterations from these initial coords, Z should be
-     * in the homeostasis range [2.0, 45.0] for typical temp/acoustic */
-    /* We just verify the coordinates are finite (non-NaN/Inf) after iteration */
-    double dx, dy, dz;
-    double lx = (double)x, ly = (double)y, lz = (double)z;
-    double sigma = 10.0 + acoustic * 0.1;
-    double rho = 28.0 + temp * 0.2;
-    double beta = 8.0 / 3.0;
-    if (sigma < 5.0) sigma = 5.0;
-    if (sigma > 30.0) sigma = 30.0;
-    if (rho < 10.0) rho = 10.0;
-    if (rho > 50.0) rho = 50.0;
-
-    for (int i = 0; i < 250; i++) {
-        dx = sigma * (ly - lx);
-        dy = lx * (rho - lz) - ly;
-        dz = (lx * ly) - (beta * lz);
-        lx += dx * 0.01;
-        ly += dy * 0.01;
-        lz += dz * 0.01;
-    }
-
-    int is_finite = (lx == lx) && (ly == ly) && (lz == lz);  /* NaN check */
-    ASSERT_TRUE(is_finite);
-    ASSERT_TRUE(lz > -1000.0 && lz < 1000.0);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -1297,7 +595,6 @@ TEST(test_lorenz_c_mirror_stays_finite) {
 
 /* Soldier-side authoritative UTC (mirrors soldier_unix_ts in main.c). */
 static uint32_t test_soldier_unix_ts            = 0;
-static uint32_t test_soldier_unix_ts_local_tick = 0;
 static uint32_t test_wall_now                   = 946684800u + 100u; /* RTC-календар; від 2000-01-01 до синку */
 static uint32_t test_wake_base                  = 0;                 /* last_wakeup_timestamp */
 static uint16_t test_beacon_wakeups             = 0;
@@ -1313,7 +610,6 @@ static int Recv_Time_Beacon(const uint8_t* plaintext, uint16_t size)
 {
     const SilkenBeaconRx rx = Silken_Beacon_Receive(&test_calendar_ops, plaintext, size, &test_soldier_unix_ts,
                                                     &test_wake_base, &test_beacon_wakeups);
-    if (rx.committed) test_soldier_unix_ts_local_tick = 12345;
     return rx.is_beacon;
 }
 
@@ -1340,7 +636,6 @@ TEST(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts) {
     plain[0] = 0x9C;
     rx = Silken_Beacon_Receive(&test_calendar_ops, plain, 16, &test_soldier_unix_ts, &test_wake_base, &test_beacon_wakeups);
     ASSERT_EQ(rx.is_beacon, 1);
-    ASSERT_EQ(rx.committed, 1);
     ASSERT_EQ(rx.authoritative, 1);
     ASSERT_EQ(rx.beacon_ts, ts);
     ASSERT_EQ(test_wall_now, ts);
@@ -1349,7 +644,6 @@ TEST(test_beacon_receive_parses_frame_and_applies_only_a_nonzero_ts) {
     uint8_t zero[16] = { 0x9C, 0,0,0,0, 0,0,0,0, 0x02, 'B', 0,0,0,0,0 };
     rx = Silken_Beacon_Receive(&test_calendar_ops, zero, 16, &test_soldier_unix_ts, &test_wake_base, &test_beacon_wakeups);
     ASSERT_EQ(rx.is_beacon, 1);
-    ASSERT_EQ(rx.committed, 0);
     ASSERT_EQ(rx.authoritative, 0);
     ASSERT_EQ(test_wall_now, ts);                       /* ts = 0 — розібрано, не застосовано */
 }
@@ -1369,7 +663,6 @@ TEST(test_queen_beacon_is_read_by_the_soldier_byte_for_byte) {
     ASSERT_EQ(rx.is_beacon, 1);
     ASSERT_EQ(rx.authoritative, 1);
     ASSERT_EQ(rx.beacon_ts, 1700000000u);
-    ASSERT_EQ(rx.committed, 1);
     ASSERT_EQ(test_wall_now, 1700000000u);
     test_wall_now = 946684800u + 100u; test_soldier_unix_ts = 0;
 }
@@ -1792,28 +1085,6 @@ TEST(test_seal_trailer_duplicate_segment_is_idempotent) {
     ASSERT_EQ(segs, 0x01);
     ASSERT_EQ(recv[0], 0xB0);
     ASSERT_EQ(recv[10], 0xBA);
-}
-
-/* Silken_Hmac_Sha256_Concat(a,b) = одноразовий HMAC над a‖b. Печатка OTA пішла на
- * Ed25519, але хелпер живий — ним деривує IV Королева (queen/coap_iv.h). */
-TEST(test_hmac_concat_equals_oneshot) {
-    uint8_t key[32];   for (int i = 0; i < 32; i++) key[i] = (uint8_t)(0x10 + i);
-    uint8_t body[40];  for (int i = 0; i < 40; i++) body[i] = (uint8_t)(0x52 + i);
-    uint8_t suffix[6] = { 0x00, 0x00, 0x00, 0x2A, 0x00, 0x09 };
-
-    uint8_t joined[46];
-    memcpy(joined, body, 40);
-    memcpy(joined + 40, suffix, 6);
-
-    uint8_t via_concat[32], via_oneshot[32];
-    Silken_Hmac_Sha256_Concat(key, 32, body, 40, suffix, 6, via_concat);
-    Silken_Hmac_Sha256(key, 32, joined, 46, via_oneshot);
-    ASSERT_EQ(memcmp(via_concat, via_oneshot, 32), 0);
-
-    uint8_t via_concat_a[32], via_oneshot_a[32];
-    Silken_Hmac_Sha256_Concat(key, 32, body, 40, NULL, 0, via_concat_a);
-    Silken_Hmac_Sha256(key, 32, body, 40, via_oneshot_a);
-    ASSERT_EQ(memcmp(via_concat_a, via_oneshot_a, 32), 0);
 }
 
 /* Спільна обвʼязка: справжній образ, справжня печатка ключем кластера, повний трейлер. */
@@ -2261,104 +1532,38 @@ TEST(test_rereq_new_word_restarts_silence_and_backoff) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [SEC.10] Frame Counter anti-replay для panic packets
+ * Розкладка DR0 і вирок контракту (common/soldier_dr0.h · contract_guard.h)
  * ════════════════════════════════════════════════════════════════════
- * Розкладка DR0 — справжній пакувальник прошивки (common/soldier_dr0.h, ним
- * пишуть усі писачі DR0 у main.c); помічники нижче лише звужують
- * його до полів, про які питає кожен тест. Доти тут жили три наскладені
- * копії ВИРАЗУ слова DR0 з main.c — і доводили копію, не прошивку (гоча
- * firmware #19). Хто й коли пише DR0 — піни цілі soldier.
- * Counter=0 cold-boot → reseed (HRNG); transmit BE у panic_payload[14..15].
+ * Пакувальник — той самий, яким пишуть усі писачі DR0 у main.c; хто й коли пише — піни цілі soldier.
  */
 #include "../common/soldier_dr0.h"
 #include "../common/contract_guard.h"
 #include "../common/standby_wake.h"
-#define PANIC_COUNTER_MAX         0xFFFFu
-#define PANIC_COUNTER_PAD_HI      14
-#define PANIC_COUNTER_PAD_LO      15
 
-static uint32_t Pack_DR0(uint16_t panic_counter, uint8_t acoustic) {
-    SoldierDr0 s = { .panic_counter = panic_counter, .acoustic_events = acoustic };
-    return Soldier_Dr0_Pack(&s);
-}
-static uint16_t Unpack_DR0_Counter(uint32_t dr0) {
-    return Soldier_Dr0_Unpack(dr0).panic_counter;
-}
-static uint8_t Unpack_DR0_Acoustic(uint32_t dr0) {
-    return Soldier_Dr0_Unpack(dr0).acoustic_events;
-}
-
-/* [SEC.20] vm_err_streak у DR0[9:8] (panic[31:16]/acoustic[7:0] недоторкані). */
-static uint32_t Pack_DR0_Full(uint16_t panic_counter, uint8_t streak, uint8_t acoustic) {
-    SoldierDr0 s = { .panic_counter = panic_counter, .vm_err_streak = streak,
-                     .acoustic_events = acoustic };
-    return Soldier_Dr0_Pack(&s);
-}
-static uint8_t Unpack_DR0_Streak(uint32_t dr0) {
-    return Soldier_Dr0_Unpack(dr0).vm_err_streak;
+TEST(test_dr0_every_field_sits_in_its_own_bits) {
+    /* Кожне поле окремо, із переповненим значенням: місце в слові — за картою 03_01 §2, поза ним — нулі. */
+    static const struct { SoldierDr0 s; uint32_t word; } only[] = {
+        { { .contract_open = 0xFF },                    0x00004000u },
+        { { .reset_cause = SILKEN_RESET_CAUSE_MAX },    0x00003800u },
+        { { .canary_shots = 0xFF },                     0x00008400u },
+        { { .vm_err_streak = 0xFF },                    0x00000300u },
+    };
+    for (size_t i = 0; i < sizeof only / sizeof only[0]; i++) ASSERT_EQ(Soldier_Dr0_Pack(&only[i].s), only[i].word);
+    /* Усе разом: вільні біти [31:16] і [7:0] — нулі. */
+    SoldierDr0 full = { .contract_open = 0xFF, .reset_cause = 0x07, .canary_shots = 0xFF, .vm_err_streak = 0xFF };
+    ASSERT_EQ(Soldier_Dr0_Pack(&full), 0x0000FF00u);
 }
 
-/* Mirror of Trigger_Emergency_LoRa_TX counter+payload logic. */
-static void Build_Panic_Payload_With_Counter(uint8_t* payload, uint32_t did,
-                                              uint16_t* counter_inout) {
-    /* Saturating increment ПЕРЕД пакуванням */
-    if (*counter_inout < PANIC_COUNTER_MAX) (*counter_inout)++;
-
-    memset(payload, 0, 16);
-    payload[0] = (uint8_t)(did >> 24);
-    payload[1] = (uint8_t)(did >> 16);
-    payload[2] = (uint8_t)(did >> 8);
-    payload[3] = (uint8_t)(did & 0xFF);
-    payload[7] = 0xFF;
-    payload[10] = PANIC_FLAG_BIT;
-    payload[11] = 5;
-    payload[PANIC_COUNTER_PAD_HI] = (uint8_t)(*counter_inout >> 8);
-    payload[PANIC_COUNTER_PAD_LO] = (uint8_t)(*counter_inout & 0xFFu);
-}
-
-TEST(test_sec10_dr0_pack_roundtrip) {
-    /* Симетричне пакування counter + acoustic у одному 32-бітному слові. */
-    uint32_t packed = Pack_DR0(0xABCD, 0x42);
-    ASSERT_EQ(Unpack_DR0_Counter(packed), 0xABCD);
-    ASSERT_EQ(Unpack_DR0_Acoustic(packed), 0x42);
-}
-
-TEST(test_sec10_dr0_pack_independence) {
-    /* Зміна acoustic не торкається counter і навпаки. */
-    uint32_t p1 = Pack_DR0(0x1234, 0xFF);
-    uint32_t p2 = Pack_DR0(0x1234, 0x00);
-    ASSERT_EQ(Unpack_DR0_Counter(p1), Unpack_DR0_Counter(p2));
-    ASSERT_NE(Unpack_DR0_Acoustic(p1), Unpack_DR0_Acoustic(p2));
-
-    uint32_t p3 = Pack_DR0(0x0000, 0x55);
-    uint32_t p4 = Pack_DR0(0xFFFF, 0x55);
-    ASSERT_NE(Unpack_DR0_Counter(p3), Unpack_DR0_Counter(p4));
-    ASSERT_EQ(Unpack_DR0_Acoustic(p3), Unpack_DR0_Acoustic(p4));
-}
-
-TEST(test_sec20_streak_dr0_roundtrip_panic_intact) {
-    /* Streak у [9:8] пакується й читається; panic + acoustic недоторкані. */
-    uint32_t packed = Pack_DR0_Full(0xABCD, 2, 0x42);
-    ASSERT_EQ(Unpack_DR0_Streak(packed), 2);
-    ASSERT_EQ(Unpack_DR0_Counter(packed), 0xABCD);
-    ASSERT_EQ(Unpack_DR0_Acoustic(packed), 0x42);
-}
-
-TEST(test_sec20_streak_independent_of_panic_and_acoustic) {
-    /* Зміна streak НЕ торкається panic-counter (SEC.10 anti-replay) й acoustic. */
-    uint32_t p1 = Pack_DR0_Full(0x1234, 0, 0x55);
-    uint32_t p2 = Pack_DR0_Full(0x1234, 3, 0x55);
-    ASSERT_EQ(Unpack_DR0_Counter(p1), Unpack_DR0_Counter(p2));
-    ASSERT_EQ(Unpack_DR0_Acoustic(p1), Unpack_DR0_Acoustic(p2));
-    ASSERT_NE(Unpack_DR0_Streak(p1), Unpack_DR0_Streak(p2));
-}
-
-TEST(test_sec20_streak_saturates_no_overflow) {
-    /* Насичення на 2-бітну маску — не переливається в acoustic/panic. */
-    uint32_t packed = Pack_DR0_Full(0xFFFF, 0xFF, 0xFF);
-    ASSERT_EQ(Unpack_DR0_Streak(packed), OTA_VM_ERR_STREAK_MASK);
-    ASSERT_EQ(Unpack_DR0_Counter(packed), 0xFFFF);
-    ASSERT_EQ(Unpack_DR0_Acoustic(packed), 0xFF);
+TEST(test_dr0_roundtrip_and_junk_in_the_free_bits) {
+    const SoldierDr0 in = { .contract_open = 1, .reset_cause = SILKEN_RESET_HARDFAULT, .canary_shots = 2, .vm_err_streak = 1 };
+    const uint32_t junk[] = { 0u, 0xFFFF00FFu };   /* чужий вміст вільних бітів полів не міняє */
+    for (size_t i = 0; i < 2; i++) {
+        SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in) | junk[i]);
+        ASSERT_EQ(out.contract_open, 1);
+        ASSERT_EQ(out.reset_cause, SILKEN_RESET_HARDFAULT);
+        ASSERT_EQ(out.canary_shots, 2);
+        ASSERT_EQ(out.vm_err_streak, 1);
+    }
 }
 
 TEST(test_sec20_fallback_at_third_consecutive) {
@@ -2398,7 +1603,7 @@ typedef struct {
     int      bad_on_load, bad_runs, dies_early;
 } Sec20Node;
 static void sec20_window(Sec20Node *n, uint8_t open, uint8_t streak) {
-    SoldierDr0 w = { .panic_counter = 0xBEEF, .contract_open = open, .vm_err_streak = streak };
+    SoldierDr0 w = { .reset_cause = SILKEN_RESET_PIN, .contract_open = open, .vm_err_streak = streak };
     n->dr0 = Soldier_Dr0_Pack(&w);
 }
 static int sec20_dies(Sec20Node *n, int here) {
@@ -2436,7 +1641,7 @@ TEST(test_sec20_hanging_contract_falls_back_after_three_resets) {
             ASSERT_EQ(n.crashes, 3);
             ASSERT_EQ(n.erases, 1);
             ASSERT_EQ(n.good_runs, 8);                       /* далі — вбудований контракт */
-            ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).panic_counter, 0xBEEF);
+            ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).reset_cause, SILKEN_RESET_PIN);   /* сусід цілий */
         }
 }
 
@@ -2474,88 +1679,6 @@ TEST(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault) {
     for (int i = 0; i < 20; i++) sec20_life(&n, SILKEN_RESET_POWER_ON);
     ASSERT_EQ(n.erases, 0);
     ASSERT_EQ(Soldier_Dr0_Unpack(n.dr0).vm_err_streak, 0);
-}
-
-TEST(test_sec10_counter_increments_before_tx) {
-    /* Лічильник інкрементується ПЕРЕД пакуванням — кожен panic-пакет ніс новий nonce. */
-    uint8_t p[16];
-    uint16_t counter = 5;
-    Build_Panic_Payload_With_Counter(p, 0xDEADBEEF, &counter);
-    ASSERT_EQ(counter, 6);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_HI], 0x00);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_LO], 0x06);
-}
-
-TEST(test_sec10_counter_big_endian_in_pad) {
-    /* Бекенд читає pad_data[2..3].unpack1("n") → BE order. */
-    uint8_t p[16];
-    uint16_t counter = 0x1233; /* після інкременту → 0x1234 */
-    Build_Panic_Payload_With_Counter(p, 1, &counter);
-    ASSERT_EQ(counter, 0x1234);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_HI], 0x12);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_LO], 0x34);
-}
-
-TEST(test_sec10_counter_saturates_at_max) {
-    /* На 0xFFFF лічильник застигає — без цього wrap заплутав би backend. */
-    uint8_t p[16];
-    uint16_t counter = PANIC_COUNTER_MAX;
-    Build_Panic_Payload_With_Counter(p, 1, &counter);
-    ASSERT_EQ(counter, PANIC_COUNTER_MAX);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_HI], 0xFF);
-    ASSERT_EQ(p[PANIC_COUNTER_PAD_LO], 0xFF);
-}
-
-TEST(test_sec10_counter_just_below_max_increments_once) {
-    uint8_t p[16];
-    uint16_t counter = PANIC_COUNTER_MAX - 1;
-    Build_Panic_Payload_With_Counter(p, 1, &counter);
-    ASSERT_EQ(counter, PANIC_COUNTER_MAX);
-}
-
-TEST(test_sec10_panic_counter_does_not_overlap_did) {
-    /* Лічильник у байтах 14..15 НЕ переписує DID (байти 0..3). */
-    uint8_t p[16];
-    uint16_t counter = 0xAAAA;
-    Build_Panic_Payload_With_Counter(p, 0xCAFEBABE, &counter);
-    ASSERT_EQ(p[0], 0xCA);
-    ASSERT_EQ(p[1], 0xFE);
-    ASSERT_EQ(p[2], 0xBA);
-    ASSERT_EQ(p[3], 0xBE);
-}
-
-TEST(test_sec10_panic_counter_does_not_overlap_panic_flag) {
-    /* PANIC_FLAG_BIT у байті 10 не зачіпається counter'ом у 14..15. */
-    uint8_t p[16];
-    uint16_t counter = 0xFFFE;
-    Build_Panic_Payload_With_Counter(p, 1, &counter);
-    ASSERT_TRUE(p[10] & PANIC_FLAG_BIT);
-    ASSERT_EQ(p[11], 5); /* PANIC_TTL */
-}
-
-TEST(test_sec10_dr0_acoustic_preserved_through_panic_writeback) {
-    /* Сценарій: panic-TX персистить DR0 НЕГАЙНО, acoustic не повинно зникнути. */
-    uint8_t p[16];
-    uint16_t counter = 100;
-    uint8_t acoustic = 47;
-    Build_Panic_Payload_With_Counter(p, 1, &counter);
-    /* Імітуємо writeback DR0 одразу після інкременту — як у firmware. */
-    uint32_t dr0 = Pack_DR0(counter, acoustic);
-    ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 47);
-    ASSERT_EQ(Unpack_DR0_Counter(dr0), 101);
-}
-
-TEST(test_sec10_two_panics_have_distinct_counters) {
-    /* Два послідовні panic-пакети несуть різні nonce — це сама суть anti-replay. */
-    uint8_t p1[16], p2[16];
-    uint16_t counter = 42;
-    Build_Panic_Payload_With_Counter(p1, 1, &counter);
-    Build_Panic_Payload_With_Counter(p2, 1, &counter);
-    uint16_t n1 = ((uint16_t)p1[PANIC_COUNTER_PAD_HI] << 8) | p1[PANIC_COUNTER_PAD_LO];
-    uint16_t n2 = ((uint16_t)p2[PANIC_COUNTER_PAD_HI] << 8) | p2[PANIC_COUNTER_PAD_LO];
-    ASSERT_EQ(n1, 43);
-    ASSERT_EQ(n2, 44);
-    ASSERT_NE(n1, n2);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2608,19 +1731,13 @@ TEST(test_sec20_report_ccm7_squeeze) {
  * [SEC.21] Stack-canary: guard-сів (common/stack_canary.h) + залишок пострілів у DR0
  * ════════════════════════════════════════════════════════════════════
  * Pure-half канарки: derivation guard'а (I-CG: ніколи не нуль, LSB=0x00)
- * + пакування canary-сліду в DR0 без затирання money-path сусідів.
+ * + пакування canary-сліду в DR0 без затирання сусідів.
  * Сам __stack_chk_fail/NVIC_SystemReset — ARM-only, host спостерігає
  * лише «що лягло в DR0 перед перевтіленням».
  */
-/* Той самий пакувальник, що в усіх писачів DR0 main.c (soldier_dr0.h). */
-static uint32_t Pack_DR0_Canary(uint16_t panic_counter, uint8_t shots,
-                                uint8_t streak, uint8_t acoustic) {
-    SoldierDr0 s = { .panic_counter = panic_counter, .canary_shots = shots,
-                     .vm_err_streak = streak, .acoustic_events = acoustic };
+static uint32_t Pack_DR0_Canary(uint8_t shots, uint8_t streak) {
+    SoldierDr0 s = { .reset_cause = SILKEN_RESET_IWDG, .canary_shots = shots, .vm_err_streak = streak };
     return Soldier_Dr0_Pack(&s);
-}
-static uint8_t Unpack_DR0_Canary(uint32_t dr0) {
-    return Soldier_Dr0_Unpack(dr0).canary_shots;
 }
 
 TEST(test_sec21_guard_derive_hrng_nonzero_null_lsb) {
@@ -2651,22 +1768,19 @@ TEST(test_sec21_guard_derive_lsb_only_entropy_still_nonzero) {
 }
 
 TEST(test_sec21_canary_shots_dr0_roundtrip_fields_intact) {
-    /* Залишок (біти 10 і 15) живе поруч з panic/streak/acoustic, нікого не чіпає. */
+    /* Залишок лежить у двох несуміжних бітах (10 і 15) і сусідів не чіпає. */
     for (uint8_t left = 0; left <= CANARY_SHOTS_FULL; left++) {
-        uint32_t dr0 = Pack_DR0_Canary(0xBEEF, left, 2, 0x7A);
-        ASSERT_EQ(Unpack_DR0_Canary(dr0), left);
-        ASSERT_EQ(dr0 & ~CANARY_SHOTS_DR0_BITS, Pack_DR0_Canary(0xBEEF, 0, 2, 0x7A));
-        ASSERT_EQ(Unpack_DR0_Counter(dr0), 0xBEEF);
-        ASSERT_EQ(Unpack_DR0_Streak(dr0), 2);
-        ASSERT_EQ(Unpack_DR0_Acoustic(dr0), 0x7A);
+        uint32_t dr0 = Pack_DR0_Canary(left, 2);
+        ASSERT_EQ(Soldier_Dr0_Unpack(dr0).canary_shots, left);
+        ASSERT_EQ(dr0 & ~CANARY_SHOTS_DR0_BITS, Pack_DR0_Canary(0, 2));
     }
 }
 
 TEST(test_sec21_canary_trip_is_three_shots_over_any_remainder) {
     /* __stack_chk_fail поля не читає, лише АБО-ить свої біти в регістр: з будь-якого залишку — три. */
     for (uint8_t left = 0; left <= CANARY_SHOTS_FULL; left++) {
-        uint32_t tripped = Pack_DR0_Canary(0x1234, left, 1, 0x05) | CANARY_SHOTS_DR0_BITS;
-        ASSERT_EQ(tripped, Pack_DR0_Canary(0x1234, CANARY_SHOTS_FULL, 1, 0x05));
+        uint32_t tripped = Pack_DR0_Canary(left, 1) | CANARY_SHOTS_DR0_BITS;
+        ASSERT_EQ(tripped, Pack_DR0_Canary(CANARY_SHOTS_FULL, 1));
     }
 }
 
@@ -2685,7 +1799,7 @@ static void sec21_wake(Sec21Node *n, int transmits, int dies) {
 }
 
 TEST(test_sec21_one_trip_is_three_shots_when_every_wake_is_a_reset) {
-    const uint32_t quiet = Pack_DR0_Canary(0xBEEF, 0, 2, 0x7A);
+    const uint32_t quiet = Pack_DR0_Canary(0, 2);
     Sec21Node n = { .dr0 = quiet };
     for (int i = 0; i < 5; i++) sec21_wake(&n, 1, 0);
     ASSERT_EQ(n.sent, 0);                                   /* немає сліду — немає кадру (холодний старт: DR0 = 0) */
@@ -2725,50 +1839,12 @@ TEST(test_sec21_reset_after_the_shot_does_not_give_it_back) {
  * roundtrip · сміття в DR. ⚠️ Проводку в main.c (порядок знімання прапорців,
  * аргументи викликів) host не компілює — тести нижче судять заголовки.
  */
-TEST(test_fw59_dr0_reset_cause_roundtrip_neighbours_intact) {
-    SoldierDr0 in = { .panic_counter = 0xBEEF, .reset_cause = SILKEN_RESET_HARDFAULT,
-                      .canary_shots = 2, .vm_err_streak = 2, .acoustic_events = 0x7A };
-    SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in));
-    ASSERT_EQ(out.reset_cause, SILKEN_RESET_HARDFAULT);
-    ASSERT_EQ(out.panic_counter, 0xBEEF);
-    ASSERT_EQ(out.canary_shots, 2);
-    ASSERT_EQ(out.vm_err_streak, 2);
-    ASSERT_EQ(out.acoustic_events, 0x7A);
-}
-
-TEST(test_sec20_contract_window_sits_in_bit_14_neighbours_intact) {
-    SoldierDr0 only = { .contract_open = 1 };
-    ASSERT_EQ(Soldier_Dr0_Pack(&only), 0x00004000u);
-    SoldierDr0 in = { .panic_counter = 0xBEEF, .contract_open = 1, .reset_cause = SILKEN_RESET_IWDG,
-                      .canary_shots = 1, .vm_err_streak = 2, .acoustic_events = 0x7A };
-    SoldierDr0 out = Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in));
-    ASSERT_EQ(out.contract_open, 1);
-    ASSERT_EQ(out.panic_counter, 0xBEEF);
-    ASSERT_EQ(out.reset_cause, SILKEN_RESET_IWDG);
-    ASSERT_EQ(out.canary_shots, 1);
-    ASSERT_EQ(out.vm_err_streak, 2);
-    ASSERT_EQ(out.acoustic_events, 0x7A);
-    in.contract_open = 0;
-    ASSERT_EQ(Soldier_Dr0_Unpack(Soldier_Dr0_Pack(&in)).contract_open, 0);
-}
-
-TEST(test_fw59_dr0_cause_in_bits_13_11_and_no_spare_bit_left) {
-    SoldierDr0 only_cause = { .reset_cause = SILKEN_RESET_CAUSE_MAX };
-    ASSERT_EQ(Soldier_Dr0_Pack(&only_cause), 0x00003800u);
-    SoldierDr0 only_canary = { .canary_shots = CANARY_SHOTS_FULL };
-    ASSERT_EQ(Soldier_Dr0_Pack(&only_canary), 0x00008400u);
-    /* Усі поля в максимумі заповнюють слово цілком: новому полю місця немає, спершу реклемація. */
-    SoldierDr0 full = { .panic_counter = 0xFFFF, .contract_open = 0xFF, .reset_cause = 0x07, .canary_shots = 0xFF,
-                        .vm_err_streak = 0xFF, .acoustic_events = 0xFF };
-    ASSERT_EQ(Soldier_Dr0_Pack(&full), 0xFFFFFFFFu);
-}
-
 TEST(test_fw59_dr0_out_of_range_cause_is_unknown_not_aliased) {
     /* 9 & 7 = 1 = POWER_ON — вигадана причина; пакувальник пише «не повідомлено». */
-    SoldierDr0 s = { .panic_counter = 0x1234, .reset_cause = 9 };
+    SoldierDr0 s = { .vm_err_streak = 2, .reset_cause = 9 };
     uint32_t w = Soldier_Dr0_Pack(&s);
     ASSERT_EQ(Soldier_Dr0_Unpack(w).reset_cause, SILKEN_RESET_UNKNOWN);
-    ASSERT_EQ(Soldier_Dr0_Unpack(w).panic_counter, 0x1234);
+    ASSERT_EQ(Soldier_Dr0_Unpack(w).vm_err_streak, 2);
 }
 
 TEST(test_fw59_real_reset_decodes_csr_not_dr0) {
@@ -2790,7 +1866,7 @@ TEST(test_fw59_standby_wake_carries_persisted_cause_ignoring_csr) {
 
 TEST(test_fw59_cause_survives_standby_cycles_until_next_real_reset) {
     /* (b) теплий roundtrip: пес → кожне пробудження несе IWDG → HardFault → HARDFAULT. */
-    SoldierDr0 ram = { .panic_counter = 0x0101 };
+    SoldierDr0 ram = { .vm_err_streak = 1 };
     ram.reset_cause = Silken_Reset_Cause_Resolve(0u /* C1SBF */, SILKEN_RCC_CSR_IWDGRSTF, 0u, 0u);
     uint32_t dr0 = Soldier_Dr0_Pack(&ram);                 /* Фаза 5 перед сном */
     for (int wake = 0; wake < 3; wake++) {
@@ -2819,8 +1895,7 @@ TEST(test_fw59_cold_boot_junk_dr0_is_not_trusted) {
 TEST(test_fw59_cause_rides_dr0_even_when_the_wake_marker_is_absent) {
     /* Причина ребуту від маркера пробудження не залежить (C1SBF + DR0): навіть коли маркера немає
      * (вхід повз Silken_Standby_Enter чи бітфліп — рішення тоді «холодний старт»), кадр несе
-     * причину, збережену в DR0 перед сном. До S5 цей випадок був буденним — маркером був DR19
-     * стану Лоренца, якого до першого маяка немає (FW.66 (Б) · S5). */
+     * причину, збережену в DR0 перед сном. */
     ASSERT_EQ(Silken_Wake_From_Standby(1u, 0u), 0u);
     SoldierDr0 before_sleep = { .reset_cause = SILKEN_RESET_PIN };
     ASSERT_EQ(Silken_Reset_Cause_Resolve(1u /* C1SBF */, SILKEN_RCC_CSR_BORRSTF |
@@ -3063,29 +2138,6 @@ TEST(test_fw20s2_sync_req_payload_layout) {
     memset(p, 0xEE, sizeof(p));                                   /* буфер main.c — сирий стек */
     Build_Time_Sync_Request_Payload(p, 0xCAFEBABEu, 47000u, 5u, 4321u);
     ASSERT_EQ(memcmp(p, want, sizeof(want)), 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
- * [ARCH.41-B] Sentinel «час невідомий» в acoustic-байті ECB-кадру (acoustic_ledger.h)
- * ════════════════════════════════════════════════════════════════════ */
-TEST(test_arch41_sentinel_replaces_acoustic_when_time_uncertain) {
-    /* Час невідомий — реальний лічильник жертвується, летить sentinel. */
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 1u),    ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 1u),   ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 1u), ACOUSTIC_TIME_UNCERTAIN_SENTINEL);
-}
-
-TEST(test_arch41_real_0xfe_clamped_never_impersonates_sentinel) {
-    /* 254 справжні події → 253 на дроті: sentinel однозначний назавжди. */
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(ACOUSTIC_TIME_UNCERTAIN_SENTINEL, 0u), 0xFDu);
-}
-
-TEST(test_arch41_normal_acoustic_passthrough_incl_saturation) {
-    /* Час відомий — лічильник іде як є; 0xFF (FW.22 saturation) легальний. */
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0u, 0u),    0u);
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(42u, 0u),   42u);
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFDu, 0u), 0xFDu);
-    ASSERT_EQ(Soldier_Acoustic_Wire_Value(0xFFu, 0u), 0xFFu);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -3405,56 +2457,6 @@ TEST(test_fw20s2_gossip_pack_extracts_low_byte) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.29] Follow-up boundary tests
- * ════════════════════════════════════════════════════════════════════
- * Закриваємо edge-case прогалини пак-розкладки (03_04 §4.4, дріт 03_05 §2.1):
- *   - StatusByte boundary при максимальних growth_points + panic
- *   - Взаємодія panic-кадру і acoustic saturation @ 255 (FW.22)
- */
-
-TEST(test_fw29_status_byte_panic_with_max_growth_points) {
-    /* [FW.29-PACK] Boundary: bio_contract_byte = Pack_BioContract(3, 63).
-     * У новому 5-bit packing gp=63 clamps до 31 → byte = (3<<5)|31 = 0x7F
-     * (bit 7 = 0). У normal payload mask `& 0x7F` нічого не змінює.
-     * Backend читає status = (0x7F >> 5) & 3 = 3 (tamper) ✓, gp = 0x7F & 0x1F = 31. */
-    uint8_t normal[16];
-    Pack_Soldier_Payload(normal, 0xCAFEBABE, 3000, 25, 0, 120,
-                          Pack_BioContract(3, 63), 3, 0);
-    ASSERT_FALSE(normal[10] & PANIC_FLAG_BIT);
-    ASSERT_EQ(normal[10], 0x7F);  /* (3<<5)|31 = 0x7F, bit 7 уже 0 */
-    /* Decoded values: tamper survives PANIC_FLAG_BIT mask без demotion. */
-    ASSERT_EQ((normal[10] >> 5) & 0x03, 3);  /* status=3 (tamper) */
-    ASSERT_EQ(normal[10] & 0x1F, 31);         /* gp=31 (max 5-bit) */
-
-    uint8_t panic[16];
-    Build_Panic_Payload(panic, 0xCAFEBABE);
-    ASSERT_TRUE(panic[10] & PANIC_FLAG_BIT);
-    ASSERT_EQ(panic[10], PANIC_FLAG_BIT);  /* exact 0x80 — без residual status/gp */
-}
-
-TEST(test_fw29_panic_does_not_corrupt_acoustic_saturation) {
-    /* FW.22 saturating @ 255 не повинен взаємодіяти з FW.29 panic flag.
-     * У panic payload байт 7 — це фіксований 0xFF (panic-marker акустики),
-     * НЕ acoustic_events. Перевіряємо, що панічна плоть не перетирає
-     * StatusByte з FW.22 saturation lifecycle. */
-    uint8_t acoustic_events_local = 255;  /* FW.22 saturation досягнуто */
-
-    /* Normal payload: acoustic[7] = 255 (saturated), StatusByte clean */
-    uint8_t normal[16];
-    Pack_Soldier_Payload(normal, 0x12345678, 3000, 25, acoustic_events_local,
-                          120, Pack_BioContract(0, 25), 3, 0);  /* [FW.29-PACK] gp 5-bit */
-    ASSERT_EQ(normal[7], 255);  /* FW.22 saturation проходить як є */
-    ASSERT_FALSE(normal[10] & PANIC_FLAG_BIT);
-
-    /* Panic payload: byte 7 — це panic-marker 0xFF (НЕ acoustic counter),
-     * StatusByte (byte 10) — exact PANIC_FLAG_BIT. Два незалежні поля. */
-    uint8_t panic[16];
-    Build_Panic_Payload(panic, 0x12345678);
-    ASSERT_EQ(panic[7], 0xFF);
-    ASSERT_EQ(panic[10], PANIC_FLAG_BIT);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * [FW.50] ADC→mV conversion (VREFINT factory cal + resistor divider)
  *
  * Pure math from common/adc_convert.h (One-Home — same code the firmware
@@ -3626,10 +2628,10 @@ TEST(test_fw49_s2_every_wake_moves_base) {
     ASSERT_EQ(base, 1200u);
 }
 
-TEST(test_fw49_s2_lorenz_input_sentinel_on_cold_ema) {
-    ASSERT_EQ(Silken_Wake_Lorenz_Delta_T(0u, 3600u, TEST_WALL_UNKNOWN), 60u);      /* EMA не прогріта */
-    ASSERT_EQ(Silken_Wake_Lorenz_Delta_T(1u, 3600u, TEST_WALL_UNKNOWN), 3600u);    /* прогріта EMA */
-    ASSERT_EQ(Silken_Wake_Lorenz_Delta_T(1u, 70000u, TEST_WALL_UNKNOWN), 0xFFFFu); /* u16 дроту */
+TEST(test_fw49_s2_gp_input_sentinel_on_cold_ema) {
+    ASSERT_EQ(Silken_Wire_Ema_Delta_T(0u, 3600u, TEST_WALL_UNKNOWN), 60u);      /* EMA не прогріта */
+    ASSERT_EQ(Silken_Wire_Ema_Delta_T(1u, 3600u, TEST_WALL_UNKNOWN), 3600u);    /* прогріта EMA */
+    ASSERT_EQ(Silken_Wire_Ema_Delta_T(1u, 70000u, TEST_WALL_UNKNOWN), 0xFFFFu); /* u16 дроту */
 }
 
 TEST(test_fw49_elapsed_never_set_returns_zero) {
@@ -3664,11 +2666,10 @@ TEST(test_fw49_civil_from_unix_goldens) {
     ASSERT_EQ(y, 2000); ASSERT_EQ(mo, 1u); ASSERT_EQ(d, 1u);
     ASSERT_EQ(hh, 0u);  ASSERT_EQ(mm, 0u); ASSERT_EQ(ss, 0u);
 
-    /* 2026-06-12 12:34:56 UTC = 1781267696 (epoch_day 20616). */
+    /* 2026-06-12 12:34:56 UTC = 1781267696. */
     Silken_Civil_From_Unix(1781267696u, &y, &mo, &d, &hh, &mm, &ss);
     ASSERT_EQ(y, 2026); ASSERT_EQ(mo, 6u);  ASSERT_EQ(d, 12u);
     ASSERT_EQ(hh, 12u); ASSERT_EQ(mm, 34u); ASSERT_EQ(ss, 56u);
-    ASSERT_EQ(Silken_Epoch_Day_From_Unix(1781267696u), 20616u);
 
     /* Високосний лютий: 2028-02-29 23:59:59. */
     uint32_t leap = Silken_Unix_From_Calendar(2028, 2, 29, 23, 59, 59);
@@ -3903,58 +2904,6 @@ TEST(test_sec42_commit_base_zero_stays_zero) {
 }
 
 /* ════════════════════════════════════════════════════════════════════
- * [FW.18b] ttl_byte — бітфілд байта 11: [thr_invalid:5 | TTL:3]
- *
- * Лічильник відкинутих OTA-порогів їде верхніми 5 бітами TTL-байта;
- * golden-байти нижче заморожені freeze-contract'ом з бекендом
- * (spec/services/telemetry_unpacker_service_spec.rb). Тестуємо РЕАЛЬНИЙ
- * shared-хедер (One-Home), не дзеркало.
- * ════════════════════════════════════════════════════════════════════ */
-#include "../common/ttl_byte.h"
-
-TEST(test_fw18b_pack_zero_counter_is_legacy_byte) {
-    /* Лічильник 0 → байт бітово ідентичний старому чистому TTL:
-     * стара прошивка для нового бекенда виглядає як counter=0. */
-    ASSERT_EQ(Ttl_Byte_Pack(3, 0), 0x03); /* DEFAULT_TTL */
-    ASSERT_EQ(Ttl_Byte_Pack(5, 0), 0x05); /* PANIC_TTL   */
-}
-
-TEST(test_fw18b_pack_golden_wire) {
-    /* Freeze-contract: ці ж байти звіряє RSpec бекенда. */
-    ASSERT_EQ(Ttl_Byte_Pack(3, 7),  0x3B);
-    ASSERT_EQ(Ttl_Byte_Pack(5, 31), 0xFD);
-}
-
-TEST(test_fw18b_pack_saturates_at_wire_cap) {
-    /* RAM-лічильник сатурує @255, дріт — @31 (5 біт). */
-    ASSERT_EQ(Ttl_Byte_Pack(3, 255), 0xFB);
-    ASSERT_EQ(Ttl_Byte_Invalid(Ttl_Byte_Pack(3, 255)), 31);
-}
-
-TEST(test_fw18b_unpack_roundtrip) {
-    uint8_t b = Ttl_Byte_Pack(5, 17);
-    ASSERT_EQ(Ttl_Byte_Ttl(b), 5);
-    ASSERT_EQ(Ttl_Byte_Invalid(b), 17);
-}
-
-TEST(test_fw18b_decrement_preserves_origin_counter) {
-    /* Mesh-релей: TTL-- не сміє чіпати лічильник origin-Солдата. */
-    uint8_t b = Ttl_Byte_Decrement(Ttl_Byte_Pack(3, 9));
-    ASSERT_EQ(Ttl_Byte_Ttl(b), 2);
-    ASSERT_EQ(Ttl_Byte_Invalid(b), 9);
-
-    /* TTL=0 (мертвий пакет) — байт незмінний, без underflow у лічильник. */
-    uint8_t dead = Ttl_Byte_Pack(0, 9);
-    ASSERT_EQ(Ttl_Byte_Decrement(dead), dead);
-}
-
-TEST(test_fw18b_relay_liveness_masks_counter) {
-    /* Живість пакета = ЛИШЕ нижні 3 біти: ненульовий лічильник при TTL=0
-     * не сміє воскрешати пакет (вічний релей — анти-патерн). */
-    ASSERT_EQ(Ttl_Byte_Ttl(Ttl_Byte_Pack(0, 31)), 0);
-}
-
-/* ════════════════════════════════════════════════════════════════════
  * ENTRY POINT
  * ════════════════════════════════════════════════════════════════════ */
 
@@ -3963,68 +2912,17 @@ int main(void)
     printf("\n🌳 Soldier Firmware — Host-Based Unit Tests\n");
     printf("══════════════════════════════════════════════════════════════\n\n");
 
-    printf("  Payload Packing:\n");
-    RUN(test_pack_did_big_endian);
-    RUN(test_pack_vcap_big_endian);
-    RUN(test_pack_temperature_signed);
-    RUN(test_pack_temperature_positive);
-    RUN(test_pack_acoustic);
-    RUN(test_pack_metabolism_big_endian);
-    RUN(test_pack_bio_contract);
-    RUN(test_pack_ttl);
-    RUN(test_pack_firmware_version);
-    RUN(test_pack_reserved_zeroed);
-    RUN(test_pack_unpack_roundtrip);
-    RUN(test_pack_max_values);
-    RUN(test_pack_zero_values);
-
-    printf("\n  DID Generation:\n");
+    printf("  DID Generation:\n");
     RUN(test_did_golden_realistic_uid);
     RUN(test_did_golden_defective_uid_all_zero);
     RUN(test_did_golden_all_ff);
     RUN(test_did_avalanche_single_bit);
     RUN(test_did_sweep_never_zero_and_deterministic);
 
-    printf("\n  Mesh Dedup (Anti-Pingpong):\n");
-    RUN(test_mesh_empty_cache_unknown);
-    RUN(test_mesh_push_then_known);
-    RUN(test_mesh_3_slots_all_known);
-    RUN(test_mesh_4th_evicts_oldest);
-    RUN(test_mesh_pingpong_scenario);
-    RUN(test_mesh_relay_own_echo);
-    RUN(test_mesh_relay_ttl_zero);
-    RUN(test_mesh_relay_known_did);
-    RUN(test_mesh_relay_ok);
-    RUN(test_mesh_relay_ttl_decrement);
-
     printf("\n  CRC32:\n");
     RUN(test_crc32_known_value);
 
-    printf("\n  Bio-Contract Byte:\n");
-    RUN(test_vm_error_wire_byte_is_tamper_with_zero_growth);
-    RUN(test_bio_pack_homeostasis);
-    RUN(test_bio_pack_stress);
-    RUN(test_bio_pack_anomaly);
-    RUN(test_bio_pack_tamper);
-    RUN(test_bio_pack_clamp_status);
-    RUN(test_bio_pack_clamp_growth);
-    RUN(test_bio_unpack_roundtrip);
-    RUN(test_bio_anomaly_survives_panic_mask);  /* [FW.29-PACK] regression guard */
 
-    printf("\n  Panic Payload:\n");
-    RUN(test_panic_did_packed);
-    RUN(test_panic_acoustic_marker);
-    RUN(test_panic_extended_ttl);
-    RUN(test_panic_other_bytes_zero);
-    RUN(test_panic_flag_set_in_emergency_payload);
-    RUN(test_normal_payload_panic_flag_clear);
-
-
-
-    printf("\n  Acoustic event ledger (ARCH.102):\n");
-    RUN(test_acoustic_ledger_consumes_only_delivered);
-    RUN(test_acoustic_ledger_keeps_remainder);
-    RUN(test_acoustic_ledger_total_on_overshoot);
 
     printf("\n  Temperature-Based TX Deferral (FW.10):\n");
     RUN(test_tx_defer_cold_and_low_vcap);
@@ -4057,13 +2955,9 @@ int main(void)
     RUN(test_ema_golden_wire_sequence);
     RUN(test_ema_warm_step_pins);
 
-    printf("\n  EMA → mruby calculate_state args[5..6] (FW.5 B+):\n");
-    RUN(test_fw5_cold_boot_uses_unknown_sentinel);
-    RUN(test_fw5_warmup_phase_uses_unknown_sentinel);
-    RUN(test_fw5_after_warmup_forwards_ema_values);
-    RUN(test_fw5_extreme_high_vcap_clamped_by_backend_beta);
-    RUN(test_fw5_extreme_fast_charge_forwarded);
-    RUN(test_fw5_zero_inputs_after_warmup_still_forwarded);
+    printf("\n  EMA → вхід балів на дроті (FW.5):\n");
+    RUN(test_fw5_wire_ema_is_the_sentinel_until_warm);
+    RUN(test_fw5_wire_ema_forwards_the_extremes_once_warm);
 
     printf("\n  Flash-Based AES Key Loading (FW.1):\n");
     RUN(test_load_key_provisioned_success);
@@ -4077,18 +2971,12 @@ int main(void)
     RUN(test_load_bcast_empty_slot_falls_back_to_session);
     RUN(test_factory_page_125_opens_with_the_seal_key);
 
-    printf("\n  Flash-Based Lorenz Seed Loading (SEC.11 / FW.30):\n");
+    printf("\n  Flash-слот K_seed (SEC.11):\n");
     RUN(test_load_seed_provisioned_success);
     RUN(test_load_seed_empty_slot_leaves_the_seed_alone);
 
-    printf("\n  Cold-Start Lorenz Derivation (SEC.11 / FW.30):\n");
+    printf("\n  Громадянський календар (FW.49):\n");
     RUN(test_days_from_civil_known_dates);
-    RUN(test_epoch_day_from_unix_boundaries);
-    RUN(test_cold_start_day_comes_from_the_calendar_first);
-    RUN(test_cold_start_day_falls_back_to_the_last_sync);
-
-    printf("\n  C-Bridge 7-Arg Signature (FW.30):\n");
-    RUN(test_lorenz_c_mirror_stays_finite);
 
     printf("\n  Time-Sync Beacon RX (FW.20-S1):\n");
     RUN(test_beacon_rx_sets_unix_ts);
@@ -4126,7 +3014,6 @@ int main(void)
     RUN(test_seal_trailer_last_segment_writes_only_nine_bytes);
     RUN(test_seal_trailer_rejects_malformed_chunks);
     RUN(test_seal_trailer_duplicate_segment_is_idempotent);
-    RUN(test_hmac_concat_equals_oneshot);
     RUN(test_ota_finalize_apply_real_seal);
     RUN(test_ota_finalize_waits_for_body_and_every_trailer_chunk);
     RUN(test_ota_finalize_rejects_a_foreign_cluster_seal);
@@ -4150,27 +3037,15 @@ int main(void)
     RUN(test_rereq_fires_on_10th_silent_wakeup_and_doubles_the_pause);
     RUN(test_rereq_new_word_restarts_silence_and_backoff);
 
-    printf("\n  Panic Frame Counter Anti-Replay (SEC.10):\n");
-    RUN(test_sec10_dr0_pack_roundtrip);
-    RUN(test_sec10_dr0_pack_independence);
-    RUN(test_sec20_streak_dr0_roundtrip_panic_intact);
-    RUN(test_sec20_streak_independent_of_panic_and_acoustic);
-    RUN(test_sec20_streak_saturates_no_overflow);
+    printf("\n  DR0 і вирок контракту (SEC.20):\n");
+    RUN(test_dr0_every_field_sits_in_its_own_bits);
+    RUN(test_dr0_roundtrip_and_junk_in_the_free_bits);
     RUN(test_sec20_fallback_at_third_consecutive);
     RUN(test_sec20_crash_is_blamed_only_inside_the_vm_window);
     RUN(test_sec20_hanging_contract_falls_back_after_three_resets);
     RUN(test_sec20_two_crashes_then_a_good_run_keep_the_contract);
     RUN(test_sec20_power_loss_inside_the_vm_is_not_the_contracts_fault);
     RUN(test_sec20_boot_dying_before_the_verdict_neither_loses_nor_invents_a_crash);
-    RUN(test_sec20_contract_window_sits_in_bit_14_neighbours_intact);
-    RUN(test_sec10_counter_increments_before_tx);
-    RUN(test_sec10_counter_big_endian_in_pad);
-    RUN(test_sec10_counter_saturates_at_max);
-    RUN(test_sec10_counter_just_below_max_increments_once);
-    RUN(test_sec10_panic_counter_does_not_overlap_did);
-    RUN(test_sec10_panic_counter_does_not_overlap_panic_flag);
-    RUN(test_sec10_dr0_acoustic_preserved_through_panic_writeback);
-    RUN(test_sec10_two_panics_have_distinct_counters);
     RUN(test_sec20_report_no_kv_degrades_to_legacy);
     RUN(test_sec20_report_factory_baseline);
     RUN(test_sec20_report_running_ota);
@@ -4186,8 +3061,6 @@ int main(void)
     RUN(test_sec21_one_trip_is_three_shots_when_every_wake_is_a_reset);
     RUN(test_sec21_second_trip_reloads_all_three_shots);
     RUN(test_sec21_reset_after_the_shot_does_not_give_it_back);
-    RUN(test_fw59_dr0_reset_cause_roundtrip_neighbours_intact);
-    RUN(test_fw59_dr0_cause_in_bits_13_11_and_no_spare_bit_left);
     RUN(test_fw59_dr0_out_of_range_cause_is_unknown_not_aliased);
     RUN(test_fw59_real_reset_decodes_csr_not_dr0);
     RUN(test_fw59_standby_wake_carries_persisted_cause_ignoring_csr);
@@ -4249,18 +3122,9 @@ int main(void)
     RUN(test_fw20s2_mesh_dedup_duplicate_checked_last);
     RUN(test_fw20s2_mesh_dedup_gen_bucket_boundary);
 
-    /* [ARCH.41-B] acoustic sentinel «час невідомий» */
-    RUN(test_arch41_sentinel_replaces_acoustic_when_time_uncertain);
-    RUN(test_arch41_real_0xfe_clamped_never_impersonates_sentinel);
-    RUN(test_arch41_normal_acoustic_passthrough_incl_saturation);
-
     printf("\n  Байт часу в CCM-кадрі (FW.20-S2 #5):\n");
     RUN(test_fw20s2_gossip_pack_zero_ts_returns_zero);
     RUN(test_fw20s2_gossip_pack_extracts_low_byte);
-
-    printf("\n  FW.29 Follow-ups (StatusByte + panic boundary):\n");
-    RUN(test_fw29_status_byte_panic_with_max_growth_points);
-    RUN(test_fw29_panic_does_not_corrupt_acoustic_saturation);
 
     printf("\n  FW.50 ADC→mV conversion (VREFINT cal + divider):\n");
     RUN(test_adc_vdda_nominal);
@@ -4285,7 +3149,7 @@ int main(void)
     RUN(test_fw49_delta_epoch_jump_returns_unknown);
     RUN(test_fw49_delta_boundary_exact_max_passes);
     RUN(test_fw49_s2_every_wake_moves_base);
-    RUN(test_fw49_s2_lorenz_input_sentinel_on_cold_ema);
+    RUN(test_fw49_s2_gp_input_sentinel_on_cold_ema);
     RUN(test_fw49_elapsed_never_set_returns_zero);
     RUN(test_fw49_elapsed_normal);
     RUN(test_fw49_elapsed_backward_clock_returns_zero);
@@ -4316,14 +3180,6 @@ int main(void)
     RUN(test_sec42_commit_honest_beacon_behind_resets_watchdog);
     RUN(test_sec42_commit_second_tick_during_write_costs_one_second);
     RUN(test_sec42_commit_base_zero_stays_zero);
-
-    printf("\n[FW.18b] ttl_byte бітфілд [thr_invalid:5|TTL:3]:\n");
-    RUN(test_fw18b_pack_zero_counter_is_legacy_byte);
-    RUN(test_fw18b_pack_golden_wire);
-    RUN(test_fw18b_pack_saturates_at_wire_cap);
-    RUN(test_fw18b_unpack_roundtrip);
-    RUN(test_fw18b_decrement_preserves_origin_counter);
-    RUN(test_fw18b_relay_liveness_masks_counter);
 
     printf("\n══════════════════════════════════════════════════════════════\n");
     printf("  Results: %d passed, %d failed\n\n", tests_passed, tests_failed);

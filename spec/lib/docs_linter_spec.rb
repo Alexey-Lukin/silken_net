@@ -314,19 +314,19 @@ RSpec.describe DocsLinter do
       expect(hits.first).to include("03_04 §1.2")
     end
 
-    it "exempts the owner docs (03_04 Lorenz + 03_01 firmware-lifecycle)" do
+    it "exempts only the owner doc (03_04) — the device computes no Lorenz, so 03_01 is not one" do
       code = "BASE_BETA = 8.0 / 3.0\n"
       expect(described_class.lorenz_formula_drift("03_04_mruby_Lorenz_Attractor", code)).to be_empty
-      expect(described_class.lorenz_formula_drift("03_01_Firmware_Lifecycle_and_DMA", code)).to be_empty
+      expect(described_class.lorenz_formula_drift("03_01_Firmware_Lifecycle_and_DMA", code).size).to eq(1)
     end
 
-    it "skips inline mentions, firmware-file refs and table rows (only β assignments flag)" do
+    it "skips inline mentions and table rows (only β assignments flag), a firmware path is no excuse" do
       expect(described_class.lorenz_formula_drift(
         "00_01_Arch", "рахує ідентично firmware mruby (8.0/3.0)\n"
       )).to be_empty
       expect(described_class.lorenz_formula_drift(
-        "05_02_Pipeline", "`firmware/bio_contracts/bio_contract.rb` — BASE_BETA = 8.0 / 3.0\n"
-      )).to be_empty
+        "05_02_Pipeline", "`firmware/bio_contracts/ccm_contract.rb` — BASE_BETA = 8.0 / 3.0\n"
+      ).size).to eq(1)
       expect(described_class.lorenz_formula_drift(
         "05_06_Governance", "| `BETA = 8.0/3.0` | `Attractor` | Lorenz |\n"
       )).to be_empty

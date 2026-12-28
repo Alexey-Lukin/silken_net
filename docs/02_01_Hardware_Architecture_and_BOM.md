@@ -58,7 +58,7 @@
 
 ## 🧱 1. Склад електроніки вузла
 
-За проєктом вузол обчислює атрактор Лоренца (mruby) та передає зашифровані пакети через LoRa 868 МГц (16 Б ECB сьогодні → 30 Б CCM rev2.2; **star-only** до Королеви — після фліпу FW.2 (а)); Лоренц іде з пристрою тим самим фліпом (⚖️ 2026-10-05, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Приймач першого кадру — ⚖️ «П3 — радіо» ([`01_03 §4`](01_03_Node_Rulings)): доти ні власного шлюзу, ні LoRaWAN на вузлі не будуємо.
+За проєктом вузол рахує заяву балів mruby-контрактом і передає її з показами зашифрованим кадром через LoRa 868 МГц (30 Б CCM rev2.2, **star-only** до Королеви); атрактора Лоренца на ньому немає (⚖️ 2026-10-05, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Приймач першого кадру — ⚖️ «П3 — радіо» ([`01_03 §4`](01_03_Node_Rulings)): доти ні власного шлюзу, ні LoRaWAN на вузлі не будуємо.
 
 | Що | Чим | Дім |
 |---|---|---|
@@ -76,9 +76,9 @@
 
 ```
 температура кристала · delta_t
-  → mruby Lorenz (250 ітерацій, float32/64)
-  → AES-128 Encrypt (16-байтовий блок ECB, post-ARCH.42 Variant B; 30 Б CCM — за фліпом FW.2)
-  → LoRa TX `RFO_LP` (+14 dBm SF9, ~165 мс на 16 Б · 226 мс на 30 Б)
+  → mruby-контракт `ccm_state` (заява балів з EMA `delta_t`)
+  → AES-128-CCM (30 Б, сесійний ключ KEYL)
+  → LoRa TX `RFO_LP` (+14 dBm SF9, 226 мс; службовий 16-Б кадр — ~165 мс)
   → SMD Antenna 868 MHz → крізь радом → приймач (star-only, FW.2 (а))
 ```
 
@@ -245,9 +245,9 @@
 
 **VPD-формула (канон — One-Home):** SVP за **FAO-56** (Allen et al. 1998, eq. 11 — Tetens): `e_s(T) = 0.6108·exp(17.27·T/(T+237.3))` kPa, далі `VPD = e_s(T)·(1−RH/100)` kPa. Квантизація на вузлі: `index = round(VPD / 0.02 kPa)`, насичення до `[1..255]`; **`0x00` зарезервований = «немає BME280»** (реальний замір ≥1, навіть VPD≈0 при насиченому повітрі). Стеля `255·0.02 = 5.1 kPa`. Pure-реалізація + golden-тест: `firmware/common/bme280.h` (`Bme280_Vpd_Index`, `Bme280_Compensate_T/P/H` — фіксована-точка datasheet Bosch §8.2, host-звірена проти незалежної float-копії §8.1) + `firmware/test/test_bme280.c`. ⚠️ Самий мапінг `index→kPa` фіналізується **bench-калібруванням** проти референсного гігрометра — формула й шкала-стеля канонізовані, точка калібрування ні.
 
-**🚨 DCI-guard (критично):** VPD **НЕ подається** у Lorenz Z-математику (входи лише temp і acoustic, а acoustic з HW.30 — нуль) — це зламало б firmware↔backend біт-ідентичність (Dual Computation Integrity, [`03_04`](03_04_mruby_Lorenz_Attractor)). VPD живе виключно на **confounder-шарі** (`InsightGeneratorService#calculate_stress_index`; слешинг-шар із `ContractHealthCheckService` знято зрізом W2).
+**🚨 DCI-guard (критично):** VPD **НЕ подається** ні в бали вузла (їхній вхід — лише EMA `delta_t`, [`03_04 §8`](03_04_mruby_Lorenz_Attractor)), ні в серверного Лоренца. VPD живе виключно на **confounder-шарі** (`InsightGeneratorService#calculate_stress_index`; слешинг-шар із `ContractHealthCheckService` знято зрізом W2).
 
-**Пакетний бюджет (LoRa byte-critical, 16B ECB → 30B CCM wire-rev2.2; черга на байти — wire-budget ledger [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)):** сирі t°/RH/тиск (~4–5 B) не влазять у hot-path. **Рекомендований гібрид:**
+**Пакетний бюджет (LoRa byte-critical, 30B CCM wire-rev2.2; черга на байти — wire-budget ledger [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)):** сирі t°/RH/тиск (~4–5 B) не влазять у hot-path. **Рекомендований гібрид:**
 
 - Hot-path: **1-байтний VPD / confounder-індекс** (для confounder-гейту) — дешево, прямо на ціль.
 - Періодичний **«climate frame»** (сирі t°/RH/тиск рідше або при значній Δтиску) для клімат-оракула. Wire-формат → [`03_01`](03_01_Firmware_Lifecycle_and_DMA) / [`05_02`](05_02_Proof_of_Growth_Pipeline). *(Дизайн рекомендований, відкритий до перегляду.)*

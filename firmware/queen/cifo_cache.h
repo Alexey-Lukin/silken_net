@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /*
- * cifo_cache.h — [FW.3 · E.8 · FW.2] ядро edge-кешу Королеви: дедуп (ECB — за DID,
- *                CCM — за цілим кадром), вставка у вільний слот, priority-aware витіснення (CIFO),
- *                батчі флашу: що їде одним PDU і які слоти він звільняє.
+ * cifo_cache.h — [FW.3 · E.8 · FW.2] ядро edge-кешу Королеви: дедуп за цілим кадром, вставка у
+ *                вільний слот, витіснення за сигналом (CIFO), батчі флашу: що їде одним PDU і
+ *                які слоти він звільняє.
  *
  * Pure header (без HAL): цей самий код компілюють main.c і host-тести
  * (test_queen_logic.c). ⛔ Не повертай у тест рукописну копію цих функцій:
@@ -20,35 +20,24 @@
 
 #include <stdint.h>
 #include <string.h>
-/* FW2_CCM_AIR_PACKET_LEN — у гейтованій гілці ширини слота нижче */
-#include "../common/lora_ccm.h" // IWYU pragma: keep
+#include "../common/lora_ccm.h"
 #include "../common/queen_attest.h"
 #include "coap_pdu.h"
 
 #define CACHE_MAX_ENTRIES 50 /* місткість RAM-кешу (слотів) */
 
-/* [FW.2] Формат слота: ECB-ера тримає РОЗШИФРОВАНІ 16B (Королева = ключ
- * кластера); CCM-ера — ОПАКОВИЙ air-хвіст ефіру (gossip‖FC‖ct‖MIC, довжина
- * похідна = air−4) — інверсія довіри wire-rev2: розшифрує лише Rails
- * per-DID (rx_route.h). */
-#define EDGE_FMT_ECB16    0u /* payload[0..15] = розшифрований legacy-блок */
-#define EDGE_FMT_CCM_AIR  1u /* payload[0..air-5] = air[4..кінець] як є (опак) */
-
-/* Ширина payload гейтована: бойовий .bss інертного CCM-гейта її не платить
- * (ціна — budget-ledger 03_05 §2.1); fmt-байт живе завжди заради одного
- * код-шляху CIFO/flush. Host-тест, що міряє обидві ери, визначає ширину сам
- * (суперсет) ДО include. */
-#ifndef EDGE_SLOT_PAYLOAD_MAX
+/* [FW.2] Слот тримає хвіст ефіру як є — gossip ‖ FC ‖ шифртекст ‖ MIC, тобто кадр без відкритого DID.
+ * Королева його не розшифровує: ключі дерев має лише Rails (rx_route.h). Тож і статусу дерева вона
+ * не знає — витіснення судить самим сигналом. */
 #define EDGE_SLOT_PAYLOAD_MAX  (FW2_CCM_AIR_PACKET_LEN - 4u)
-#endif
+#define EDGE_RECORD_LEN        (EDGE_SLOT_PAYLOAD_MAX + 5u)   /* запис батча й кільця: [DID:4][|RSSI|][хвіст], тобто air + 1 */
 
 typedef struct {
     uint32_t uid;                            /* DID дерева */
-    uint8_t  payload[EDGE_SLOT_PAYLOAD_MAX]; /* розкладку й довжину диктує fmt */
+    uint8_t  payload[EDGE_SLOT_PAYLOAD_MAX]; /* air[4..кінець] */
     int8_t   rssi;                           /* сила сигналу */
     int8_t   snr;                            /* [E.8] tiebreaker витіснення */
     uint8_t  is_active;                      /* 0 вільний · 1 свіжий LoRa · 2 перелитий із ring (ARCH.35) */
-    uint8_t  fmt;                            /* EDGE_FMT_* */
 } EdgeCache;
 
 typedef enum { CIFO_DEDUP = 0, CIFO_INSERT = 1, CIFO_EVICT = 2 } CifoOutcome;
@@ -56,24 +45,8 @@ typedef enum { CIFO_DEDUP = 0, CIFO_INSERT = 1, CIFO_EVICT = 2 } CifoOutcome;
 /* Хук між вибором жертви й її перезаписом (main.c: ARCH.35-спіл у ring). */
 typedef void (*CifoSpillFn)(EdgeCache *victim);
 
-/* fmt диктує і розкладку, і ДОВЖИНУ: у бойовому ECB-білді CCM-кадр не
- * доходить до кешу (ISR тримає size-гейт), тож стеля ширини тут не ріже. */
-static inline uint8_t Cifo_Payload_Len(uint8_t fmt)
-{
-    return (fmt == EDGE_FMT_CCM_AIR) ? (uint8_t)EDGE_SLOT_PAYLOAD_MAX : 16u;
-}
-
-/* [FW.29-PACK] bio_status = біти [6:5] байта 10 (біт 7 — PANIC_FLAG_BIT).
- * Розкладка дійсна ЛИШЕ для ECB16: у CCM-слоті byte 10 — опаковий шифртекст
- * (diag), тож сліпий кур'єр чесно ставить 0, і CCM-запис живе в пулі
- * preferred-evict — свідома стеля, довгий лік — ARCH.35 overflow-ринг. */
-static inline uint8_t Cifo_Bio_Status(const EdgeCache *s)
-{
-    return (s->fmt == EDGE_FMT_ECB16) ? (uint8_t)((s->payload[10] >> 5) & 0x03u) : 0u;
-}
-
 /* Свіжий слот дерева — останній за індексом: слоти заповнюють за зростанням, тож із кількох
- * (CCM-ера) це зазвичай найновіший. З `tail` — лише той, де лежить цей самий кадр.
+ * це зазвичай найновіший. З `tail` — лише той, де лежить цей самий кадр.
  * Перелитий (2) не годиться — він копія запису кільця: якби живий кадр ліг поверх, після
  * доставки списався б запис, якого сервер не бачив, а після провалу зник би сам кадр — слот
  * чистять як уже збережений у флеші. */
@@ -90,36 +63,20 @@ static inline int Cifo_Find(const EdgeCache c[CACHE_MAX_ENTRIES], uint32_t uid, 
  * FlashRing_Consume(n). Його копія ціла в кільці. ⛔ Не навпаки: у щойно долитому кеші
  * свіжий слот один, і кожен новий голос виганяв би попередній, навіть критичний, у хвіст
  * кільця — за весь бэклог.
- * Перелитих немає, а дерево вже має слот (`own`, лише CCM-ера) — він, останній із його
+ * Перелитих немає, а дерево вже має слот (`own`) — він, останній із його
  * слотів: сусідів кадри цього DID не виганяють, а почуте раніше лишається.
- * Інакше — некритичне (status 0) дерево з найгіршим RSSI, бо
- * дерево з найгіршим RSSI може стояти на межі пожежі; якщо критичні ВСІ —
- * абсолютно найгірший RSSI. [E.8] При рівному RSSI виграє нижчий SNR
- * (шумніший канал). Неактивні слоти не порівнюються (їхній RSSI — сміття). */
+ * Інакше — найгірший RSSI, а при рівному [E.8] нижчий SNR (шумніший канал).
+ * Кличуть лише при повному кеші, тож порожніх слотів тут немає. */
 static inline int Cifo_Pick_Victim(const EdgeCache c[CACHE_MAX_ENTRIES], int own)
 {
     for (int i = CACHE_MAX_ENTRIES - 1; i >= 0; i--)
         if (c[i].is_active == 2u) return i;
     if (own >= 0) return own;
 
-    int best = -1, fallback = 0;
-    int8_t best_rssi = 127, best_snr = 127, fb_rssi = 127, fb_snr = 127;
-
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (!c[i].is_active) continue;
-        if (c[i].rssi < fb_rssi || (c[i].rssi == fb_rssi && c[i].snr < fb_snr)) {
-            fb_rssi = c[i].rssi;
-            fb_snr  = c[i].snr;
-            fallback = i;
-        }
-        if (Cifo_Bio_Status(&c[i]) == 0 &&
-            (c[i].rssi < best_rssi || (c[i].rssi == best_rssi && c[i].snr < best_snr))) {
-            best_rssi = c[i].rssi;
-            best_snr  = c[i].snr;
-            best = i;
-        }
-    }
-    return (best >= 0) ? best : fallback;
+    int worst = 0;
+    for (int i = 1; i < CACHE_MAX_ENTRIES; i++)
+        if (c[i].rssi < c[worst].rssi || (c[i].rssi == c[worst].rssi && c[i].snr < c[worst].snr)) worst = i;
+    return worst;
 }
 
 static inline uint8_t Cifo_Count_Active(const EdgeCache c[CACHE_MAX_ENTRIES])
@@ -130,8 +87,7 @@ static inline uint8_t Cifo_Count_Active(const EdgeCache c[CACHE_MAX_ENTRIES])
     return n;
 }
 
-/* Голос дерева → кеш. В ECB-ері DID знято ключем кластера, тож новіше слово дерева лягає
- * поверх старішого. [FW.2] У CCM-ері DID відкритий, а MIC звіряє лише Rails: дубль — це той
+/* Голос дерева → кеш. [FW.2] DID відкритий, а MIC звіряє лише Rails: дубль — це той
  * самий DID з УСІМ хвостом (FC підробка скопіює), а інший хвіст може бути й чужим, тож бере
  * вільний слот і почутого не стирає (межі — 03_02 §2).
  * Вставка шукає вільний слот незалежно від лічильника; витіснення спершу віддає жертву хуку
@@ -140,12 +96,10 @@ static inline uint8_t Cifo_Count_Active(const EdgeCache c[CACHE_MAX_ENTRIES])
  * збережений у флеші. */
 static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count,
                                       uint32_t uid, const uint8_t *payload,
-                                      int8_t rssi, int8_t snr, uint8_t fmt,
-                                      CifoSpillFn spill)
+                                      int8_t rssi, int8_t snr, CifoSpillFn spill)
 {
     CifoOutcome out = CIFO_DEDUP;
-    const int own = Cifo_Find(c, uid, NULL);
-    int i = (fmt == EDGE_FMT_CCM_AIR) ? Cifo_Find(c, uid, payload) : own;
+    int i = Cifo_Find(c, uid, payload);
 
     if (i < 0) {
         for (int k = 0; k < CACHE_MAX_ENTRIES; k++) {
@@ -153,23 +107,22 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
         }
     }
     if (i < 0) {
-        i = Cifo_Pick_Victim(c, own);
+        i = Cifo_Pick_Victim(c, Cifo_Find(c, uid, NULL));
         out = CIFO_EVICT;
         if (spill) spill(&c[i]);
     }
 
     c[i].uid  = uid;
-    memcpy(c[i].payload, payload, Cifo_Payload_Len(fmt));
+    memcpy(c[i].payload, payload, sizeof c[i].payload);
     c[i].rssi = rssi;
     c[i].snr  = snr;
-    c[i].fmt  = fmt;
     if (out != CIFO_DEDUP) c[i].is_active = 1;
     if (out == CIFO_INSERT) (*count)++;
     return out;
 }
 
 /* ── Батч: що їде одним PDU ──────────────────────────────────────────────
- * PDU йде одним AT+CASEND, а модем бере за раз менше, ніж важить повний CCM-кеш, — тож один флаш шле стільки повних
+ * PDU йде одним AT+CASEND, а модем бере за раз менше, ніж важить повний кеш, — тож один флаш шле стільки повних
  * батчів, скільки треба. Межа — один IP-пакет там, де MTU шляху невідомий: 1280 Б (RFC 7252 §4.6) без заголовків IPv6 і
  * UDP. Більший їхав би фрагментами, а губляться вони — перший, найповніший, батч спиняв би кожен флаш. Стеля команди й
  * найменший вільний буфер живих модемів вищі (03_02 §3), і жодного батча менше впритул до них не вийшло б. */
@@ -179,44 +132,29 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
 #define FLUSH_PDU_OVERHEAD \
     (COAP_PUT_OVERHEAD(sizeof("telemetry") - 1u, sizeof("batch") - 1u, QATT_UID_MAX) + \
      QATT_HEADER_LEN + QATT_IV_LEN + QATT_SIG_LEN)
-#define FLUSH_BATCH_RECORDS(rec_len) ((FLUSH_PDU_MAX - FLUSH_PDU_OVERHEAD) / 16u * 16u / (rec_len))
+#define FLUSH_BATCH_RECORDS ((FLUSH_PDU_MAX - FLUSH_PDU_OVERHEAD) / 16u * 16u / EDGE_RECORD_LEN)
 
-/* Слот → запис [DID:4 BE][|RSSI|][payload]: 21 Б у ECB-ері, 31 (air+1, хвіст ефіру незайманим) у CCM. Один
- * на батч і на кільце у флеші (cifo_ring.h). Повертає довжину. */
-static inline uint8_t Cifo_Write_Record(const EdgeCache *s, uint8_t *out)
+/* Слот → запис [DID:4 BE][|RSSI|][хвіст ефіру як є], 31 Б (air+1). Один на батч і на кільце у
+ * флеші (cifo_ring.h). */
+static inline void Cifo_Write_Record(const EdgeCache *s, uint8_t out[EDGE_RECORD_LEN])
 {
-    const uint8_t tail = Cifo_Payload_Len(s->fmt);
     out[0] = (uint8_t)(s->uid >> 24);
     out[1] = (uint8_t)(s->uid >> 16);
     out[2] = (uint8_t)(s->uid >> 8);
     out[3] = (uint8_t)(s->uid);
     out[4] = (uint8_t)(-(int16_t)s->rssi);   /* int16: -128 без UB */
-    memcpy(&out[5], s->payload, tail);
-    return (uint8_t)(5u + tail);
+    memcpy(&out[5], s->payload, sizeof s->payload);
 }
 
 /* Наступний батч: перші активні слоти за зростанням, скільки везе один PDU. Слотів тут НЕ звільняють: до підтвердження вони — єдина копія
- * (FW.51). Батч однорідний, бо Rails тримає один крок на весь буфер; слот іншого формату за побудовою неможливий, та
- * лишений активним він не поїхав би ніколи й збив би звільнення нижче, — тож його гасимо.
- * Повертає довжину, *packed — скільки слотів. */
-static inline uint16_t Cifo_Pack_Batch(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count, uint8_t fmt,
-                                       uint8_t *out, uint8_t *packed)
+ * (FW.51). Повертає довжину, *packed — скільки слотів. */
+static inline uint16_t Cifo_Pack_Batch(const EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *out, uint8_t *packed)
 {
-    uint16_t len = 0;
-    uint8_t  n   = 0;
-
-    for (int i = 0; i < CACHE_MAX_ENTRIES && n < FLUSH_BATCH_RECORDS(5u + Cifo_Payload_Len(fmt)); i++) {
-        if (!c[i].is_active) continue;
-        if (c[i].fmt != fmt) {
-            c[i].is_active = 0;
-            (*count)--;
-            continue;
-        }
-        len = (uint16_t)(len + Cifo_Write_Record(&c[i], &out[len]));
-        n++;
-    }
+    uint8_t n = 0;
+    for (int i = 0; i < CACHE_MAX_ENTRIES && n < FLUSH_BATCH_RECORDS; i++)
+        if (c[i].is_active) Cifo_Write_Record(&c[i], &out[n++ * EDGE_RECORD_LEN]);
     *packed = n;
-    return len;
+    return (uint16_t)(n * EDGE_RECORD_LEN);
 }
 
 /* Сервер підтвердив: звільнити рівно той батч — перші `packed` активних слотів, бо від пакування кеша ніхто не чіпав.

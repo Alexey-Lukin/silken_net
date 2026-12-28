@@ -20,10 +20,7 @@
 #define UUID_STR_LEN          36
 #define CMD_DECRYPT_BUF_SIZE  544
 
-/* ── Edge-кеш: СПРАВЖНІЙ код прошивки (queen/cifo_cache.h), не дзеркало ──
- * [FW.2] Ширина слота тут — суперсет обох ер (air-хвіст CCM), щоб одна
- * збірка тестувала і ECB16, і CCM_AIR; у main.c ширина гейтована. */
-#define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)
+/* ── Edge-кеш: СПРАВЖНІЙ код прошивки (queen/cifo_cache.h), не дзеркало ── */
 #include "../queen/cifo_cache.h"
 #include "../queen/cmd_dedup.h"    /* кільце дедупу наказів і DJB2 — те саме, що в main.c */
 #include "../common/ota_rerequest_wire.h"   /* OTA_REQ_BODY_CAP — звідси стеля тіла */
@@ -86,35 +83,27 @@ static void Cmd_Remember_Token(const char *p)
 /* CIFO: тонка обгортка над справжнім Cifo_Upsert (queen/cifo_cache.h) без
  * ARCH.35-хука — ring у host-сюїті не змонтовано, як і в бойовому білді з
  * вимкненим гейтом. Облік лічильника тестується тим самим кодом, що в main.c, а сам виклик там — пін цілі queen. */
-static void Process_And_Cache_Data_Fmt(uint32_t uid, const uint8_t* payload,
-                                       int8_t rssi, int8_t snr, uint8_t fmt)
+static void Process_And_Cache_Data(uint32_t uid, const uint8_t tail[EDGE_SLOT_PAYLOAD_MAX], int8_t rssi, int8_t snr)
 {
-    (void)Cifo_Upsert(forest_cache, &cache_count, uid, payload, rssi, snr, fmt, NULL);
-}
-
-/* Legacy 4-арг обгортка — існуючі ECB-тести живуть без churn'у. */
-static void Process_And_Cache_Data(uint32_t uid, uint8_t* payload, int8_t rssi, int8_t snr)
-{
-    Process_And_Cache_Data_Fmt(uid, payload, rssi, snr, EDGE_FMT_ECB16);
+    (void)Cifo_Upsert(forest_cache, &cache_count, uid, tail, rssi, snr, NULL);
 }
 
 /* Наступний батч справжнім пакувальником (queen/cifo_cache.h). */
 static uint8_t packed_slots;
-static uint16_t Pack_Batch_Fmt(uint8_t fmt)
+static uint16_t Pack_Cache_To_Batch(void)
 {
-    return Cifo_Pack_Batch(forest_cache, &cache_count, fmt, binary_batch_buffer, &packed_slots);
+    return Cifo_Pack_Batch(forest_cache, binary_batch_buffer, &packed_slots);
 }
-static uint16_t Pack_Cache_To_Batch(void) { return Pack_Batch_Fmt(EDGE_FMT_ECB16); }
 
 /* Флаш, як у main.c: батч за батчем, доки кеш не порожній чи сервер не відмовив. `accepts` — скільки батчів сервер
  * підтвердить, перш ніж замовкне. 1 — доставлено все; 0 — ні, і паузу далі тримає Flush_Due за лічбою flush_fails.
  * Сам цикл у main.c тримає пін цілі queen. */
 static uint8_t flush_fails;
-static uint8_t Flush_Sim_Fmt(uint8_t fmt, uint8_t accepts)
+static uint8_t Flush_Cache_Sim(uint8_t accepts)
 {
     uint8_t ok = 1, delivered = 0;
     while (ok && cache_count > 0u) {
-        (void)Pack_Batch_Fmt(fmt);
+        (void)Pack_Cache_To_Batch();
         ok = delivered < accepts;
         if (ok) {
             delivered++;
@@ -124,7 +113,6 @@ static uint8_t Flush_Sim_Fmt(uint8_t fmt, uint8_t accepts)
     flush_fails = Flush_Fails_Next(flush_fails, delivered, ok);
     return ok;
 }
-static uint8_t Flush_Cache_Sim(uint8_t accepts) { return Flush_Sim_Fmt(EDGE_FMT_ECB16, accepts); }
 
 /* Збирає валідний CoAP-OTA кадр (дзеркало OtaPackagerService.generate_packages):
  * header + payload + CRC16. Повертає frame_len (без CBC-паддінгу — тести
@@ -150,7 +138,7 @@ static uint16_t Build_CoAP_OTA_Frame(uint16_t idx, uint16_t total,
 /* ════════════════════════════════════════════════════════════════════
  * [FW.3] LoRa RX RING — СПРАВЖНІЙ код прошивки (queen/lora_rx_ring.h), не дзеркало.
  * ════════════════════════════════════════════════════════════════════
- * Обгортки — для ECB-тестів, яким байдужі довжина кадру й мить прийому. */
+ * Обгортки — для тестів, яким байдужі довжина кадру й мить прийому. */
 #include "../queen/lora_rx_ring.h"
 
 static void Ring_Push16(const uint8_t *payload, int8_t rssi, int8_t snr)
@@ -463,7 +451,7 @@ TEST(test_cmd_token_dedup_hash_parity_with_legacy_window) {
 
 TEST(test_cache_insert_single) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0xAABBCCDD, p, -70, 0);
     ASSERT_EQ(cache_count, 1);
     ASSERT_EQ(forest_cache[0].uid, (long long)0xAABBCCDD);
@@ -471,20 +459,9 @@ TEST(test_cache_insert_single) {
     ASSERT_EQ(forest_cache[0].is_active, 1);
 }
 
-TEST(test_cache_dedup_updates_data) {
-    reset_cache();
-    uint8_t p1[16] = {0}, p2[16] = {0};
-    p2[7] = 42;
-    Process_And_Cache_Data(0x11, p1, -50, 0);
-    Process_And_Cache_Data(0x11, p2, -40, 0);
-    ASSERT_EQ(cache_count, 1);
-    ASSERT_EQ(forest_cache[0].payload[7], 42);
-    ASSERT_EQ(forest_cache[0].rssi, -40);
-}
-
 TEST(test_cache_dedup_preserves_others) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0xAA, p, -50, 0);
     Process_And_Cache_Data(0xBB, p, -60, 0);
     Process_And_Cache_Data(0xAA, p, -30, 0);
@@ -493,7 +470,7 @@ TEST(test_cache_dedup_preserves_others) {
 
 TEST(test_cache_fill_50) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < CACHE_MAX_ENTRIES; i++)
         Process_And_Cache_Data(i + 1, p, (int8_t)(-(int8_t)(50 + (i % 40))), 0);
     ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
@@ -501,7 +478,7 @@ TEST(test_cache_fill_50) {
 
 TEST(test_cache_cifo_evicts_worst_rssi) {
     reset_cache();
-    uint8_t healthy[16] = {0};
+    uint8_t healthy[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 49; i++)
         Process_And_Cache_Data(i + 1, healthy, -50, 0);
     Process_And_Cache_Data(0xFA12, healthy, -90, 0);
@@ -517,79 +494,9 @@ TEST(test_cache_cifo_evicts_worst_rssi) {
     ASSERT_EQ(found_new, 1);
 }
 
-TEST(test_cache_cifo_protects_critical_stress) {
-    reset_cache();
-    uint8_t critical[16] = {0};
-    critical[10] = (1 << 5);  /* [FW.29-PACK] status=1 (stress) at bits 6..5 */
-    Process_And_Cache_Data(0xC1, critical, -90, 0);
-
-    uint8_t healthy[16] = {0};
-    for (uint32_t i = 1; i < 50; i++)
-        Process_And_Cache_Data(i + 100, healthy, -50, 0);
-
-    Process_And_Cache_Data(0xBEEF, healthy, -20, 0);
-
-    int found = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (forest_cache[i].uid == 0xC1) found = 1;
-    ASSERT_EQ(found, 1);
-}
-
-TEST(test_cache_cifo_protects_anomaly) {
-    reset_cache();
-    uint8_t anomaly[16] = {0};
-    anomaly[10] = (2 << 5);  /* [FW.29-PACK] status=2 (anomaly) at bits 6..5 */
-    Process_And_Cache_Data(0xA1, anomaly, -95, 0);
-
-    uint8_t healthy[16] = {0};
-    for (uint32_t i = 1; i < 50; i++)
-        Process_And_Cache_Data(i + 200, healthy, -60, 0);
-
-    Process_And_Cache_Data(0xDE, healthy, -10, 0);
-
-    int found = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (forest_cache[i].uid == 0xA1) found = 1;
-    ASSERT_EQ(found, 1);
-}
-
-TEST(test_cache_cifo_protects_tamper) {
-    reset_cache();
-    uint8_t tamper[16] = {0};
-    tamper[10] = (3 << 5);  /* [FW.29-PACK] status=3 (tamper) at bits 6..5 */
-    Process_And_Cache_Data(0xDA, tamper, -100, 0);
-
-    uint8_t healthy[16] = {0};
-    for (uint32_t i = 1; i < 50; i++)
-        Process_And_Cache_Data(i + 300, healthy, -55, 0);
-
-    Process_And_Cache_Data(0xFE, healthy, -15, 0);
-
-    int found = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (forest_cache[i].uid == 0xDA) found = 1;
-    ASSERT_EQ(found, 1);
-}
-
-TEST(test_cache_cifo_fallback_all_critical) {
-    reset_cache();
-    uint8_t critical[16] = {0};
-    critical[10] = (2 << 5);  /* [FW.29-PACK] status=2 (anomaly) */
-
-    for (uint32_t i = 0; i < 50; i++)
-        Process_And_Cache_Data(i + 1, critical, (int8_t)(-(int8_t)(50 + i)), 0);
-
-    Process_And_Cache_Data(0xDE, critical, -10, 0);
-
-    int found = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++)
-        if (forest_cache[i].uid == 0xDE) found = 1;
-    ASSERT_EQ(found, 1);
-}
-
 TEST(test_cache_uid_zero) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0, p, -40, 0);
     ASSERT_EQ(cache_count, 1);
     Process_And_Cache_Data(0, p, -30, 0);
@@ -603,7 +510,7 @@ TEST(test_cache_uid_zero) {
  * живий слот. Облік живе в cifo_cache.h — тест ганяє той самий код, що main.c. */
 TEST(test_cifo_count_tracks_inserts_through_flush) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 3; i++) Process_And_Cache_Data(0x1000u + i, p, -60, 0);
     ASSERT_EQ(cache_count, 3);
     ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
@@ -664,21 +571,17 @@ TEST(test_flush_first_after_boot_waits_only_the_jitter) {
     }
 }
 
-/* [FW.2] Витіснення пише ту саму довжину й fmt, що й вставка: CCM-голос, що
- * витісняє ECB-сусіда, лягає всім air-хвостом і з CCM-тегом — інакше flush
- * пакував би обрізаний хвіст під ECB-розкладкою. */
-TEST(test_fw2_ccm_evict_writes_full_tail_and_fmt) {
+/* [FW.2] Витіснення пише весь хвіст ефіру, як і вставка. */
+TEST(test_fw2_evict_writes_the_full_tail) {
     reset_cache();
-    uint8_t healthy[16] = {0};
+    uint8_t healthy[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < CACHE_MAX_ENTRIES; i++)
         Process_And_Cache_Data(0x3000u + i, healthy, -50, 0);
     uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
     for (unsigned k = 0; k < sizeof tail; k++) tail[k] = (uint8_t)(0xC0u + k);
-    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0xCC9u, tail, -40, 0,
-                          EDGE_FMT_CCM_AIR, NULL), CIFO_EVICT);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0xCC9u, tail, -40, 0, NULL), CIFO_EVICT);
     int j = Cifo_Find(forest_cache, 0xCC9u, NULL);
     ASSERT_TRUE(j >= 0);
-    ASSERT_EQ(forest_cache[j].fmt, EDGE_FMT_CCM_AIR);
     ASSERT_EQ(memcmp(forest_cache[j].payload, tail, sizeof tail), 0);
     ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
 }
@@ -699,16 +602,14 @@ TEST(test_cifo_spill_hook_sees_victim_before_overwrite) {
     reset_cache();
     g_spilled_uid = 0;
     g_spilled_calls = 0;
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < CACHE_MAX_ENTRIES; i++)
         Process_And_Cache_Data(0x4000u + i, p, (int8_t)((i == 7) ? -110 : -50), 0);
     ASSERT_EQ(g_spilled_calls, 0);
-    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x4999u, p, -40, 0,
-                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_EVICT);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x4999u, p, -40, 0, Test_Spill_Capture), CIFO_EVICT);
     ASSERT_EQ(g_spilled_calls, 1);
     ASSERT_EQ(g_spilled_uid, 0x4007u);
-    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x4999u, p, -40, 0,
-                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_DEDUP);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x4999u, p, -40, 0, Test_Spill_Capture), CIFO_DEDUP);
     ASSERT_EQ(g_spilled_calls, 1);
 }
 
@@ -729,7 +630,7 @@ static void Refill_Slots(uint8_t n)
 
 TEST(test_cifo_live_frame_spares_refilled_slot_of_same_tree) {
     Refill_Slots(3);
-    uint8_t live[16] = {0};
+    uint8_t live[EDGE_SLOT_PAYLOAD_MAX] = {0};
     live[12] = 0xEE;
     Process_And_Cache_Data(0x5001u, live, -40, 0);
     ASSERT_EQ(cache_count, 4);
@@ -739,21 +640,17 @@ TEST(test_cifo_live_frame_spares_refilled_slot_of_same_tree) {
     ASSERT_EQ(forest_cache[3].is_active, 1);
     ASSERT_EQ(forest_cache[3].payload[12], 0xEE);
 
-    live[12] = 0xEF;                               /* наступний голос оновлює свіжий слот */
-    Process_And_Cache_Data(0x5001u, live, -40, 0);
+    Process_And_Cache_Data(0x5001u, live, -35, 0); /* той самий кадр удруге — той самий свіжий слот */
     ASSERT_EQ(cache_count, 4);
-    ASSERT_EQ(forest_cache[3].payload[12], 0xEF);
+    ASSERT_EQ(forest_cache[3].rssi, -35);
 }
 
 TEST(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh) {
     Refill_Slots(CACHE_MAX_ENTRIES);
-    uint8_t critical[16] = {0}, healthy[16] = {0};
-    critical[10] = (1 << 5);
-    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6000u, critical, -110, 0,
-                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_EVICT);
+    const uint8_t tail[EDGE_SLOT_PAYLOAD_MAX] = {0};
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6000u, tail, -110, 0, Test_Spill_Capture), CIFO_EVICT);
     ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 1u);
-    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6001u, healthy, -50, 0,
-                          EDGE_FMT_ECB16, Test_Spill_Capture), CIFO_EVICT);
+    ASSERT_EQ(Cifo_Upsert(forest_cache, &cache_count, 0x6001u, tail, -50, 0, Test_Spill_Capture), CIFO_EVICT);
     ASSERT_EQ(g_spilled_uid, 0x5000u + CACHE_MAX_ENTRIES - 2u);
     ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES);
 
@@ -761,40 +658,38 @@ TEST(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh) {
         ASSERT_EQ(forest_cache[i].is_active, 2);
         ASSERT_EQ(forest_cache[i].uid, 0x5000u + i);
     }
-    /* Критичний кадр їде найближчим флашем, а не в хвіст кільця за весь бэклог. */
+    /* Свіжий кадр, хоч і з найгіршим RSSI, їде найближчим флашем, а не в хвіст кільця за весь бэклог. */
     ASSERT_TRUE(Cifo_Find(forest_cache, 0x6000u, NULL) >= 0);
 }
 
 /* Списання з флешу — рівно стільки, скільки записів кільця поїхало САМЕ цим батчем: решта перелитих чекає свого
  * підтвердження, і відмова другого батча їх не губить. */
 TEST(test_arch35_release_counts_the_ring_records_of_its_own_batch) {
-    const uint8_t limit = (uint8_t)FLUSH_BATCH_RECORDS(31u);
+    const uint8_t limit = (uint8_t)FLUSH_BATCH_RECORDS;
     Refill_Slots((uint8_t)(limit + 4u));
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) forest_cache[i].fmt = EDGE_FMT_CCM_AIR;
     uint8_t live[EDGE_SLOT_PAYLOAD_MAX] = {0};
-    for (uint32_t i = 0; i < 5; i++) Process_And_Cache_Data_Fmt(0x7000u + i, live, -40, 0, EDGE_FMT_CCM_AIR);
+    for (uint32_t i = 0; i < 5; i++) Process_And_Cache_Data(0x7000u + i, live, -40, 0);
 
-    (void)Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+    (void)Pack_Cache_To_Batch();
     ASSERT_EQ(Cifo_Release_Batch(forest_cache, &cache_count, packed_slots), limit);
-    (void)Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+    (void)Pack_Cache_To_Batch();
     ASSERT_EQ(packed_slots, 4 + 5);
     ASSERT_EQ(Cifo_Release_Batch(forest_cache, &cache_count, packed_slots), 4);
     ASSERT_EQ(cache_count, 0);
 }
 
-/* ── [FW.2] fmt-aware CIFO: CCM-слоти (опаковий air-хвіст, air−4) ────── */
+/* ── [FW.2] Слот — опаковий хвіст ефіру (air−4) ──────────────────────── */
 
-TEST(test_fw2_ccm_slot_stores_air_tail_and_fmt) {
+TEST(test_fw2_slot_stores_the_air_tail) {
     reset_cache();
     uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
     for (unsigned i = 0; i < sizeof tail; i++) tail[i] = (uint8_t)(0xB0u + i);
-    Process_And_Cache_Data_Fmt(0xC0FFEE01, tail, -66, 3, EDGE_FMT_CCM_AIR);
+    Process_And_Cache_Data(0xC0FFEE01, tail, -66, 3);
     ASSERT_EQ(cache_count, 1);
-    ASSERT_EQ(forest_cache[0].fmt, EDGE_FMT_CCM_AIR);
     ASSERT_EQ(memcmp(forest_cache[0].payload, tail, sizeof tail), 0);
 }
 
-/* У CCM-ері DID відкритий, а MIC звіряє лише Rails, тож чужого кадру Королева не впізнає: інший хвіст того самого DID
+/* DID відкритий, а MIC звіряє лише Rails, тож чужого кадру Королева не впізнає: інший хвіст того самого DID
  * лягає поруч, і почутий раніше їде цілим. Той самий кадр — це КОЖЕН байт ефіру, DID і хвіст: підробка — копія почутого
  * зі зміною саме там, куди кеш не дивиться. */
 TEST(test_fw2_foreign_tail_lies_beside_the_heard_frame) {
@@ -806,31 +701,31 @@ TEST(test_fw2_foreign_tail_lies_beside_the_heard_frame) {
         if (k < 4u) did ^= 1u << (8u * k);
         else        forged[k - 4u] ^= 1u;
         reset_cache();
-        Process_And_Cache_Data_Fmt(0x77, heard, -90, 0, EDGE_FMT_CCM_AIR);
-        Process_And_Cache_Data_Fmt(did, forged, -40, 0, EDGE_FMT_CCM_AIR);
+        Process_And_Cache_Data(0x77, heard, -90, 0);
+        Process_And_Cache_Data(did, forged, -40, 0);
         ASSERT_EQ(cache_count, 2);
     }
 
     /* Той самий кадр удруге — хоч котрий із двох — слота не бере. */
-    Process_And_Cache_Data_Fmt(0x77, heard, -88, 0, EDGE_FMT_CCM_AIR);
-    Process_And_Cache_Data_Fmt(0x77, forged, -41, 0, EDGE_FMT_CCM_AIR);
+    Process_And_Cache_Data(0x77, heard, -88, 0);
+    Process_And_Cache_Data(0x77, forged, -41, 0);
     ASSERT_EQ(cache_count, 2);
     ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
 
-    ASSERT_EQ(Pack_Batch_Fmt(EDGE_FMT_CCM_AIR), 2 * 31);
+    ASSERT_EQ(Pack_Cache_To_Batch(), 2 * 31);
     ASSERT_EQ(binary_batch_buffer[4], 88);
     ASSERT_EQ(memcmp(&binary_batch_buffer[5], heard, sizeof heard), 0);
     ASSERT_EQ(memcmp(&binary_batch_buffer[31 + 5], forged, sizeof forged), 0);
 }
 
-/* [FW.2] Повний CCM-кеш довший за один PDU: флаш везе його кількома повними батчами, і кожне дерево їде рівно раз. */
+/* [FW.2] Повний кеш довший за один PDU: флаш везе його кількома повними батчами, і кожне дерево їде рівно раз. */
 static void fill_ccm_cache(uint8_t n)
 {
     reset_cache();
     for (uint8_t i = 1; i <= n; i++) {
         uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
         memset(tail, i, sizeof tail);
-        Process_And_Cache_Data_Fmt(i, tail, (int8_t)-i, 0, EDGE_FMT_CCM_AIR);
+        Process_And_Cache_Data(i, tail, (int8_t)-i, 0);
     }
 }
 
@@ -838,9 +733,9 @@ TEST(test_fw2_full_ccm_cache_splits_into_whole_batches) {
     fill_ccm_cache(CACHE_MAX_ENTRIES);
     uint8_t did = 0, batches = 0;
     while (cache_count > 0u) {
-        const uint16_t len = Pack_Batch_Fmt(EDGE_FMT_CCM_AIR);
+        const uint16_t len = Pack_Cache_To_Batch();
         ASSERT_EQ(len, packed_slots * 31);
-        ASSERT_TRUE(packed_slots > 0 && packed_slots <= FLUSH_BATCH_RECORDS(31u));
+        ASSERT_TRUE(packed_slots > 0 && packed_slots <= FLUSH_BATCH_RECORDS);
         for (uint8_t r = 0; r < packed_slots; r++) {
             const uint8_t *rec = &binary_batch_buffer[r * 31];
             did++;
@@ -860,13 +755,13 @@ TEST(test_fw2_full_ccm_cache_splits_into_whole_batches) {
 /* Сервер узяв перший батч і замовк: звільнено лише його, решта жива й доїжджає наступним флашем — без повторів. */
 TEST(test_fw2_refused_batch_leaves_only_the_rest) {
     fill_ccm_cache(CACHE_MAX_ENTRIES);
-    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 0);
-    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES - FLUSH_BATCH_RECORDS(31u));
+    ASSERT_EQ(Flush_Cache_Sim(1), 0);
+    ASSERT_EQ(cache_count, CACHE_MAX_ENTRIES - FLUSH_BATCH_RECORDS);
     ASSERT_EQ(cache_count, Cifo_Count_Active(forest_cache));
     for (uint8_t i = 1; i <= CACHE_MAX_ENTRIES; i++)
-        ASSERT_EQ(Cifo_Find(forest_cache, i, NULL) >= 0, i > FLUSH_BATCH_RECORDS(31u));
+        ASSERT_EQ(Cifo_Find(forest_cache, i, NULL) >= 0, i > FLUSH_BATCH_RECORDS);
 
-    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
+    ASSERT_EQ(Flush_Cache_Sim(1), 1);
     ASSERT_EQ(cache_count, 0);
 }
 
@@ -876,35 +771,21 @@ TEST(test_fw2_partly_delivered_flush_restarts_the_pause) {
     fill_ccm_cache(CACHE_MAX_ENTRIES);
     flush_fails = 0;
     for (uint8_t i = 1; i <= 6; i++) {
-        ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 0), 0);
+        ASSERT_EQ(Flush_Cache_Sim(0), 0);
         ASSERT_EQ(flush_fails, i);
     }
-    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 0);
+    ASSERT_EQ(Flush_Cache_Sim(1), 0);
     ASSERT_EQ(Flush_Pause_Ms(flush_fails), 60000u);
-    ASSERT_EQ(Flush_Sim_Fmt(EDGE_FMT_CCM_AIR, 1), 1);
+    ASSERT_EQ(Flush_Cache_Sim(1), 1);
     ASSERT_EQ(flush_fails, 0);
     ASSERT_EQ(Flush_Fails_Next(255u, 0, 0), 255u);   /* довга тиша насичує лічбу, а не вертає її в нуль */
-}
-
-/* Rails тримає один крок на весь буфер: запис іншого формату зсунув би решту. Слот за побудовою неможливий, тож його
- * гасять, а не везуть — і звільнення після доставки не влучає в чужий. */
-TEST(test_fw2_foreign_format_never_enters_the_batch) {
-    fill_ccm_cache(3);
-    forest_cache[1].fmt = EDGE_FMT_ECB16;
-    ASSERT_EQ(Pack_Batch_Fmt(EDGE_FMT_CCM_AIR), 2 * 31);
-    ASSERT_EQ(binary_batch_buffer[3], 1);
-    ASSERT_EQ(binary_batch_buffer[31 + 3], 3);
-    ASSERT_EQ(cache_count, 2);
-    (void)Cifo_Release_Batch(forest_cache, &cache_count, packed_slots);
-    ASSERT_EQ(cache_count, 0);
-    ASSERT_EQ(Cifo_Count_Active(forest_cache), 0);
 }
 
 static CifoOutcome Hear_Ccm(uint32_t did, uint8_t mark, int8_t rssi)
 {
     uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
     memset(tail, mark, sizeof tail);
-    return Cifo_Upsert(forest_cache, &cache_count, did, tail, rssi, 0, EDGE_FMT_CCM_AIR, Test_Spill_Capture);
+    return Cifo_Upsert(forest_cache, &cache_count, did, tail, rssi, 0, Test_Spill_Capture);
 }
 
 static uint8_t Cached_Ccm(uint32_t did, uint8_t mark)
@@ -949,7 +830,7 @@ TEST(test_arch35_refilled_yields_before_the_live_frame_of_same_tree) {
 }
 
 /* ── Ліс під нападником ──────────────────────────────────────────────────
- * Справжні Cifo_Upsert, Flush_Due і батчі; крок — хвилина. Дерево говорить раз на 104–113 хв (каденс CCM-ери, 02_03 §9.7),
+ * Справжні Cifo_Upsert, Flush_Due і батчі; крок — хвилина. Дерево говорить раз на 104–113 хв (каденс — 02_03 §9.7),
  * а за кожним його кадром, через 1–11 хв, летить чужий: той самий DID, інші байти, гучніше. LTE лежить `outage` хвилин із
  * шостої години, далі ще доба. Справжній кадр позначає нульовий байт хвоста — мітка моделі, Королева її не читає. Межі й
  * відкинуті форми — 03_02 §2. */
@@ -974,7 +855,7 @@ static void Forest_Say(uint32_t did, uint8_t genuine, int8_t rssi)
     uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
     for (unsigned k = 0; k < sizeof tail; k++) tail[k] = (uint8_t)Forest_Rnd(256u);
     tail[0] = genuine;
-    Process_And_Cache_Data_Fmt(did, tail, rssi, 0, EDGE_FMT_CCM_AIR);
+    Process_And_Cache_Data(did, tail, rssi, 0);
 }
 
 static ForestRun Forest_Sim(uint8_t trees, uint32_t outage, uint8_t spoofed)
@@ -1011,7 +892,7 @@ static ForestRun Forest_Sim(uint8_t trees, uint32_t outage, uint8_t spoofed)
                     continue;
                 }
                 fails = 0;
-                while (Pack_Batch_Fmt(EDGE_FMT_CCM_AIR) != 0u) {   /* не cache_count: збитий лічильник має червоніти, не висіти */
+                while (Pack_Cache_To_Batch() != 0u) {   /* не cache_count: збитий лічильник має червоніти, не висіти */
                     for (uint8_t r = 0; r < packed_slots; r++) {
                         const uint8_t *rec = &binary_batch_buffer[r * 31];
                         if (rec[5] != 1u) continue;
@@ -1056,72 +937,23 @@ TEST(test_fw2_spoofed_outage_still_carries_every_tree) {
     ASSERT_EQ(Forest_Sim(20, 24u * 60u, 1).mute, 0);
 }
 
-TEST(test_fw2_ccm_offset10_not_read_as_status) {
-    /* Офсет-колізія (пастка FW.2): у CCM-слоті byte 10 = зашифрований diag.
-     * Слот зі "статусом-виглядом" 0xFF у byte 10 НЕ сміє отримати
-     * критичний імунітет — CCM-запис лишається preferred-evict. */
-    reset_cache();
-    uint8_t tail[EDGE_SLOT_PAYLOAD_MAX] = {0};
-    tail[10] = 0xFF; /* у ECB-світі це був би status=3 tamper */
-    Process_And_Cache_Data_Fmt(0xCC1, tail, -90, 0, EDGE_FMT_CCM_AIR);
-
-    uint8_t healthy[16] = {0};
-    for (uint32_t i = 1; i < 50; i++)
-        Process_And_Cache_Data(i + 400, healthy, -50, 0);
-
-    Process_And_Cache_Data(0xEE2, healthy, -20, 0);
-
-    int found_ccm = 0, found_new = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (forest_cache[i].uid == 0xCC1) found_ccm = 1;
-        if (forest_cache[i].uid == 0xEE2) found_new = 1;
-    }
-    ASSERT_EQ(found_ccm, 0); /* евіктнутий: bio-статусу сліпий кур'єр не бачить */
-    ASSERT_EQ(found_new, 1);
-}
-
-TEST(test_fw2_ecb_critical_still_protected_beside_ccm) {
-    /* Змішаний кеш: ECB-tamper лишається недоторканим, CCM іде першим. */
-    reset_cache();
-    uint8_t tamper[16] = {0};
-    tamper[10] = (3 << 5);
-    Process_And_Cache_Data(0xE1, tamper, -100, 0);
-
-    uint8_t tail[EDGE_SLOT_PAYLOAD_MAX] = {0};
-    Process_And_Cache_Data_Fmt(0xCC2, tail, -95, 0, EDGE_FMT_CCM_AIR);
-
-    uint8_t healthy[16] = {0};
-    for (uint32_t i = 2; i < 50; i++)
-        Process_And_Cache_Data(i + 500, healthy, -55, 0);
-
-    Process_And_Cache_Data(0xFF3, healthy, -15, 0);
-
-    int found_tamper = 0, found_ccm = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (forest_cache[i].uid == 0xE1)  found_tamper = 1;
-        if (forest_cache[i].uid == 0xCC2) found_ccm = 1;
-    }
-    ASSERT_EQ(found_tamper, 1); /* ECB-статус видно → захищений */
-    ASSERT_EQ(found_ccm, 0);    /* CCM (гірший RSSI серед non-critical) — жертва */
-}
-
 TEST(test_cache_rssi_minus128) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(1, p, -128, 0);
     ASSERT_EQ(forest_cache[0].rssi, -128);
 }
 
 TEST(test_cache_rssi_zero) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(1, p, 0, 0);
     ASSERT_EQ(forest_cache[0].rssi, 0);
 }
 
 TEST(test_cache_eviction_preserves_count) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 50; i++)
         Process_And_Cache_Data(i + 1, p, -50, 0);
     Process_And_Cache_Data(999, p, -30, 0);
@@ -1133,7 +965,7 @@ TEST(test_cache_eviction_preserves_count) {
  *
  * SX1262 повертає і RSSI (сила сигналу), і SNR (якість каналу). До цієї
  * зміни Queen ігнорувала SNR (`(void)snr` у `OnRxDone`). Тепер SNR є
- * tiebreaker'ом у CIFO eviction: коли два non-critical (status=0) записи
+ * tiebreaker'ом у CIFO eviction: коли два записи
  * мають ОДНАКОВИЙ найгірший RSSI, той з нижчим SNR (шумніший канал)
  * виганяється першим — пакет, що прийшов через інтерференцію, з більшою
  * ймовірністю стає stale до наступного flush.
@@ -1142,7 +974,7 @@ TEST(test_cache_eviction_preserves_count) {
 TEST(test_e8_snr_field_persisted_in_cache) {
     /* Базова перевірка: SNR зберігається у EdgeCache (раніше не існувало). */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0xC0FFEE, p, -65, 7);
     ASSERT_EQ(forest_cache[0].rssi, -65);
     ASSERT_EQ(forest_cache[0].snr, 7);
@@ -1150,9 +982,9 @@ TEST(test_e8_snr_field_persisted_in_cache) {
 }
 
 TEST(test_e8_snr_dedup_updates_snr_too) {
-    /* DEDUP-шлях: повторний пакет від того ж DID оновлює і RSSI, і SNR. */
+    /* DEDUP-шлях: той самий кадр удруге оновлює і RSSI, і SNR. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0x11, p, -50, -10);  /* шумна перша посилка */
     Process_And_Cache_Data(0x11, p, -45, 8);    /* друга — чистіша */
     ASSERT_EQ(forest_cache[0].rssi, -45);
@@ -1161,12 +993,12 @@ TEST(test_e8_snr_dedup_updates_snr_too) {
 }
 
 TEST(test_e8_snr_tiebreaker_evicts_lower_snr_when_rssi_equal) {
-    /* Сценарій: 50 non-critical записів усі з RSSI = -70.
+    /* Сценарій: 50 записів усі з RSSI = -70.
      * Один з них (slot 25) має ХУЖЧИЙ SNR (-15 vs усі решта 5).
      * При вставці 51-го запису саме slot 25 (worst SNR) має бути витіснений,
      * а не випадковий перший знайдений з RSSI=-70. */
     reset_cache();
-    uint8_t healthy[16] = {0};   /* status=0 (homeostasis), gp=0 → byte[10]=0 */
+    uint8_t healthy[EDGE_SLOT_PAYLOAD_MAX] = {0};
 
     for (uint32_t i = 0; i < 50; i++) {
         int8_t snr = (i == 25) ? -15 : 5;  /* slot 25 — шумний канал */
@@ -1197,7 +1029,7 @@ TEST(test_e8_snr_tiebreaker_does_not_override_worse_rssi) {
      * Запис з ГІРШИМ RSSI має бути витіснений раніше, навіть якщо він має
      * кращий SNR за конкурента. */
     reset_cache();
-    uint8_t healthy[16] = {0};
+    uint8_t healthy[EDGE_SLOT_PAYLOAD_MAX] = {0};
 
     for (uint32_t i = 0; i < 49; i++)
         Process_And_Cache_Data(i + 1, healthy, -60, 5);
@@ -1218,61 +1050,17 @@ TEST(test_e8_snr_tiebreaker_does_not_override_worse_rssi) {
     ASSERT_EQ(found_new, 1);
 }
 
-TEST(test_e8_snr_tiebreaker_respects_critical_priority) {
-    /* Подвійна перевірка: критичний (status=1, stress) запис із ХУДШИМИ
-     * RSSI+SNR все одно зберігається. SNR-tiebreaker НЕ підриває captain
-     * `bio_status` rule. */
-    reset_cache();
-    uint8_t healthy[16] = {0};
-    uint8_t critical[16] = {0};
-    critical[10] = (uint8_t)(1 << 5);  /* [FW.29-PACK] status=1 (stress) */
-
-    /* 1 critical з найгіршими RSSI+SNR. */
-    Process_And_Cache_Data(0xC1, critical, -95, -20);
-
-    /* 49 healthy із кращим RSSI=-50 та різним SNR (включно з низьким). */
-    for (uint32_t i = 0; i < 49; i++) {
-        int8_t snr = (i == 10) ? -18 : 6;  /* один healthy із дуже шумним каналом */
-        Process_And_Cache_Data(i + 100, healthy, -50, snr);
+TEST(test_cifo_the_worst_voice_is_found_in_every_slot) {
+    EdgeCache c[CACHE_MAX_ENTRIES];
+    for (int worst = 0; worst < CACHE_MAX_ENTRIES; worst++) {
+        memset(c, 0, sizeof c);
+        for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
+            c[i].uid = 1u + (uint32_t)i;
+            c[i].is_active = 1;
+            c[i].rssi = (i == worst) ? -120 : -80;
+        }
+        ASSERT_EQ(Cifo_Pick_Victim(c, -1), worst);
     }
-
-    Process_And_Cache_Data(0xBEEF, healthy, -20, 8);  /* 51-а вставка */
-
-    int found_critical = 0, found_noisy_healthy = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (forest_cache[i].uid == 0xC1) found_critical = 1;
-        if (forest_cache[i].uid == 110U) found_noisy_healthy = 1;  /* i==10 → uid=110 */
-    }
-    ASSERT_EQ(found_critical, 1);          /* critical never evicted */
-    ASSERT_EQ(found_noisy_healthy, 0);     /* noisy healthy evicted instead */
-}
-
-TEST(test_e8_snr_fallback_tiebreaker_when_all_critical) {
-    /* Якщо ВСІ записи критичні — використовується fallback eviction.
-     * Тут також SNR є tiebreaker для однакових (worst) RSSI. */
-    reset_cache();
-    uint8_t critical[16] = {0};
-    critical[10] = (uint8_t)(1 << 5);  /* [FW.29-PACK] status=1 */
-
-    /* 50 critical записів усі з RSSI=-70, slot 7 — з найгіршим SNR. */
-    for (uint32_t i = 0; i < 50; i++) {
-        int8_t snr = (i == 7) ? -25 : 0;
-        Process_And_Cache_Data(i + 1, critical, -70, snr);
-    }
-
-    ASSERT_EQ(forest_cache[7].uid, 8U);
-    ASSERT_EQ(forest_cache[7].snr, -25);
-
-    Process_And_Cache_Data(0xCAFEBABE, critical, -10, 5);
-
-    /* Fallback path має витіснити uid=8 (worst SNR серед однакового RSSI). */
-    int found_evicted = 0, found_new = 0;
-    for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-        if (forest_cache[i].uid == 8U) found_evicted = 1;
-        if (forest_cache[i].uid == (long long)0xCAFEBABEU) found_new = 1;
-    }
-    ASSERT_EQ(found_evicted, 0);
-    ASSERT_EQ(found_new, 1);
 }
 
 TEST(test_e8_ring_carries_snr_from_isr_to_consumer) {
@@ -1300,13 +1088,13 @@ TEST(test_e8_ring_carries_snr_from_isr_to_consumer) {
  * 4. BATCH PACKING TESTS
  * ════════════════════════════════════════════════════════════════════ */
 
-TEST(test_batch_single_21_bytes) {
+TEST(test_batch_single_record) {
     reset_cache();
-    uint8_t p[16];
-    memset(p, 0xAA, 16);
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX];
+    memset(p, 0xAA, sizeof p);
     Process_And_Cache_Data(0x01020304, p, -85, 0);
     uint16_t offset = Pack_Cache_To_Batch();
-    ASSERT_EQ(offset, 21);
+    ASSERT_EQ(offset, 31);
     ASSERT_EQ(binary_batch_buffer[0], 0x01);
     ASSERT_EQ(binary_batch_buffer[1], 0x02);
     ASSERT_EQ(binary_batch_buffer[2], 0x03);
@@ -1317,25 +1105,16 @@ TEST(test_batch_single_21_bytes) {
 
 TEST(test_batch_rssi_minus128_safe) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(1, p, -128, 0);
     Pack_Cache_To_Batch();
     ASSERT_EQ(binary_batch_buffer[4], 128);
 }
 
-TEST(test_batch_50_entries) {
-    reset_cache();
-    uint8_t p[16] = {0};
-    for (uint32_t i = 0; i < 50; i++)
-        Process_And_Cache_Data(i + 1, p, -50, 0);
-    ASSERT_EQ(Pack_Cache_To_Batch(), 50 * 21);
-    ASSERT_EQ(packed_slots, 50);   /* ECB-ера: повний кеш — один батч */
-}
-
 TEST(test_batch_clears_cache) {
     /* [FW.51] A confirmed send frees the cache. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(1, p, -50, 0);
     Flush_Cache_Sim(1);
     ASSERT_EQ(cache_count, 0);
@@ -1349,7 +1128,7 @@ TEST(test_batch_empty) {
 
 TEST(test_batch_did_endian) {
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(0xDEADBEEF, p, -50, 0);
     Pack_Cache_To_Batch();
     ASSERT_EQ(binary_batch_buffer[0], 0xDE);
@@ -1360,18 +1139,17 @@ TEST(test_batch_did_endian) {
 
 TEST(test_batch_payload_preserved) {
     reset_cache();
-    uint8_t p[16];
-    for (int i = 0; i < 16; i++) p[i] = (uint8_t)(i * 17);
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX];
+    for (unsigned i = 0; i < sizeof p; i++) p[i] = (uint8_t)(i * 17);
     Process_And_Cache_Data(1, p, -50, 0);
     Pack_Cache_To_Batch();
-    for (int i = 0; i < 16; i++)
-        ASSERT_EQ(binary_batch_buffer[5 + i], (uint8_t)(i * 17));
+    ASSERT_EQ(memcmp(&binary_batch_buffer[5], p, sizeof p), 0);
 }
 
 TEST(test_batch_reinsert_after_pack) {
     /* [FW.51] After a successful flush frees the slot, a new packet refills it. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     Process_And_Cache_Data(1, p, -50, 0);
     Flush_Cache_Sim(1);
     Process_And_Cache_Data(2, p, -60, 0);
@@ -1384,15 +1162,14 @@ TEST(test_batch_reinsert_after_pack) {
  * Before FW.51, Flush_Cache_To_Rails freed CIFO slots DURING packing — before
  * the CoAP send was confirmed. If every retry failed (LTE hole), an hour of
  * forest telemetry vanished silently. Now slots are freed only after a
- * confirmed send; a failed flush keeps the cache for the next cycle, and in
- * the ECB era dedup refreshes held entries so the retry carries the freshest
- * reading (a CCM frame lies beside the held one instead).
+ * confirmed send; a failed flush keeps the cache for the next cycle, and a new
+ * frame of the same tree lies beside the held one.
  * ════════════════════════════════════════════════════════════════════ */
 
 TEST(test_fw51_failed_send_keeps_cache) {
     /* Send fails → every slot stays active, count intact, nothing lost. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 10; i++)
         Process_And_Cache_Data(i + 1, p, -50, 0);
 
@@ -1408,7 +1185,7 @@ TEST(test_fw51_failed_send_keeps_cache) {
 TEST(test_fw51_success_clears_cache) {
     /* Send OK → packed slots freed, count zeroed. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 10; i++)
         Process_And_Cache_Data(i + 1, p, -50, 0);
 
@@ -1424,7 +1201,7 @@ TEST(test_fw51_success_clears_cache) {
 TEST(test_fw51_fail_then_retry_succeeds_no_loss) {
     /* fail → cache kept → retry next cycle succeeds → all DIDs delivered. */
     reset_cache();
-    uint8_t p[16] = {0};
+    uint8_t p[EDGE_SLOT_PAYLOAD_MAX] = {0};
     for (uint32_t i = 0; i < 5; i++)
         Process_And_Cache_Data(i + 1, p, -50, 0);
 
@@ -1436,32 +1213,29 @@ TEST(test_fw51_fail_then_retry_succeeds_no_loss) {
 
     /* The retried batch carried all 5 original DIDs (slots packed in order). */
     for (uint32_t i = 0; i < 5; i++) {
-        uint32_t did = ((uint32_t)binary_batch_buffer[i*21]     << 24) |
-                       ((uint32_t)binary_batch_buffer[i*21 + 1] << 16) |
-                       ((uint32_t)binary_batch_buffer[i*21 + 2] << 8)  |
-                       (uint32_t)binary_batch_buffer[i*21 + 3];
+        uint32_t did = ((uint32_t)binary_batch_buffer[i*31]     << 24) |
+                       ((uint32_t)binary_batch_buffer[i*31 + 1] << 16) |
+                       ((uint32_t)binary_batch_buffer[i*31 + 2] << 8)  |
+                       (uint32_t)binary_batch_buffer[i*31 + 3];
         ASSERT_EQ(did, i + 1);
     }
 }
 
-TEST(test_fw51_fail_then_dedup_refreshes_then_success) {
-    /* While the cache is held after a failure, a fresh packet from a cached DID
-     * updates it in place (dedup) → the retry sends the FRESHEST reading. */
+TEST(test_fw51_frames_of_one_tree_outlive_the_hole) {
+    /* While the cache is held after a failure, the next frame of the same tree does
+     * not overwrite the held one — both ride the retry, oldest first. */
     reset_cache();
-    uint8_t stale[16] = {0};   stale[7] = 11;
-    uint8_t fresh[16] = {0};   fresh[7] = 99;
+    uint8_t held[EDGE_SLOT_PAYLOAD_MAX] = { 11 }, fresh[EDGE_SLOT_PAYLOAD_MAX] = { 99 };
 
-    Process_And_Cache_Data(0x42, stale, -50, 0);
+    Process_And_Cache_Data(0x42, held, -50, 0);
     ASSERT_EQ(Flush_Cache_Sim(0), 0);   /* send failed → cache held */
-    ASSERT_EQ(cache_count, 1);
-
-    Process_And_Cache_Data(0x42, fresh, -45, 0);  /* newer reading, same tree */
-    ASSERT_EQ(cache_count, 1);          /* dedup — still one slot */
+    Process_And_Cache_Data(0x42, fresh, -45, 0);
+    ASSERT_EQ(cache_count, 2);
 
     ASSERT_EQ(Flush_Cache_Sim(1), 1);   /* retry succeeds */
     ASSERT_EQ(cache_count, 0);
-    /* payload[7] lands at batch byte 5 (DID:4 + RSSI:1) + 7 = 12. */
-    ASSERT_EQ(binary_batch_buffer[12], 99);
+    ASSERT_EQ(binary_batch_buffer[5], 11);
+    ASSERT_EQ(binary_batch_buffer[31 + 5], 99);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2523,12 +2297,33 @@ TEST(test_lora_rx_ring_carries_length_and_heard_time) {
     ASSERT_EQ(LoRa_Rx_Ring_Pop(out, &len, &rssi, &snr, &heard_ms), 0);
 }
 
-TEST(test_lora_rx_ring_isr_simulator_drops_non_16b_size) {
+TEST(test_lora_rx_ring_takes_telemetry_and_control_frames_whole) {
+    /* Дві довжини нашого ефіру: телеметрія й службовий кадр — цілі до байта, у порядку прийому. */
+    static const uint8_t sizes[] = { FW2_CCM_AIR_PACKET_LEN, 16u, FW2_CCM_AIR_PACKET_LEN };
+    uint8_t air[FW2_CCM_AIR_PACKET_LEN];
     reset_lora_rx_ring();
-    uint8_t pkt[20] = {0};
-    Simulate_OnRxDone(pkt, 20, -50, 0);  /* не 16 — Королева мовчки відмовляє */
+    for (uint8_t k = 0; k < sizeof sizes; k++) {
+        for (uint8_t i = 0; i < sizeof air; i++) air[i] = (uint8_t)(k * 64u + i);
+        Simulate_OnRxDone(air, sizes[k], -70, 9);
+    }
+    for (uint8_t k = 0; k < sizeof sizes; k++) {
+        uint8_t  out[LORA_RX_SLOT_PAYLOAD_MAX], len = 0;
+        int8_t   rssi = 0, snr = 0;
+        uint32_t heard_ms = 0;
+        ASSERT_EQ(LoRa_Rx_Ring_Pop(out, &len, &rssi, &snr, &heard_ms), 1);
+        ASSERT_EQ(len, sizes[k]);
+        for (uint8_t i = 0; i < len; i++) ASSERT_EQ(out[i], (uint8_t)(k * 64u + i));
+    }
     ASSERT_TRUE(LoRa_Rx_Ring_Empty());
-    ASSERT_EQ(lora_rx_drops, 0);  /* size-mismatch — НЕ drop, а silent reject */
+}
+
+TEST(test_lora_rx_ring_refuses_every_other_length) {
+    reset_lora_rx_ring();
+    uint8_t pkt[255] = {0};
+    for (uint16_t size = 0; size <= sizeof pkt; size++)
+        if (size != 16u && size != FW2_CCM_AIR_PACKET_LEN) Simulate_OnRxDone(pkt, size, -50, 0);
+    ASSERT_TRUE(LoRa_Rx_Ring_Empty());
+    ASSERT_EQ(lora_rx_drops, 0);  /* чужа довжина — НЕ drop, а мовчазна відмова */
 }
 
 TEST(test_lora_rx_ring_isr_simulator_clamps_rssi_below_minus128) {
@@ -2739,39 +2534,31 @@ int main(void)
 
     printf("\n  CIFO Cache:\n");
     RUN(test_cache_insert_single);
-    RUN(test_cache_dedup_updates_data);
     RUN(test_cache_dedup_preserves_others);
     RUN(test_cache_fill_50);
     RUN(test_cache_cifo_evicts_worst_rssi);
-    RUN(test_cache_cifo_protects_critical_stress);
-    RUN(test_cache_cifo_protects_anomaly);
-    RUN(test_cache_cifo_protects_tamper);
-    RUN(test_cache_cifo_fallback_all_critical);
     RUN(test_cache_uid_zero);
     RUN(test_cifo_count_tracks_inserts_through_flush);
     RUN(test_flush_trigger_pauses_after_failures);
     RUN(test_flush_failure_retries_on_the_pause_not_on_the_hour);
     RUN(test_flush_first_after_boot_waits_only_the_jitter);
-    RUN(test_fw2_ccm_evict_writes_full_tail_and_fmt);
+    RUN(test_fw2_evict_writes_the_full_tail);
     RUN(test_cifo_spill_hook_sees_victim_before_overwrite);
     RUN(test_cifo_live_frame_spares_refilled_slot_of_same_tree);
     RUN(test_cifo_full_of_refilled_yields_newest_and_keeps_fresh);
     RUN(test_arch35_release_counts_the_ring_records_of_its_own_batch);
 
-    printf("\n  CIFO fmt-aware (FW.2 CCM air-хвіст):\n");
-    RUN(test_fw2_ccm_slot_stores_air_tail_and_fmt);
+    printf("\n  CIFO: хвіст ефіру (FW.2):\n");
+    RUN(test_fw2_slot_stores_the_air_tail);
     RUN(test_fw2_foreign_tail_lies_beside_the_heard_frame);
     RUN(test_fw2_full_ccm_cache_splits_into_whole_batches);
     RUN(test_fw2_refused_batch_leaves_only_the_rest);
     RUN(test_fw2_partly_delivered_flush_restarts_the_pause);
-    RUN(test_fw2_foreign_format_never_enters_the_batch);
     RUN(test_fw2_full_cache_foreign_tail_takes_only_the_newest_own_slot);
     RUN(test_arch35_refilled_yields_before_the_live_frame_of_same_tree);
     RUN(test_fw2_forest_reaches_the_server_under_a_spoofer);
     RUN(test_fw2_outage_history_silences_no_tree);
     RUN(test_fw2_spoofed_outage_still_carries_every_tree);
-    RUN(test_fw2_ccm_offset10_not_read_as_status);
-    RUN(test_fw2_ecb_critical_still_protected_beside_ccm);
     RUN(test_cache_rssi_minus128);
     RUN(test_cache_rssi_zero);
     RUN(test_cache_eviction_preserves_count);
@@ -2781,14 +2568,12 @@ int main(void)
     RUN(test_e8_snr_dedup_updates_snr_too);
     RUN(test_e8_snr_tiebreaker_evicts_lower_snr_when_rssi_equal);
     RUN(test_e8_snr_tiebreaker_does_not_override_worse_rssi);
-    RUN(test_e8_snr_tiebreaker_respects_critical_priority);
-    RUN(test_e8_snr_fallback_tiebreaker_when_all_critical);
+    RUN(test_cifo_the_worst_voice_is_found_in_every_slot);
     RUN(test_e8_ring_carries_snr_from_isr_to_consumer);
 
     printf("\n  Batch Packing:\n");
-    RUN(test_batch_single_21_bytes);
+    RUN(test_batch_single_record);
     RUN(test_batch_rssi_minus128_safe);
-    RUN(test_batch_50_entries);
     RUN(test_batch_clears_cache);
     RUN(test_batch_empty);
     RUN(test_batch_did_endian);
@@ -2798,7 +2583,7 @@ int main(void)
     RUN(test_fw51_failed_send_keeps_cache);
     RUN(test_fw51_success_clears_cache);
     RUN(test_fw51_fail_then_retry_succeeds_no_loss);
-    RUN(test_fw51_fail_then_dedup_refreshes_then_success);
+    RUN(test_fw51_frames_of_one_tree_outlive_the_hole);
 
     printf("\n  OTA Chunk Builder:\n");
     RUN(test_ota_chunk_first);
@@ -2897,7 +2682,8 @@ int main(void)
     RUN(test_lora_rx_ring_drain_then_refill_wraps_correctly);
     RUN(test_lora_rx_ring_rssi_minus128_preserved);
     RUN(test_lora_rx_ring_carries_length_and_heard_time);
-    RUN(test_lora_rx_ring_isr_simulator_drops_non_16b_size);
+    RUN(test_lora_rx_ring_takes_telemetry_and_control_frames_whole);
+    RUN(test_lora_rx_ring_refuses_every_other_length);
     RUN(test_lora_rx_ring_isr_simulator_clamps_rssi_below_minus128);
     RUN(test_lora_rx_ring_isr_simulator_clamps_rssi_above_127);
     RUN(test_lora_rx_ring_25sec_flush_scenario_no_overwrites);

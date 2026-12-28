@@ -35,8 +35,8 @@ _Top-down конституція системи: дані течуть зниз�
 |--------|----------|-------|
 | **1. Біофізика (The Root)** | Опора дендрометра — тонкий монолітний Ti-стрижень у стовбурі; свідок росту — точковий дендрометр. Сплав, розміри й датчик не обрано; чинне одним екраном — [`00_01 §3`](00_01_Vision_Mission_and_Roadmap). Тризонний анкер і EBFC знято (П1 · Б2) | [`01_03`](01_03_Node_Rulings) · [`01_04`](01_04_CODIT_and_Xylemointegration) |
 | **2. Апаратура (The Capsule)** | Капсула на окремому від стрижня кріпленні, первинний елемент без харвестера й накопичувача (хімія понад 3.6 В → LDO 3.3 В, у 1.8–3.6 В → пряма шина), плата на STM32WLE5CC; форму капсули, елемент і буфер імпульсу TX не обрано, схеми вузла ще немає. Pogo-контакт, BQ25570 і пʼєзо знято (Б2 · Б3 · ⚖️ 2026-09-29) | [`02_01`](02_01_Hardware_Architecture_and_BOM) · [`02_02`](02_02_Blind_Mate_Pogo_Pin_Interface) · [`01_03 §4`](01_03_Node_Rulings) |
-| **3. Прошивка / Edge AI (The Brain)** | STM32WLE5 (вузол — CC на платі, Королева й стенд — JC у модулі), сон (🟡 **300 nA — таргет класу Standby, не вимір; відвантажений STOP2 за паспортом — 1.07 µA**; ціль ⚖️ 2026-10-05 — [`02_03 §9.8`](02_03_BQ25570_MPPT_Nano_Power), фліп прошивки — [`00_07`](00_07_Action_Plan_Tracker) FW.54), mruby Lorenz-атрактор, апаратний AES-128 (LoRa-payload), factory provisioning ключів; TinyML (тиша/вітер/пилка) — актив без носія на вузлі, паркований з HW.30 | [`03_01`](03_01_Firmware_Lifecycle_and_DMA) · [`03_03`](03_03_TinyML_Acoustic_Inference) · [`03_04`](03_04_mruby_Lorenz_Attractor) · [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security) · [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning) |
-| **4. Мережа (The Veins)** | LoRa 868 МГц, після фліпу FW.2 — **star-only** (ухвала FW.2 (а) — TTL-flood mesh гейтовано в CCM-ері, а в нинішній ECB-збірці він є; повернення = wire-rev3, [`00_07`](00_07_Action_Plan_Tracker) ARCH.43); Queen-шлюз агрегує пакети → CoAP-батч (**AES-256-CBC**) у хмару (опц. Starlink D2C); 🟡 Helium-fallback + Q2Q backhaul — **target, не в польоті** (ARCH.34 / ARCH.10) | [`02_05`](02_05_Queen_Hardware_and_Starlink) · [`03_02`](03_02_Queen_Gateway_Firmware) · failover [`06_08`](06_08_Resilience_and_Failover_Policy) |
+| **3. Прошивка / Edge AI (The Brain)** | STM32WLE5 (вузол — CC на платі, Королева й стенд — JC у модулі), сон (🟡 **300 nA — таргет класу Standby, не вимір; відвантажений STOP2 за паспортом — 1.07 µA**; ціль ⚖️ 2026-10-05 — [`02_03 §9.8`](02_03_BQ25570_MPPT_Nano_Power), фліп прошивки — [`00_07`](00_07_Action_Plan_Tracker) FW.54), mruby-контракт (заява балів кадру), апаратний AES-128-CCM телеметрії, factory provisioning ключів; TinyML (тиша/вітер/пилка) — актив без носія на вузлі, паркований з HW.30 | [`03_01`](03_01_Firmware_Lifecycle_and_DMA) · [`03_03`](03_03_TinyML_Acoustic_Inference) · [`03_04`](03_04_mruby_Lorenz_Attractor) · [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security) · [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning) |
+| **4. Мережа (The Veins)** | LoRa 868 МГц, **star-only** (ухвала FW.2 (а) — телеметрії між деревами не передають; повернення mesh = wire-rev3, [`00_07`](00_07_Action_Plan_Tracker) ARCH.43); Queen-шлюз агрегує пакети → CoAP-батч (**AES-256-CBC**) у хмару (опц. Starlink D2C); 🟡 Helium-fallback + Q2Q backhaul — **target, не в польоті** (ARCH.34 / ARCH.10) | [`02_05`](02_05_Queen_Hardware_and_Starlink) · [`03_02`](03_02_Queen_Gateway_Firmware) · failover [`06_08`](06_08_Resilience_and_Failover_Policy) |
 | **5. Серверне ядро (The Engine)** | Rails 8.1 Omakase + PostgreSQL + Sidekiq: декодування L3, REST API | Модуль 04 ([`04_01`](04_01_Data_Models_and_Entities) · [`04_02`](04_02_Business_Logic_and_Services)) |
 | **6. Верифікація (The Truth)** | Драбина довіри [`05_02`](05_02_Proof_of_Growth_Pipeline): сьогодні L0 (custodial, приймається беззастережно); рунг L1 — атестація Королеви (QATT-v2) — soft-marker, не гейт, і живих Королев із ключами немає; Merkle-lineage тижневого якоря несе родовід даних, а hardware-origin — North-Star, не доведено; DCI Лоренца в ECB-ері — anti-fraud, не свідчення здоровʼя. peaq DID, IoTeX W3bstream і Filecoin — знято зрізом W5 ([`00_07`](00_07_Action_Plan_Tracker) DOC-T.131) | [`05_02`](05_02_Proof_of_Growth_Pipeline) |
 | **7. Фінанси (The Ledger)** — ⚫ знято W1 | Polygon-мінт SCC — останній блок грошового шляху — знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)), тестнетні SCC — датований запис; Chainlink DON oracle, Solana/Celo мікро-рейки й Polygon Hadron KYC — знято зрізом W5 | [`05_04`](05_04_Ethereum_L1_State_Anchor) §11 — реєстр стоячих повноважень (`05_03` розчинено) |
@@ -47,7 +47,7 @@ _Top-down конституція системи: дані течуть зниз�
 
 ```
 Soldier (Tree)         Soldier (Tree)         Soldier (Tree)
-      │ LoRa                │ LoRa                 │ LoRa      ← star-only після фліпу FW.2
+      │ LoRa                │ LoRa                 │ LoRa      ← star-only
       ▼                     ▼                      ▼
    Queen (Gateway)   ◄╌╌ Q2Q backhaul ╌╌►   Queen (Gateway)    ← 🟡 ARCH.10, не в польоті
       │ LTE/Starlink                          │ LTE/Starlink
@@ -110,13 +110,13 @@ _Електроніка Солдата й Королеви, живлення в�
 
 ## 🧠 Модуль 03: Прошивка та Edge AI (The Brain)
 
-_Логіка STM32WLE5 (Солдат — CC, Королева — JC): STOP2 / DMA / mruby Lorenz / апаратний AES — Soldier і Queen firmware; TinyML — паркований актив._
+_Логіка STM32WLE5 (Солдат — CC, Королева — JC): STOP2 / DMA / mruby-контракт / апаратний AES — Soldier і Queen firmware; TinyML — паркований актив._
 
 - [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) (Soldier цикл Phase 0-5, Watchdog, STOP2, RX-вікно, RTC reg-map)
 - [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) (Queen LoRa RX → CIFO → CoAP flush)
 - [`03_03` — TinyML Acoustic Inference](03_03_TinyML_Acoustic_Inference) (паркований з 2026-09-29 — пʼєзо з Солдата зрізано, [`02_01 §6`](02_01_Hardware_Architecture_and_BOM): INT8 pure-C forward-pass + CMSIS-DSP log-mel — актив без носія на вузлі; класи пилки · тиші · low-freq water-stress proxy — ⛔ НЕ самої кавітації: її AE = ультразвук 25–150 кГц, поза Nyquist-8 цього тракту)
-- [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) (контракт mruby на вузлі: ECB-ера — атрактор Лоренца як печатка обчислень, не міра здоровʼя дерева; CCM-ера — без нього; канон Lorenz-констант)
-- [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) (LoRa AES-128: ECB сьогодні, CCM за фліпом FW.2 + CoAP AES-256-CBC + Secure Element + Flash Key + RDP + PQC roadmap)
+- [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) (контракт mruby на вузлі — заява балів кадру, без Лоренца; серверний атрактор — не міра здоровʼя дерева; канон Lorenz-констант)
+- [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) (LoRa AES-128: CCM телеметрії, ECB службових кадрів + CoAP AES-256-CBC + Secure Element + Flash Key + RDP + PQC roadmap)
 - [`03_06` — Factory Flashing and Key Provisioning](03_06_Factory_Flashing_and_Key_Provisioning) (фабричний флешинг Гілки A/B + HKDF per-device ключі + per-cluster KPUB/KEYB + Lorenz K_seed SEC.11 + OTA-печатка Ed25519 FW.23 + factory-ops SEC.3)
 
 ## 🗄️ Модуль 04: Серверне Ядро (Web2 Backend)

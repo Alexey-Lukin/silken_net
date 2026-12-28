@@ -424,7 +424,7 @@ groups:
         annotations:
           summary: "Panic replay rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можливий forged panic packet injection."
           description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Батчі ПІДПИСАНІ, тож кадр принесла сама Королева, а не стороння датаграма (непідписані — warning sn-alert-unattested-rejects). Досить одного повтору: з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка (сам він алерту не піднімає), а повтор означає одне з ДВОХ: хтось шле записаний кадр у її ефір знову або той самий кадр доїхав двічі — сусід переслав, чи Королева повторила флаш, на який не дістала відповіді. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
-          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md#21-soldier--queen-lora-uplink-aes-128-ecb-transitional--aes-128-ccm-target"
+          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md#21-soldier--queen-lora-uplink-aes-128-ccm-службові-кадри--aes-128-ecb"
         labels:
           severity: critical
           component: security

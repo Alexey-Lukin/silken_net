@@ -355,7 +355,7 @@ V_OC 0.6–0.8В ─[R_int]──────  →  BQ25570 (VSTOR)  →  LoRa-E
 | Живлення | первинний елемент → LDO 3.3 В або пряма шина за класом хімії (Б3 — ✅ Статус) | на стенді — панель 50 Вт → Votronic MPPT 170 CI → пак LiTime 12 В / 100 А·год із вбудованим BMS (⚖️ 2026-11-14); production — [`02_05 §7`](02_05_Queen_Hardware_and_Starlink) поз. 5–7, до виміру без змін |
 | LoRa | **TX** (передає) | **RX continuous** (`OnRxDone` ISR, слухає Soldier'ів) |
 | Uplink | лише LoRa 868 | **SIM7070G cellular** + LoRa-RX + (Starlink Phase-3) |
-| Крипто | ECB-encrypt (TX) | ECB-**decrypt** (RX) + AES-256-**CBC** (CoAP батч) |
+| Крипто | AES-128-**CCM** (телеметрія) + ECB під KEYB (службові кадри) | ECB під KEYB (службові кадри) + AES-256-**CBC** (CoAP батч); телеметрію не розшифровує |
 | Периферія | ADC/I²C/RTC (датчики · годинник) | без ADC/TIM/RTC (пульс data-starved, ARCH.54) |
 | Консоль | FT232RL на UART модуля | **USART1 зайнятий модемом** → консоль через SWD/RTT |
 | Корпус | 2-декова капсула | IP67 ABS/PC ≥2.5 л |
@@ -438,7 +438,7 @@ V_OC 0.6–0.8В ─[R_int]──────  →  BQ25570 (VSTOR)  →  LoRa-E
    Королева на шині — лише поза програмою вимірів (§10.1); схема шини — queen_power_bench_sheet §2.1;
    Starlink ПОЗА корпусом
 ```
-**Data-flow:** Soldier → LoRa RX → ECB-decrypt → CIFO cache → (flush @3600с або ≥45/50 слотів) → CBC-encrypt батча → **ECB-restore + LoRa-key** (🔴 інакше LoRa-decrypt наступних пакетів ламається) → CoAP → SIM7070G → Rails.
+**Data-flow:** Soldier → LoRa RX (30-Б кадр як є, без розшифрування) → CIFO cache → (flush @3600с або ≥45/50 слотів) → CBC-encrypt батча → **ECB-restore + LoRa-key** (🔴 інакше ламаються службові кадри: зойки Солдатів, маяк, OTA) → CoAP → SIM7070G → Rails.
 
 ---
 

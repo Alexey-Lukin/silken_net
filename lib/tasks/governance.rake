@@ -33,8 +33,8 @@ namespace :governance do
   #      NUMBERS are declared PROVISIONAL in the row itself (`biological_properties.provenance`),
   #      because the calibration protocol (05_05 §8) has not run: `fire_resistance_rating` is the
   #      platform fire threshold (60 °C, AlertDispatchService#fire_limit); the sequestration
-  #      coefficient left with the wallet (W1). A species carries no Lorenz band (FW.66): the device
-  #      judges status by its factory band. Never updated once present: numbers the operator
+  #      coefficient left with the wallet (W1). A species carries no Lorenz band (FW.66), and
+  #      neither does the device. Never updated once present: numbers the operator
   #      calibrated are theirs (same rule as the actor above).
   desc "Production bootstrap composition (OPS.38): oracle_executioner + the first TreeFamily; idempotent"
   task bootstrap: :environment do

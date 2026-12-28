@@ -252,7 +252,7 @@ module DocsLinter
   end
 
   # [SSOT anti-drift] Lorenz constants (σ=10 / ρ=28 / β=8÷3, dt, iterations) are
-  # SSOT-owned by 03_04 §1.2 (firmware↔backend mirror). Re-declaring the formula
+  # SSOT-owned by 03_04 §1.2 (server only — the device computes no Lorenz). Re-declaring the formula
   # values elsewhere drifts — exactly how 05_01 §2 + 00_01 §5 carried a stale
   # σ/ρ/β code block until the 2026-05-30 05/07 restructure. Other docs must
   # REFERENCE 03_04 §1.2, never re-state. Heuristic: a β *assignment*
@@ -260,18 +260,16 @@ module DocsLinter
   # signature — an inline mention ("…(8.0/3.0, parity-tested)") inside DCI prose
   # is NOT a re-declaration and is not flagged. Flag the assignment outside the
   # owner UNLESS the line is a labelled mirror ("дзеркало"/"SSOT"/"не дублю"/
-  # cites 03_04) or a firmware-file content reference (`firmware/…`, which shows
-  # the firmware-side value). Tables (illustrative governance "hardcoded-
-  # constants" rows) and the firmware-lifecycle doc 03_01 (legit firmware-side
-  # BASE_BETA) are exempt. Owner-only-vocabulary, same shape as RTC drift.
+  # cites 03_04). Tables (illustrative governance "hardcoded-constants" rows)
+  # are exempt. Owner-only-vocabulary, same shape as RTC drift.
   # ⚠️ The table skip has lost its subject: the illustrative table that bought it lived in
   # the governance page's §1, cut with W4 and the page dissolved 2026-12-16 (DOC-T.131), and
   # the one live table row matching β (00_06 §3, this gate's own registry row) already passes
   # LORENZ_MIRROR_RE by citing 03_04. Removing the skip is a gate
   # change, not a tidy-up: count the hits it would add, then mutation-verify both ways first.
-  LORENZ_OWNER_DOC = /\A03_04_|\A03_01_/
+  LORENZ_OWNER_DOC = /\A03_04_/
   LORENZ_BETA_RE = %r{(?:base_)?beta\s*=\s*\(?\s*8\.0\s*/\s*3\.0}i
-  LORENZ_MIRROR_RE = %r{дзеркало|SSOT|не дублю|03_04|firmware/}i
+  LORENZ_MIRROR_RE = /дзеркало|SSOT|не дублю|03_04/i
 
   def lorenz_formula_drift(basename, text)
     return [] if basename.match?(LORENZ_OWNER_DOC)

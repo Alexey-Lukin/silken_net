@@ -15,7 +15,7 @@
 #      (compile-lane FW.46 .obj; працює ВЖЕ, до повного .elf). Per-TU бюджети:
 #      Soldier 8192,
 #      Queen  20480 (CIFO + конверт батча + модемні буфери; скільки зайнято, друкує сам гейт).
-#      Обидва образи: hal_check — бойовий, hal_check_ccm — з усіма гейтами (SILKEN_GATED_DEFS).
+#      Обидва образи: hal_check — бойовий, hal_check_gated — з усіма гейтами (SILKEN_GATED_DEFS).
 #      Бюджет один, тож фліп FW.2 не дізнається в свій день, що статика в нього не влазить.
 #   2) ELF-режим (після HAL-link): бюджет per-target — soldier 14800 (леджер),
 #      queen 40960 (без mruby/arena; стек+heap модема).
@@ -61,7 +61,7 @@ fail=0
 
 if [[ "${1:-}" == "--hal-objects" ]]; then
     build_dir="${2:?--hal-objects потребує cmake-build-dir}"
-    for lane in hal_check hal_check_ccm; do
+    for lane in hal_check hal_check_gated; do
         s_obj="$build_dir/CMakeFiles/$lane.dir/hal_glue/soldier_hal_check.c.obj"
         q_obj="$build_dir/CMakeFiles/$lane.dir/hal_glue/queen_hal_check.c.obj"
         if [[ ! -f "$s_obj" || ! -f "$q_obj" ]]; then

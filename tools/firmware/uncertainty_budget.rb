@@ -185,9 +185,9 @@ def assert_run(prm)
             "не має інструментальної невизначеності" if b[:contributions].key?("emission_threshold")
 
   # 5. РОБОЧА ТОЧКА не сміє лежати за межами відображення: m поза [0,1] означає,
-  #    що delta_t вийшов за bio_contract-діапазон і бюджет рахує неіснуючий режим.
+  #    що delta_t вийшов за діапазон metabolic_core і бюджет рахує неіснуючий режим.
   errors << "m=#{b[:m].round(3)} поза (0,1] — робоча точка поза діапазоном " \
-            "bio_contract, бюджет описує режим, якого немає" unless b[:m].positive? && b[:m] <= 1.0
+            "metabolic_core, бюджет описує режим, якого немає" unless b[:m].positive? && b[:m] <= 1.0
 
   if errors.empty?
     puts "✅ uncertainty_budget: u_c=#{b[:combined].round(1)}% · " \

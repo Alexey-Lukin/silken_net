@@ -33,7 +33,6 @@
 // [SEC.21 L1] uplink 0x57 device-event: розпізнати, витягти cleartext →
 // підписати EDSK (тег QEVT1) → окремий PUT device/event/<uid> (§Шар 2).
 #include "../common/device_event.h"
-#include "../common/ttl_byte.h"   // [FW.18b · FW.68] TTL у байті 11 ECB-кадру: з перших рук ⊥ ретрансльований
 // [FW.3] Байтовий AT-токенайзер + транзакції (pure, host-tested)
 #include "at_engine.h"
 // [FW.56] CoAP PDU будує хост: SIM7070G служить UDP-трубою (власний CoAP-клієнт
@@ -53,13 +52,14 @@
 // НКЕК для SRD 868 — certification_roadmap §2). Кожен P2P-кадр питає його
 // ДО Send і списує СВІЙ ефір після; OTA чекає, маяк має резерв.
 #include "tx_duty.h"
-// [FW.2] Маршрутизація RX (16B ECB / 30B CCM rev2.1 / шум) + 31B CoAP-запис —
+// [FW.2] Маршрутизація RX (16B службовий / 30B телеметрія / шум) + 31B CoAP-запис —
 // pure-контракт blind-forward'а (Королева CCM не розшифровує; rx_route.h).
 #include "rx_route.h"
 // [FW.60] Токен CMD-конверта = ОСТАННЄ поле; локатор pure, host-тестований.
 #include "cmd_token.h"
 #include "queen_uid.h"   // [SEC.3] ім'я Королеви зі стор. 127 — читач, який кличе й host-тест
 #include "../common/flash_keys.h"   // [FW.1 · ARCH.42 · L1 QATT] слоти її ключів у Protected Flash і їхній читач (One-Home із Солдатом)
+#include "../common/wall_time.h"      // [FW.20-S1 · ARCH.41-C] розкладка маяка 0x9C і зойку 0x56 (One-Home із Солдатом)
 #include "queen_time.h"  // [FW.20 · FW.46] UTC: мітка сервера + власний такт, доки мітка свіжа; аптайм у хвилинах
 // [L1 QATT] Розкладка підписаного батч-конверта (pure, host-tested) — 03_05 §2.2
 #include "../common/queen_attest.h"
@@ -187,15 +187,11 @@ IWDG_HandleTypeDef hiwdg; // [PLAN 2.6] Independent Watchdog для auto-recover
 // [FLASH_KEY_MAGIC:4][key[0]:4]...[key[3]:4] = 20 байт (post-ARCH.42; було 36 для AES-256).
 // Якщо ключ не provisioned — Error_Handler() (пристрій не може працювати без ключа).
 // Ініціалізація нулями — значення перезаписується Load_AES_Key() перед MX_CRYP_Init().
-// [FW.2 гейт (в), двоключова модель] Семантика цього слота в ОБОХ ерах (з
-// 2026-09-28 ECB-білд Солдата теж живе на KEYB, 03_05 §3.1):
-// значення = cluster control-plane ключ (KEYB-деривація,
-// HKDF(master, "cluster:<id>", "silken-aes-128-broadcast-key")) — Королева
-// шифрує ним увесь downlink-broadcast і читає uplink 0x55/0x56 (в ECB-ері —
-// і всю телеметрію, бо ECB-шар знімає вона); session-
-// ключів Солдатів вона НЕ тримає (сліпий кур'єр, rx_route.h). Конвеєр
-// пише сюди broadcast-значення в будь-якій ері (command_builder Gateway-гілка);
-// сам код нижче незмінний — міняється лише ЩО прошивається.
+// [FW.2 гейт (в), двоключова модель] Значення цього слота — cluster control-plane
+// ключ (KEYB-деривація, HKDF(master, "cluster:<id>", "silken-aes-128-broadcast-key")):
+// Королева шифрує ним увесь downlink-broadcast і читає uplink 0x55/0x56/0x57; session-
+// ключів Солдатів вона НЕ тримає (сліпий кур'єр, rx_route.h; 03_05 §3.1). Пише його
+// сюди конвеєр (command_builder, Gateway-гілка).
 uint32_t aes_key[4] = {0};   // 16 bytes = AES-128 LoRa (SE = SE050 — 03_05 §3.7)
 
 // [ARCH.42] CoAP AES-256 key — для batch flush Queen↔Rails (AES-256-CBC).
@@ -234,12 +230,9 @@ static uint8_t Read_Queen_UID_From_Flash(void)
 // який компілюють і цей файл, і host-тест (гоча firmware #19).
 #include "lora_rx_ring.h"
 
-// [FW.2] Сліди дропів CCM-ери (патерн lora_rx_drops). Wire-видимість =
-// QATT_HFLAG_LEGACY_DROPS / QATT_HFLAG_CCM_SPOOF у health-flags (гейт (а):
-// оператор бачить cutover-вікно без SWD); точні числа лишаються SWD-only.
-static uint16_t ccm_spoof_drops            = 0; // air-кадр з DID=0 — спуф (DID 0 зарезервовано, ARCH.54)
-static uint16_t ccm_legacy_telemetry_drops = 0; // 16B-телеметрія старих Солдатів
-                                                // (atomic-cutover: у 31B-батч не сміє)
+// [FW.2] air-кадр з DID=0 — спуф (DID 0 зарезервовано, ARCH.54). Wire-видимість —
+// QATT_HFLAG_CCM_SPOOF у health-flags; точне число — SWD.
+static uint16_t ccm_spoof_drops = 0;
 
 uint8_t decrypted_payload[16];          // Розшифрований пакет від Солдата
 
@@ -301,7 +294,7 @@ uint8_t cache_count = 0;
 #include "../common/flash_ring.h"
 
 #ifndef ARCH35_RING_ENABLED
-#define ARCH35_RING_ENABLED  0   // 🟡 фліп після BOM + board-freeze (bench; -D через hal_check_ccm)
+#define ARCH35_RING_ENABLED  0   // 🟡 фліп після BOM + board-freeze (bench; -D через hal_check_gated)
 #endif
 
 #if ARCH35_RING_ENABLED
@@ -419,12 +412,11 @@ static void Queen_Ring_Mount(void)
 #endif // ARCH35_RING_ENABLED
 
 // ЗБІЛЬШЕНО ЕФЕКТИВНІСТЬ (Drifting Ice):
-// Замість 8192 байтів текстового JSON використовуємо компактний бінарний буфер
-// 50 записів по 21 байту = всього 1050 байтів.
+// Замість 8192 байтів текстового JSON — компактний бінарний буфер одного батча.
 uint8_t binary_batch_buffer[2048];
 _Static_assert(FLUSH_PDU_MAX <= sizeof(binary_batch_buffer) && FLUSH_PDU_MAX <= SIM7070_CASEND_MAX,
                "FW.56: батч мусить уміститись у буфер і в один AT+CASEND");
-_Static_assert((CACHE_MAX_ENTRIES - 1u) / FLUSH_BATCH_RECORDS(QUEEN_CCM_RECORD_LEN) + 1u < COAP_MAX_RETRIES,
+_Static_assert((CACHE_MAX_ENTRIES - 1u) / FLUSH_BATCH_RECORDS + 1u < COAP_MAX_RETRIES,
                "FW.2: повний кеш мусить лишати флашу хоч одну запасну спробу");
 
 // =========================================================================
@@ -545,7 +537,7 @@ _Static_assert(HELIUM_FALLBACK_THRESHOLD_MIN * 60000u > FLUSH_INTERVAL_MS + FLUS
                "ARCH.34: SOS silence threshold must exceed the flush cadence + jitter");
 
 #ifndef ARCH34_HELIUM_ENABLED
-#define ARCH34_HELIUM_ENABLED  0   // 🟡 фліп після bench OTAA (compile-lane = hal_check_ccm)
+#define ARCH34_HELIUM_ENABLED  0   // 🟡 фліп після bench OTAA (compile-lane = hal_check_gated)
 #endif
 
 // Хвилини аптайму, а не тіки: тиша без звʼязку буває довшою за оберт тіка (queen_time.h). Нуль — старт:
@@ -632,8 +624,7 @@ static void Queen_Init_Transact(void *ctx, const char *cmd)
     HAL_IWDG_Refresh(&hiwdg);
     SIM7070_Transact(cmd, AT_INIT_BUDGET_MS);
 }
-void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,
-                            uint8_t fmt);
+void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr);
 uint8_t Flush_Cache_To_Rails(uint8_t fails);
 // [FW.61] Базлайн модуляції — ОДИН шов на два виклики (boot + повернення вух),
 // бо два незалежні набори аргументів розходяться мовчки.
@@ -644,7 +635,7 @@ static int queen_helium_lorawan_uplink(const uint8_t sos_frame[HELIUM_SOS_WIRE_L
 // [СИНХРОНІЗОВАНО з Rails]: Обробка вхідних CoAP-команд від сервера
 int Handle_CoAP_Command(uint8_t* payload, uint16_t len);
 static void Queen_Poll_Downlink(void);
-static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms);
+static void Queen_Reflex_Shots(uint32_t heard_did, uint32_t heard_ms);
 static void Queen_Ota_Campaign_Dawn(uint32_t fw_id);
 // [FW.1] Завантаження LoRa AES-128 ключа з Protected Flash Sector (post-ARCH.42).
 static void Load_AES_Key(void);
@@ -665,7 +656,7 @@ static uint8_t Broadcast_Time_Beacon(void);
 void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr);
 
 // [SEC.21] MPU: NX-stack + RO-code (дзеркало Солдата; розкладка/математика —
-// mpu_regions.h, той самий чип і Flash-хвіст). #ifndef — hal_check_ccm
+// mpu_regions.h, той самий чип і Flash-хвіст). #ifndef — hal_check_gated
 // збирає гілку `-DSEC21_MPU_ENABLED=1`; активація bench-gated.
 #ifndef SEC21_MPU_ENABLED
 #define SEC21_MPU_ENABLED 0
@@ -931,23 +922,19 @@ int main(void)
                 if (ccm_did == 0u) {
                     if (ccm_spoof_drops < 0xFFFFu) ccm_spoof_drops++;
                 } else {
-                    // Рефлекс і тут: до 2026-09-29 `continue` нижче обходив його,
-                    // і в CCM-ері Солдат після своєї телеметрії не чув ні
-                    // команди, ні OTA-чанка (Queen_Reflex_Shots).
-                    Queen_Reflex_Shots(ccm_did, 1u, rx_ms);   // star-only: кадр завжди з перших рук
-                    Process_And_Cache_Data(ccm_did, &rx_payload[4],
-                                           rx_rssi, rx_snr, EDGE_FMT_CCM_AIR);
+                    Queen_Reflex_Shots(ccm_did, rx_ms);   // Солдат слухає лише щойно після власного кадру
+                    Process_And_Cache_Data(ccm_did, &rx_payload[4], rx_rssi, rx_snr);
                 }
                 Lora_Phy_Listen(LORA_RX_INFINITE);
                 continue;
             }
 
-            // 1. РОЗШИФРОВУЄМО ПАКЕТ
+            // Решта — службові кадри під KEYB:
             // 4 слова × 32 біти = 16 байт = один AES-128-ECB блок (post-ARCH.42 LoRa).
             HAL_CRYP_Decrypt(&hcryp, (uint32_t*)rx_payload, 4, (uint32_t*)decrypted_payload, 1000);
 
         // =========================================================================
-        // ОБРОБКА ДАНИХ (КЕШУВАННЯ)
+        // СЛУЖБОВІ КАДРИ
         // =========================================================================
         // [FW.27-B] Magic Re-Request — зойк Солдата у бік Королеви:
         // ловимо маркер ПЕРЕД CIFO та CoAP. Це не телеметрія, не пам'ять рою —
@@ -1000,9 +987,8 @@ int main(void)
         // Королева ВЖЕ декриптувала кадр (щоб упізнати маркер) → витягуємо
         // CLEARTEXT-поля у ring; при flush конверт підписується EDSK (тег QEVT1) →
         // Rails верифікує gateway-origin, LoRa-ключа не торкається. ⚠️ Класифікація за
-        // marker+magic на decrypted[0]/[10] — той самий наявний клас DID-
-        // колізії, що 0x55/0x56 (StatusByte 0x45 × DID-старший 0x57 = 1/256);
-        // wire-rev3-адресація зніме її разом з рештою control-опкодів.
+        // marker+magic на decrypted[0]/[10]: кадр чужого кластера після розшифрування —
+        // шум, і зрідка він на них зійдеться, як і для 0x55/0x56.
         if (Device_Event_Is(decrypted_payload)) {
             uint32_t evt_did = ((uint32_t)decrypted_payload[1] << 24) |
                                ((uint32_t)decrypted_payload[2] << 16) |
@@ -1022,28 +1008,8 @@ int main(void)
             continue;
         }
 
-        // Маяк, чанк чи печатка сусідньої Королеви — не дерево: ні рефлексу, ні кешу.
-        if (Queen_Rx_Is_Downlink(decrypted_payload)) {
-            Lora_Phy_Listen(LORA_RX_INFINITE);
-            continue;
-        }
-
-        // Витягуємо унікальний ID Солдата (перші 4 байти - DID)
-        uint32_t sender_id = ((uint32_t)decrypted_payload[0] << 24) |
-                             ((uint32_t)decrypted_payload[1] << 16) |
-                             ((uint32_t)decrypted_payload[2] << 8)  |
-                             (uint32_t)decrypted_payload[3];
-
-        // [FW.2] Змішана ера (atomic-cutover): 16B-телеметрія ще-не-прошитого
-        // Солдата НЕ сміє лягти у 31B-батч — Rails тримає ОДИН stride на весь
-        // батч (process_ccm_chunk), один чужий запис = каскадна корупція
-        // вирівнювання решти. Службові кадри перехоплені вище; сюди долітає
-        // legacy-телеметрія → дроп зі слідом — або сміття чужого кластера, тож слід
-        // лишає лише кадр із перших рук. Рефлексу немає: телеметрія цієї ери — 30 Б.
-        (void)sender_id;
-        if (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {
-            ccm_legacy_telemetry_drops++;
-        }
+        // Решта 16-Б кадрів — не до нас: маяк, чанк чи печатка сусідньої Королеви (KEYB у них
+        // спільний) або шум чужого кластера. Телеметрія — лише 30 Б, тож у кеш звідси не лягає нічого.
 
         // Re-arm RX перед забором наступного голосу з рингу
         Lora_Phy_Listen(LORA_RX_INFINITE);
@@ -1097,9 +1063,8 @@ int main(void)
     // =========================================================================
     // Q2Q backhaul у прошивці ще не існує (ARCH.10 🟡) — умова канону
     // «сусіди недоступні» істинна порожньо. [transitional] fill-джерело =
-    // CIFO (стеля ECB-ери: слот один на DID, тож кластер < 25 Солдатів не набере
-    // 50 %; у CCM-ері слот має кожен кадр. Чесний fill дасть ARCH.35-ринг, він
-    // append-only; → 00_07 ARCH.34).
+    // CIFO: слот має кожен кадр. Чесний fill дасть ARCH.35-ринг, він
+    // append-only; → 00_07 ARCH.34.
     {
         const uint32_t uptime_min = Queen_Uptime_Minutes(&g_uptime, HAL_GetTick());
         uint8_t fill_pct = (uint8_t)(((uint32_t)cache_count * 100u) / CACHE_MAX_ENTRIES);
@@ -1175,10 +1140,9 @@ static void Cifo_Spill_To_Ring(EdgeCache *victim)
 #define CIFO_SPILL_HOOK NULL
 #endif
 
-void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr,
-                            uint8_t fmt)
+void Process_And_Cache_Data(uint32_t uid, const uint8_t* payload, int8_t rssi, int8_t snr)
 {
-    (void)Cifo_Upsert(forest_cache, &cache_count, uid, payload, rssi, snr, fmt, CIFO_SPILL_HOOK);
+    (void)Cifo_Upsert(forest_cache, &cache_count, uid, payload, rssi, snr, CIFO_SPILL_HOOK);
 }
 
 // =========================================================================
@@ -1395,9 +1359,7 @@ static void SIM7070_Transact(const char* command, uint32_t budget_ms)
 static uint8_t Queen_Send_Batch(uint8_t *attempts)
 {
     uint8_t        packed_count = 0;
-    const uint16_t offset = Cifo_Pack_Batch(forest_cache, &cache_count,
-                                            EDGE_FMT_CCM_AIR,
-                                            binary_batch_buffer, &packed_count);
+    const uint16_t offset = Cifo_Pack_Batch(forest_cache, binary_batch_buffer, &packed_count);
 
     // =========================================================================
     // ШИФРУВАННЯ БАТЧА AES-256-CBC
@@ -1406,7 +1368,7 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     // =========================================================================
 
     // 1. Вирівнювання до розміру AES-блоку (16 байт) нульовим padding.
-    //    Сервер (TelemetryUnpackerService) ігнорує неповні 21-байтні чанки.
+    //    Сервер (TelemetryUnpackerService) ігнорує неповні чанки.
     uint16_t padded_size = ((offset + 15) / 16) * 16;
     memset(binary_batch_buffer + offset, 0, padded_size - offset);
 
@@ -1478,11 +1440,7 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     if (ed25519_ready) {
         uint8_t health_flags = 0u;
         health_flags |= QATT_HFLAG_CCM_ERA;
-        // [FW.2 гейт (а)] Wire-видимість cutover-вікна: біти замість
-        // SWD-only лічильників — оператор бачить у health, що поруч ще
-        // дихають непрошиті Солдати (legacy) або DID=0-спуфи.
-        if (ccm_legacy_telemetry_drops > 0u) health_flags |= QATT_HFLAG_LEGACY_DROPS;
-        if (ccm_spoof_drops > 0u)            health_flags |= QATT_HFLAG_CCM_SPOOF;
+        if (ccm_spoof_drops > 0u) health_flags |= QATT_HFLAG_CCM_SPOOF;
 #if ARCH35_RING_ENABLED
         if (queen_ring.ring.mounted) health_flags |= QATT_HFLAG_RING;
 #endif
@@ -1562,7 +1520,7 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
 
     // [FW.51] Слоти звільняє лише підтверджена доставка, і лише свої: решта кеша їде наступним
     // батчем, а після відмови — наступним флашем (новіше слово тих самих дерев тим часом лягає
-    // поверх старого, а в CCM-ері — поруч).
+    // поруч).
     const uint8_t from_ring = Cifo_Release_Batch(forest_cache, &cache_count, packed_count);
 #if ARCH35_RING_ENABLED
     // [ARCH.35] Списуємо рівно ті записи кільця, що поїхали цим батчем, і лише після «взяв»:
@@ -1910,14 +1868,13 @@ static void Queen_Ota_Campaign_Dawn(uint32_t fw_id)
 // [FW.20-Q2 · FW.2 · FW.68] РЕФЛЕКС ПІСЛЯ ПОЧУТОГО СОЛДАТА — один постріл за кадр
 // =========================================================================
 // Солдат слухає ефір ~500 мс після власного TX, тож постріл услід за його
-// голосом — єдине гарантовано чуте вікно (ADR у soldier_cmd_queue.h). Кличуть
-// обидві ери дренажу рингу: ECB-шлях — після декрипту, CCM-шлях — після
-// демуксу за відкритим DID. Вухо бере ОДИН пакет за пробудження (ADR FW.52), тож
-// постріл один: адресна команда, інакше блок боргу цього DID, інакше глобальний
+// голосом — єдине гарантовано чуте вікно (ADR у soldier_cmd_queue.h). Кличе
+// дренаж рингу — після демуксу телеметрії за відкритим DID. Вухо бере ОДИН пакет за
+// пробудження (ADR FW.52), тож постріл один: адресна команда, інакше блок боргу цього DID, інакше глобальний
 // курсор. І кожен — лише доки автор кадру слухає (чому — rx_route.h, «Рефлекс»).
-static void Queen_Reflex_Shots(uint32_t heard_did, uint8_t first_hand, uint32_t heard_ms)
+static void Queen_Reflex_Shots(uint32_t heard_did, uint32_t heard_ms)
 {
-    if (!first_hand || !Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;
+    if (!Queen_Reflex_In_Time(heard_ms, HAL_GetTick())) return;
 
 #if FW20_Q2_CMD_RELAY_ENABLED
     // =========================================================================
@@ -2281,76 +2238,13 @@ static void Load_Ed25519_Seed(void)
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  // ECB для LoRa-трафіку між Королевою та Солдатами (одиночні 16-байтні блоки) —
+  // ECB для службових кадрів між Королевою та Солдатами (одиночні 16-байтні блоки) —
   // AES-128 (вибір; SE = SE050 — 03_05 §3.7). CoAP-канал — AES-256-CBC: батч до
   // сервера шифрується динамічно в Queen_Send_Batch (з coap_key), команди від
   // сервера дешифруються динамічно в Handle_CoAP_Command (з coap_key), після чого
   // CRYP відновлюється до ECB + KeySize_128B + aes_key (SEC.8 Restoration).
-  // FW.2 target — AES-128-CCM: кадр 30 Б, у hot path Королева його не розшифровує (блок нижче).
+  // Телеметрії (AES-128-CCM, 30 Б) Королева не розшифровує — ключів дерев у неї немає (rx_route.h).
   (void)Silken_Ecb128_Init(&hcryp, aes_key);
-}
-
-// ============================================================================
-// [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
-// ============================================================================
-// Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
-// (cryp_hal.h) на моку блока AES за RM0461.
-//
-// РОЛЬ ЦІЄЇ ФУНКЦІЇ (post-2026-07-03, інверсія довіри wire-rev2):
-// hot path Королеви CCM-кадри НЕ розшифровує — DID/FC читаються з
-// cleartext-AAD, сирий пакет їде бекенду записом air+1, MIC верифікує Rails
-// per-DID ключем (`process_ccm_chunk`; per-device ключі несумісні з
-// decrypt-на-Королеві — 03_05 §3.1). Queen_Parse_CCM_LoRa_Packet лишається
-// для (а) bench-атестації RX-тракту на кремнії, (б) епохи спільного
-// транзит-ключа як опційний ранній валідатор — обидва поза hot path.
-//
-// SSOT для packet layout та packing helpers — `firmware/common/lora_ccm.h`, прохід
-// крізь CRYP — `cryp_hal.h`.
-
-// Розшифрувати 30-байтний CCM LoRa-пакет (wire-rev2.2) від Солдата.
-// Повертає HAL_OK і заповнює:
-//   *out_did, *out_fc           — з відкритого AAD (DID + FC24)
-//   out_sensor[14]              — розшифрований сенсорний payload
-// (gossip-байт AAD[4] Королеві не потрібен — вона має власний LTE-час;
-//  читача на Солдатах немає (SEC.42), і в CoAP-chunk він їде як є.)
-// WL HAL тег НЕ звіряє — вирок виносить константна звірка Fw2_Ccm_Tag_Equal тут.
-// MIC не б'ється / формат кривий /
-// HAL захрип → HAL_ERROR; ловець зобов'язаний дропнути пакет.
-//
-// Монотонність FC тут НЕ перевіряється: повтор відкидає Rails — ковзне вікно на
-// (DID, епоха ключа) без строку давності (`CcmReplayWindow`, docs/00_07 SEC.40).
-// Дубль на Королеві — той самий кадр цілком (cifo_cache.h); за самим DID не можна: він відкритий.
-int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
-                                uint32_t *out_did, uint32_t *out_fc,
-                                uint8_t out_sensor[FW2_CCM_PLAINTEXT_LEN])
-{
-    if (!in_packet || !out_did || !out_fc || !out_sensor) return HAL_ERROR;
-
-    uint32_t did =
-        ((uint32_t)in_packet[0] << 24) | ((uint32_t)in_packet[1] << 16) |
-        ((uint32_t)in_packet[2] << 8)  | (uint32_t)in_packet[3];
-    uint32_t fc =
-        ((uint32_t)in_packet[5] << 16) | ((uint32_t)in_packet[6] << 8) |
-        (uint32_t)in_packet[7];
-
-    // AAD — перші 8 байт кадру як є: MIC судить рівно те, що прилетіло.
-    uint8_t nonce[FW2_CCM_NONCE_LEN];
-    uint8_t pt[FW2_CCM_PLAINTEXT_LEN];
-    uint8_t mic[FW2_CCM_MIC_LEN];
-    Build_CCM_Nonce(did, fc, nonce);
-    HAL_StatusTypeDef status = Silken_Ccm_Run(&hcryp, aes_key, 0, nonce, in_packet, FW2_CCM_AAD_LEN,
-                                              &in_packet[FW2_CCM_AAD_LEN], pt, FW2_CCM_PLAINTEXT_LEN, mic);
-    MX_CRYP_Init(); // ECB назад: LoRa control-frames чекають свого ключа.
-    if (status != HAL_OK) return HAL_ERROR;
-
-    // Вирок MIC — константним часом, проти wire-байтів 22..29.
-    if (!Fw2_Ccm_Tag_Equal(mic, &in_packet[FW2_CCM_AAD_LEN + FW2_CCM_PLAINTEXT_LEN]))
-        return HAL_ERROR;
-
-    memcpy(out_sensor, pt, FW2_CCM_PLAINTEXT_LEN);
-    *out_did = did;
-    *out_fc  = fc;
-    return HAL_OK;
 }
 
 // =========================================================================

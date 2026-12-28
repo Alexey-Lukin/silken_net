@@ -4,7 +4,7 @@
 
 **Жива сторінка** (⚖️ founder 2026-12-16, «П4 — крок 3, сторінки-залишки модуля 05», [`01_03 §4`](01_03_Node_Rulings)) — дім шляху кадру від вузла на дереві до запису `TelemetryLog`. Другу половину пайплайну — від запису телеметрії до on-chain облікових одиниць (SilkenCarbonCoin / SCC): зарахування балів у гаманець (`Wallet#credit_telemetry!`, відро E.64), мінт SCC на Polygon (Крок E, `BlockchainMintingService`, `BlockchainTransaction`), інвентар шляхів до `Wallet#lock_and_mint!` (§DOC.7) і архів-батч Ф1б (`Mrv::TelemetryArchiveBatchService`) — знято зрізом W1 разом із гаманцем (⚖️ founder «П4 — W1», [`01_03 §4`](01_03_Node_Rulings); [`00_07`](00_07_Action_Plan_Tracker) DOC-T.131); кроки верифікації peaq DID → IoTeX ZK → Chainlink → Solana знято раніше зрізом W5 (надгробки кроків A–D, F). Назва «Proof of Growth» лишається — живий термін проєкту, хоча бали кадру сьогодні рахуються з періоду пробудження, не з росту (⚖️ Б4, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)). Номери секцій лишаються адресами для вхідних рефів; тіло знятого — тег `pre-w1-cut-2026-12-04`. Живе тут: шлях кадру від вузла на дереві до запису `TelemetryLog` — прошивки Солдата й Королеви, розпакування, бали кадру (`delta_t` — період пробудження, ⚖️ Б4, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor); Lorenz Z як DCI/anti-fraud сигнал ECB-ери — ⚖️ 2026-10-05 гілка (Б): Лоренц іде з пристрою, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor); гомеостаз-інтерпретація — недоведена гіпотеза, ⚠️ нижче); модель довіри й драбина trust-походження L0/L1/L2; §E.60 — One-Home формули листа, Merkle-примітив і присуди листа v2 (споживачі — тижневий якір L1 [`05_04`](05_04_Ethereum_L1_State_Anchor) і lineage-бандл); SEC.11 — провенанс зерна Лоренца й подвійне обчислення; реєстр «хто контролює вибірку» (ARCH.111); присуд SILENCE-1 про тишу (у §DOC.7).
 
-> **⚠️ [Lorenz de-risk]** Інтерпретація «Z-координата = гомеостаз/здоров'я» — **не просто недоведена, а емпірично degenerate + temp-confounded** (E.64 paired-ensemble; вирок + докази = дім [`03_04 §4`](03_04_mruby_Lorenz_Attractor), НЕ дублюю): `stress` (z<2) на cold-start не трапився (0 з 5 000; теплий ланцюг дає його рідко й холодом — [`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)), `anomaly` (z>45) тригерився теплим днем. **[E.63] growth_points БІЛЬШЕ не Z-похідні** (магнітуда = `m(delta_t)` від періоду пробудження, а не від стану дерева, `[transitional]` до свідка росту — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)); Лоренц лишився **status-гейтом** (anomaly-поріг ρ-відносний після E.64-фіксу) + **DCI (anti-fraud) валідний незалежно** (⊕ 2026-10-05: виміряно сліпим до фальсифікатора homeostasis — P0 знято, FW.66 нога 1; під (Б) Лоренц іде з пристрою). Ground-truth-протокол Z↔health → [`05_05 §8`](05_05_Slashing_and_Risk_Policy); вердикт про стан дерева вимагає ≥1 прямого сигналу (сьогодні набір порожній; VPD — конфаундер, не сигнал), не лише Z ([`05_05 §7`](05_05_Slashing_and_Risk_Policy); слешинг, якому це правило ставило межу, знято зрізом W2). Пайплайн нижче коректний як механіка — роль Z уже демоутнута до status+DCI.
+> **⚠️ [Lorenz de-risk]** Інтерпретація «Z-координата = гомеостаз/здоров'я» — **не просто недоведена, а емпірично degenerate + temp-confounded** (E.64 paired-ensemble; вирок + докази = дім [`03_04 §4`](03_04_mruby_Lorenz_Attractor), НЕ дублюю): `stress` (z<2) на cold-start не трапився (0 з 5 000; теплий ланцюг дає його рідко й холодом — [`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)), `anomaly` (z>45) тригерився теплим днем. **[E.63] growth_points БІЛЬШЕ не Z-похідні** (магнітуда = `m(delta_t)` від періоду пробудження, а не від стану дерева, `[transitional]` до свідка росту — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)); Лоренц лишився на сервері, на 21-байтному розборі: **status-гейт** (anomaly-поріг ρ-відносний після E.64-фіксу) + **DCI** (⊕ 2026-10-05: виміряно сліпим до фальсифікатора homeostasis — P0 знято, FW.66 нога 1); на пристрої його немає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)). Ground-truth-протокол Z↔health → [`05_05 §8`](05_05_Slashing_and_Risk_Policy); вердикт про стан дерева вимагає ≥1 прямого сигналу (сьогодні набір порожній; VPD — конфаундер, не сигнал), не лише Z ([`05_05 §7`](05_05_Slashing_and_Risk_Policy); слешинг, якому це правило ставило межу, знято зрізом W2). Пайплайн нижче коректний як механіка — роль Z уже демоутнута до status+DCI.
 
 ---
 
@@ -46,14 +46,14 @@
 ## 💡 Огляд
 
 "Proof of Growth" — це консенсусний пайплайн SilkenNet (trustless — цільовий намір; поточна модель довіри — §Модель довіри нижче), що доводить
-сигнали вузла на дереві (Lorenz Z як DCI/anti-fraud сигнал; гомеостаз —
+сигнали вузла на дереві (автентифікований CCM-кадр; звʼязок зі станом дерева —
 недоведена гіпотеза, ⚠️ §Мета) до запису `TelemetryLog`, чиє листя щотижня
 засвідчує якір L1 ([`05_04`](05_04_Ethereum_L1_State_Anchor)); on-chain облікових одиниць (SCC) він із
 зрізу W1 не карбує (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)). Пайплайн складається з двох
 взаємопов'язаних частин:
 
-1. **Firmware (Залізо + mruby)** — STM32WLE5CC Солдат обчислює Z-координату
-   і пакує `status_byte` з `growth_points` на рівні дерева.
+1. **Firmware (Залізо + mruby)** — STM32WLE5CC Солдат міряє, згладжує `delta_t` і контрактом
+   `ccm_state` пакує `status_byte` із заявою `growth_points`.
 2. **Backend (Rails 8.1 + Sidekiq)** — сервер розпаковує, перевіряє й пише запис `TelemetryLog`
    із балами кадру (формула `m(delta_t)`, ⚖️ Б4) і листом для якоря (§E.60). Ноги peaq / IoTeX /
    Chainlink / Solana знято зрізом W5, гаманець і мінт SCC на Polygon — зрізом W1 (DOC-T.131).
@@ -70,18 +70,18 @@
 
 ## Повна Архітектурна Схема
 
-Шлях кадру в нинішній ECB-ері, крок за кроком; CCM-ера — там, де вона міняє крок. На кремнії він ще не проходив: прошивка там не працювала ([`03_01`](03_01_Firmware_Lifecycle_and_DMA), ✅ Статус), а сервер приймав лише кадри емулятора.
+Шлях кадру, крок за кроком. Прошивка шле лише CCM; сервер розбирає його за `TELEMETRY_CCM_ENABLED`, а без змінної біжить 21-байтний розбір, який годують лише симулятори й спеки, — нижче це «ECB-ера», до кроку (5) зрізу ECB ([`00_07`](00_07_Action_Plan_Tracker) FW.2). На кремнії кадр ще не проходив: прошивка там не працювала ([`03_01`](03_01_Firmware_Lifecycle_and_DMA), ✅ Статус), а сервер приймав лише кадри емулятора.
 
-1. **Солдат, вимір** (`firmware/soldier/main.c`): VDDA й температура з АЦП, `delta_t` — із календаря RTC; `calculate_state` (`firmware/bio_contracts/bio_contract.rb`) рахує Лоренца й віддає байт статусу з балами кадру.
-2. **Солдат, кадр:** 16 байтів AES-128-ECB під ключем кластера → `Lora_Phy_Send`; у CCM-ері, за `FW2_CCM_ENABLED`, — 30 байтів AES-128-CCM ключем пристрою (розкладка обох — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
-3. **Королева, прийом** (`firmware/queen/main.c`): ECB-шар знімає вона (`HAL_CRYP_Decrypt`), і `Process_And_Cache_Data` кладе відкритий payload у CIFO; у CCM-ері кадр лягає туди зашифрованим.
-4. **Королева, флаш** (`Flush_Cache_To_Rails`, раз на ~1 год + jitter або коли кеш майже повний): записи `[DID:4][RSSI:1][payload:16]` → AES-256-CBC ключем Королеви → підпис QATT-v2, коли прошито ключ підпису → CoAP `PUT /telemetry/batch/<QUEEN_UID>`. У CCM-ері повний кеш їде кількома такими батчами одного флашу ([`03_02 §3`](03_02_Queen_Gateway_Firmware)).
+1. **Солдат, вимір** (`firmware/soldier/main.c`): VDDA й температура з АЦП, `delta_t` — із календаря RTC, його EMA — вхід балів; `ccm_state` (`firmware/bio_contracts/ccm_contract.rb`) читає 14 байтів plaintext і віддає байт статусу із заявою балів.
+2. **Солдат, кадр:** 30 байтів AES-128-CCM ключем пристрою → `Lora_Phy_Send` (розкладка — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+3. **Королева, прийом** (`firmware/queen/main.c`): 30-байтний кадр `Process_And_Cache_Data` кладе в CIFO зашифрованим, як почуто: ключа дерева Королева не має. 16-байтні кадри — лише службові зойки `0x55` · `0x56` · `0x57` під ключем кластера, решту вона мовчки відкидає.
+4. **Королева, флаш** (`Flush_Cache_To_Rails`, раз на ~1 год + jitter або коли кеш майже повний): записи по 31 Б ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) → AES-256-CBC ключем Королеви → підпис QATT-v2, коли прошито ключ підпису → CoAP `PUT /telemetry/batch/<QUEEN_UID>`. Повний кеш їде кількома такими батчами одного флашу ([`03_02 §3`](03_02_Queen_Gateway_Firmware)).
 5. **Інтейк:** `lib/daemons/coap_listener` → `CoapGate.handle_datagram` ставить `UnpackTelemetryWorker` у чергу `uplink`, і лише тоді відповідає 2.04; запасний вхід — HTTP, `TelemetryController#gateway_uplink`.
 6. **Конверт** (`UnpackTelemetryWorker`): шлюз за UID, перевірка підпису Королеви, розшифрування AES-256-CBC → `TelemetryUnpackerService`. Живість і IP шлюзу рухає лише доказ: чинний підпис, а без підпису — перший закомічений рядок.
-7. **Кадр у батчі** (`TelemetryUnpackerService#process_chunk`): сервер лише розпаковує поля — ECB-шар уже зняла Королева; далі межі значень, дерево за DID, калібрування, звірка Z (`check_z_divergence!`) і бали кадру з байта статусу. У CCM-ері (`process_ccm_chunk`, за `TELEMETRY_CCM_ENABLED`) сервер сам розшифровує кожен запис, звіряє MIC і рахує бали з EMA.
+7. **Кадр у батчі** (`TelemetryUnpackerService#process_chunk`): сервер лише розпаковує поля — у 21-байтному записі симуляторів і спек payload відкритий (справжня Королева таких записів уже не робить); далі межі значень, дерево за DID, калібрування, звірка Z (`check_z_divergence!`) і бали кадру з байта статусу. У CCM-ері (`process_ccm_chunk`, за `TELEMETRY_CCM_ENABLED`) сервер сам розшифровує кожен запис, звіряє MIC і рахує бали з EMA.
 8. **База** (`commit_telemetry`): рядок `TelemetryLog` — в одній транзакції; тривоги (`AlertDispatchService.analyze_and_trigger!`) — уже після коміту, тож їхній збій рядка не чіпає.
 9. **Доба** (`DailyAggregationWorker`, 01:00 UTC → `InsightGeneratorOrchestratorWorker` → `GenerateClusterInsightWorker`): добовий `AiInsight` дерева й кластера — єдиний, хто сьогодні читає бали кадру.
-10. **Тиждень** (`EthereumAnchorWorker`, понеділок 03:00 UTC → `Ethereum::StateAnchorService`): листя рядків (`Mrv::TelemetryLeaf`, §E.60) сходиться в корінь для контракту `StateRootAnchor`; лист v1 нинішніх кадрів балів не несе, підтверджених якорів ще немає ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
+10. **Тиждень** (`EthereumAnchorWorker`, понеділок 03:00 UTC → `Ethereum::StateAnchorService`): листя рядків (`Mrv::TelemetryLeaf`, §E.60) сходиться в корінь для контракту `StateRootAnchor`; лист v1 21-байтних рядків балів не несе, підтверджених якорів ще немає ([`05_04`](05_04_Ethereum_L1_State_Anchor)).
 
 ---
 
@@ -97,76 +97,35 @@
 |--------|---------|--------|
 | `vcap_voltage` | ADC → VREFINT канал | uint16 (мВ VDDA за заводським калібруванням VREFINT: 1800–3900, `0` — не виміряно; за LDO про запас елемента мовчить — [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)) |
 | `internal_temp` | ADC → внутрішній датчик | int8 (°C; інтейк приймає −45..127 — `SAFE_TEMP_RANGE`) |
-| `acoustic_events` | з HW.30 джерела немає — завжди 0: пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)); байт лишається, доля слота — [`00_07` FW.59](00_07_Action_Plan_Tracker) | uint8 (0–255) |
-| `delta_t_seconds` | wall-секунди RTC-календаря мінус база останнього не-EXTI циклу (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); п'єзо-кадр — сентинел «не виміряно» (з HW.30 таких кадрів немає — пʼєзо зрізано) | uint32 (с — період пробудження, ⚖️ Б4) |
+| `delta_t_seconds` | wall-секунди RTC-календаря мінус база попереднього пробудження (`Silken_Wake_Delta_Seconds`, [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA)); 0 — «не виміряно» | uint32 (с — період пробудження, ⚖️ Б4) |
 
-> **[SEC.11]** `chaos_seed = HAL_RNG_GenerateRandomNumber()` як вхід Лоренца — **видалено** (hard cutover). Початкова точка `(x₀, y₀, z₀)` тепер деривується з per-device `K_seed` (Flash) через `HMAC-SHA256(K_seed, "init|" || epoch_day_be)` лише при cold-start після VBAT loss; у норму FW.6 RTC continuation (DR16-DR18 magic `"LZST"`) пропускає re-init. HRNG лишився не Лоренцу: Солдат бере з нього канарку, зерна лічильників і джитер TX, Королева — канарку, IV батча, CoAP MID, nonce poll-запиту і джитер флешу. Деталі — [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning).
+> **HRNG — не вхід телеметрії.** Солдат бере з нього канарку, зерно лічильника кадрів і джитер TX, Королева — канарку, IV батча, CoAP MID, nonce poll-запиту і джитер флешу. Початкової точки Лоренца пристрій не має ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
 
 **TinyML класи** (`silken_net_audio_model.h`): 0=Тиша, 1=Вітер, 2=Кавітація, 3=Пилка, 4=Фауна — модель є активом без носія на вузлі, на Солдаті з HW.30 не працює ([`03_03`](03_03_TinyML_Acoustic_Inference)).
 
-#### Фаза 2 — mruby BioContract (on-device Lorenz Attractor)
+#### Фаза 3 — mruby-контракт `ccm_state`
 
-**Файл:** `firmware/bio_contracts/bio_contract.rb` (ECB-ера; метаболічна формула — спільне `metabolic_core.rb`). ⚖️ [FW.66 S4] CCM-ера має власний контракт без Лоренца — `ccm_contract.rb` (`ccm_state(pt)`: 14 байт plaintext → байт статусу, ABI — [`03_04 §6`](03_04_mruby_Lorenz_Attractor)); бали пристрій там лише ЗАЯВЛЯЄ — гроші рахує сервер, а розбіжність заяви «утримує» бали кадру ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)) [⊕ 2026-12-04: мінт знято зрізом W1 — сервер рахує бали кадру, грошей за ними немає].
+**Файл:** `firmware/bio_contracts/ccm_contract.rb` (точка входу) + `metabolic_core.rb` (формула балів). `ccm_state(pt)` — 14 байт plaintext → байт статусу `[PanicFlag:1 | Status:2 | GP:5]` (ABI — [`03_04 §6.1`](03_04_mruby_Lorenz_Attractor)): статус 0 — контракт відпрацював, 3 (`vm_error`) пише C-міст; бали — `m(delta_t)` від EMA, а на «не виміряно» (`DELTA_T_UNKNOWN_S`) — 0 (формула — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor), тут НЕ дублюється). Бали пристрій лише ЗАЯВЛЯЄ — рахує їх сервер, а розбіжність заяви «утримує» бали кадру ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)).
 
 **Мова:** mruby (Ruby для embedded). Компілюється в байткод `mrbc` → вбудовується
-в Flash (`lorenz_bytecode[]` · у CCM-збірці `ccm_bytecode[]`) або оновлюється OTA (`MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000`).
-
-**Модуль `SilkenNet::Attractor` (firmware):**
-```ruby
-# ─ Константи Лоренца (BASE_SIGMA/RHO/BETA, DT, ITERATIONS, SIGMA/RHO_LIMITS,
-#   BASELINE_DELTA_T_S, NOMINAL_VCAP_MV) — SSOT: 03_04 §1.2, міст-константи §6.1 (firmware↔backend
-#   дзеркало). Значення тут НЕ дублюються: правити ЛИШЕ в 03_04, інакше — тихий
-#   DCI-дрейф device-Z vs server-Z. [E.63] β = BASE_BETA фіксований (β-пертурбація
-#   ВИДАЛЕНА; метаболізм → growth_points напряму, 03_04 §4.3).
-
-def self.calculate_z_axis(x, y, z, temp, acoustic)   # [E.63] β фікс — без delta_t/vcap
-  # [SEC.11] (x, y, z) приходять як аргументи: warm — з RTC DR16-18,
-  # cold — з K_seed/epoch_day (див. evaluate_and_pack нижче). DID не є входом.
-  # local_sigma (acoustic), local_rho (temp): perturbation + clamp; β = BASE_BETA
-  ITERATIONS.times { dx/dy/dz → Euler integration (BASE_BETA in dz) }
-  z  # Ruby Float, НЕ BigDecimal
-end
-```
-
-**Модуль `SilkenNet::BioContract` (firmware) — статус і бали кадру:**
-```ruby
-# CRITICAL_Z_MIN/MAX, OPTIMAL_Z_TARGET — SSOT: 03_04 §4.1 + §Z→bio_status mapping.
-# Смугу z_min/z_max дає C-міст аргументами (FW.8); у бойовій збірці це дефолти. НЕ дублювати тут.
-
-def self.evaluate_and_pack(x_prev, y_prev, z_prev, temp, acoustic, delta_t_s, vcap_mv,
-                           z_min = CRITICAL_Z_MIN, z_max = CRITICAL_Z_MAX)
-  # (x_prev, y_prev, z_prev): warm — з RTC DR16-18; cold — з SEC.11 K_seed/epoch_day
-  z_val = Attractor.calculate_z_axis(x_prev, y_prev, z_prev, temp, acoustic)  # [E.63] β фікс
-  if    z_val < z_min           → status=1, growth_points=1  # stress
-  elsif z_val > anomaly_ceiling → status=2, growth_points=0  # anomaly [E.64] ρ-відносна стеля local_rho + (z_max − BASE_RHO) (≈45 при ρ=28 і дефолтах), НЕ absolute — SSOT 03_04 §4
-  elsif delta_t_s == DELTA_T_UNKNOWN_S → status=0, growth_points=0  # [ARCH.102] гомеостаз виміряно, метаболізм — ні: «не міряли» ≠ «зрив»
-  else                          → status=0                    # homeostasis
-    # [E.63] growth_points = метаболічна жвавість m(delta_t), НЕ |29−z| — SSOT 03_04 §4.3
-    growth_points = Metabolic.homeostasis_gp(delta_t_s)       # 5-bit wire (5..31), metabolic_core.rb
-  end
-  payload_byte = (status << 5) | growth_points  # [PanicFlag:1 (FW.29) | Status:2 | GP:5]
-end
-```
-
-**Точка входу з C:** `calculate_state(x_prev, y_prev, z_prev, temp, acoustic, delta_t_s, vcap_mv, z_min, z_max)` → `[payload_byte, x, y, z]` (C-міст перевіряє `RARRAY_LEN == 4`; чотири хвостові аргументи мають дефолти) — дев'ять аргументів з FW.8 (ABI-підлога — [`03_04 §6.1`](03_04_mruby_Lorenz_Attractor)). Сигнатура `calculate_state(seed, …)` ВИДАЛЕНА (SEC.11 hard cutover, pre-prod, no shim).
+в Flash (`ccm_bytecode[]`) або оновлюється OTA (`MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000`).
 
 ---
 
 #### ⚫ FW.8 — per-species пороги Лоренца на пристрої (знято, FW.66)
 
-> ⚫ Видачу per-species смуги на Солдат — адресна команда `0x9A`, журнал Flash-KV `0x10/0x11`, будівник `OtaPackagerService.threshold_config_body`, облік `Downlink::ThresholdBand`, родинна пара `TreeFamily#critical_z_min/max` і кластерні оверрайди — поглинуто гілкою (Б) і знято разом із кодом обабіч ([`00_07`](00_07_Action_Plan_Tracker) FW.8 · FW.66); опкод `0x9A` — RETIRED ([`03_01 §4.5а`](03_01_Firmware_Lifecycle_and_DMA)). Пристрій судить статус заводською смугою 2.0/45.0, і нею ж — DCI ([`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)); пороги родин і сезонів переїжджають на сервер, де їх судитимуть прямі сигнали (нога E.64; вимірювачів ще немає). ⛔ Не відбудовувати per-species смугу на пристрої як «калібрування»: z прямим сигналом здоровʼя не є, тож I(статус; здоровʼя | входи) = 0 для будь-якої смуги (межа брейншторму, [`z_core_forks`](protocols/hardware/z_core_forks.md) §6.1); присуди — врізка [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor).
+> ⚫ Видачу per-species смуги на Солдат — адресна команда `0x9A`, журнал Flash-KV `0x10/0x11`, будівник `OtaPackagerService.threshold_config_body`, облік `Downlink::ThresholdBand`, родинна пара `TreeFamily#critical_z_min/max` і кластерні оверрайди — поглинуто гілкою (Б) і знято разом із кодом обабіч ([`00_07`](00_07_Action_Plan_Tracker) FW.8 · FW.66); опкод `0x9A` — RETIRED ([`03_01 §4.5а`](03_01_Firmware_Lifecycle_and_DMA)). Смуги на пристрої немає; заводською 2.0/45.0 судить лише DCI 21-байтного розбору ([`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)); пороги родин і сезонів переїжджають на сервер, де їх судитимуть прямі сигнали (нога E.64; вимірювачів ще немає). ⛔ Не відбудовувати per-species смугу на пристрої як «калібрування»: z прямим сигналом здоровʼя не є, тож I(статус; здоровʼя | входи) = 0 для будь-якої смуги (межа брейншторму, [`z_core_forks`](protocols/hardware/z_core_forks.md) §6.1); присуди — врізка [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor).
 
 ---
 
-**Запис у батчі Королеви — 21 байт:** `[DID:4][RSSI:1][payload:16]`; DID і RSSI дописує Королева, а побайтова розкладка payload — дім [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security).
+**Запис у батчі Королеви — 31 байт:** RSSI Королева дописує за DID, решта — кадр ефіру як почуто; побайтова розкладка — дім [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security).
 
-**Шифрування:** **AES-128-ECB** апаратним модулем `CRYP` (`CRYP_KEYSIZE_128B`, post-ARCH.42 Variant B) → `HAL_CRYP_Encrypt`. **FW.2 target:** AES-128-CCM (30B wire-rev2.2 packet з 8-byte MIC + Frame Counter + SEC.20-звіт/voc_mv/diag/vpd, апаратно проходом `Silken_Ccm_Run`, `firmware/common/cryp_hal.h`; розкладка — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
+**Шифрування:** **AES-128-CCM** ключем пристрою, апаратним модулем `CRYP` — проходом `Silken_Ccm_Run` (`firmware/common/cryp_hal.h`): MIC 8 байтів, лічильник кадрів у нонсі; розкладка — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security).
 
-#### Фаза 4 — LoRa TX + Mesh
+#### Фаза 4 — LoRa TX
 
-- `Lora_Phy_Send` — 16 байтів кадру (ECB-ера; 30 у CCM), 868.2 МГц; 21 байт — запис батча Королеви, не кадр
-- **Mesh relay:** TTL-based (DEFAULT_TTL=3, PANIC_TTL=5)
-- **Anti-pingpong:** seen-set `recent_mesh_dids[3]` у RTC Backup Registers DR8/DR9/DR11 (FW.21: shrunk 8→3; DR10 + DR12 під EMA, vcap_x10 запаковано в low 16 біт DR12)
+- `Lora_Phy_Send` — 30 байтів кадру, 868.2 МГц; 31 байт — запис батча Королеви, не кадр
+- **Mesh:** немає — star-only, чужої телеметрії Солдат не ретранслює ([`03_01 §1.9.1`](03_01_Firmware_Lifecycle_and_DMA)); TTL у `mesh_ctrl` кадру пише лише його автор
 - **Emergency TX:** `Trigger_Emergency_LoRa_TX` з PANIC_TTL — з HW.30 без викликача: єдиним пускачем був клас пилки (`ml_event_id == 3`), а пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)); транспорт лишається як можливий носій [`00_07` HW.52](00_07_Action_Plan_Tracker) (🌿, не план)
 
 ---
@@ -177,14 +136,14 @@ end
 
 #### CIFO Edge Cache
 
-50 слотів `EdgeCache`; слот, формати й уся логіка дедуп/вставки/витіснення — pure-заголовок `firmware/queen/cifo_cache.h` (канон — [`03_02 §2`](03_02_Queen_Gateway_Firmware)).
+50 слотів `EdgeCache`; слот і вся логіка дедуп/вставки/витіснення — pure-заголовок `firmware/queen/cifo_cache.h` (канон — [`03_02 §2`](03_02_Queen_Gateway_Firmware)).
 
-**Дедуплікація:** в ECB-ері останній пакет від кожного DID перезаписує попередній
-(тільки найсвіжіші дані); у CCM-ері дубль — лише той самий кадр, бо DID там відкритий.
+**Дедуплікація:** дубль — лише той самий кадр, усі 30 байтів: DID у кадрі відкритий,
+тож інший кадр того ж дерева бере власний слот.
 
 **DID = 0 зарезервовано:** бекенд відкидає нульовий DID в обох ерах (ARCH.54); здоровʼя Королеви їде не фальшивим деревом у батчі, а health-блоком у заголовку QATT-v2 ([`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security)).
 
-> **🔐 Шарувате (layered) шифрування, НЕ повторне:** два AES-шари захищають різні скоупи — немає double-encryption чи MITM. **Внутрішній (E2EE):** Soldier шифрує кадр **AES-128** — у нинішній ECB-ері ключем кластера, одним на всі вузли, а в CCM-ері ключем пристрою. **Зовнішній (транспорт):** Queen додає **AES-256-CBC** як обгортку CoAP-батча (Queen→Rails). CIFO-дедуплікації розшифрований вміст не потрібен: вона порівнює **DID** (перші 4 байти), а в CCM-ері — ще й байти кадру, як їх почуто. ⚠️ **Zero-Trust відкрите:** поточний `EdgeCache` тримає *розшифрований* inner-payload (Queen декодує внутрішній блок) — чи Queen взагалі має його торкатись, це питання відкладеного AES-пасу **FW.2** (AES-128-CCM + MIC); деталі crypto — [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security).
+> **🔐 Шарувате (layered) шифрування, НЕ повторне:** два AES-шари захищають різні скоупи — немає double-encryption чи MITM. **Внутрішній (E2EE):** Soldier шифрує кадр **AES-128-CCM** ключем пристрою. **Зовнішній (транспорт):** Queen додає **AES-256-CBC** як обгортку CoAP-батча (Queen→Rails). CIFO-дедуплікації розшифрований вміст не потрібен: вона порівнює байти кадру, як їх почуто. **Zero-Trust по телеметрії:** `EdgeCache` тримає кадр зашифрованим, ключа дерева Королева не має, а MIC звіряє лише Rails ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)).
 
 #### CoAP Batch Flush
 
@@ -194,7 +153,7 @@ end
 Примусовий: cache_count >= CACHE_MAX_ENTRIES - FLUSH_HEADROOM (5 вільних слотів)
 Повтор недоставленого: через 1…16 хв, за будь-якого наповнення (03_02 §2)
 
-Binary batch format: [DID:4][RSSI:1][Payload:16] × N entries
+Binary batch format: [DID:4][RSSI:1][хвіст кадру:26] × N записів (31 Б, 03_05 §2.1)
 Транспорт: CoAP PUT /telemetry/batch/<QUEEN_UID>
            via SIM7070G (AT+CNMP=38, LTE-M/NB-IoT)
            або Starlink Direct-to-Cell
@@ -205,16 +164,16 @@ URI-Path: third segment = queen_uid (Flash-provisioned або "UNPROV-{HEX}") �
 
 ```
 Rails → CoAP downlink → queen RAM assembly (pending_ota_bytecode[1024])
-Queen → LoRa broadcast (рефлекторний постріл на щойно почуту телеметрію з перших рук, 03_02 §5):
+Queen → LoRa broadcast (рефлекторний постріл на щойно почуту телеметрію, 03_02 §5):
   Chunk size: 11 bytes payload + 5 bytes header = 16 bytes (1 AES block)
   Format: [0x99][index:2][total:2][bytecode:11]; за тілом — 7 блоків печатки [0x9B] (FW.23, 03_06 §4)
-  AES-128-ECB encrypted before TX (LoRa OTA reflex використовує той самий LoRa key, post-ARCH.42)
+  AES-128-ECB під ключем кластера KEYB (службовий кадр)
   Pacing: один блок на таку телеметрію, під лімітером ефіру FW.61 — фіксованої затримки немає
 Soldier:
   APPLY: CRC32 → KPUB → RITE → Ed25519 → свіжість SEC.20 (03_06 §4)
   MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000
   Magic check: 0x45544952 ("RITE") → load OTA bytecode
-  Else → load embedded lorenz_bytecode[]
+  Else → load embedded ccm_bytecode[]
 ```
 
 ---
@@ -243,7 +202,7 @@ Soldier:
 
 > **Крипта доповнює, не замінює:** L0–L2 доводять, що голос **дерева** і **цілий**; але **ЗВТ-метрологія** (STK.5) доводить, що голос **точний** (legal carbon) — 🏠 **внутрішній бюджет цієї точності рахує модель `tools/firmware/uncertainty_budget.rb`** (pure Ruby, `--assert` = HARD-гейт `docs.yml`; канон посилається сюди, не restate'ить числа): у робочій точці Variant C (Δt ≈ 1.54 год — енергомодель з обраним радіо-фронтендом і без інференсу в циклі, ⚖️ founder 2026-09-26 · зріз пʼєзо 2026-09-29, [`02_06 §7.1`](02_06_Unit_Economics_and_BOM)) комбінована `u_c ≈ 6%`, розширена `U(k=2) ≈ 12%`, і **71% дисперсії дає одна складова — `delta_t`, підсилений відображенням `m(Δt)` у ×1.9**. ⚠️ **Точність тут є функцією РОБОЧОЇ ТОЧКИ, а не лише приладу:** біля швидкого краю `U ≈ 5%`, біля повільного — `≈ 30%`, тобто енергетичний оптимум (Variant C обрано за [`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power) з енергії — нині це беззапасна точка) і метрологічний оптимум **не збігаються**, і це ⊥ треба назвати метрологу першим. ⛔ Ланцюг бюджету зупинено на `SCC`: крок `SCC → tCO₂` (2000:1) — облікова конвенція, не вимір, тож інструментальної невизначеності не має за побудовою. ⛔ **І з цього прямо випливає межа ЛЕГАЛІЗАЦІЇ, а не лише бюджету** (⚖️ founder 2026-09-05, [`00_07`](00_07_Action_Plan_Tracker) STK.5): **повірочного шляху для КОМПОЗИТНОГО measurand'а «метаболічна жвавість → SCC» не існує** — і не через брак національного еталона чи експертизи, а за **КОНСТРУКЦІЄЮ**: останній крок ланцюга є домовленістю, а над домовленістю ЗВТ не будується. Тому ЗВТ, якого потребує ladder, є **ПОКАНАЛЬНИМ** (`internal_temp` → термометр-еталон · `vcap`-VDDA → вольтметр · `delta_t`/RTC → частотно-часовий еталон), і саме це є всім реальним змістом контакту з метрологом. ⚠️ **Межа присуду вузька:** він знімає ЛЕГАЛІЗАЦІЮ композита, не ТОЧНІСТЬ — `U(k=2) ≈ 12%` лишається чинним внутрішнім числом, а SCC як був, так і лишається utility-токеном, не compliance-інструментом. [⊕ 2026-12-04: мінт SCC знято зрізом W1 (⚖️ «П4 — W1», [`01_03 §4`](01_03_Node_Rulings)) — ланцюг бюджету тепер закінчується балами кадру; межа присуду (ЗВТ поканальний, композит не легалізується) стоїть.] ⚠️ Дрейф-складові є **апріорними межами при нулі виміряних значень** ([ARCH.84] — писачів калібрувальних колонок у дереві немає), а механізму ціни брехні в бекенді немає: слешинг знято зрізом W2, а `operator-bond` (BIZ.13) відкликано ще раніше разом із Моделлю B (⚖️ 2026-08-24, [`05_05 §3.1`](05_05_Slashing_and_Risk_Policy)). Самозвіт виконавця стримує лише правило «підписант ≠ автор» (`MaintenanceRecord::SelfAttestation`); решту незалежності засвідчувача тримає договір із ним, а не код — картка `MaintenanceRecord` у [`04_01 §7`](04_01_Data_Models_and_Entities). Жоден рунг ladder не знімає потреби у ЗВТ — ⚠️ **але ЗВТ тут читається ПОКАНАЛЬНИМ**, не сертифікацією композита: та знята присудом вище.
 
-> **Чому Merkle-корінь, а не підпис на кожен запис:** LoRa-кадр (16 Б у ECB-ері, 30 Б у CCM) не вміщає підпису Ed25519 (64 Б), тож дерево підписувало б періодичний **Merkle-корінь** (§E.60) — один підпис на багато записів.
+> **Чому Merkle-корінь, а не підпис на кожен запис:** LoRa-кадр (30 Б) не вміщає підпису Ed25519 (64 Б), тож дерево підписувало б періодичний **Merkle-корінь** (§E.60) — один підпис на багато записів.
 >
 > **Ціна голосу за первинного елемента** (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings); рахунок машини 2026-12-22, не присуд) — строк елемента: зібраної енергії в дерева немає. LS 14500, кадр щогодини, сон STOP2: ≈ 5 кадрів голосу на тиждень, кожен за повною ціною кадру CCM 30 Б із RX-вікном, — ≈ 1 % річної витрати заряду, строк 36.1 → 35.8 року; ≈ 5 кадрів щодоби — ≈ 7 %, 36.1 → 33.7; ≈ 5 кадрів на КОЖЕН запис — ≈ 13 років (`ruby tools/firmware/primary_cell_life.rb` з `interval_min=58.27`, `49.66` і `10` — той самий потік кадрів, розкладений рівномірно). Стелі моделі (мороз, пасивація, припущений каденс) — в її шапці, хімію продукту не обрано; заряду самого підпису, холодного старту й сну SE рахунок не містить (ціна сну — [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security)). Чи енергія досі гейт L2 — питання подання вибору SE ([`00_07`](00_07_Action_Plan_Tracker) SE050-MIGRATION).
 
@@ -355,8 +314,7 @@ telemetry_logs  [PARTITION BY RANGE(created_at)]
 | Provisioning | `HardwareKeyService.provision` атомарно деривує AES key + K_seed одним викликом | `app/services/hardware_key_service.rb` |
 | Attractor | Sole entry-point `Attractor.calculate_z_from_state(x_prev, y_prev, z_prev, …)`; legacy `calculate_z(seed, …)` ВИДАЛЕНО | `app/services/silken_net/attractor.rb` |
 | Unpacker | Per-tree dispatch: warm tail з попереднього `TelemetryLog.lorenz_state_*`, cold start з `K_seed/epoch_day` + `cold_start_flag = true`; persist tail | `app/services/telemetry_unpacker_service.rb` |
-| Firmware | mruby `bio_contract.rb` єдина сигнатура `calculate_state(x, y, z, …)` ECB-ери (CCM-ера — `ccm_state(pt)`, FW.66 S4); chaos_seed та DID-as-seed видалено | `firmware/bio_contracts/bio_contract.rb` |
-| Parity | Host-test OpenSSL HKDF/HMAC ↔ `silken_sha256.h` на MCU (детерміновані вектори + 100-case fuzz mirror Ruby) | `firmware/test/test_seed_derivation.c` |
+| Parity | Деривацію судить `seed_derivation_spec.rb`; прошивка сіда не деривує, тож її host-тест судить лише `silken_sha256.h` (SHA-256/HMAC — вектори FIPS і RFC, звірка з OpenSSL) | `spec/services/silken_net/seed_derivation_spec.rb` · `firmware/test/test_sha256.c` |
 
 ### Cold-start vs Warm continuation dispatch у `TelemetryUnpackerService`
 
@@ -367,7 +325,7 @@ prev_tail = tree.telemetry_logs
               .first
 
 if prev_tail
-  # Warm path (норма) — дзеркалить firmware FW.6 RTC DR16-DR18 continuation
+  # Warm path (норма) — хвіст попереднього рядка дерева
   x0, y0, z0 = prev_tail.lorenz_state_x, prev_tail.lorenz_state_y, prev_tail.lorenz_state_z
   cold_start = false
 else
@@ -377,8 +335,8 @@ else
   # `received_at`, зафіксований інтейком), а НЕ з `created_at` рядка й не з
   # `Time.now`: обидві останні величини рухаються разом зі СПРОБОЮ, тож
   # Sidekiq-ретрай через межу півночі UTC дав би іншу добу → інший (x₀,y₀,z₀)
-  # → категоричний DCI-мисматч на чесному дереві. Пристрій деривує зі свого
-  # RTC-дня, зафіксованого в момент передачі — прийом до нього найближчий.
+  # → категоричний DCI-мисматч на чесному дереві. Пристрій деривував зі свого
+  # RTC-дня, зафіксованого в момент передачі, — прийом до нього найближчий.
   epoch_day  = received_at.utc.to_i / 86_400
   # ⚠️ Метод ПОЗИЦІЙНИЙ (`initial_state(seed_bytes, epoch_day = current_epoch_day)`),
   # не kwargs.
@@ -397,13 +355,13 @@ z_rounded, x, y, z = SilkenNet::Attractor.calculate_z_from_state(
 # lorenz_state_x/y/z = as_rtc_state([ x, y, z ]), cold_start_flag = cold_start.
 ```
 
-**Інваріант:** обидві сторони (Soldier mruby + backend Ruby) стартують з **байт-ідентичного** `(x₀, y₀, z₀)` для тієї самої пари `(K_seed, epoch_day)`. Daily epoch rotation (UTC, 86400 сек) синхронізована через FW.20 `CMD_TIME_SYNC` → forward secrecy ≤ 24 год. ⚠️ **Не тримається** ні для злитого `K_seed` (він статичний, а `epoch_day` публічний), ні для злитого стану (сталий режим не ротується, а сервер не ре-якориться ніколи) — нота під таблицею загроз [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning); механізм ланцюга — [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor), ⚖️ — [`00_07`](00_07_Action_Plan_Tracker) FW.66.
+**Інваріант:** для тієї самої пари `(K_seed, epoch_day)` старт `(x₀, y₀, z₀)` байт-ідентичний; доба щоденно інша, що мало дати forward secrecy ≤ 24 год. ⚠️ **Не тримається** ні для злитого `K_seed` (він статичний, а `epoch_day` публічний), ні для злитого стану (сталий режим не ротується, а сервер не ре-якориться ніколи) — нота під таблицею загроз [`03_06 §3`](03_06_Factory_Flashing_and_Key_Provisioning); механізм ланцюга — [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor), ⚖️ — [`00_07`](00_07_Action_Plan_Tracker) FW.66.
 
 ### Ефект на Dual Computation Integrity
 
 **До SEC.11** — `check_z_divergence!` категоричний (3-zone homeostasis/stress/anomaly): атакер з `Z_fake = 28.0` проходив. Tolerance band = ширина категорії.
 
-**Після SEC.11** — обидві сторони мають однакову початкову точку, тому Float vs Float drift між ARM та x86 IEEE-754 за 250 ітерацій < 1e-12 (емпірично після FW.7 closure). `check_z_divergence!` зберігає категоричну невідповідність як safety net — ⚠️ **із названою межею: сітка натягнута на єдину смугу ПРИСТРОЮ — заводську 2.0/45.0 (`Tree::DEVICE_DEFAULT_LORENZ_BAND`), а не на per-species** ([`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)). Фальсифікатора, що на кожному кадрі заявляє homeostasis, чек не бачить: рідкісний кадр, де серверний Z поза смугою, відновлення ARCH.41 списує на невідомий час (виміряно — 0 прапорців на 40 000 кадрів, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Сама розбіжність — сигнал, а не доказ підробки: ланцюг рвуть і загублений кадр, і мороз ([`05_05 §6`](05_05_Slashing_and_Risk_Policy)); її лише лічать, без алерту. Числової DCI (різниця серверного й пристрійного Z проти допуску) немає й не буде: під гілкою (Б) Лоренц іде з пристрою ([`00_07`](00_07_Action_Plan_Tracker) FW.66).
+**Після SEC.11** — доки пристрій Лоренца рахував, обидві сторони мали однакову початкову точку, тож Float vs Float drift між ARM та x86 IEEE-754 за 250 ітерацій був < 1e-12 (емпірично після FW.7 closure). `check_z_divergence!` зберігає категоричну невідповідність як safety net — ⚠️ **із названою межею: сітка натягнута на єдину смугу ПРИСТРОЮ — заводську 2.0/45.0 (`Tree::DEVICE_DEFAULT_LORENZ_BAND`), а не на per-species** ([`03_04 §5.3`](03_04_mruby_Lorenz_Attractor)). Фальсифікатора, що на кожному кадрі заявляє homeostasis, чек не бачить: рідкісний кадр, де серверний Z поза смугою, відновлення ARCH.41 списує на невідомий час (виміряно — 0 прапорців на 40 000 кадрів, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). Сама розбіжність — сигнал, а не доказ підробки: ланцюг рвуть і загублений кадр, і мороз ([`05_05 §6`](05_05_Slashing_and_Risk_Policy)); її лише лічать, без алерту. Числової DCI (різниця серверного й пристрійного Z проти допуску) немає й не буде: пристрій Z не рахує ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
 
 > **Свідомо НЕ робимо** (pre-prod, no field devices, no prototypes, no firmware in flight): `POST /provisioning/upgrade_seed` field-migration endpoint, TRL4 lab-mode response з `lorenz_seed` в JSON, SecureRandom fallback в `Rails.env != production`. SEC.9 (`PROVISIONING_MASTER_KEY` на crypto-random) — окрема задача, закрита (архів [`00_07`](00_07_Action_Plan_Tracker)).
 

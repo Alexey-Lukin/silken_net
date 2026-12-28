@@ -278,8 +278,7 @@ TEST(test_reset_slot_roundtrips_without_touching_neighbours)
     /* Пакувальник ⊥ розпакувальник по ВСІХ восьми кодах, і жоден із них не
      * сміє зачепити ані чотири живі прапорці, ані заброньований bit4. */
     uint8_t neighbours = (uint8_t)(QATT_HFLAG_CCM_ERA | QATT_HFLAG_RING |
-                                   QATT_HFLAG_LEGACY_DROPS | QATT_HFLAG_CCM_SPOOF |
-                                   QATT_HFLAG_RESERVED_BIT);
+                                   QATT_HFLAG_CCM_SPOOF | QATT_HFLAG_RESERVED_BIT);
     for (uint8_t cause = 0; cause <= SILKEN_RESET_CAUSE_MAX; cause++) {
         uint8_t flags = (uint8_t)(neighbours | Qatt_Health_Reset_Bits(cause));
         ASSERT_EQ(Qatt_Health_Reset_Cause(flags), cause);

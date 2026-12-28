@@ -31,9 +31,7 @@
  *
  * Дзеркало бекенда: Cryptography::KeyRatchet (golden-KAT parity —
  * test_key_ratchet.c ↔ spec/services/cryptography/key_ratchet_spec.rb).
- * Активація — ПІСЛЯ FW.2 CCM (в ECB-ері LoRa-шар знімає Королева, Rails
- * ключа вузла не бачить, тож grace ротації не закрилось би ніколи) + mount
- * Flash-KV: 00_07 FW.17. Канон: 03_05 §3.8.
+ * Активація — після mount Flash-KV на стенді: 00_07 FW.17. Канон: 03_05 §3.8.
  */
 #ifndef SILKEN_KEY_RATCHET_H
 #define SILKEN_KEY_RATCHET_H

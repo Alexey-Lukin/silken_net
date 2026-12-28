@@ -11,9 +11,6 @@ AllCops:
   # індекс приписує спільний простір імен тому, що ділить лише файлову систему:
   #   · `Lint/ConstantReassignment` × ~55 — кожен `scripts/*.rb` є ОКРЕМОЮ
   #     програмою (`ruby scripts/x.rb`) зі своїм top-level `ROOT`/`TREES`/`EXEMPT`;
-  #     🔴 і найгірший хіт — пара `app/services/silken_net/attractor.rb` ⟷
-  #     `firmware/bio_contracts/bio_contract.rb`, тобто НАВМИСНЕ дзеркало
-  #     подвійного обчислення [FW.7], на якому стоїть увесь DCI.
   #   · `Lint/DuplicateMethods` × 5 — той самий клас, і він уже стоїть у CI-кроці
   #     «Lint for dead code» по периметру `app lib scripts config`, тож індекс
   #     ЗЛАМАВ БИ наявний гейт.

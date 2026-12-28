@@ -1476,7 +1476,7 @@ if (days_until_token_expiry() < 7) {
    → Повторювати перед закінченням терміну дії.
 
 3. [Регулярно] CoAP PUT → порт 5683 (основний канал uplink)
-   → AES-256-CBC-зашифрований CoAP-батч від Queen (агреговані записи Soldier'ів; самі LoRa-фрейми Soldier→Queen — 21-байт AES-128-ECB) → бекенд.
+   → AES-256-CBC-зашифрований CoAP-батч від Queen (агреговані записи Soldier'ів; самі LoRa-фрейми Soldier→Queen — 30-байт AES-128-CCM) → бекенд.
 
    [Fallback] POST /api/v1/gateways/:id/telemetry
    → Base64-encoded бінарний батч у тілі запиту (якщо CoAP/UDP недоступний).

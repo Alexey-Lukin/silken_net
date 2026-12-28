@@ -22,20 +22,17 @@
 
 #include <stdint.h>
 #include <string.h>
-/* FW2_CCM_AIR_PACKET_LEN — у гейтованій гілці ширини слота нижче */
-#include "../common/lora_ccm.h" // IWYU pragma: keep
+#include "../common/lora_ccm.h"
 
 #define LORA_RX_RING_SIZE      16U                   /* степінь двійки → дешеве modulo */
 #define LORA_RX_RING_MASK      (LORA_RX_RING_SIZE - 1U)
 
-/* [FW.2] Ширина слота гейтована, щоб бойовий .bss не платив за інертний CCM-гейт
- * (ціна — budget-ledger 03_05 §2.1). */
-#define LORA_RX_SLOT_PAYLOAD_MAX  FW2_CCM_AIR_PACKET_LEN
+#define LORA_RX_SLOT_PAYLOAD_MAX  FW2_CCM_AIR_PACKET_LEN   /* найдовший кадр нашого ефіру */
 
 typedef struct {
     uint32_t heard_ms;                            /* тік RxDone, тобто кінець кадру */
     uint8_t  payload[LORA_RX_SLOT_PAYLOAD_MAX];
-    uint8_t  len;                                 /* фактична довжина: 16 (ECB) чи air-кадр (CCM) */
+    uint8_t  len;                                 /* фактична довжина: 16 (службовий) чи air-кадр (телеметрія) */
     int8_t   rssi;
     int8_t   snr;                                 /* [E.8] tiebreaker витіснення в CIFO */
 } LoRaRxSlot;

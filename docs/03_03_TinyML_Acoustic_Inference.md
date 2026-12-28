@@ -4,7 +4,7 @@
 >
 > **Лишається — актив без носія на вузлі:** модель (self-owned ESC-50 baseline), рантайм INT8 (`silken_net_audio_model.h`, §4) і контракт log-mel (`Compute_LogMel`, §3.4). Можливий майбутній носій — мікрофон Королеви ([`00_07` HW.52](00_07_Action_Plan_Tracker): 🌿 далекий горизонт із тригером «чи потрібен реальний час узагалі», не план).
 >
-> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Байт `acoustic_events` лишається тільки в ECB-кадрі й несе 0 або сентинел «час невідомий» `0xFE` ([`03_04 §2.1`](03_04_mruby_Lorenz_Attractor)); у CCM-кадрі його немає ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)); вхід `acoustic` контракту Лоренца теж лишається — 0 легальний ([`03_04`](03_04_mruby_Lorenz_Attractor)).
+> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Акустики кадр не везе ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)), і контракт пристрою її не приймає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)); серверна математика Лоренца бере `acoustic = 0` ([`03_04 §3`](03_04_mruby_Lorenz_Attractor)).
 
 ---
 
@@ -12,7 +12,7 @@
 
 Дім акустичного TinyML-активу — моделі, рантайму INT8 і контракту log-mel: від кадру 512 семплів 16 кГц через log-mel (§3.4) до класу й впевненості (§4: тиша / вітер / low-freq water-stress proxy / бензопила / фауна — ⚠️ клас 2 НЕ є самою кавітацією: її акустична емісія 25–150 кГц лежить поза Nyquist цього тракту, докладно §4.2). Носія на вузлі з 2026-09-29 немає — шапка документа.
 
-> **Критичної залежності від TinyML з 2026-09-29 немає:** байт `acoustic_events` на дроті — 0 або сентинел часу `0xFE` (ECB-кадр; CCM-кадр wire-rev2.2 акустики не везе зовсім — FW.66), контракт Лоренца рахує з `acoustic = 0`, а `growth_points` беруться з `delta_t` ([`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)).
+> **Критичної залежності від TinyML з 2026-09-29 немає:** акустики кадр не везе ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)), контракт пристрою її не приймає, а `growth_points` беруться з `delta_t` ([`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)).
 
 ---
 
@@ -28,10 +28,10 @@
 |--------|------|
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Soldier lifecycle · RAM-леджер і купа mruby — §3 (вхід стелі arena, §4.3) · карта опкодів (`0x9D` — RETIRED) |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Queen — можливий носій мікрофона ([`00_07` HW.52](00_07_Action_Plan_Tracker)) |
-| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | `acoustic_events` → атрактор Лоренца |
-| [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Wire-ledger: слот `acoustic_events` і TTL-байт ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
+| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Контракт пристрою (акустики не приймає) · σ-вхід серверного Лоренца (завжди 0) |
+| [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Wire-ledger: розкладка кадру, акустичного слота в ній немає ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | `TelemetryLog.acoustic_events` |
-| [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `TelemetryUnpackerService` (байт `acoustic_events`) · `AlertDispatchService` (panic-кадр з HW.30 — лише лог) |
+| [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `TelemetryUnpackerService` (`acoustic_events` на кадрі прошивки — NULL) · `AlertDispatchService` (panic-кадр з HW.30 — лише лог) |
 | `firmware/soldier/main.c` · `silken_net_audio_model.h` (self-owned baseline, `FW.4`) | `main.c` — з HW.30 без виклику інференсу; INT8 forward-pass — актив без носія на вузлі; партнерська модель — опційний апгрейд |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Статус** (SSOT): HW.52 можливий носій (🌿) · закриті (§🗄️): HW.30 зріз пʼєзо (застосовано 2026-09-29) · FW.4 baseline (актив без носія) · FW.18b threshold · FW.25 DSP Path B |
 
@@ -513,14 +513,14 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 >
 > **Майбутній напрям (Beyond TRL 9 / SRL roadmap) — Edge AI Self-Evolution:**
 > - **On-device class-incremental learning:** додавання нових акустичних патернів (нові інвазивні комахи у Черкаському борі, нові типи браконьєрської техніки) без необхідності retraining у cloud. Обмежено 1–4 incremental classes на STM32WLE5JC; для повного on-device backprop потрібен AI-coprocessor (Syntiant NDP120 / Maxim MAX78000) у v3 hardware.
-> - **Edge Reinforcement Learning:** tabular Q-learning з 12-state × 4-action lookup для прийняття рішень (sleep_extend / normal / sample_extra / emergency_tx); reward = days-to-next-VBAT_OK. State buffer — Flash-KV ([`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)) / SRAM (RTC-розкладка практично повна; DR20+ не існують на WLE5 — [`03_01 §2`](03_01_Firmware_Lifecycle_and_DMA)).
-> - **Координація з mruby evolutionary algorithms у [`03_04`](03_04_mruby_Lorenz_Attractor)** — спільна `device-side learning loop` між TinyML (perception) і Lorenz contract (decision).
+> - **Edge Reinforcement Learning:** tabular Q-learning з 12-state × 4-action lookup для прийняття рішень (sleep_extend / normal / sample_extra / emergency_tx); reward = days-to-next-VBAT_OK. State buffer — Flash-KV ([`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)) / SRAM; RTC-регістри — за картою [`03_01 §2`](03_01_Firmware_Lifecycle_and_DMA) (DR20+ не існують на WLE5).
+> - **Координація з mruby evolutionary algorithms у [`03_04`](03_04_mruby_Lorenz_Attractor)** — спільна `device-side learning loop` між TinyML (perception) і mruby-контрактом (decision).
 >
 > **Безпекова прірва:** self-evolution + Web3-economic rewards = attack surface для adversarial reward poisoning. Mitigation — Auto-Immune Sentinel. [⊕ 2026-12-03: Sentinel знято зрізом W4 (⚖️ «П4 — W4» Р4) — ідея лише в тегу `pre-w4-cut-2026-12-03`, тож mitigation цієї прірви в каноні зараз немає; повернення — новим поданням.]
 >
 > 🔴 **Compute Budget Paradox — L1 не «self-evolves»: немає SRAM під навчання і немає нагороди.** (Енергія тут не заборона, а ціна: сорок зайвих циклів на тиждень коштують ≈ 8 % строку — прогін `primary_cell_life.rb` 2026-12-24.) Перелік вище — інвентаризація того, **чого у поточному hardware envelope немає**, а не план запуску на Soldier. Вузол живить первинний елемент (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)), тож кожен зайвий цикл він платить строком: ціну циклу рахує `tools/firmware/tx_cadence_budget.rb`, строк — `tools/firmware/primary_cell_life.rb`, і числа сюди руками не переписуються:
 >
-> - **mini-GA** (4 candidate sets × multi-epoch fitness): кожна fitness-епоха = повний цикл sense+Lorenz+TX, тож 10 generations/тиждень × 4 candidates = **40 додаткових активних циклів на тиждень** понад каденцію телеметрії. Під гілкою (Б) FW.66 предмета mini-GA на L1 і так немає — Лоренц іде з пристрою ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
+> - **mini-GA** (4 candidate sets × multi-epoch fitness): кожна fitness-епоха = повний цикл sense+контракт+TX, тож 10 generations/тиждень × 4 candidates = **40 додаткових активних циклів на тиждень** понад каденцію телеметрії. Предмета mini-GA на L1 і так немає — Лоренца на пристрої немає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
 > - **Tabular Q-learning:** сам lookup дешевий, але нагороди «days-to-next-VBAT_OK» немає з чого взяти — `VBAT_OK` вийшов із вузла разом із BQ25570, — а **тижневі** епізоди й ε-greedy exploration з 0.1 ймовірністю «sample_extra» платять тим самим елементом.
 > - **On-device backprop:** seconds × 12 mA на Cortex-M4 без AI-акселератора, а повний backprop на 64 KB SRAM не виконується (абзац нижче).
 >

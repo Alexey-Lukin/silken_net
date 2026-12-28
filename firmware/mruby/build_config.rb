@@ -12,27 +12,28 @@
 #
 #  • [FW.19 / FW.7] mrb_float MUST stay 64-bit double. NEVER define
 #    MRB_USE_FLOAT32 (the flag is `MRB_USE_FLOAT32` in mruby ≥3.0 — the old
-#    `MRB_USE_FLOAT` name is dead). float32 diverges the Lorenz Z and breaks the
-#    firmware<->backend numeric-parity band (docs/03_04 §5, 00_07 FW.19).
-#    Default (flag unset) → mrb_float == double. ✓
+#    `MRB_USE_FLOAT` name is dead). Today's growth points survive
+#    float32 on every input, but an OTA contract may bring a formula that does not,
+#    and OTA never replaces the VM (docs/03_04 §7.3, 00_07 FW.19). The Float chain of
+#    firmware/sim/parity_core.h is what turns red. Default (flag unset) → double. ✓
 #
 #  • NEVER enable MRB_WORD_BOXING / MRB_NAN_BOXING on the 32-bit MCU. On 32-bit
 #    a word can't hold a 64-bit double, so word boxing has NO inline float — every
-#    Lorenz double would be heap-allocated (RFloat) → GC thrash on the ~KB heap.
+#    double would be heap-allocated (RFloat) → GC thrash on the ~KB heap.
 #    ⚠ mruby 4.0 DEFAULTS to MRB_WORD_BOXING (mrbconf.h) — NOT no-boxing as this
 #    file claimed until 2026-06-11. On a 64-bit host word boxing still inlines
 #    doubles (looks clean!), on ARM32 it cost ~20 KB of transient RFloats per
-#    single calculate_state — caught live by the FW.55 QEMU fit-gate. The pin
+#    call of the former Lorenz contract — caught live by the FW.55 QEMU fit-gate. The pin
 #    below is therefore EXPLICIT: MRB_NO_BOXING → doubles inline on both widths.
 #    (mruby 4.0.0 also moved method tables to .rodata + fixed several 32-bit
 #     NO_BOXING bugs — strictly better than 3.x for this target.)
 
 # Minimal on-device gem set. The mruby CORE already provides everything
-# bio_contract.rb needs EXCEPT clamp: Float/Integer arithmetic, Numeric#abs and
-# Integer#times (mrblib/numeric.rb), round (src/numeric.c), Array, the
-# Comparable base. The ONLY extra is Comparable#clamp (mruby-compar-ext, used by
-# growth_points). NO stdio / IO / stdlib / math — the stock `default-no-stdio`
-# box is ~254 KB .text, OVER the 256 KB STM32WLE5JC Flash; this set is a fraction.
+# ccm_contract.rb needs: Float/Integer arithmetic, round (src/numeric.c),
+# String#getbyte. The ONLY extra is Comparable#clamp (mruby-compar-ext) — kept for
+# future OTA contracts, which cannot bring a gem with them. NO stdio / IO / stdlib /
+# math — the stock `default-no-stdio` box is ~254 KB .text, OVER the 256 KB
+# STM32WLE5JC Flash; this set is a fraction.
 SILKEN_MIN_GEMS = lambda do |conf|
   conf.cc.defines << 'MRB_NO_STDIO'      # STM32 has no filesystem
   # [FW.55] mruby's own MCU profile: heap pages 256 objects (default 1024 ≈

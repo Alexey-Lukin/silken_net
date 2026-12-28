@@ -147,7 +147,7 @@ static uint32_t world_hear(void)
     const uint32_t id = frames++;
     uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
     make_tail(id, tail);
-    (void)Cifo_Upsert(cache, &cache_count, did_of(id), tail, (int8_t)(-40 - (int)rnd(80u)), 0, EDGE_FMT_CCM_AIR, spill_hook);
+    (void)Cifo_Upsert(cache, &cache_count, did_of(id), tail, (int8_t)(-40 - (int)rnd(80u)), 0, spill_hook);
     return id;
 }
 
@@ -177,7 +177,7 @@ static int world_flush(uint32_t batches_ok)
         if (ok) {
             uint8_t packed;
             batches_ok--;
-            server_takes(pdu, Cifo_Pack_Batch(cache, &cache_count, EDGE_FMT_CCM_AIR, pdu, &packed));
+            server_takes(pdu, Cifo_Pack_Batch(cache, pdu, &packed));
             Cifo_Ring_Delivered(&ring, Cifo_Release_Batch(cache, &cache_count, packed));
         }
     } while (ok && cache_count > 0u);
@@ -194,7 +194,7 @@ static void world_audit(void)
     for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
         uint8_t want[FLASH_RING_RECORD_SIZE], got[FLASH_RING_RECORD_SIZE];
         if (cache[i].is_active != 2u) continue;
-        (void)Cifo_Write_Record(&cache[i], want);
+        Cifo_Write_Record(&cache[i], want);
         MUST(FlashRing_Read_Tail(&ring.ring, k++, got) && memcmp(want, got, sizeof got) == 0);
     }
     MUST(k == ring.inflight);
@@ -241,12 +241,11 @@ static int test_slot_survives_the_flash(void)
         in.rssi = rssi[i];
         in.snr = -7;
         in.is_active = 1u;
-        in.fmt = EDGE_FMT_CCM_AIR;
         make_tail(i, in.payload);
-        CHECK(Cifo_Write_Record(&in, rec) == FLASH_RING_RECORD_SIZE);
+        Cifo_Write_Record(&in, rec);
         Cifo_Ring_Load_Slot(rec, &out);
         CHECK(out.uid == in.uid && out.rssi == in.rssi && memcmp(out.payload, in.payload, sizeof in.payload) == 0);
-        CHECK(out.fmt == EDGE_FMT_CCM_AIR && out.is_active == 2u && out.snr == 0);
+        CHECK(out.is_active == 2u && out.snr == 0);
     }
     return 1;
 }

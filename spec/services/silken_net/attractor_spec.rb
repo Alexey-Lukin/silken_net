@@ -7,8 +7,7 @@ RSpec.describe SilkenNet::Attractor do
   # [SEC.11] Post-cutover the attractor takes initial (x₀, y₀, z₀)
   # directly — no `chaos_seed`, no DID-as-seed shortcut. The little
   # `xyz_for(seed)` helper is just a deterministic generator for test
-  # input fixtures (mirrors firmware/test/test_bio_contract.c
-  # `seed_to_xyz`); production code feeds (x₀, y₀, z₀) derived from
+  # input fixtures; production code feeds (x₀, y₀, z₀) derived from
   # K_seed via SilkenNet::SeedDerivation.
   def xyz_for(seed)
     [
@@ -72,7 +71,7 @@ RSpec.describe SilkenNet::Attractor do
 
     it "[E.63] is INDEPENDENT of delta_t/vcap — metabolism no longer perturbs β/Z" do
       # Lorenz is now a pure chaos gate (β = BASE_BETA). Metabolism sets
-      # growth_points directly on-device (firmware BioContract), so Z must
+      # growth_points directly on-device (`Metabolic`, metabolic_core.rb), so Z must
       # NOT move with delta_t/vcap — decoupled. 00_07 E.63.
       base = described_class.calculate_z_from_state(0.1, 0.2, 0.3, 20.0, 5, 60, 3300)
       fast = described_class.calculate_z_from_state(0.1, 0.2, 0.3, 20.0, 5, 10, 3500)
@@ -159,11 +158,7 @@ RSpec.describe SilkenNet::Attractor do
     end
   end
 
-  # [E.64] Дзеркало пакування — три гілки прямо, бо 200-кейсовий fuzz нижче їх НЕ
-  # покриває рівномірно за побудовою: `stress` (z < 2) на реальному cold-start не
-  # трапляється практично ніколи (ρ-clamp тримає z_eq ≥ 9 — 03_04 §4), а anomaly
-  # рідкісна за дизайном [E.64]. Тобто fuzz доводить ЗБІГ із прошивкою там, куди
-  # долітає, а ці приклади доводять, що решта гілок узагалі жива.
+  # [E.64] Пакування статусу синтетичного ECB-кадру — кожна гілка прямо.
   describe ".pack_status_byte" do
     def unpack(byte) = [ (byte >> 5) & 0x03, byte & 0x1F ]
 
@@ -204,151 +199,8 @@ RSpec.describe SilkenNet::Attractor do
     end
   end
 
-  describe "Dual Computation Integrity (REAL firmware contract — subprocess)" do
-    # [FW.57 F4] The firmware contract (firmware/bio_contracts/bio_contract.rb)
-    # defines its OWN SilkenNet::Attractor, so it can't be co-loaded with the
-    # backend in one process. We run it in an isolated subprocess and compare its
-    # output DIRECTLY to the backend mirror — replacing the old hand-copied
-    # `firmware_z` (a 3rd kernel copy that could silently drift while both
-    # "parity" sides still agreed). Z + the FULL StatusByte are compared.
-    # 🔴 [2026-09-06] Доти тут стояло «GP parity needs a backend metabolic_health
-    # mirror (= B, deferred to FW.2)» — і ця підстава ВЖЕ БУЛА МЕРТВА: дзеркало
-    # `expected_homeostasis_gp` приїхало з E.63 (г) wire-rev2.1, тобто відкладення
-    # пережило власний мотив. Тепер порівнюється весь байт (status ⊕ GP), а не
-    # самі лише біти 6..5 — сама причина, з якої `bin/forest_simulator` роками
-    # вгадував `bio_status` замість рахувати (00_07 E.64).
-    # NB: anomaly (z > ρ-relative ceiling) is rare by design (E.64) → the sweep
-    # mostly exercises the homeostasis branch + the kernel Z parity.
-    def run_firmware_contract(cases)
-      runner = Rails.root.join("tools/firmware/contract_runner.rb").to_s
-      out = IO.popen([ Gem.ruby, runner ], "r+") do |io|
-        io.write(JSON.generate(cases: cases))
-        io.close_write
-        io.read
-      end
-      raise "contract_runner.rb failed (status #{$?.exitstatus}): #{out}" unless $?.success?
-      JSON.parse(out)
-    end
-
-    # [E.64] ПОВНИЙ байт — status ⊕ growth_points разом. Класифікацію прошивка робить
-    # із СИРОГО z (`calculate_z_axis` → `[z, x, y, z]`, без round), тож дзеркало
-    # годується `[3]`, а не `[0]`.
-    def mirrored_status_byte(be_z, temp, delta_t, fw_band)
-      SilkenNet::Attractor.pack_status_byte(be_z, temp, delta_t, critical_z_min: fw_band[:min], critical_z_max: fw_band[:max])
-    end
-
-    # ⛔ ОГОЛОШЕНА СТЕЛЯ [ARCH.8, 2026-09-09; переміряно 2026-09-20]: межа
-    # береться СИМВОЛЬНО (`DELTA_T_SLOW_S`), тож діапазон поїде за константою,
-    # якщо її рухне калібрування робочої точки (03_04 §4.3) — і лише воно: підняти її заради
-    # бюджету радіо (важіль (а) ARCH.8) відхилено ⚖️ 2026-09-22 (03_04 §4.3).
-    # 🔴 Але САТУРОВАНИЙ режим (`m = 0`, тобто `delta_t > DELTA_T_SLOW_S`) цей
-    # фазз не пінує НІКОЛИ — і підняття константи цього не змінить: верхня межа
-    # кидка ДОРІВНЮЄ самому порогу (`rand(0..DELTA_T_SLOW_S)`). Тому саторований режим
-    # пінує ОКРЕМИЙ детермінований приклад нижче (межа · крок за нею · точка 7884 ·
-    # 2× поріг), а не розширений кидок: випадковий діапазон «десь там» дав би
-    # ту саму сліпоту до кейса, що не випав.
-    # ⊕ Що пінує сам фазз: ЗНАЧЕННЯ підлоги до порогу. На сіді 20_260_502 чотири з 200
-    # кейсів дають delta_t >= 7074, де `round(5 + m*26)` сідає на `GP_HOMEO_MIN = 5`.
-    # ⚠️ max delta_t = 7161; 7200 при цьому ДОСЯЖНЕ (границя включна, ~2.8 %),
-    # просто не випало, а точка 7884 (> порогу) недосяжна ЗА ПОБУДОВОЮ — не плутати
-    # «не випало» з «неможливе».
-    it "matches the backend Z + bio_status on a 200-case fuzz sweep (real contract, not a mirror)" do
-      fw_band = Tree::DEVICE_DEFAULT_LORENZ_BAND
-      rng = Random.new(20_260_502)
-      cases = Array.new(200) do
-        [ rng.rand(-1.0..1.0), rng.rand(-1.0..1.0), rng.rand(-1.0..1.0),
-          rng.rand(-40.0..60.0), rng.rand(0..255), rng.rand(0..described_class::DELTA_T_SLOW_S) ]
-      end
-
-      expect_contract_parity(cases, run_firmware_contract(cases), fw_band)
-    end
-
-    # 🔴 [ARCH.8] Саторований режим (`m = 0`, `delta_t > DELTA_T_SLOW_S`) — стеля фазза
-    # вище: кидок його не дістає ЗА ПОБУДОВОЮ. 7884 с — колишня CCM-точка грошової
-    # моделі (до зрізу п'єзо); з 2026-09-29 CCM на моделі стоїть ПЕРЕД підлогою
-    # (6512 с, `tx_cadence_budget.rb`), тож кейс лишається як точка глибини сатурації.
-    # Кейси детерміновані — межа, крок за нею, 7884, глибока сатурація — і судяться
-    # тією самою повною байт-звіркою з реальним контрактом;
-    # ⊕ гомеостаз мусить сісти рівно на підлогу `GP_HOMEO_MIN`: пін судить ПІДЛОГУ
-    # значенням, а не лише збіг двох сторін. Окремий нижній клемп `m` він не чує — це
-    # еквівалентний мутант (підлогу однаково ставить `gp.clamp`), виміряно 2026-09-27.
-    it "matches the real contract byte-for-byte in the saturated regime and lands on the GP floor" do
-      fw_band = Tree::DEVICE_DEFAULT_LORENZ_BAND
-      slow = described_class::DELTA_T_SLOW_S
-      states = [ [ 0.1, -0.2, 0.3, 18.0, 3 ], [ -0.5, 0.4, -0.1, -5.0, 0 ], [ 0.9, 0.9, -0.9, 35.0, 200 ] ]
-      cases = [ slow, slow + 1, 7884, 2 * slow ].product(states).map { |dt, (x, y, z, temp, ac)| [ x, y, z, temp, ac, dt ] }
-
-      fw = run_firmware_contract(cases)
-      expect_contract_parity(cases, fw, fw_band)
-
-      homeostasis_gp = fw.filter_map { |payload, _| payload & 0x1F if (payload >> 5).nobits?(0x03) }
-      expect(homeostasis_gp).not_to be_empty
-      expect(homeostasis_gp).to all(eq(described_class::GP_HOMEO_MIN))
-    end
-
-    # 9-аргументний ABI контракту (`03_04` — ABI-підлога): смуга приходить АРГУМЕНТАМИ, і
-    # контракт мусить судити саме нею, хоч C-міст ECB-збірки й передає лише заводські
-    # константи [FW.66]. Кейси — лише ті, де вужча смуга (5.0/40.0) і заводська (2.0/45.0)
-    # дають РІЗНИЙ статус: на решті обидві сторони збіглися б і без споживання, тобто
-    # приклад був би вакуумним. Той самий набір без смуги мусить зійтися з заводською —
-    # так пін судить СПОЖИВАННЯ, а не лише паритет. ⚠️ C-дзеркало `test_bio_contract.c`
-    # цього не бачить за побудовою (гоча #19).
-    it "classifies with the band it is handed (9-argument ABI), not the baked defaults" do
-      family = { min: 5.0, max: 40.0 }
-      defaults = Tree::DEVICE_DEFAULT_LORENZ_BAND
-      rng = Random.new(20_260_927)
-      pool = Array.new(3000) do
-        [ rng.rand(-1.0..1.0), rng.rand(-1.0..1.0), rng.rand(-1.0..1.0),
-          rng.rand(-40.0..60.0), rng.rand(0..255), 1800 ]
-      end
-      status = lambda do |c, fam|
-        z = described_class.calculate_z_from_state(*c)[3]
-        mirrored_status_byte(z, c[3], c[5], fam) >> 5
-      end
-      picked = pool.select { |c| status.(c, family) != status.(c, defaults) }
-      expect(picked.map { |c| status.(c, family) }.uniq).to contain_exactly(1, 2)
-
-      banded = picked.map { |c| c + [ family[:min], family[:max] ] }
-      expect_contract_parity(banded, run_firmware_contract(banded), family)
-      expect_contract_parity(picked, run_firmware_contract(picked), defaults)
-    end
-
-    def expect_contract_parity(cases, fw, fw_band)
-      z_div = []
-      status_div = []
-      byte_div = []
-
-      cases.each_with_index do |(x, y, z, temp, ac, dt), i|
-        fw_payload, fw_z = fw[i]
-        be_z = described_class.calculate_z_from_state(x, y, z, temp, ac, dt)[3] # raw final Z
-
-        z_div << [ i, fw_z, be_z ] if (fw_z - be_z).abs > 1e-9
-
-        # firmware packs status into bits 6..5; the backend classifies with its
-        # REAL homeostatic? / anomaly_ceiling (no hand-copied kernel logic).
-        fw_status = (fw_payload >> 5) & 0x03
-        agree =
-          case fw_status
-          when 0 then described_class.homeostatic?(be_z, fw_band, temp)
-          when 1 then be_z < fw_band[:min]                                        # stress
-          when 2 then be_z > described_class.anomaly_ceiling(temp, fw_band[:max]) # anomaly
-          else true # tamper/VM-error not produced by evaluate_and_pack
-          end
-        status_div << [ i, fw_status, be_z.round(4), temp.round(1) ] unless agree
-
-        be_payload = mirrored_status_byte(be_z, temp, dt, fw_band)
-        byte_div << [ i, fw_payload, be_payload, be_z.round(4), temp.round(1), dt ] unless be_payload == fw_payload
-      end
-
-      expect(z_div).to be_empty, "Z divergence (real fw ↔ backend): #{z_div.first(3)}"
-      expect(status_div).to be_empty, "bio_status divergence (real fw ↔ backend): #{status_div.first(3)}"
-      expect(byte_div).to be_empty,
-                          "StatusByte divergence (real fw ↔ backend mirror) [i, fw, be, z, temp, dt]: #{byte_div.first(3)}"
-    end
-  end
-
   # [ARCH.102] Дзеркало сентинела «метаболізм не виміряно». Дім значення й
-  # підстави — `firmware/bio_contracts/bio_contract.rb`; тут доводиться, що
+  # підстави — `firmware/bio_contracts/metabolic_core.rb`; тут доводиться, що
   # DCI-звірка не оголосить розходженням саме чесну відмову пристрою.
   #
   # 🔴 Чому це money-path: доти guard-и wall-time і непрогріта EMA віддавали
@@ -376,8 +228,7 @@ RSpec.describe SilkenNet::Attractor do
 
   # ⚖️ [FW.66 S4] Контракт CCM-ери (firmware/bio_contracts/ccm_contract.rb + metabolic_core.rb) ⟷
   # серверна формула. У CCM-ері заява пристрою — тест відповідності: розбіжність коштує балів кадру
-  # («утримання» GP, 03_04 §7.3), тож межі Δt пінимо тут — на СПРАВЖНЬОМУ контракті (підпроцес,
-  # як у DCI-секції), над байтами, які складає серверний же формат розпаковки CCM-кадру.
+  # («утримання» GP, 03_04 §7.3), тож межі Δt пінимо тут — на СПРАВЖНЬОМУ контракті (підпроцес), над байтами, які складає серверний же формат розпаковки CCM-кадру.
   describe "CCM-era contract parity (ccm_state ⟷ .expected_homeostasis_gp)" do
     def run_ccm_contract(plaintexts)
       runner = Rails.root.join("tools/firmware/contract_runner.rb").to_s

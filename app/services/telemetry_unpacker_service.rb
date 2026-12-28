@@ -96,7 +96,7 @@ class TelemetryUnpackerService < ApplicationService
   # а Лоренц НА ПРИСТРОЇ рахується з acoustic=0 — дзеркальна нейтралізація
   # тут (до DCI) тримає паритет. З HW.30 (пʼєзо зрізано) інших значень цей
   # байт не несе — завжди 0, тож сентинел лишається ЄДИНИМ його змістом.
-  # Дім: 03_04 §2.1; firmware-дзеркало — Soldier_Acoustic_Wire_Value.
+  # Дім: 03_04 §2.1; прошивка такого байта вже не шле.
   ACOUSTIC_TIME_UNCERTAIN_SENTINEL = 0xFE
 
   # DID-сентинел: Королева передає власну телеметрію з DID = 0x00000000
@@ -475,9 +475,8 @@ class TelemetryUnpackerService < ApplicationService
       growth_points: emission_eligible_growth_points(status_byte, bio_status),
       # [FW.66 (Б) · S8] ECB-рядок — лист v1 (Z); версію називає писач, дефолту в схемі немає.
       leaf_version: 1,
-      # [FW.18b] Байт 11 — бітфілд [thr_invalid:5 | TTL:3], One-Home
-      # firmware/common/ttl_byte.h. Стара прошивка (чистий TTL ≤ 5) дає
-      # ті самі нижні біти і counter=0 — маска backward-сумісна.
+      # [FW.18b] Байт 11 ECB-кадру — бітфілд [thr_invalid:5 | TTL:3]; прошивка такого кадру
+      # не шле, розбір іде кроком (5) зрізу ECB (00_07 FW.2).
       mesh_ttl: parsed_data[6] & 0x07,
       firmware_version_id: (firmware_id.positive? ? firmware_id : nil),
       bio_status: bio_status,
@@ -877,7 +876,7 @@ class TelemetryUnpackerService < ApplicationService
   # 🔴 Варіант із `00_07 PERF.1` («просто додати нижню межу `2.months.ago`»)
   # СВІДОМО не реалізовано — він міняв би поведінку DCI, а не лише вартість:
   # мовчазне дерево ставало б cold-start'ом, тоді як прошивка вирішує cold-start
-  # ВИКЛЮЧНО за маркером RTC (`DR19 == LORENZ_STATE_MAGIC`, firmware/soldier/main.c),
+  # ВИКЛЮЧНО за маркером RTC (`DR19 == LORENZ_STATE_MAGIC`; з прошивки знято),
   # без жодної часової компоненти — тобто доки живий VBAT, пристрій тягне теплий
   # ланцюг після скільки завгодно довгої тиші, і серверне вікно розсинхронізувало б
   # їх однобічно. Канон каже те саме прямим текстом: cold-derive належить дереву,
@@ -939,7 +938,7 @@ class TelemetryUnpackerService < ApplicationService
   def interpret_status(code)
     # Відповідає enum :bio_status у моделі TelemetryLog.
     # [SLASH-1] Код 3 = BIO_STATUS_VM_ERROR (софт-збій прошивки), НЕ tamper:
-    # mruby pack_status_byte повертає лише 0..2, фізичний tamper їде PANIC_FLAG.
+    # контракт пристрою повертає 0 (1 і 2 — резерв), фізичний tamper їде PANIC_FLAG.
     case code
     when 0 then :homeostasis
     when 1 then :stress
@@ -1165,7 +1164,7 @@ class TelemetryUnpackerService < ApplicationService
   # [ARCH.41-B] Явний sentinel «час невідомий» з прошивки (acoustic = 0xFE).
   # На відміну від recovery (ARCH.41-A, детектив постфактум) — це голос самого
   # Солдата: «мій epoch_day застарілий». Нейтралізуємо acoustic до 0 ДО DCI
-  # (пристрій рахував Лоренц з 0 — дзеркало Soldier_Acoustic_Wire_Value) і
+  # (пристрій рахував Лоренц з 0) і
   # ставимо time_unsynced_fallback; час доїде конвертом poll-відповіді. З HW.30 байт
   # іншого змісту, крім сентинела, не несе, тож після нейтралізації в рядку лежить
   # рівно правда дроту — 0, а не 254 вигаданих «подій».

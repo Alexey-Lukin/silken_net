@@ -39,7 +39,7 @@ RSpec.describe SpdxHeaders do
         "config/database.yml" => agpl,
         "firmware/common/silken_crc.h" => agpl,
         "firmware/soldier/main.c" => agpl,
-        "firmware/bio_contracts/bio_contract.rb" => agpl,
+        "firmware/bio_contracts/ccm_contract.rb" => agpl,
         "tools/ml/src/silken_ml/dsp/contract.py" => agpl,
         "tools/cad/src/SilkenCad/TiCoin.cs" => agpl,
         "terraform/main.tf" => agpl,

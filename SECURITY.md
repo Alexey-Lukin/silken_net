@@ -38,10 +38,11 @@ the firmware (`firmware/`), and the CI/CD + deploy configuration (`.github/`,
 ## Known, documented limitations (not undisclosed vulnerabilities)
 
 Some hardware-gated weaknesses are tracked **openly** in the canon and are not
-treated as secret 0-days — for example the transitional **AES-128-ECB** LoRa link
-(no MAC/IV; replay/bit-flip exposure), which is documented in `docs/03_05`.
-The code is moving to AES-128-CCM now (decided 2026-12-28); the bench attestation gates only a
-radio node going to the field. The open security backlog lives in
+treated as secret 0-days — for example the **AES-128-ECB** cluster control frames on the LoRa link
+(no MAC/IV; replay/bit-flip exposure), which are documented in `docs/03_05`.
+Telemetry left ECB in the firmware source on 2026-12-28 for AES-128-CCM, which has not run on silicon
+yet; until the cut is finished the server still parses the retired ECB record by default. The bench
+attestation gates a radio node going to the field. The open security backlog lives in
 `docs/00_07` (the `SEC.*` items).
 
 ## Safe harbor

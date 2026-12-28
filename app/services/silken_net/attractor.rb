@@ -2,7 +2,8 @@
 # frozen_string_literal: true
 
 module SilkenNet
-  # Lorenz attractor — server-side mirror of firmware/bio_contracts/bio_contract.rb.
+  # Lorenz attractor — server only: the device half left the firmware with step (3) of the ECB
+  # cut (00_07 FW.2), this one leaves with step (5). The live half is `expected_homeostasis_gp`.
   #
   # [SEC.11] After the seed-provenance hard cutover, the attractor has
   # NO concept of `chaos_seed` or DID-derived initial coordinates. The
@@ -44,7 +45,7 @@ module SilkenNet
     NOMINAL_VCAP_MV    = 3300
 
     # [E.63/E.64] growth_points wire-band guaranteed by firmware pack_status_byte
-    # (bio_contracts/bio_contract.rb) — mirrored here for the stateless conformance
+    # (left with step (3) of the ECB cut) — mirrored here for the stateless conformance
     # check TelemetryUnpackerService#check_metabolic_divergence!: homeostasis →
     # GP ∈ [GP_HOMEO_MIN, GP_HOMEO_MAX]; stress → GP_STRESS.
     # [E.63 (г), wire-rev2.1 2026-07-03] The wire now ALSO carries the
@@ -138,7 +139,7 @@ module SilkenNet
 
     # [E.64] ρ-відносна верхня межа аномалії: ceiling = ρ(temp) + (critical_z_max − BASE_RHO).
     # Зберігає absolute critical_z_max при ρ=BASE_RHO; ambient-temp більше НЕ тригерить
-    # хибну аномалію (дзеркало firmware bio_contract.rb pack_status_byte). Присуд — 00_07 E.64.
+    # хибну аномалію. Присуд — 00_07 E.64.
     def self.anomaly_ceiling(temp, critical_z_max)
       rho = (BASE_RHO + temp.to_f * 0.2).clamp(RHO_LIMITS.min, RHO_LIMITS.max)
       rho + (critical_z_max.to_f - BASE_RHO)
@@ -148,41 +149,21 @@ module SilkenNet
     # ρ-відносної anomaly-стелі. `temp` обов'язковий (потрібен для ρ). `band` — `{ min:, max: }`,
     # та сама форма, що `Tree::DEVICE_DEFAULT_LORENZ_BAND`, якою судить DCI.
     #
-    # ⛔ [E.64 ⚖️ 2026-09-05] ПРОДОВИХ ВИКЛИКАЧІВ НУЛЬ — і це НЕ ознака смерті.
-    # Біо-гілку `AlertDispatchService` → `severe_drought` знято як Z-похідне
-    # твердження про здоров'я (Z є DCI-only), тож єдина жива роль цього предиката —
-    # ДЗЕРКАЛО firmware-класифікації у спеці DCI-парності: `attractor_spec`
-    # порівнює status-біти справжньої прошивки з класифікацією бекенду САМЕ через
-    # нього («no hand-copied kernel logic»). Знявши його «як мертвий код», спека
-    # мусила б переписати класифікацію від руки — тобто звіряла б прошивку з
-    # ВЛАСНОЮ копією прошивки, і парність стала б тавтологією, зеленою на будь-якому
-    # розходженні. Знімається разом з ECB-ерою — нога ECB-зносу `00_07` FW.66, не раніше.
+    # ⛔ [E.64 ⚖️ 2026-09-05] Викликачів немає: біо-гілку `AlertDispatchService` → `severe_drought`
+    # знято як Z-похідне твердження про здоров'я, а спека паритету, заради якої предикат жив далі,
+    # пішла разом із контрактом Лоренца на пристрої. Знімається кроком (5) зрізу ECB (00_07 FW.2).
     def self.homeostatic?(z_value, band, temp)
       z_value >= band[:min] && z_value <= anomaly_ceiling(temp, band[:max])
     end
 
-    # [E.64] Дзеркало firmware `BioContract.pack_status_byte` — (Z, temp, delta_t) →
-    # wire-байт `[PanicFlag:1 | Status:2 | GrowthPoints:5]`. Дім ФОРМУЛИ лишається
-    # прошивкою (`firmware/bio_contracts/bio_contract.rb` §4.2/§4.3); тут — той самий
-    # присуд, зібраний із уже наявних половин (`anomaly_ceiling` · `expected_homeostasis_gp`
-    # · `GP_STRESS` · `GP_UNMEASURED`), тож ЖОДНОЇ нової копії порогів не заводиться.
+    # [E.64] (Z, temp, delta_t) → байт `[PanicFlag:1 | Status:2 | GrowthPoints:5]` — статус, яким
+    # `bin/forest_simulator` підписує синтетичний ECB-кадр: емуляція Солдата мусить рахувати, а не
+    # вгадувати (`bio_status = rand(0..3)` не зійшлось би з сервером ніколи). Складено з наявних
+    # половин (`anomaly_ceiling` · `expected_homeostasis_gp` · `GP_STRESS` · `GP_UNMEASURED`).
     #
-    # 🔴 Чому мірило належить бекендному дзеркалу, а не симуляторові. Дзеркало вже
-    # володіло КОЖНИМ інгредієнтом цього присуду й не володіло лише його СКЛАДАННЯМ —
-    # і саме через цю дірку `bin/forest_simulator` брав `bio_status = rand(0..3)`,
-    # тобто сторону, яка не зійдеться з сервером НІКОЛИ (00_07 E.64). Емуляція
-    # Солдата мусить рахувати, а не вгадувати; прямий `require` справжнього контракту
-    # для цього непридатний двічі — він перевизначає `SilkenNet::Attractor` у тому ж
-    # процесі, а `/firmware` і `/tools` свідомо не їдуть у Docker-образ (.dockerignore,
-    # OPS.10), тобто на canopy, де симулятор і біжить, мосту `contract_runner.rb`
-    # фізично немає.
-    #
-    # ⚠️ ОГОЛОШЕНА СТЕЛЯ: це дзеркало, тож воно доводить не незалежність обчислень, а
-    # лише те, що ТРАКТ (пакування → шифр → транспорт → розпакування → продовження
-    # стану → DCI-звірка) сходиться. Незалежність доводить інший гейт — 200-кейсовий
-    # sweep проти СПРАВЖНЬОГО контракту в `spec/services/silken_net/attractor_spec.rb`
-    # (`tools/firmware/contract_runner.rb`, підпроцес) + FW.55 QEMU byte-parity.
-    # Тримати обидва: без sweep'а це дзеркало є твердженням про себе.
+    # ⚠️ ОГОЛОШЕНА СТЕЛЯ: доводить лише те, що ТРАКТ (пакування → шифр → транспорт → розпакування →
+    # продовження стану → DCI-звірка) сходиться. Незалежності обчислень більше не доводить ніщо:
+    # пристрій Лоренца не рахує. Знімається кроком (5) зрізу ECB (00_07 FW.2).
     def self.pack_status_byte(z_val, temp, delta_t_s, critical_z_min:, critical_z_max:)
       if z_val < critical_z_min
         status, growth_points = 1, GP_STRESS

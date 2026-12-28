@@ -1,28 +1,23 @@
 ---
 # SPDX-License-Identifier: AGPL-3.0-or-later
 lorenz_core:
-  source: firmware/bio_contracts/bio_contract.rb
+  source: app/services/silken_net/attractor.rb
   consts:
   - BASE_SIGMA
   - BASE_RHO
   - BASE_BETA
   - DT
   - ITERATIONS
-  - SIGMA_MIN
-  - SIGMA_MAX
-  - RHO_MIN
-  - RHO_MAX
-  - CRITICAL_Z_MIN
-  - CRITICAL_Z_MAX
-  sha256: 9a910cbdc3b1a49570658c697f2ec7fe210d7b337f1611c1e1a8a94054e168fb
+  - SIGMA_LIMITS
+  - RHO_LIMITS
+  sha256: a83eeb9cf609868c536a3a456f26dafd8f13943c50846d2ecece5c8a2bac62bb
   mirrors:
   - CLAUDE.md §5 «Критичні інваріанти» (Lorenz константи-block)
-  - app/services/silken_net/attractor.rb (SIGMA_LIMITS/RHO_LIMITS Range-form mirrors
-    code MIN/MAX consts)
-  - docs/03_04_mruby_Lorenz_Attractor.md (§4.1 const table + iterate listings)
-  note: 'SSOT = this code. On drift: reconcile the mirrors, regen lorenz_bytecode.h
-    (FW.46) + full bin/rspec, then `rake docs:repin`.'
-  repinned: '2026-10-11'
+  - docs/03_04_mruby_Lorenz_Attractor.md (§1.2 const table + §3 iterate listing)
+  note: 'SSOT = this code — the SERVER half; the device computes no Lorenz (00_07
+    FW.2). On drift: reconcile the mirrors + full bin/rspec, then `rake docs:repin`.
+    The pin leaves with step (5).'
+  repinned: '2026-12-28'
 wire_payload_format:
   source: app/services/telemetry_unpacker_service.rb
   consts:
@@ -42,16 +37,18 @@ solc_pragma:
   - solc_version
   sha256: 4aee499b61865662c569c6d61b0ea4fb2764defb9ae02994589fa6ca5d8ceac1
   mirrors:
-  - docs/05_04_Ethereum_L1_State_Anchor.md §11 — Pragma-таблиця («0.8.38 (locked)») + ще дві згадки версії —
-    абзац про Mythril/Halmos і коментар CI у §Smart Contract Audit Roadmap (коментар foundry.toml у File Map
-    розчиненої 05_03 — у тегу pre-05_03-dissolve-2026-12-21)
+  - docs/05_04_Ethereum_L1_State_Anchor.md §11 — Pragma-таблиця («0.8.38 (locked)»)
+    + ще дві згадки версії — абзац про Mythril/Halmos і коментар CI у §Smart Contract
+    Audit Roadmap (коментар foundry.toml у File Map розчиненої 05_03 — у тегу pre-05_03-dissolve-2026-12-21)
   - contracts/*.sol — `pragma solidity` кожного контракту (не пінується — інший синтаксис;
     звіряй грепом на хіт)
   note: 'foundry.toml = код-SSOT версії (00_06 §2). `SOLC_VERSION_RE` у docs_linter
-    version-AGNOSTIC — він банить re-statement поза власником (тоді 05_03, з 2026-12-21 — увесь
-    05_04, не лише §11: ціна — шапка SOLC_OWNER_DOC), але owner до коду НЕ пінить, тож бамп лишав 05_03 stale і зеленим (прецедент: 9 stale-копій 0.8.28 пережили
-    бамп на 0.8.35). TOML парситься тим самим `NAME = value`-регексом, що й Ruby —
-    рушій не чіпано. On drift: reconcile 05_04 §11 + pragma всіх *.sol, then `rake docs:repin`.'
+    version-AGNOSTIC — він банить re-statement поза власником (тоді 05_03, з 2026-12-21
+    — увесь 05_04, не лише §11: ціна — шапка SOLC_OWNER_DOC), але owner до коду НЕ
+    пінить, тож бамп лишав 05_03 stale і зеленим (прецедент: 9 stale-копій 0.8.28
+    пережили бамп на 0.8.35). TOML парситься тим самим `NAME = value`-регексом, що
+    й Ruby — рушій не чіпано. On drift: reconcile 05_04 §11 + pragma всіх *.sol, then
+    `rake docs:repin`.'
   repinned: '2026-11-03'
 metabolic_gp_core:
   source: firmware/bio_contracts/metabolic_core.rb
@@ -69,12 +66,12 @@ metabolic_gp_core:
   - docs/03_04_mruby_Lorenz_Attractor.md §4.3 — m(delta_t) formula + GP table
   - CLAUDE.md §5 «Критичні інваріанти» (growth_points = m(delta_t); CRITICAL_Z_* —
     lorenz_core)
-  note: 'Post-E.63 the growth points of a frame are m(delta_t), not Z — so these consts set
-    the points in telemetry_logs and in the anchor leaf. GP_HOMEO_MAX=31 is also the 5-bit wire ceiling
-    (status<<5|gp). [FW.66 S4] metabolic_core.rb is the ONE device home of the formula,
-    compiled into BOTH contracts (ECB bio_contract.rb · CCM ccm_contract.rb); lorenz_core
-    pins the chaos half (bio_contract.rb). On drift: reconcile mirrors, regen both
-    mirrors (tools/firmware/gen_bytecode.sh) + full bin/rspec, then `rake docs:repin`.'
+  note: 'Post-E.63 the growth points of a frame are m(delta_t), not Z — so these consts
+    set the points in telemetry_logs and in the anchor leaf. GP_HOMEO_MAX=31 is also
+    the 5-bit wire ceiling (status<<5|gp). [FW.66 S4] metabolic_core.rb is the ONE
+    device home of the formula, compiled into the device contract (ccm_contract.rb).
+    On drift: reconcile mirrors, regen the bytecode mirror (tools/firmware/gen_bytecode.sh)
+    + full bin/rspec, then `rake docs:repin`.'
   repinned: '2026-10-11'
 qatt_envelope:
   source: lib/qatt_envelope_signature.rb
@@ -97,7 +94,7 @@ qatt_envelope:
     the offline verifiers share)'
   note: 'Ed25519 signs DOMAIN_TAG‖uid_len‖uid‖body by CONCATENATION — a one-byte HEADER_LEN
     skew or one letter in the domain-tag fails EVERY cluster batch, and the backend
-    rejects them all without a retry. QATT_RESIDUE discriminates the CCM era from legacy
-    [IV][ct] — a shift there mis-parses both. On drift: reconcile the C header + 03_05
-    §2.2 + bin/rspec, then `rake docs:repin`.'
+    rejects them all without a retry. QATT_RESIDUE discriminates the CCM era from
+    legacy [IV][ct] — a shift there mis-parses both. On drift: reconcile the C header
+    + 03_05 §2.2 + bin/rspec, then `rake docs:repin`.'
   repinned: '2026-10-11'

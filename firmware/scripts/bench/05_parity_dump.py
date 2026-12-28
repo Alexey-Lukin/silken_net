@@ -39,7 +39,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = REPO / "firmware" / "build-sim" / "host.txt"
-CASE = re.compile(r"C\d+ ")  # рядок кейса: «C07 p=1F …» (firmware/sim/parity_core.h)
+CASE = re.compile(r"C\d+ ")  # рядок кейса: «C07 ema=7199 p=05» (firmware/sim/parity_core.h)
 
 PLAN = """\
 — план FW.55 silicon-confirm (RUNBOOK 2.3) —

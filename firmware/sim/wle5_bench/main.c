@@ -5,7 +5,7 @@
  * __aeabi_*), що довели byte-exact на QEMU — але тепер кремній: справжній
  * flash, справжній SRAM, справжнє ядро.
  *
- * Раунди нескінченні: PARITY-BEGIN → 64 зчеплені кейси → PARITY-COMPLETE →
+ * Раунди нескінченні: PARITY-BEGIN → C-лінії (parity_core.h) → PARITY-COMPLETE →
  * heap/stack звіт → пауза → знову. Скрипт 05_parity_dump.py чіпляється за
  * будь-який BEGIN — жодної гри «хто перший: reset плати чи відкритий порт».
  *

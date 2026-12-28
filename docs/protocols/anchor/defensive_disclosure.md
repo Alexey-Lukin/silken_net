@@ -79,6 +79,10 @@ placed here into the public record:
   closes that gap, is implemented but not yet enabled, because the frame revision that carries the node's
   own transform value is not yet enabled ([`03_04 §7.1`](../../03_04_mruby_Lorenz_Attractor.md)). How the
   two sides agree when the node may hold one of several status bands is disclosed in §2.1(10).
+  ⊕ **2026-12-28:** the reference implementation no longer embodies the device half of this synergy. The
+  numeric comparison was removed on 2026-10-10 and the on-node transform on 2026-12-28; the node reports
+  direct signals under an authenticated frame. The disclosure stands as prior art, not as a description of
+  the current code.
 
 ---
 

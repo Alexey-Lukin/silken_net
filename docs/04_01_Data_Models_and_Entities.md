@@ -283,8 +283,8 @@ dormant ──reactivate──► active   (плату із заводу — р�
 - ⛔ **`VCAP_MIN_MV` / `VCAP_MAX_MV` / `LOW_POWER_MV` ЗНЯТО** — [ARCH.99], присуд founder 2026-08-13. Вони описували шкалу іоністора, а прикладались до `latest_voltage_mv` = мВ VDDA. За LDO 3.3 В (хімія понад 3.6 В — ⚖️ Б3 «тракт», [`01_03 §4`](01_03_Node_Rulings)) ця шина стоїть на номіналі й **про запас енергії мовчить**, крім холодного dropout, тож шкала «скільки лишилось» на ній — фабрикація, хай би які межі їй дати. Разом із константами знято `charge_percentage` і `low_power?`. **Разом із вибором хімії повертається ПИТАННЯ, не шкала:** на прямій шині (хімія в 1.8–3.6 В) VDDA — напруга самого елемента, а окремого каналу запасу у вузлі немає — ні дільника, ні накопичувача, який він міряв би (механіка — [`03_01 §1.4`](03_01_Firmware_Lifecycle_and_DMA), стан — [`00_07` — FW.50](00_07_Action_Plan_Tracker)); носій заборони — `spec/models/tree_spec.rb` «energy semantics [ARCH.99]»
 - `SILENCE_THRESHOLD = 24.hours` — [transitional] дефолт порога тиші, ОДИН дім на `scope :silent`, `#fresh_signal?` і його SQL-двійник `scope :fresh_signal`; рантайм веде `TreeStalenessSweepWorker` через `SystemParameter`. **Дім сигналу «мало енергії»** — тиша: за LDO шина запасу не показує (↑). ⚠️ Тиша каже «не чути», а не «чому»: елемент вичерпано, вузол зламано або він тимчасово замовк на морозі (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)); як саме елемент доходить кінця під кадром, не виміряно — [`00_07` — FW.50](00_07_Action_Plan_Tracker)
 - `DID_FORMAT = /\ASNET-[0-9A-F]{8}\z/`
-- `GLOBAL_LORENZ_Z_MIN = 2.0` · `GLOBAL_LORENZ_Z_MAX = 45.0` — межі заводської смуги (дзеркало `BioContract::CRITICAL_Z_MIN/MAX` і `LORENZ_DEFAULT_Z_{MIN,MAX}_X100` прошивки)
-- `DEVICE_DEFAULT_LORENZ_BAND` — заводська смуга пристрою `{ min: 2.0, max: 45.0 }`, ЄДИНА смуга категоричного DCI: інших пристрій не тримає [FW.66]
+- `GLOBAL_LORENZ_Z_MIN = 2.0` · `GLOBAL_LORENZ_Z_MAX = 45.0` — межі заводської смуги серверного Лоренца, якою DCI судить 21-байтний розбір (роль — [`03_04 §4.1`](03_04_mruby_Lorenz_Attractor))
+- `DEVICE_DEFAULT_LORENZ_BAND` — заводська смуга `{ min: 2.0, max: 45.0 }`, ЄДИНА смуга категоричного DCI; нині лише серверна: пристрій смуги не тримає [FW.66]
 
 **Ключові методи:**
 
@@ -583,7 +583,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `.fence!(frames:)` | DR після відкату БД: `floor_fc = top_fc + frames` і вікно з підлогою `frames` деревам поточної епохи без вікна; rake `keys:fence_ccm_window` |
 | `.fence_epoch!(device_uid:, key_epoch:, frame_counter:)` | DR, ремонт епохи: фенс іде раніше й бачить лише епоху, яка тоді в рядку ключа, тож вікно доведеній епосі ставить `Security::KeyEpochProbe.repair!` тією ж транзакцією — підлога на FC кадру-доказу, наявної вищої не знижує |
 
-⚠️ **Стелі.** (а) Бэклог кільця ARCH.35, старший за `WINDOW` = 4096 кадрів від живого `top_fc`, відкидається: на каденції CCM-ери за ARCH.8 (1 TX за 1.81 год) це ≈ 300 діб мовчання uplink'а, на відвантаженому циклі 26–32 с — ≈ 34 год. (б) FC пристрою, пересіяний униз (HRNG без якоря), лягає під вікно, і вузол мовкне до re-provision у нову епоху — межа не слабшає (заводський якір SEC.41 робить це рідкісним). (в) Фенс не покриває дерево, провіжнене до SEC.41 й без жодного кадру до точки бекапу. (г) Справжній кадр, якого вікно ще не бачило, приймається, хоч би скільки він пролежав: чесний бэклог від затриманого чужими руками запису тут не відрізнити — тож обидва лягають рядком, а стан дерева рухає лише кадр, що підняв `top_fc` ([`03_02 §2`](03_02_Queen_Gateway_Firmware)).
+⚠️ **Стелі.** (а) Бэклог кільця ARCH.35, старший за `WINDOW` = 4096 кадрів від живого `top_fc`, відкидається: на каденції ARCH.8 (1 TX за 1.81 год) це ≈ 300 діб мовчання uplink'а, на відвантаженому циклі 26–32 с — ≈ 34 год. (б) FC пристрою, пересіяний униз (HRNG без якоря), лягає під вікно, і вузол мовкне до re-provision у нову епоху — межа не слабшає (заводський якір SEC.41 робить це рідкісним). (в) Фенс не покриває дерево, провіжнене до SEC.41 й без жодного кадру до точки бекапу. (г) Справжній кадр, якого вікно ще не бачило, приймається, хоч би скільки він пролежав: чесний бэклог від затриманого чужими руками запису тут не відрізнити — тож обидва лягають рядком, а стан дерева рухає лише кадр, що підняв `top_fc` ([`03_02 §2`](03_02_Queen_Gateway_Firmware)).
 
 ---
 
@@ -662,26 +662,26 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 ### `TelemetryLog` — Сирий Пакет Телеметрії
 
-**Призначення:** Декодований 21-байтний пакет від Солдата. Партиціонована таблиця (RANGE by month).
+**Призначення:** декодований кадр телеметрії Солдата — 30 Б CCM (31 Б запис Королеви) за `TELEMETRY_CCM_ENABLED`; дефолтний 21-байтний розбір годують лише симулятори й спеки, до кроку (5) зрізу ECB ([`00_07`](00_07_Action_Plan_Tracker) FW.2). Партиціонована таблиця (RANGE by month).
 
 **Асоціації:**
 - `belongs_to :tree`
 - `belongs_to :gateway` via `queen_uid/uid` (optional)
-- ~~`belongs_to :bio_contract_firmware` via `firmware_version_id`~~ — **вимкнено (E.62-патерн, mis-join trap)**: колонка зберігає wire-ідентифікатор (21B uint16 / CCM 4-бітний epoch-нібл), не автоінкрементний id; трекінг версій — SemVer-рядки
+- ~~`belongs_to :bio_contract_firmware` via `firmware_version_id`~~ — **вимкнено (E.62-патерн, mis-join trap)**: колонка зберігає wire-звіт контракту (21-байтний розбір — uint16 із pad; CCM — байт 11 `[reverted:1|id7]`, розгорнутий у ту саму 16-бітну семантику), не автоінкрементний id; трекінг версій — SemVer-рядки
 
 **Ключові поля:**
 
 | Поле | Тип | Опис |
 |------|-----|------|
-| `bio_status` | enum | `homeostasis(0) / stress(1) / anomaly(2) / vm_error(3)` — **[SLASH-1 P0]** код 3 = `BIO_STATUS_VM_ERROR` (софт-збій прошивки: mruby-crash/OOM/unprovisioned), НЕ tamper; фізичного tamper-каналу на дроті сьогодні немає — PANIC_FLAG з HW.30 писача не має (стара назва `tamper_detected` інвертувала semantics → хибний positive-A slash) |
+| `bio_status` | enum | `homeostasis(0) / stress(1) / anomaly(2) / vm_error(3)` — **[SLASH-1 P0]** код 3 = `BIO_STATUS_VM_ERROR` (софт-збій прошивки: виняток mruby, невалідний результат контракту чи брак памʼяті під VM), НЕ tamper; фізичного tamper-каналу на дроті сьогодні немає — PANIC_FLAG з HW.30 писача не має (стара назва `tamper_detected` інвертувала semantics → хибний positive-A slash) |
 | `temperature_c` | decimal | Температура кристала STM32 у капсулі вузла (°C), після `DeviceCalibration#normalize_temperature`. ⚠️ **[ARCH.99]** НЕ температура ксилеми — окремого сенсора в деревині немає; сирий wire-градус (той, з якого прошивка рахувала Z) живе окремо, [FW.57 F2]. Межі прийому — `SAFE_TEMP_RANGE` (−45..127 °C): верхня є стелею дроту CCM (`Adc_Temp_Wire_C` обрізає виміряне до 127), тож гарячий кадр — вимір і йде в пожежну гілку, а не «шум». ⚠️ ECB-ера байт лише кастує: 130 °C приходить як −126 і відкидається; у поле ECB не йде ([`00_07`](00_07_Action_Plan_Tracker) FW.50) |
 | `voltage_mv` | integer | **[ARCH.99]** Напруга шини живлення MCU (мВ VDDA, VREFINT-калібрування — [`03_01`](03_01_Firmware_Lifecycle_and_DMA) FW.50). ⚠️ НЕ напруга EBFC і не заряд іоністора: обидві ті величини вузол не міряє (ADC має рівно два канали — внутрішня температура + VREFINT) ⊕ 0 мВ із дроту — слід відмови АЦП, не вимір: розпакувальник пише NULL (`TelemetryUnpackerService#supply_mv`, на сирому значенні, з warn-логом) [FW.50] |
 | `z_value` | decimal | Z-значення Атрактора Лоренца |
-| `acoustic_events` | integer | ⛔ **З HW.30 (2026-09-29) писача немає** — пʼєзо з Солдата зрізано, байт на дроті завжди 0 (доля слоту — [`00_07`](00_07_Action_Plan_Tracker) FW.59); `0xFE` — сентинел часу, нейтралізується до DCI (обидва — ECB-кадр; CCM-рядок wire-rev2.2 пише NULL: акустики кадр не везе, а час невідомий їде бітом diag → `time_unsynced_fallback`, FW.66). Історичні рядки несуть детекції TinyML від останнього УСПІШНОГО uplink'а (кавітація й пилка злиті в один лічильник). На panic-рядку NULL: байт `0xFF` там — код паніки, не лічба [ARCH.102] |
+| `acoustic_events` | integer | ⛔ **З HW.30 (2026-09-29) писача немає** — пʼєзо з Солдата зрізано, і кадр акустики не везе: CCM-рядок пише NULL, а час невідомий їде бітом diag → `time_unsynced_fallback` (FW.66). 0 і сентинел часу `0xFE` (нейтралізується до DCI) розбирає лише 21-байтний шлях, якого прошивка вже не годує. Історичні рядки несуть детекції TinyML від останнього УСПІШНОГО uplink'а (кавітація й пилка злиті в один лічильник). На panic-рядку теж NULL [ARCH.102] |
 | `mesh_ttl` | integer | Time-To-Live пакету в mesh-мережі (на прибутті; стартовий — 3 normal / 5 panic, дзеркало firmware `DEFAULT_TTL`/`PANIC_TTL`) |
-| `panic` | boolean | **[FW.29]** Панічний пакет (PanicFlag, біт 7 StatusByte; default `false`). Єдина надійна wire-ознака паніки — `acoustic_events=255` колізував з FW.22-сатурацією. ⊕ З HW.30 писача PANIC_FLAG у Солдата немає: panic-рядок — аномалія прошивки чи підробка, алерту не піднімає ([`04_02 §2`](04_02_Business_Logic_and_Services)). **Panic-рядок не є рядком виміру [ARCH.102]:** кадр пристрій шле ДО кроку Лоренца, а його vcap/temp/dt — legacy-нулі, тож `voltage_mv` · `temperature_c` · `metabolism_s` · `acoustic_events` · `z_value` · `lorenz_state_*` тут NULL («не виміряно»), і агрегати пропускають рядок самі |
+| `panic` | boolean | **[FW.29]** Панічний пакет (PanicFlag, біт 7 StatusByte; default `false`). Єдина надійна wire-ознака паніки — `acoustic_events=255` колізував з FW.22-сатурацією. ⊕ З HW.30 писача PANIC_FLAG у Солдата немає: panic-рядок — аномалія прошивки чи підробка, алерту не піднімає ([`04_02 §2`](04_02_Business_Logic_and_Services)). **Panic-рядок не є рядком виміру [ARCH.102]:** кадр пристрій шле ДО контракту, а його vcap/temp/dt — legacy-нулі, тож `voltage_mv` · `temperature_c` · `metabolism_s` · `acoustic_events` · `z_value` · `lorenz_state_*` тут NULL («не виміряно»), і агрегати пропускають рядок самі |
 | `queen_uid` | string | UID Королеви-ретранслятора |
-| `firmware_version_id` | integer | Версія прошивки з padding-байтів |
+| `firmware_version_id` | integer | Wire-звіт контракту (SEC.20): CCM — із байта 11 кадру, 21-байтний розбір — із pad-байтів; читати через `#firmware_report_*` |
 | `growth_points` | numeric | Нараховані бали зростання кадру (коефіцієнт породи й відро E.64 — зняті зрізом W1 разом із гаманцем). **[FW.66 (Б) · S8b]** `attr_readonly` (поле листа v2); на CCM-рядку — 0 або формула v2 від `ema_delta_t_s` × масштаб, і CHECK `telemetry_logs_leaf_version_shape` тримає їх цілими й не NULL |
 | `metabolism_s` | integer | `delta_t`, с — період між пробудженнями вузла (⚖️ Б4, [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor)); `0` — «не виміряно»; імʼя історичне |
 | `rssi` | integer | RSSI LoRa-каналу (дБм) |
@@ -765,7 +765,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `cellular_signal_csq` | integer | Сила сигналу LTE (0-31, 99=unknown) |
 | `created_at` | datetime | Момент ПРИЙОМУ пульсу, не обробки джоби: за ним шукають попередній пульс |
 | `uptime_min` · `cifo_fill` · `lora_rx_drops` · `coap_fail_count` | integer | **[ARCH.54]** Пульс із підписаного health-блоку QATT-v2 ([`03_02 §7`](03_02_Queen_Gateway_Firmware)) |
-| `health_flags` | integer | **[ARCH.54]** Бітфілд того ж пульсу. НЕ однорідний: `HFLAG_CCM_ERA`/`RING`/`LEGACY_DROPS`/`CCM_SPOOF` — молодші чотири; bit4 заброньовано [SEC.21]; старші три — **reset-cause** [FW.59]. Розкладка-дім — `firmware/common/queen_attest.h`. `HFLAG_CCM_ERA` (біт 0 — збірка Королеви з `FW2_CCM_ENABLED`) читає гард ери диспетчера OTA [FW.66 S4] |
+| `health_flags` | integer | **[ARCH.54]** Бітфілд того ж пульсу. НЕ однорідний: `HFLAG_CCM_ERA`/`RING`/`LEGACY_DROPS`/`CCM_SPOOF` — молодші чотири (`LEGACY_DROPS`, `0x04`, прошивка не ставить — біт вільний); bit4 заброньовано [SEC.21]; старші три — **reset-cause** [FW.59]. Розкладка-дім — `firmware/common/queen_attest.h`. `HFLAG_CCM_ERA` (біт 0 — прошивка ставить завжди) читає гард ери диспетчера OTA [FW.66 S4] |
 
 **Константи:** `LOW_BATTERY_THRESHOLD=3300` мВ, `OVERHEAT_THRESHOLD=65` °C, `LOW_TEMPERATURE_THRESHOLD=-20` °C (межа розряду комірки; заводський поріг розряду BMS на теплому краю допуску гасить Королеву раніше — [`02_05 §4а.5`](02_05_Queen_Hardware_and_Starlink)), `LOW_SIGNAL_THRESHOLD=5` CSQ.
 
@@ -845,7 +845,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 
 **Включає:** `OtaChunkable`
 
-**Призначення:** Версіонована прошивка — mruby байткод Lorenz attractor або С-бінарник STM32.
+**Призначення:** Версіонована прошивка — mruby-байткод контракту вузла або С-бінарник STM32.
 
 **Ключові поля:**
 
@@ -857,7 +857,7 @@ faulty ──recover──► idle              # [ARCH.54 Шар 0] sweeper п�
 | `is_active` | boolean | Активна версія |
 | `rollout_percentage` | integer | Phased diffusion (0-100) |
 | `tree_family_id` | bigint | Специфічна порода (optional). ⚠️ Розгорнути такий контракт нічим: OTA адресує кластер, а не породу, і диспетчер його відхиляє |
-| `wire_era` | string (enum, NOT NULL, без дефолту) | **[FW.66 S4]** Ера дроту, під яку зібрано байткод: `ecb` (міст кличе `calculate_state`, 9 аргументів) · `ccm` (власна точка входу, 14 байт plaintext). C-міст OTA не оновлює, тож контракт чужої ери на вузлі — три `vm_error`, відкат і спалена версія; `Ota::DeploymentDispatcherService` звіряє еру з пульсом Королев кластера. Дефолту немає свідомо — ера є властивістю байткоду (⚖️ 2026-10-10, врізка [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). ⚠️ `deploy_globally!` гасить інші активні контракти того ж `target_hardware_type` без огляду на еру — латентно, доки Rails одноерний (`TELEMETRY_CCM_ENABLED`), і живе з першим шляхом «дві ери під одним Rails» |
+| `wire_era` | string (enum, NOT NULL, без дефолту) | **[FW.66 S4]** Ера дроту, під яку зібрано байткод: `ecb` (контракт Лоренца, точка входу `calculate_state` — жодна чинна прошивка його не запустить) · `ccm` (`ccm_state`, 14 байт plaintext). C-міст OTA не оновлює, тож контракт чужої ери на вузлі — три `vm_error`, відкат і спалена версія; `Ota::DeploymentDispatcherService` звіряє еру з пульсом Королев кластера. Дефолту немає свідомо — ера є властивістю байткоду (⚖️ 2026-10-10, врізка [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)). ⚠️ `deploy_globally!` гасить інші активні контракти того ж `target_hardware_type` без огляду на еру — латентно, доки Rails одноерний (`TELEMETRY_CCM_ENABLED`), і живе з першим шляхом «дві ери під одним Rails» |
 
 **Методи:** `binary_payload`, `payload_size`, `binary_sha256`, `verify_integrity!`, `deploy_globally!(percentage:)`, `chunks(512)`.
 

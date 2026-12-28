@@ -47,10 +47,9 @@ class Tree < ApplicationRecord
   # --- ДЕЛЕГУВАННЯ ---
   delegate :name, to: :tree_family, prefix: true
 
-  # Смуга Лоренца, якою судить ECB-контракт пристрою — заводські константи
-  # `BioContract::CRITICAL_Z_MIN/MAX` (C-міст передає їх як `LORENZ_DEFAULT_Z_{MIN,MAX}_X100`).
-  # Інших смуг пристрій не тримає: видачу FW.8 (`0x9A`) знято [FW.66], тож це
-  # ЄДИНА смуга категоричного DCI (`TelemetryUnpackerService#check_z_divergence!`).
+  # Смуга Лоренца, якою судив контракт пристрою, доки він його мав; тепер вона лише серверна —
+  # ЄДИНА смуга категоричного DCI (`TelemetryUnpackerService#check_z_divergence!`), і йде з ним
+  # кроком (5) зрізу ECB (00_07 FW.2).
   GLOBAL_LORENZ_Z_MIN = 2.0
   GLOBAL_LORENZ_Z_MAX = 45.0
   DEVICE_DEFAULT_LORENZ_BAND = { min: GLOBAL_LORENZ_Z_MIN, max: GLOBAL_LORENZ_Z_MAX }.freeze

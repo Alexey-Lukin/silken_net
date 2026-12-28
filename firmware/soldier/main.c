@@ -3,7 +3,7 @@
 /**
   ******************************************************************************
   * @file           : main.c
-  * @brief          : Прошивка вузла Silken Net (Стан Нульового Лагу + DID + Directed Mesh)
+  * @brief          : Прошивка вузла Silken Net (Стан Нульового Лагу + DID)
   * @processor      : STM32WLE5CC (node board, UFQFPN48; the bench runs the same image on the
   *                  STM32WLE5JC inside LoRa-E5 — same core and radio, pins differ, 03_01 Pinout)
   ******************************************************************************
@@ -29,11 +29,6 @@ volatile int g_ccm_selftest_failed = -1;  // читати через SWD: 0 = PA
 volatile int g_sym_selftest_failed = -1;  // читати через SWD: 0 = PASS (ECB-128 + CBC-256 KAT)
 #endif
 #include <mruby/irep.h>
-#include <mruby/array.h>
-// [SEC.11 / FW.30] Pure-C HMAC-SHA256 деривація cold-start
-// стану Лоренца — повний parity з backend SeedDerivation (без mbedTLS).
-#include "../common/lorenz_seed.h"
-#include "../common/ttl_byte.h"   // [FW.18b] бітфілд байта 11: [thr_invalid:5|TTL:3]
 #include "did_derive.h"           // [FW.54 Вісь 2] DID = f(UID), recompute на boot
 #include "../common/flash_keys.h" // [FW.1 · SEC.11 · FW.2 (в) · ARCH.27] слоти ключів Protected Flash і їхній читач (One-Home з Королевою й host-тестами)
 #include "../common/adc_convert.h" // [FW.50] VREFINT-калібровані мВ (One-Home з host-тестами)
@@ -48,7 +43,7 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
                "[Б3] Adc_Temp_C мусить мати точки каліброванки stm32wlxx_ll_adc.h");
 #include "../common/wall_time.h"   // [FW.49] wall-clock guards + civil-інверсія (One-Home)
 #include "../common/stack_canary.h" // [SEC.21] сів вартової канарки (One-Home з host-тестами)
-#include "../common/fw_report.h"    // [SEC.20] wire-звіт contract-стану (байти 12..13 / CCM байт 11)
+#include "../common/fw_report.h"    // [SEC.20] wire-звіт contract-стану (байт 11 кадру)
 #include "../common/reset_cause.h"  // [FW.59] причина ребуту: декодер RCC_CSR + рішення «стан під Standby» → diag[7..5] CCM-кадру
 #include "../common/soldier_dr0.h"  // розкладка DR0 — один пакувальник на всіх писачів (03_01 §2)
 #include "../common/mpu_regions.h"  // [SEC.21] MPU NX-stack/RO-code розкладка (draft)
@@ -58,7 +53,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #include "../common/cryp_hal.h"      // [FW.2 · ARCH.42] проходи CCM і CBC крізь блок AES — один дім на поле й самотест
 #include "../common/cad_sniff.h"     // [ARCH.26 L3] CAD-нюх + PANIC-преамбула (One-Home)
 #include "../common/tx_defer.h"      // [FW.10] зимовий кенозис TX: Should_Defer_TX (One-Home)
-#include "../common/acoustic_ledger.h" // [ARCH.102] ледж акустики: споживає лише доставлене (One-Home)
 #include "ota_assembly.h"                 // [FW.23 · FW.27-B · FW.53 · FW.68 · SEC.20] збирання OTA: тіло, печатка, свіжість, зойк 0x55 (One-Home з host-тестами)
 
 // Підключаємо низькорівневий драйвер радіо (Radio Middleware)
@@ -80,24 +74,22 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define MRUBY_CONTRACT_FLASH_ADDR 0x0803F000 // Адреса для OTA оновлень
 // Версія C-ОБРАЗУ (compile-time; жива лише у CCM mesh_ctrl fw-nibble).
 // ⚠️ bytecode-OTA її НЕ міняє — contract-версію на дріт несе fw_contract_report
-// (байти 12..13, семантика common/fw_report.h; SEC.20).
+// (байт 11 кадру, семантика common/fw_report.h; SEC.20).
 #define FIRMWARE_VERSION_ID       0x0001
 
 // [FIX: AUDIT MISRA] Іменовані константи замість магічних чисел
 // Мітка помилки mruby VM на дроті: [panic:0|status:11=vm_error|growth:00000].
-// [FW.29] Було 0xFF — після FW.29-маски (&~0x80) ставало 0x7F =
-// status=3 + growth_points 31 → бекенд (×2) карбував 62 бали за КОЖЕН error-пакет.
-// 0x60 переживає маску незмінним і чесно каже: довіри нема, емісії нема.
+// ⛔ Не 0xFF: без PANIC-біта це 0x7F = status 3 із балами 31, тобто бали за КОЖЕН error-кадр.
 // [SLASH-1] status=3 — це НАШ софт-збій, не tamper: бекенд декодує його як
 // vm_error → firmware_fault (ops-тріаж); фізичний tamper — не статус-біти, а з HW.30 каналу
 // tamper на Солдаті немає зовсім: PANIC_FLAG без писача, вимикача на платі не закладено (02_01 §6).
-#define BIO_STATUS_VM_ERROR       0x60
+#define BIO_STATUS_VM_ERROR       (FW2_STATUS_CODE_VM_ERROR << FW2_STATUS_CODE_SHIFT)   // 0x60
 #define VCAP_LISTEN_THRESHOLD     2800       // Поріг напруги для прослуховування ефіру (мВ)
 // [FW.49 S1] delta_t — wall-секунди з RTC-календаря (LSE йде у STOP2);
 // заморожений HAL_GetTick міряв лише active-час → m(delta_t) ≈ максимум
 // у ВСІХ дерев → over-mint Proof-of-Growth. Guard-пороги дельти:
 // [ARCH.102] «Метаболізм не виміряно» — сентинел, дзеркало mruby
-// Attractor::DELTA_T_UNKNOWN_S. Нуль секунд між пробудженнями не є виміряним
+// Metabolic::DELTA_T_UNKNOWN_S. Нуль секунд між пробудженнями не є виміряним
 // проміжком у жодному прочитанні, тож значення вільне. Guard-и wall-time і
 // непрогріта EMA віддають САМЕ його: доти вони віддавали baseline 60, який
 // mruby мапить у growth_points = МАКСИМУМ (див. bio_contracts/metabolic_core.rb).
@@ -107,15 +99,8 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 #define LORA_RX_LOOP_MS           600        // Максимальний час очікування пакета (мс)
 #define TX_JITTER_MAX_MS          500        // Максимальна рандомізована затримка TX (мс)
 #define PANIC_TTL                 5          // TTL для екстрених пакетів
-#define DEFAULT_TTL               TTL_BYTE_ORIGIN  // TTL автора кадру (../common/ttl_byte.h — Королева ним відрізняє кадр із перших рук)
-#define PANIC_FLAG_BIT            0x80       // [FW.29] Bit 7 of StatusByte: panic disambiguation
+#define DEFAULT_TTL               3          // TTL автора кадру (mesh_ctrl, lora_ccm.h)
 
-// [SEC.10] Frame Counter anti-replay для panic packets.
-// Кенозис лічильника: панічна плоть несе монотонне число у байтах 14..15
-// (BE), а Королева бачить його як nonce. Сервер рубає replay унікальним записом у Postgres.
-// Сторожовий пес вмирає при cold boot — перший boot після VBAT-loss заново
-// сіє лічильник з HRNG (range 0x0001..0xFFFF), щоб після відродження старі
-// nonce'и не закрили нову трансляцію.
 // Розкладка DR0 — firmware/common/soldier_dr0.h (поля, non-overlap static-assert і
 // пакувальник, який кличуть усі писачі DR0 нижче); тут лише логіка навколо полів.
 // [SEC.20] Поспіль збоїв контракту (DR0[9:8]) → auto-fallback на embedded baseline: межа й вирок «чи
@@ -127,9 +112,6 @@ _Static_assert(ADC_TS_CAL1_TEMP_C == TEMPSENSOR_CAL1_TEMP && ADC_TS_CAL2_TEMP_C 
 // wire-винос — по одному best-effort event-кадру (device_event.h) на пробудження;
 // доки не нуль — sticky, видимий і SWD'ом. Лічба саме в DR0: пробудження зі Standby
 // і укус пса — скид, тож лічильник у RAM щоразу починав би з трьох.
-#define PANIC_COUNTER_MAX         0xFFFFu     // Saturating maximum
-#define PANIC_COUNTER_PAD_HI      14          // panic_payload[14] = counter MSB
-#define PANIC_COUNTER_PAD_LO      15          // panic_payload[15] = counter LSB
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -156,29 +138,10 @@ CRYP_HandleTypeDef hcryp; // Апаратний криптопроцесор AES
 // Hardcoded значення нижче — ТІЛЬКИ для ініціалізації змінної до виклику Load_AES_Key().
 uint32_t aes_key[4] = {0};   // 16 bytes = AES-128 (ARCH.42 LoRa-вибір; SE = SE050 — 03_05 §3.7)
 
-// [SEC.11 / FW.30] K_seed — per-device Lorenz seed for cold-start derivation.
-// Loaded from Protected Flash Sector via Load_Lorenz_Seed().
-// Format: HKDF-SHA256(PROVISIONING_MASTER_KEY, salt="silken-lorenz-v1",
-//         info="silken-lorenz-seed|<DID>", len=32).
-// ⚖️ [FW.66 (Б) · S5] Лише ECB-збірка: CCM-збірка Лоренца не рахує, тож і K_seed не читає —
-// секрет, якого образ не потребує, не лежить у його RAM. Блок "LSED" у Flash лишається
-// (фабрика пише його до зносу ECB-ланцюга — 00_07 FW.66), CCM-образ його просто не торкається.
-
 // === 1. ОРГАНИ ЧУТТЯ ТА ПАМ'ЯТЬ ===
-uint8_t acoustic_events = 0;           // З HW.30 (пʼєзо зрізано) не інкрементується — 0; CCM-байт віддає wire-rev2.2 — реалізація FW.66 (03_05 §2.1)
 uint32_t last_wakeup_timestamp = 0;    // Час попереднього пробудження
 uint32_t delta_t_seconds = 0;          // Проміжок між пробудженнями, с
 uint32_t tree_did = 0;                 // Decentralized Identity (Гаманець Дерева)
-
-// [SEC.10] Лічильник panic-кадрів — пакується у DR0[31:16] поряд з
-// acoustic_events у DR0[7:0]; решта бітів DR0 — за картою 03_01 §2, тут не
-// дублюється (дубль уже раз протух і заходив на чужий біт). Сторожовий пес
-// панічного каналу: інкрементується (saturating) перед кожним
-// Trigger_Emergency_LoRa_TX, передається у байтах 14..15 panic_payload (BE),
-// сервер рубає replay унікальним записом у Postgres. Cold-boot RTC reset
-// → 0 → код Phase 0 пересіє з HRNG (range 0x0001..0xFFFF), щоб не
-// зіткнутися з ще-не-протухлими nonce'ами попереднього втілення.
-uint16_t panic_frame_counter = 0;
 
 // [ARCH.27] Роль вузла — читається з FLASH_ROLE_ADDR при boot.
 // Глобальний прапорець, який ARCH.26 (CAD relay) і FW.20-S2 (mesh time
@@ -192,10 +155,7 @@ volatile uint8_t g_node_role = ROLE_SOLDIER;  // Безпечний дефолт
 // арбітражу між двома Queen ще НЕ додано — це повний FW.20-S2.
 volatile uint8_t time_source_authoritative = 0;
 
-// Пейлоад залишається 16 байтів (бо розмір блоку AES завжди 128 біт)
-// [DID:4] [Vcap:2] [Temp:1] [Acoustic:1] [Time:2] [Chaos:1] [TTL:1] [Pad:4]
-uint8_t lora_payload[16] = {0};
-uint8_t encrypted_payload[16] = {0}; // Буфер для зашифрованих даних перед відправкою
+uint8_t encrypted_payload[16] = {0}; // Шифртекст службового кадру (0x56 · 0x57 · перенесений маяк): один блок AES під KEYB
 
 uint8_t ota_vm_error_streak       = 0;   // [SEC.20] DR0[9:8]-persist: N поспіль збоїв контракту → fallback
 uint8_t contract_window_open      = 0;   // [SEC.20] DR0[14]: біжить байткод; пише лише Soldier_Contract_Window
@@ -205,18 +165,7 @@ uint8_t canary_evt_shots          = 0;   // [SEC.21] DR0[15]·[10]-persist: за
 // деградація, доки KV/contract не оглянуті.
 uint16_t fw_contract_report       = FIRMWARE_VERSION_ID;
 
-// === 1.8. ПАМ'ЯТЬ ЕСТАФЕТИ (Directed Mesh) ТА OTA ===
-uint8_t mesh_relay_payload[16] = {0}; // Буфер для чужого 16-байтного пакета
-uint8_t has_mesh_relay = 0;           // Прапорець: 1 - є пакет для ретрансляції
-
-// Кеш "пліток" (Wall to Wall Cobwebs). Пам'ятаємо останні чужі DID,
-// щоб не ганяти їхні дані по колу (захист від пінг-понгу).
-// [FW.21] 3 слоти. Зменшено з 8 до 3 (DR8, DR9, DR11): 5 регістрів (DR10, DR12-DR15)
-// віддано під EMA-стан та резерв. 3 слоти достатньо для блокування echo A→B→A
-// та найкоротшого циклу A→B→C→A; глибший mesh-ring контролюється TTL.
-#define MESH_DID_CACHE_SIZE 3
-uint32_t recent_mesh_dids[MESH_DID_CACHE_SIZE] = {0};
-
+// === 1.8. ВУХО ТА КОНТРАКТ ===
 volatile uint8_t lora_rx_flag = 0;
 // [FIX: AUDIT] volatile — записуються в OnRxDone ISR, читаються в main loop
 volatile uint8_t incoming_lora_payload[256];
@@ -225,35 +174,23 @@ volatile uint16_t incoming_lora_size = 0;
 
 uint8_t* current_contract_bytecode;
 
-// === 1.9. СТАН АТРАКТОРА ЛОРЕНЦА (FW.6: State Persistence) ===
-// Зберігаємо (x, y, z) між циклами STOP2 через RTC Backup Registers DR16-DR18.
-// DR19 = маркер валідності (LORENZ_STATE_MAGIC = 0x4C5A5354 "LZST").
-// [SEC.11 / FW.30] При першому старті (DR19 != MAGIC) — cold-start з K_seed
-// через HKDF-SHA256/HMAC-SHA256 деривацію.
-// При наступних — продовження безперервної траєкторії на атракторі.
-// ⚖️ [FW.66 (Б) · S5] Лише ECB-збірка: у CCM-збірці стану Лоренца немає, і DR16–DR19 вона не
-// пише й не читає (мапа — docs/03_01 §2). Маркер пробудження FW.54 від DR19 не залежить — свій.
-
 // [FW.20-S1] LoRa-маяк синхронізації часу від Королеви.
 // 16-байтний відкритий текст (після AES-128-ECB decrypt, post-ARCH.42):
 //   [0x9C][unix_ts_be:u32][резерв:0×4][TTL][магія 'B'][padding:0×5]
 // Солдат дивиться на байт 0 розшифрованого RX-payload — відрізняється від
-// OTA (0x99), телеметрії (починається з DID, ніколи не 0x9C) та текстового
-// CMD:. Маяк споживаємо локально (дрейф RTC); Провідник може понести його
+// OTA (0x99 · 0x9B). Маяк споживаємо локально (дрейф RTC); Провідник може понести його
 // далі — mesh-relay з anti-storm журналом (FW.20-S2, гейт нижче).
 // [SEC.42] Дім розкладки, складання й розбору — wall_time.h.
 
-// [FW.20-S1] UTC останнього маяка в RAM + локальний tick тієї миті. Сам час несе календар
-// (Wall_Calendar_Set); звідси беруть «чи чули Королеву» і запасну добу холодного старту,
-// коли календар утратив UTC (Silken_Cold_Start_Epoch_Day).
-volatile uint32_t soldier_unix_ts            = 0;
-volatile uint32_t soldier_unix_ts_local_tick = 0;
+// [FW.20-S1] UTC останнього маяка в RAM. Сам час несе календар
+// (Wall_Calendar_Set); звідси беруть «чи чули Королеву» і молодший байт UTC для gossip.
+volatile uint32_t soldier_unix_ts = 0;
 
 // [ARCH.26 L2] Кеш TDMA-розкладки з байтів 5..8 маяка. RAM-only derived
-// state (як soldier_unix_ts сьогодні; під soldier_unix_ts у Standby CCM-збірки
+// state (як soldier_unix_ts сьогодні; під soldier_unix_ts у Standby
 // зарезервовано DR16 — ⚖️ 2026-10-13, 03_01 §2.3.2): гине з SRAM у RTC-only сні (клас Standby, 00_07 FW.54) / VBAT-loss і
-// відновлюється наступним маяком (≤15 хв) — RTC DR і Flash-KV не потрібні
-// (бюджет DR практично повний, 03_01 §2). Гейт INERT: фліп — за передумовами
+// відновлюється наступним маяком (≤15 хв) — RTC DR і Flash-KV не потрібні.
+// Гейт INERT: фліп — за передумовами
 // детермінованості (ts_frac, флаш поступається вікнам, місткість слотів) і
 // пускачем потреби 00_07 ARCH.26 (🌿, ⚖️ 2026-12-19); армінг WUT SEC.15/FW.49 —
 // умова можливості; TDMA тоді заміняє зсув періоду WUT (03_01 §1.10);
@@ -276,7 +213,7 @@ static TdmaSchedule g_tdma_schedule = {0u, 0u, 0u, 0u};
 // за пускачем 00_07 ARCH.26 (🌿), @ T_sniff + PPK2 CAD-профіль. OnCadDone стрельне лише
 // після реєстрації RadioEvents_t на HAL-фазі (FW.46, доля OnRxDone).
 #ifndef ARCH26_CAD_ENABLED
-#define ARCH26_CAD_ENABLED        0  // 🌿 фліп — пускач ARCH.26 (compile-lane: -D через hal_check_ccm)
+#define ARCH26_CAD_ENABLED        0  // 🌿 фліп — пускач ARCH.26 (compile-lane: -D через hal_check_gated)
 #endif
 #if ARCH26_CAD_ENABLED
 // [FW.61] Власних LORA_PANIC_{SF,BW,CR,TX_POWER} тут БІЛЬШЕ НЕМА — PANIC їде
@@ -288,12 +225,6 @@ static uint32_t g_last_cad_sniff_wall = 0u;  // RAM-only маркер (як g_td
 volatile uint8_t g_cad_activity = 0u;        // ставить OnCadDone; читач = bench
                                              // WUT-цикл «нюх-замість-RX» (RUNBOOK)
 #endif
-
-// Смуга Лоренца, якою контракт судить статус кадру, — заводські константи
-// LORENZ_DEFAULT_Z_{MIN,MAX}_X100 (../common/lorenz_thresholds.h). Інших Солдат не
-// приймає й не тримає: видачу смуги FW.8 (0x9A) разом із її журналом Flash-KV
-// знято гілкою (Б) (00_07 FW.66), тож міст нижче передає лише ці константи. Лише ECB-збірка:
-// контракт CCM-ери смуги не має.
 
 // CRC-16/CCITT-FALSE — One-Home у common/silken_crc.h [FW.53]
 // (спільний з Queen та host-тестами; дзеркало OtaPackagerService.crc16_ccitt).
@@ -309,8 +240,8 @@ volatile uint8_t g_cad_activity = 0u;        // ставить OnCadDone; чит
 // append-only не сміє тримати ключового матеріалу; boot re-derive
 // K_current = ratchet^v(K0 з Protected Flash).
 //
-// 🟡 СТАТУС: гілка ВИМКНЕНА (FW17_RATCHET_ENABLED 0) — фліп після FW.2 CCM
-// (grace закриває MIC аплінку — #error нижче). 0x9E приходить лише спільним
+// 🟡 СТАТУС: гілка ВИМКНЕНА (FW17_RATCHET_ENABLED 0) — фліп після стенда CCM
+// (grace закриває MIC аплінку). 0x9E приходить лише спільним
 // CCM-шляхом адресних команд (03_05 §2.5, секція 1.14): MIC сесійним ключем
 // цього вузла + DID + DLFC, тож, маючи кластерний KEYB, ротацію більше не
 // підробити. Другий передзамок — Flash-KV mount: ключ перемикається лише
@@ -321,7 +252,7 @@ volatile uint8_t g_cad_activity = 0u;        // ставить OnCadDone; чит
 #include "../common/flash_kv.h"
 
 #ifndef FW17_RATCHET_ENABLED
-#define FW17_RATCHET_ENABLED   0      // 🟡 фліп після FW.2 CCM + KV mount (bench)
+#define FW17_RATCHET_ENABLED   0      // 🟡 фліп після стенда CCM + KV mount
 #endif
 #define FW17_KV_KEY_VERSION    0x13u  // Flash-KV: [rsv:16 | version:16] — версія в молодших бітах (03_01 §2.3.1)
 
@@ -339,18 +270,17 @@ volatile uint8_t g_cad_activity = 0u;        // ставить OnCadDone; чит
 //       гине весь SRAM, тож RAM-only лічильники пробуджень (wakeups_since_*, ota_silent_wakeups) і
 //       soldier_unix_ts щопробудження стартували б з нуля: grace холодного старту не дораховувався б
 //       ніколи, і прохання синхронізації (0x56) замовкло б; OTA-буфер і ota_silent_wakeups (0x03) —
-//       відкладені до bench (founder 2026-06-12, 03_01 §2.3.1), а в ECB-збірці soldier_unix_ts Standby не переживає (ціна §2.3.2);
+//       відкладені до bench (founder 2026-06-12, 03_01 §2.3.1);
 //   (2) пін-мапи ключів навантажень (.ioc, 00_07 FW.46) — без неї Standby_Load_Pulls порожній;
 //   (3) виміряного сну на стенді (RUNBOOK 3.1).
-// #ifndef — щоб compile-lane hal_check_ccm збирав гілку `-DFW54_STANDBY_ENABLED=1` проти WL-HAL.
+// #ifndef — щоб compile-lane hal_check_gated збирав гілку `-DFW54_STANDBY_ENABLED=1` проти WL-HAL.
 #ifndef FW54_STANDBY_ENABLED
 #define FW54_STANDBY_ENABLED  0  // 🟡 фліп — три умови вище (00_07 FW.54)
 #endif
 #include "../common/standby_wake.h"
 #if FW54_STANDBY_ENABLED
 static uint8_t soldier_woke_from_standby = 0;   // споживач — відновлення живого набору з RTC (умова 1)
-// [FW.54 · FW.66 (Б) · S5] Маркер пробудження — власний регістр DR7 (мапа docs/03_01 §2), не DR19
-// стану Лоренца: той пишуть лише за валідного стану, а в CCM-збірці його немає зовсім. Регістр —
+// [FW.54 · FW.66 (Б) · S5] Маркер пробудження — власний регістр DR7 (мапа docs/03_01 §2). Регістр —
 // літералом, не макросом: лічба записів backup-регістрів (tools/firmware/check_sec42_calendar.py)
 // бачить лише літерал RTC_BKP_DRn.
 static void Standby_Write_Wake_Marker(void)  { HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR7, SILKEN_STANDBY_WAKE_MAGIC); }
@@ -380,9 +310,6 @@ static const SilkenStandbyOps g_standby_ops = {
     .enter_standby          = Standby_Enter_Hw,
 };
 #endif
-// [FW.17] Ратчет живий лише з CCM: в ECB-ері LoRa-шар знімає Королева, Rails
-// ключа вузла не бачить, тож grace ротації не закрилось би ніколи, а 0x9E
-// перевидавався б на кожному poll'і (03_05 §3.8).
 #include "../common/fc_hiwater.h"
 
 // Прототипи: тіла живуть у freeze-contract секції внизу файла, а call-sites
@@ -395,25 +322,15 @@ int Soldier_Build_CCM_LoRa_Packet(
 static uint32_t fc_hiwater_cache    = 0; // RAM-кеш межі; істина — Flash-KV 0x14
 
 // [FW.2 гейт (в), двоключова модель] Cluster control-plane ключ (KEYB,
-// стор. 125) — амбієнтний ECB-ключ ОБОХ ер: RX-decrypt усього downlink'а +
-// TX 0x55/0x56 (Королева читає їх сама — session-ключів вона не тримає).
-// CCM-ера: телеметрія й panic беруть session (aes_key) всередині
-// Soldier_Build_CCM_LoRa_Packet. ECB-ера: на KEYB їде й вона — ECB-шар знімає
-// Королева своїм єдиним ключем, а конвеєр кладе їй у KEYL-слот саме значення
-// KEYB. До 2026-09-28 бойовий білд брав амбієнтом KEYL, тож пара, провіжнута
-// конвеєром, не мала звʼязку взагалі. Ціна — +17 Б .bss бойового білда.
+// стор. 125) — амбієнтний ECB-ключ службових кадрів: RX-decrypt усього downlink'а +
+// TX 0x55/0x56/0x57 (Королева читає їх сама — session-ключів вона не тримає).
+// Телеметрія й panic беруть session (aes_key) всередині Soldier_Build_CCM_LoRa_Packet.
 // Канон: 03_05 §3.1.
 uint32_t bcast_key[4] = {0};
 uint8_t  bcast_key_is_fallback = 0xFF; // 0 = KEYB; 1 = KEYB-слот порожній → живемо на KEYL
                                        // (bench-плата, прошита до KEYB-ери); 0xFF = Load_Broadcast_Key
                                        // не бігла. Читає лише SWD (RUNBOOK 1.3), тож ініціалізатор не
                                        // збігається з жодним станом, який він мусить розрізнити.
-
-// [E.63 (г)] Wire-байти 20..21: EMA-delta_t, ЯК він пішов у Metabolic.homeostasis_gp
-// цього циклу (контракт «wire = вхід GP» — Фаза 3 виставляє ДО гілкування,
-// VM_ERROR-кадр несе чесне поточне значення). Panic-шлях шле 0 (не-homeostasis,
-// recompute скипається бекендом).
-static uint16_t wire_ema_delta_t_s = 0;
 
 // [FW.20-S2 4/5] Гейт повного mesh-relay Time Beacon'а: Провідник несе далі
 // й relay'ні маяки (auth=0), шторм гасить журнал поколінь у Flash-KV 0x20
@@ -515,10 +432,7 @@ static void FW17_Restore_Key_Version(uint32_t did)
 // =========================================================================
 // Кенозис часу: Солдат отримує UTC лише з beacon'а Королеви (FW.20-S1, кожні
 // 15 хв). Якщо Королева мовчить занадто довго (LTE-обрив, мобілізація живлення,
-// антена впала на голову лісника) — Солдатський годинник плавно відстає, а
-// `Derive_Cold_Start_State()` (HKDF за `epoch_day = unix_ts/86400`) перестає
-// синхронізуватися з backend'ом → майбутнє відновлення Lorenz-стану після
-// VBAT-loss піде з неправильної точки → ризик хибного DCI-мисматчу проти чесного дерева.
+// антена впала на голову лісника) — Солдатський годинник плавно відстає.
 //
 // Сторожовий пес часу: коли тиша від останнього beacon'а перевищує
 // TIME_SYNC_DRIFT_THRESHOLD_WAKEUPS (≈12 год пробуджень — tick мертвий у
@@ -554,17 +468,6 @@ SilkenEma soldier_ema = {0};
 // Розкладка зойку 0x55 і будівники (тіло · сентинел печатки) — спільні з Королевою й
 // host-тестами: ../common/ota_rerequest_wire.h; коли саме зойкати — Soldier_Ota_Silent_Wakeup
 // (ota_assembly.h), епілог вуха у Фазі 4.5.
-
-// [FW.68] Службові uplink-кадри (0x55 · 0x56 · 0x57) mesh-естафета не пересилає: байт
-// 11 у них — не TTL (у зойку 0x55 це бітмап чанків 32..39), і декремент «TTL» мовчки
-// псував би запит. Класифікація та сама, що в Королеви: маркер, а для 0x56/0x57 —
-// маркер із магією.
-static inline uint8_t Soldier_Is_Uplink_Control(const uint8_t p[16])
-{
-    return (uint8_t)(p[0] == OTA_REQ_MARKER ||
-                     (p[0] == SYNC_REQ_MARKER && p[10] == SYNC_REQ_MAGIC_BYTE) ||
-                     Device_Event_Is(p));
-}
 
 // =====================================================================
 // === 1.13. FW.23 Печатка OTA (Ed25519) перед Flash ====================
@@ -666,11 +569,10 @@ static void Soldier_Dl_Cmd_Commit(void)
 #endif // DL_CCM_RX_ENABLED
 
 // === 2. РУДА СВІДОМОСТІ (Байт-код mruby) ===
-// Вбудований контракт ери — committed-дзеркало mrbc, drift-gated (FW.46; регенерація:
-// tools/firmware/gen_bytecode.sh · гейт: check_bytecode.py). ⚖️ [FW.66 S4] Ера має ВЛАСНИЙ
-// контракт і власну точку входу: CCM — `ccm_state` (bio_contracts/ccm_contract.rb, 14 байт
-// plaintext → байт статусу, без Лоренца), ECB — `calculate_state` (bio_contract.rb, Лоренц).
-// Метаболічна формула в обох — одна (bio_contracts/metabolic_core.rb).
+// Вбудований контракт — committed-дзеркало mrbc, drift-gated (FW.46; регенерація:
+// tools/firmware/gen_bytecode.sh · гейт: check_bytecode.py). ⚖️ [FW.66 S4] Точка входу —
+// `ccm_state` (bio_contracts/ccm_contract.rb: 14 байт plaintext → байт статусу), формула
+// балів — bio_contracts/metabolic_core.rb.
 #include "../common/ccm_bytecode.h"
 #define SOLDIER_EMBEDDED_CONTRACT ccm_bytecode
 #include "../common/flash_ota.h"  // [FW.52-г] OTA contract blob writer (host-tested logic)
@@ -775,15 +677,9 @@ static void Load_AES_Key(void);
 // Load_AES_Key (fallback читає K0) і ПЕРЕД MX_CRYP_Init (амбієнт = bcast).
 static void Load_Broadcast_Key(void);
 
-// [SEC.11 / FW.30] Завантаження Lorenz K_seed з Protected Flash Sector.
-// Викликається в main() при ініціалізації. K_seed використовується для
-// cold-start деривації (x₀,y₀,z₀) через HMAC-SHA256.
 static void Load_Ota_Seal_Pubkey(void);  // [FW.23] Прочитати публічний ключ печатки OTA з Flash
 static void Load_Node_Role(void);  // [ARCH.27] Прочитати роль вузла з Flash
 
-// [SEC.11 / FW.30] Деривація початкового стану Лоренца при cold-start
-// (VBAT loss → DR19 != LORENZ_STATE_MAGIC). Використовує K_seed з Flash
-// + epoch_day (UTC unix_time / 86400). Дзеркало firmware/test/test_seed_derivation.c.
 static uint32_t Wall_Seconds_Now(void);          // [FW.49 S1] RTC-календар → unix-секунди
 static void Wall_Calendar_Set(uint32_t unix_ts); // [FW.49 S1] beacon-UTC → RTC-календар
 static void Silken_Rtc_Resync(void);             // [FW.49 · FW.54] тіньові регістри календаря — до читання
@@ -1172,7 +1068,7 @@ void OnCadDone(bool channelActivityDetected);  // ARCH.26 L3 — гейт дзе
 #endif
 
 // [SEC.21] MPU: NX-stack + RO-code (розкладка/математика — mpu_regions.h).
-// #ifndef — щоб hal_check_ccm міг зібрати гілку `-DSEC21_MPU_ENABLED=1`
+// #ifndef — щоб hal_check_gated міг зібрати гілку `-DSEC21_MPU_ENABLED=1`
 // проти справжнього CMSIS, не чіпаючи бойового дефолту 0. АКТИВАЦІЯ (реальний
 // MemManage-trap) bench-gated: QEMU mps2 MPU не моделює вірогідно.
 #ifndef SEC21_MPU_ENABLED
@@ -1248,12 +1144,10 @@ __attribute__((noreturn)) void HardFault_Handler(void)
 static uint32_t Soldier_Dr0_Word(void)
 {
     SoldierDr0 dr0 = {
-        .panic_counter   = panic_frame_counter,
         .contract_open   = contract_window_open,
         .reset_cause     = soldier_reset_cause,
         .canary_shots    = canary_evt_shots,
         .vm_err_streak   = ota_vm_error_streak,
-        .acoustic_events = acoustic_events,
     };
     return Soldier_Dr0_Pack(&dr0);
 }
@@ -1266,17 +1160,16 @@ static void Soldier_Contract_Window(uint8_t open)
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
 }
 
-// Збій контракту (виняток mruby чи невалідний результат) — чесний VM_ERROR (бекенд: vm_error →
-// firmware_fault, НЕ вандалізм), спільний для обох ер (FW.66 S4). Збій, що НЕ вернувся, лічить
-// старт за бітом DR0[14] (Soldier_Contract_Window). [SEC.20] N поспіль збоїв
+// Збій контракту (виняток mruby чи невалідний результат): байт статусу лишається VM_ERROR, з якого
+// починає кожне пробудження (бекенд: vm_error → firmware_fault, НЕ вандалізм). Збій, що НЕ
+// вернувся, лічить старт за бітом DR0[14] (Soldier_Contract_Window). [SEC.20] N поспіль збоїв
 // байткоду → OTA-версія стабільно бита: стираємо contract-сторінку (magic зникне) → наступний
-// boot падає на вбудований контракт ери — «не карати жертву» на firmware-рівні замість вічного
-// vm_error. Лічимо збій байткоду, а не брак K_seed чи невдалий mrb_open (fallback їх не лікує, лише
-// зітер би валідний OTA даремно), тож їхні гілки цю функцію не кличуть. OOM усередині VM — збій
+// boot падає на вбудований контракт — «не карати жертву» на firmware-рівні замість вічного
+// vm_error. Лічимо збій байткоду, а не невдалий mrb_open (fallback його не лікує, лише
+// зітер би валідний OTA даремно), тож та гілка цю функцію не кличе. OOM усередині VM — збій
 // контракту: він кінчається винятком або abort(), і обидва лічаться.
 static void Soldier_Contract_Failed(mrb_state *mrb)
 {
-    lora_payload[10] = BIO_STATUS_VM_ERROR;
     if (mrb->exc) mrb->exc = NULL;
     Contract_Fail_Add(&ota_vm_error_streak);
     // Біжить вбудований — межа лічильник гасить, а стирати й скидати нічого.
@@ -1462,7 +1355,7 @@ int main(void)
   Load_Broadcast_Key(); // [FW.2 (в)] Cluster-plane KEYB (після KEYL — fallback читає aes_key)
   Load_Ota_Seal_Pubkey(); // [FW.23] Публічний ключ Ed25519-печатки OTA кластера ("KPUB")
   Load_Node_Role();    // [ARCH.27] Завантажити роль вузла (Soldier/Provisioner) з Flash
-  MX_CRYP_Init(); // Вмикаємо апаратний AES (амбієнт = bcast_key в обох ерах)
+  MX_CRYP_Init(); // Вмикаємо апаратний AES (амбієнт = bcast_key)
 
   // 1. Відкриваємо доступ до Backup Domain (дозволяємо запис у вічну пам'ять)
   HAL_PWR_EnableBkUpAccess();
@@ -1479,13 +1372,9 @@ int main(void)
 #endif
 
   // 2. Відновлюємо пам'ять з RTC (якщо було перезавантаження)
-  // [SEC.10/SEC.20/SEC.21/FW.59] DR0 — розкладка й пакувальник у soldier_dr0.h.
-  // При cold-boot DR0 == 0 → лічильник пересіємо з HRNG нижче, щоб уникнути
-  // колізії з nonce'ами попереднього втілення вузла.
+  // [SEC.20/SEC.21/FW.59] DR0 — розкладка й пакувальник у soldier_dr0.h.
   {
       const SoldierDr0 dr0 = Soldier_Dr0_Unpack(HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR0));
-      acoustic_events     = dr0.acoustic_events;
-      panic_frame_counter = dr0.panic_counter;
       // [SEC.20] Streak bytecode-збоїв переживає STOP2 у DR0[9:8] (RAM-only
       // згорів би щоцикл у RTC-only сні — клас Standby, 00_07 FW.54). Cold-boot DR0=0 → streak=0 природно.
       ota_vm_error_streak = dr0.vm_err_streak;
@@ -1498,43 +1387,9 @@ int main(void)
       soldier_reset_cause = Silken_Reset_Cause_Resolve(boot_from_standby, boot_rcc_csr,
                                                        boot_fault_marker, dr0.reset_cause);
       Contract_Boot_Count(dr0.contract_open, boot_from_standby, soldier_reset_cause, &ota_vm_error_streak);
-      if (panic_frame_counter == 0) {
-          // [SEC.10] Cold-boot resync: HRNG-сів значення у [1, 0xFFFF],
-          // щоб panic-stream після перезавантаження не зустрів живі
-          // nonce-ключі попереднього циклу.
-          uint32_t r = 0;
-          if (HAL_RNG_GenerateRandomNumber(&hrng, &r) == HAL_OK) {
-              panic_frame_counter = (uint16_t)((r & PANIC_COUNTER_MASK) | 0x0001u);
-          } else {
-              // HRNG fallback: time-based seed; колізія з попередніми
-              // nonce-ключами малоймовірна (1/65535) і деградує лише
-              // частково — replay-вікно скорочується, не зникає.
-              panic_frame_counter = (uint16_t)((HAL_GetTick() & PANIC_COUNTER_MASK) | 0x0001u);
-          }
-      }
   }
   Soldier_Contract_Window(0u);   // [SEC.20] полічений збій і закрите вікно — у DR0 до озброєння PVD
   last_wakeup_timestamp = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR1);
-  has_mesh_relay = (uint8_t)HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR2); // Відновлюємо прапорець естафети
-
-  // Відновлюємо транзитний пакет з 4-х Backup-регістрів (16 байтів)
-  if (has_mesh_relay) {
-      uint32_t r3 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR3);
-      uint32_t r4 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR4);
-      uint32_t r5 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR5);
-      uint32_t r6 = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR6);
-
-      mesh_relay_payload[0] = r3>>24; mesh_relay_payload[1] = r3>>16; mesh_relay_payload[2] = r3>>8; mesh_relay_payload[3] = r3;
-      mesh_relay_payload[4] = r4>>24; mesh_relay_payload[5] = r4>>16; mesh_relay_payload[6] = r4>>8; mesh_relay_payload[7] = r4;
-      mesh_relay_payload[8] = r5>>24; mesh_relay_payload[9] = r5>>16; mesh_relay_payload[10] = r5>>8; mesh_relay_payload[11] = r5;
-      mesh_relay_payload[12] = r6>>24; mesh_relay_payload[13] = r6>>16; mesh_relay_payload[14] = r6>>8; mesh_relay_payload[15] = r6;
-  }
-
-  // Відновлюємо пам'ять останніх почутих DID з вічних регістрів
-  // [FW.21] 3 слоти: DR8, DR9, DR11 (DR10/DR12 — EMA). Повна розкладка — 03_01 §2.
-  recent_mesh_dids[0] = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR8);
-  recent_mesh_dids[1] = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR9);
-  recent_mesh_dids[2] = HAL_RTCEx_BKUPRead(&hrtc, RTC_BKP_DR11);
 
   // =========================================================================
   // [FW.21] ВІДНОВЛЕННЯ EMA-ФІЛЬТРА (RTC DR10 + DR12 packed)
@@ -1556,7 +1411,7 @@ int main(void)
   // той самий DID з UID по SWD ще до прошивки — однопрохідний провіженінг.
   // DID виводиться з кремнію детерміновано, тож колізії ловить фабрика
   // DB-unique-перевіркою ще до поля, а не HRNG на борту.
-  // DID==0 неможливий (did_derive.h): бекенд відкидає нульовий DID в обох ерах (ARCH.54).
+  // DID==0 неможливий (did_derive.h): бекенд відкидає нульовий DID (ARCH.54).
   tree_did = Did_Derive_From_Uid(*(uint32_t*)(0x1FFF7590),
                                  *(uint32_t*)(0x1FFF7594),
                                  *(uint32_t*)(0x1FFF7598));
@@ -1774,7 +1629,7 @@ int main(void)
         // → справжні мВ VDDA. За LDO 3.3 В це ≈3300, і про запас елемента шина
         // мовчить (крім холодного dropout); на прямій шині це сама напруга
         // елемента. Без конверсії сирий відлік ~1500 < 2800 тримав вухо
-        // RX-вікна зачиненим НАЗАВЖДИ (OTA/mesh/time-sync глухі на кремнії).
+        // RX-вікна зачиненим НАЗАВЖДИ (OTA/time-sync глухі на кремнії).
         // Окремого каналу запасу немає: накопичувача у вузлі на елементі
         // немає, канал стану елемента — сама VDDA (03_01 §1.4).
         vcap_voltage = Adc_Vdda_Mv(vrefint_raw,
@@ -1789,51 +1644,24 @@ int main(void)
     EMA_Feed(&soldier_ema, delta_t_seconds, vcap_voltage, DELTA_T_UNKNOWN_S);
 
     // =========================================================================
-    // ФАЗА 2: БІТОВЕ ПАКУВАННЯ (DID та Mesh-маршрутизація)
+    // ФАЗА 2: ВИМІРИ → ПОЛЯ КАДРУ
     // =========================================================================
 
-    // Байти 0-3: Криптографічний гаманець дерева (DID) замість простого серійника
-    lora_payload[0] = (uint8_t)(tree_did >> 24);
-    lora_payload[1] = (uint8_t)(tree_did >> 16);
-    lora_payload[2] = (uint8_t)(tree_did >> 8);
-    lora_payload[3] = (uint8_t)(tree_did & 0xFF);
-
-    // Байти 4-5: vcap_mv — мВ VDDA (імʼя поля — спадок іоністора; що шина каже про запас — 03_01 §1.4)
-    lora_payload[4] = (uint8_t)(vcap_voltage >> 8);
-    lora_payload[5] = (uint8_t)(vcap_voltage & 0xFF);
-
-    // Байт 6: Температура (°C)
     // [Б3] Опора датчика — ЗМІРЯНА VDDA (vcap_voltage ↑), не пришпилені 3300 мВ: відлік обернено
     // пропорційний опорі, ≈ 2.3–3.1 °C на 1 % відхилу VDDA (тип.) — без точного регулятора 3.3 В це
     // до десятків градусів у FW.10 і fire_detected. Збій VREFINT → давні 3300 (Adc_Temp_Ref_Mv), тож
     // підстава ⚖️ 2026-10-10 «читання незалежні» тримається (03_01 §1.8а). ⛔ Не «спрощувати» до
     // голого vcap_voltage: нуль VDDA дав би CCM-сентинел, що передає на морозі.
-    uint16_t temp_vref_mv = Adc_Temp_Ref_Mv(vcap_voltage);
-    // [FW.50 · FW.66 (Б)] CCM-ера: невдалий відлік датчика — сентинел «не виміряно» (adc_convert.h),
-    // а не °C, які формула зробила б із сирого нуля. Лоренца в CCM-збірці немає;
-    // −128 читають дріт і `Should_Defer_TX` — на ньому передача не відкладається (tx_defer.h).
-    lora_payload[6] = (uint8_t)Adc_Temp_Wire_C(temp_read_ok,
+    const uint16_t temp_vref_mv = Adc_Temp_Ref_Mv(vcap_voltage);
+    // [FW.50] Невдалий відлік датчика — сентинел «не виміряно» (adc_convert.h), а не °C, які
+    // формула зробила б із сирого нуля: −128 читають дріт і `Should_Defer_TX` — на ньому
+    // передача не відкладається (tx_defer.h).
+    const int8_t temp_c = Adc_Temp_Wire_C(temp_read_ok,
         Adc_Temp_C(internal_temp, temp_vref_mv, *TEMPSENSOR_CAL1_ADDR, *TEMPSENSOR_CAL2_ADDR));
-
-    // [FW.28] Атомарне хапання звуку: замикаємо вікно між ISR та пакуванням
-    // на один міг. Жоден крик ксилеми не розчиниться між читанням і обнуленням —
-    // переривання вимкнені рівно на два рядки, а потім одразу відчиняються.
-    // [ARCH.102] Знімок БЕЗ обнулення. Обнуляє лише УСПІШНА передача телеметрії
-    // (нижче, Фаза 4) — доти лічильник тут скидався на КОЖНОМУ проході, тобто
-    // (а) на дроті він завжди був 0 або 1, хоч і σ-таблиця `03_04`, і бекендні
-    // пороги писалися під семантику «подій за інтервал»; (б) події, зафіксовані
-    // в циклі, який відклав TX по морозу (`Should_Defer_TX`) або відправив
-    // grace-hello замість телеметрії, ЗНИКАЛИ безслідно. Тепер незʼїдений
-    // залишок доживає до Кенозису й лягає в DR0 разом із рештою стану.
-    __disable_irq();
-    uint8_t acoustic_snapshot = acoustic_events;
-    __enable_irq();
 
     // [ARCH.41-B/C] Час невідомий: ні beacon'а від народження (cold-boot після
     // VBAT-loss, або Королева ще мовчить). У grace-вікні (C) шлемо hello 0x56
-    // замість телеметрії зі застарілим epoch_day; після grace (B) телеметрія
-    // йде, але з sentinel 0xFE в acoustic і Лоренцом від acoustic=0 (ECB-кадр; CCM-кадр
-    // wire-rev2.2 несе той самий сигнал бітом diag `time_uncertain`, FW.66).
+    // замість телеметрії; після grace (B) телеметрія йде з бітом diag `time_uncertain`.
     uint8_t time_uncertain = (soldier_unix_ts == 0u) ? 1u : 0u;
     // Grace — у пробудженнях (tick мертвий у STOP2: 10 хв tick-grace тривали б
     // ~1-2 год wall, відкладаючи телеметрію у стільки ж разів).
@@ -1841,68 +1669,32 @@ int main(void)
     // [FW.10] Морозна відмова від TX — ОДНЕ рішення пробудження на двох споживачів: Фаза 4
     // падає по ньому в Кенозис, а SENSE не будить BME280 для кадру, що не полетить (HW.32).
     // Входи — temp і vcap вище; після цього рядка їх ніхто не пише.
-    uint8_t tx_deferred = Should_Defer_TX((int8_t)lora_payload[6], vcap_voltage) ? 1u : 0u;
+    uint8_t tx_deferred = Should_Defer_TX(temp_c, vcap_voltage) ? 1u : 0u;
 
-    // Байт 7: акустичний слот ECB-кадру (з HW.30 лічильник завжди 0). CCM-кадр wire-rev2.2
-    // цей байт не везе — на його місці (байт 11) SEC.20-звіт (FW.66).
-    // [FW.22] saturating uint8: значення вже у [0..255] — затискати нічого.
-    // [ARCH.41-B] sentinel-підміна при невідомому часі (реальний лічильник
-    // цього пробудження жертвується — час важливіший за один відлік).
-    lora_payload[7] = Soldier_Acoustic_Wire_Value(acoustic_snapshot, time_uncertain);
-
-    // Байти 8-9: проміжок між пробудженнями (с). [FW.49] Wall-дельта може сягати діб
+    // Проміжок між пробудженнями (с). [FW.49] Wall-дельта може сягати діб
     // (стеля правдоподібності — 7 діб), а wire-поле — uint16, тож сатуруємо: 0xFFFF = «≥18.2 год»
     // (wrap збрехав би бекенду, 200000 с → 3392 с).
-    uint32_t dt_wire = (delta_t_seconds > 0xFFFFu) ? 0xFFFFu : delta_t_seconds;
-    lora_payload[8] = (uint8_t)(dt_wire >> 8);
-    lora_payload[9] = (uint8_t)(dt_wire & 0xFF);
-
-    // Байт 11 [FW.18b]: бітфілд [thr_invalid:5 | TTL:3] (../common/ttl_byte.h).
-    // TTL = 3 стрибки; thr_invalid з HW.30 завжди 0 (ECB-кадр лишається як є; CCM-біти віддає wire-rev2.2, реалізація FW.66),
-    // тож байт бітово ідентичний старому чистому TTL.
-    lora_payload[11] = Ttl_Byte_Pack(DEFAULT_TTL, 0u);
-
-    // [FIX: Firmware Version] Байти 12-13: версія прошивки (big-endian).
-    // Дозволяє серверу знати яка прошивка на кожному дереві, для OTA targeting.
-    // [SEC.20] Байти 12..13 = contract-звіт (fw_report.h), НЕ C-image
-    // константа: semantic-біт відрізняє нову семантику від legacy-прошивок.
-    lora_payload[12] = (uint8_t)(fw_contract_report >> 8);
-    lora_payload[13] = (uint8_t)(fw_contract_report & 0xFF);
+    const uint16_t dt_wire = (delta_t_seconds > 0xFFFFu) ? 0xFFFFu : (uint16_t)delta_t_seconds;
 
     // =========================================================================
-    // ФАЗА 3: ПЛАВКА (Запуск Ruby та Атрактора Лоренца)
-    // [SEC.11 / FW.30] Єдина сигнатура: calculate_state(x, y, z, temp, acoustic, delta_t_s, vcap_mv, z_min, z_max)
-    // ECB-збірка — Warm path: (x,y,z) з RTC DR16-DR18 (FW.6 state continuation);
-    // Cold path: (x₀,y₀,z₀) з K_seed via HKDF/HMAC (SEC.11 seed derivation).
-    // CCM-збірка — контракт `ccm_state(pt)` без Лоренца і без стану (FW.66 (Б)).
-    // delta_t_s/vcap_mv у mruby: EMA-згладжені після прогріву (FW.49-S1 wired);
-    // до прогріву — delta_t СЕНТИНЕЛ (DELTA_T_UNKNOWN_S), vcap nominal 3300
-    // (03_01 §13.3). Дві різні відповіді на дві різні відсутності: метаболізм
-    // не виміряно взагалі → GP=0, а шина VDDA за LDO 3.3 В номінально 3300 (на
-    // прямій шині елемента 3300 уже не специфікація шини — 03_01 §1.4).
+    // ФАЗА 3: ПЛАВКА (контракт mruby: `ccm_state(pt)` → байт статусу)
     // =========================================================================
 
-    // [E.63 (г)] КОНТРАКТ «wire = вхід GP»: одне число на обидва споживачі —
-    // сатуроване до wire-u16 EMA (чи сентинел до прогріву) йде і в mruby
-    // Metabolic.homeostasis_gp, і у wire-байти 20..21. Обчислюється ДО гілкування:
-    // VM_ERROR-кадр (mruby скип) теж мусить нести чесне поточне значення,
-    // а не залишок минулого циклу.
+    // [E.63 (г)] «Wire = вхід GP»: сатуроване до u16 EMA (чи сентинел до прогріву) лягає в
+    // plaintext, і бали з нього рахують обидва — контракт тут і сервер там. Panic-шлях шле 0.
     // [ARCH.102] До прогріву EMA метаболізм НЕ виміряно — і це сентинел, а не
     // baseline: `BASELINE_DELTA_T_S` тут давав GP = максимум на кожному вузлі,
     // що ще не набрав `EMA_WARMUP_CYCLES` зразків.
-    uint32_t delta_t_for_lorenz = Silken_Wake_Lorenz_Delta_T(EMA_Is_Warmed_Up(&soldier_ema),
-                                                             EMA_Get_DeltaT_Sec(&soldier_ema),
-                                                             DELTA_T_UNKNOWN_S);
-    wire_ema_delta_t_s = (uint16_t)delta_t_for_lorenz;
+    const uint16_t ema_delta_t_s = Silken_Wire_Ema_Delta_T(EMA_Is_Warmed_Up(&soldier_ema),
+                                                           EMA_Get_DeltaT_Sec(&soldier_ema),
+                                                           DELTA_T_UNKNOWN_S);
     // ⚖️ [FW.66 S4 (а)] CCM-plaintext (wire-rev2.2, розкладка — lora_ccm.h, ledger 03_05 §2.1)
-    // складається ОДИН раз — ДО контракту: контракт CCM-ери бачить рівно ті байти, які підуть в
+    // складається ОДИН раз — ДО контракту: контракт бачить рівно ті байти, які підуть в
     // ефір і які сервер розпакує (байт статусу — 0: його повертає сам контракт), а Фаза 4 лише
     // вписує статус (Ccm_Pt_Set_Status). Два складання могли б розійтись мовчки (гоча firmware
-    // #25). Джерела — ті САМІ живі значення, що вже лягли в lora_payload (байт-парність
-    // семантики): сирий vcap_voltage, dt_wire із сатурацією 0xFFFF. mesh_ctrl = [TTL:4|fw_low:4]
-    // (low-nibble — молодші біти FIRMWARE_VERSION_ID; OTA їх не міняє). Байт 11 — SEC.20-звіт (акустики й коду
-    // 0xFE у CCM-кадрі більше немає: час невідомий їде бітом diag). Поля без джерела пишуться
-    // власним «не виміряно», а не вигаданим числом: voc_mv — зонда V_OC немає (знято).
+    // #25). mesh_ctrl = [TTL:4|fw_low:4] (low-nibble — молодші біти FIRMWARE_VERSION_ID; OTA їх
+    // не міняє). Поля без джерела пишуться власним «не виміряно», а не вигаданим числом:
+    // voc_mv — зонда V_OC немає (знято).
     // vpd_index — замір BME280 цього циклу (HW.32): збій будь-якого кроку дає «немає сенсора»,
     // ніколи минуле значення; кадр, що не полетить (grace-hello · морозна відмова), сенсор не
     // будить — пакування біжить і тоді, а 19 мс бадьорого ядра на мовчазному морозі — найдорожчі.
@@ -1913,9 +1705,9 @@ int main(void)
     // Кадр, що не полетить, лічильника не рухає — ні межі, ні floor'у холодного старту він не коштує.
     const uint8_t fc_degraded = (grace_hello || tx_deferred) ? 0u
         : Fc_Hiwater_Guard(&soldier_kv, soldier_kv_mounted, Load_Frame_Counter() + 1u, &fc_hiwater_cache);
-    Pack_CCM_Sensor_Payload(vcap_voltage, (int8_t)lora_payload[6],
+    Pack_CCM_Sensor_Payload(vcap_voltage, temp_c,
                             Fw_Report_To_Ccm7(fw_contract_report),
-                            (uint16_t)dt_wire, 0u /* статус — від контракту ↓ */,
+                            dt_wire, 0u /* статус — від контракту ↓ */,
                             (uint8_t)(((DEFAULT_TTL & FW2_MESH_TTL_MASK) << FW2_MESH_TTL_SHIFT) |
                                       (FIRMWARE_VERSION_ID & FW2_MESH_FW_NIBBLE_MASK)),
                             (uint16_t)FW2_VOC_MV_UNKNOWN,
@@ -1925,18 +1717,14 @@ int main(void)
                                 ? (uint8_t)FW2_VPD_INDEX_NONE
                                 : Bme280_Sense_Vpd_Index(&g_bme280_ops, &hi2c_sense,
                                                          Bme280_Hal_Power) /* vpd_index */,
-                            wire_ema_delta_t_s /* [E.63 (г)] = вхід GP */,
+                            ema_delta_t_s /* [E.63 (г)] = вхід GP */,
                             ccm_pt);
 
-    if (grace_hello) {
-      // [ARCH.41-C] Лоренц відкладено до першого beacon'а: cold-start
-      // деривація від застарілого epoch_day отруїла б RTC-ланцюг траєкторії.
-      // lorenz_state_valid (ECB-збірка) лишається 0 → стан у RTC не пишеться; після синку
-      // перша деривація піде з ПРАВИЛЬНОЇ доби — серверу не доведеться
-      // вгадувати кандидатів. ⚠️ [FW.66] Але серверу, що має хвіст цього дерева,
-      // доба не допоможе: він не ре-якориться (біта cold-start на дроті немає) —
-      // docs/03_04 §7.3 (в).
-    } else if (mrb) {
+    // VM_ERROR — чесний дефолт кожного пробудження: інше значення пише лише контракт, що відпрацював
+    // (без VM — забракло пам'яті на старті — він і поїде). У grace телеметрія не летить, тож
+    // контракту не кличемо.
+    uint8_t status_byte = BIO_STATUS_VM_ERROR;
+    if (mrb && !grace_hello) {
       Soldier_Contract_Window(1u);   // [SEC.20] закриває рядок після mrb_full_gc
       // [FIX: mruby Heap Fragmentation] Зберігаємо стан арени GC перед кожним
       // виконанням. Після отримання результату — відновлюємо. Це запобігає
@@ -1944,17 +1732,15 @@ int main(void)
       int arena_idx = mrb_gc_arena_save(mrb);
 
       {
-          // ⚖️ [FW.66 S4] Контракт CCM-ери (bio_contracts/ccm_contract.rb): без Лоренца, ABI
-          // (заморожений фліпом — C-міст OTA не оновлює) — `ccm_state(pt)`, 14 байт plaintext →
-          // байт статусу [status:2 = 0 | growth_points:5]. Контракт ECB-ери (лише
-          // `calculate_state`) тут падає NoMethodError-ом → VM_ERROR, а не біжить із чужими
-          // аргументами.
+          // ⚖️ [FW.66 S4] Контракт (bio_contracts/ccm_contract.rb), ABI заморожений — C-міст OTA не
+          // оновлює: `ccm_state(pt)`, 14 байт plaintext → байт статусу [status:2 = 0 |
+          // growth_points:5]. Контракт без цієї точки входу падає NoMethodError-ом → VM_ERROR.
           mrb_value pt_str = mrb_str_new(mrb, (const char *)ccm_pt, FW2_CCM_PLAINTEXT_LEN);
           mrb_value ruby_result = mrb_funcall_argv(mrb, mrb_top_self(mrb),
               mrb_intern_lit(mrb, "ccm_state"), 1, &pt_str);
           if (!mrb->exc && mrb_integer_p(ruby_result) &&
               Ccm_Contract_Status_Ok((long long)mrb_integer(ruby_result))) {
-              lora_payload[10] = (uint8_t)mrb_integer(ruby_result);
+              status_byte = (uint8_t)mrb_integer(ruby_result);
               ota_vm_error_streak = 0; // [SEC.20] успіх — ланцюг збоїв обірвано
           } else {
               Soldier_Contract_Failed(mrb);
@@ -1971,16 +1757,10 @@ int main(void)
       // QEMU-ноги (03_01 §12.7).
       mrb_full_gc(mrb);
       Soldier_Contract_Window(0u);
-    } else {
-      // Якщо VM не запустилася при старті через нестачу пам'яті
-      lora_payload[10] = BIO_STATUS_VM_ERROR;
     }
 
-    // [FW.29] Clear PANIC_FLAG_BIT in normal packets — bit 7 is reserved for panic only
-    lora_payload[10] &= ~PANIC_FLAG_BIT;
-
     // =========================================================================
-    // ФАЗА 4: ПЕРЕДАЧА ДАНИХ (AES-128 LoRa post-ARCH.42 + Mesh)
+    // ФАЗА 4: ПЕРЕДАЧА ДАНИХ
     // =========================================================================
 
     // [FW.10] Зимовий кенозис передачі: при лютому морозі (нижче −15°C, строге `<`)
@@ -2020,16 +1800,7 @@ int main(void)
         HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
     }
 
-    // 1. Якщо у нас є чужий зашифрований пакет (Mesh), спочатку відправляємо його
-    if (has_mesh_relay) {
-        // [FW.61] Чужий кадр відлітає цілком (16 Б @ SF9 ≈ 165 мс + запас) —
-        // лише тоді власний Send: інакше він переписав би буфер, з якого модем
-        // ще читає.
-        HAL_Delay(Lora_Phy_Send(mesh_relay_payload, 16, LORA_PHY_PREAMBLE_SYMBOLS));
-        has_mesh_relay = 0; // Пакет відправлено, очищаємо пам'ять
-    }
-
-    // 2-3. Шифруємо і відправляємо. [ARCH.41-C] У grace-вікні замість
+    // Шифруємо і відправляємо. [ARCH.41-C] У grace-вікні замість
     // телеметрії летить hello 0x56 (DID + Vcap + TIME_REQ): Королева
     // відповість маяком (перемотка last_beacon_time) — і лише ним: рефлексу
     // на hello вона не стріляє (FW.68), бо вухо бере один пакет, і першим мусить
@@ -2046,42 +1817,15 @@ int main(void)
         // перемотати маяк); cooldown належить сплячому drift-watchdog'у
         // (0x56 ПОВЕРХ телеметрії).
     } else {
-        // [ARCH.102] Прапорець спільний для обох збірок: у CCM-гілці передача
-        // умовна (білд кадру може не вдатись), у ECB — безумовна, а лічильник
-        // мусить споживатись рівно там, де кадр справді пішов.
-        uint8_t telemetry_sent = 0u;
-        // [FW.2 · FW.66] Wire-rev2.2: телеметрія = 30B CCM замість 16B ECB. Plaintext уже
-        // складено у Фазі 3 (той самий, що бачив контракт, FW.66 S4) — лишається вписати
-        // StatusByte після FW.29-маски. Збій збірки (HAL захрип) → мовчимо цей цикл: 16B-фолбек
-        // у CCM-ері Королева однаково дропне (atomic-cutover).
+        // [FW.2 · FW.66] Телеметрія — 30 Б CCM. Plaintext уже складено у Фазі 3 (той самий, що
+        // бачив контракт, FW.66 S4), лишається вписати статус. Збій збірки (HAL захрип) →
+        // мовчимо цей цикл.
         uint8_t ccm_air[FW2_CCM_AIR_PACKET_LEN];
-        Ccm_Pt_Set_Status(ccm_pt, lora_payload[10]);
+        Ccm_Pt_Set_Status(ccm_pt, status_byte);
         if (Soldier_Build_CCM_LoRa_Packet(tree_did, ccm_pt,
                                           Soldier_Pack_Gossip_Ts_Byte(soldier_unix_ts),
                                           ccm_air) == HAL_OK) {
             HAL_Delay(Lora_Phy_Send(ccm_air, FW2_CCM_AIR_PACKET_LEN, LORA_PHY_PREAMBLE_SYMBOLS));
-            telemetry_sent = 1u;
-        }
-
-        // ⚠️ [FW.66] CCM-кадр wire-rev2.2 акустики не везе (байт 11 — SEC.20-звіт), тож у
-        // CCM-збірці «поїхало» на дріт рівно нуль; споживати знімок тут не губить нічого
-        // лише тому, що з HW.30 інкременту немає і знімок завжди 0.
-        // [ARCH.102] Спожити рівно СТІЛЬКИ, скільки поїхало на дріт. Віднімання,
-        // не обнулення: між знімком і передачею лічильник не росте (з HW.30
-        // інкременту немає взагалі), але віднімання лишається правдивим і
-        // тоді, коли це зміниться. Незʼїдений залишок доживає до наступного TX.
-        //
-        // Передача умовна (пак може віддати не HAL_OK), тож лічильник не сміє
-        // з'їстися на кадрі, що НЕ поїхав. У живій ECB-збірці `Radio.Send`
-        // безумовний, отже прапорець тут завжди 1 — саме це й бачить cppcheck,
-        // аналізуючи одну конфігурацію. Прибрати гард не можна: він оживає рівно
-        // тоді, коли CCM знімуть зі стенда, а дублювати виклик у обидві гілки
-        // означало б два доми одного споживання.
-        // cppcheck-suppress knownConditionTrueFalse
-        if (telemetry_sent) {
-            __disable_irq();
-            acoustic_events = Acoustic_Ledger_Consume(acoustic_events, acoustic_snapshot);
-            __enable_irq();
         }
 
         // [FW.20-S2 3/5] Сторожовий пес часу подає голос: ≈12 год пробуджень
@@ -2110,7 +1854,7 @@ int main(void)
     }
 
     // =========================================================================
-    // ФАЗА 4.5: ЕНЕРГОЕФЕКТИВНИЙ СЛУХ (Directed Mesh & OTA)
+    // ФАЗА 4.5: ЕНЕРГОЕФЕКТИВНИЙ СЛУХ (маяк · OTA · команди)
     // =========================================================================
 
     // Слухаємо ефір ТІЛЬКИ якщо ми багаті на енергію (напруга > 2.8В)
@@ -2134,16 +1878,14 @@ int main(void)
         uint32_t rx_start_time = HAL_GetTick();
         while((HAL_GetTick() - rx_start_time) < LORA_RX_LOOP_MS) {
             if(lora_rx_flag == 1) {
-                // [FW.2 · FW.17] Розрізнення за довжиною ДО будь-якого декрипту
-                // (ungated — вірно в обох ерах): 16 Б — ECB-кадри Королеви на
-                // KEYB (маяк / OTA / печатка / mesh); будь-яка інша — лише
-                // адресна команда під сесійним ключем цього вузла (03_05 §2.5,
-                // секція 1.14), а решта (30-Б CCM-кадр сусіда тощо) гине там же:
-                // не та довжина для опкоду або чужий DID. 30-Б кадр, прогнаний
-                // ECB'ом, давав ~1/256 шанс хибно зійтися на 0x99/0x9B і отруїти
-                // ota_buffer/печатку. CCM-телеметрію Солдат свідомо НЕ
-                // ретранслює: mesh-TTL живе у шифртексті — рішення відкладено
-                // до ARCH.26 (03_05 §2.1 «Відкриті спостереження»).
+                // [FW.2 · FW.17] Розрізнення за довжиною ДО будь-якого декрипту: 16 Б — ECB-кадри
+                // Королеви на KEYB (маяк / OTA / печатка); будь-яка інша — лише адресна команда
+                // під сесійним ключем цього вузла (03_05 §2.5, секція 1.14), а решта (30-Б
+                // CCM-кадр сусіда тощо) гине там же: не та довжина для опкоду або чужий DID.
+                // 30-Б кадр, прогнаний ECB'ом, давав ~1/256 шанс хибно зійтися на 0x99/0x9B і
+                // отруїти ota_buffer/печатку. Чужої телеметрії Солдат свідомо НЕ ретранслює:
+                // mesh-TTL живе у шифртексті — рішення відкладено до ARCH.26 (03_05 §2.1
+                // «Відкриті спостереження»).
                 if (incoming_lora_size != 16) {
 #if DL_CCM_RX_ENABLED
                     Soldier_Dl_Cmd_Receive((const uint8_t*)incoming_lora_payload,
@@ -2161,7 +1903,7 @@ int main(void)
                 // маяк без MAC і FC, тож повтор старого ставив би годинник назад і вкорочував наступний
                 // delta_t; назад календар іде не далі за дрейф від синку, база delta_t — за ФАКТИЧНИМ
                 // кроком, мітка синку й сторож — лише за записом, що ліг. [FW.49 S1] UTC у RTC-календар:
-                // delta_t/epoch_day переживають STOP2 без tick-екстраполяції.
+                // delta_t переживає STOP2 без tick-екстраполяції.
                 // 🔒 Брауноут посеред коміту безпечний без прапорця: PVD-рятівник пише в DR1 нуль ЗАВЖДИ
                 // (HAL_PWR_PVDCallback, FW.49) — не нескориговану базу й не пропуск запису.
                 const SilkenBeaconRx beacon = Silken_Beacon_Receive(&soldier_calendar_ops, decrypted_rx_payload,
@@ -2169,8 +1911,6 @@ int main(void)
                                                                     &last_wakeup_timestamp, &wakeups_since_sync);
 
                 if (beacon.is_beacon) {
-                    if (beacon.committed) soldier_unix_ts_local_tick = HAL_GetTick();
-
                     // [FW.20-S2] Біт 7 байту 9: 1 = пряма трансляція від Королеви; 0 = relay
                     // або легасі-маяк. Арбітражу між двома маяками ще НЕМАЄ (повний FW.20-S2) —
                     // лише фіксуємо у RAM, щоб upper layers (CAD relay) могли консультуватись.
@@ -2283,35 +2023,14 @@ int main(void)
     // блок FW.17 нижче в цьому ж КЕНОЗИСІ (секція 1.14).
     Soldier_Dl_Cmd_Commit();
 #endif
-    // [SEC.10/SEC.20/SEC.21/FW.59] DR0 — розкладка в soldier_dr0.h
+    // [SEC.20/SEC.21/FW.59] DR0 — розкладка в soldier_dr0.h
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, last_wakeup_timestamp);
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR2, has_mesh_relay);
-
-    // Якщо є транзитний пакет (16 байтів), розкидаємо його на 4 регістри по 32 біти
-    if (has_mesh_relay) {
-        uint32_t r3 = ((uint32_t)mesh_relay_payload[0] << 24) | ((uint32_t)mesh_relay_payload[1] << 16) | ((uint32_t)mesh_relay_payload[2] << 8) | (uint32_t)mesh_relay_payload[3];
-        uint32_t r4 = ((uint32_t)mesh_relay_payload[4] << 24) | ((uint32_t)mesh_relay_payload[5] << 16) | ((uint32_t)mesh_relay_payload[6] << 8) | (uint32_t)mesh_relay_payload[7];
-        uint32_t r5 = ((uint32_t)mesh_relay_payload[8] << 24) | ((uint32_t)mesh_relay_payload[9] << 16) | ((uint32_t)mesh_relay_payload[10] << 8) | (uint32_t)mesh_relay_payload[11];
-        uint32_t r6 = ((uint32_t)mesh_relay_payload[12] << 24) | ((uint32_t)mesh_relay_payload[13] << 16) | ((uint32_t)mesh_relay_payload[14] << 8) | (uint32_t)mesh_relay_payload[15];
-
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR3, r3);
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR4, r4);
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR5, r5);
-        HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR6, r6);
-    }
-
-    // Зберігаємо кеш DID-ів у вічну пам'ять перед сном
-    // [FW.21] 3 слоти (DR8, DR9, DR11); DR10/DR12 — EMA. Повна розкладка — 03_01 §2
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR8, recent_mesh_dids[0]);
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR9, recent_mesh_dids[1]);
-    HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR11, recent_mesh_dids[2]);
 
     // [FW.21] Стан EMA-фільтра — у RTC перед сном. Без перевірки маркера: холодний стан
     // пишеться так само, а на старті його впізнає відсутній 'E' (EMA_Pack_Dr12).
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR10, soldier_ema.delta_t_x100);
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR12, EMA_Pack_Dr12(&soldier_ema));
-
 
 #if FW17_RATCHET_ENABLED
     // [FW.17] Ротація комітиться саме тут, у КЕНОЗИСІ: erase/program не сміє
@@ -2440,8 +2159,7 @@ void OnCadDone(bool channelActivityDetected)
 // на спаді — 2.15–2.25 В, на підйомі — 2.26–2.36 В (DS13105). Рефлекс робить спад (PVDO),
 // підйом закінчує його кому. Брауноут — то крик живлення, що задихається; ми маємо
 // мікросекунди до того, як SRAM почне корумпуватись. Симетрія до Phase 5:
-// ховаємо у RTC Backup Domain все, що дозволить наступному boot'у продовжити
-// траєкторію Лоренца без "холодного" cold-start через HKDF (ECB-збірка; CCM-збірка Лоренца не має).
+// ховаємо у RTC Backup Domain усе, з чого продовжить наступний boot.
 // [FW.69] Кома брауноуту триває: рефлекс приспав плату, і наступний підйом VDD — її кінець.
 static volatile uint8_t pvd_coma = 0;
 
@@ -2457,9 +2175,7 @@ void HAL_PWR_PVDCallback(void)
     }
     if (pvd_coma) return; // ще один спад посеред коми — вже спимо
 
-    // 1. [SEC.10] Спакована плоть DR0 — рятуємо лічильник panic-кадрів (і решту
-    //    полів слова) одним 32-бітним записом, щоб panic-replay захист
-    //    не зник при брауноуті між Phase 5 циклами. Вікно контракту (SEC.20)
+    // 1. Слово DR0 — одним 32-бітним записом. Вікно контракту (SEC.20)
     //    гасимо: далі скид від живлення, і контрактові його не приписують.
     contract_window_open = 0u;
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR0, Soldier_Dr0_Word());
@@ -2473,13 +2189,7 @@ void HAL_PWR_PVDCallback(void)
     //    маяка (SEC.42), де база в RAM неузгоджена з календарем, — окремого прапорця не треба.
     HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR1, 0u);
 
-    // 3. [ARCH.21] Зберігаємо стан Лоренца (DR16-DR19) симетрично до
-    //    Phase 5. Без цього rescue брауноут = втрата траєкторії =
-    //    cold-start через HKDF на наступному boot'і = розрив growth_points
-    //    streak і ризик хибного DCI-мисматчу проти живого здорового дерева.
-    //    Лише ECB-збірка: у CCM-збірці стану Лоренца немає (FW.66 (Б) · S5).
-
-    // 4. Жорстко вимикаємо радіо (живиться окремо, але RX state-machine
+    // 3. Жорстко вимикаємо радіо (живиться окремо, але RX state-machine
     //    тримає піковий струм). Брауноут ловить радіо й посеред TX/RX, а Set_Sleep
     //    приймається ЛИШЕ зі Standby (RM0461 Rev 11 §4.8.3) — тож спершу Standby
     //    (без затримки, безпечний у перериванні). PVD будить і зі STOP2 — раніше, ніж блок
@@ -2489,9 +2199,9 @@ void HAL_PWR_PVDCallback(void)
     Radio.Standby();
     Radio.Sleep();
 
-    // 5. Падаємо у глибокий сон (Кома), поки напруга не підніметься знову
+    // 4. Падаємо у глибокий сон (Кома), поки напруга не підніметься знову
 #if FW54_STANDBY_ENABLED
-    // [FW.54] У Standby — ще нижчий струм; стан уже в DR (кроки 1–3), продовження — через reset.
+    // [FW.54] У Standby — ще нижчий струм; стан уже в DR (кроки 1–2), продовження — через reset.
     Silken_Standby_Enter(&g_standby_ops);
 #else
     // [FW.69 ⚖️ делеговано 2026-10-09; форму переписано адверсаром того ж дня] Не спимо В
@@ -2531,8 +2241,7 @@ void Trigger_Emergency_LoRa_TX(void)
     // («останній зойк» ARCH.26 її подовжує), і для очікування кінця ефіру.
     uint16_t panic_preamble = LORA_PHY_PREAMBLE_SYMBOLS;
     // [FW.2] Panic їде тим САМИМ CCM-потоком, що телеметрія: FC у нонсі =
-    // anti-replay для ВСІХ кадрів (03_05 §2.1 — SEC.10 DR0[31:16]-лічильник
-    // звільнено фліпом), а MIC не дає зліпити зойк із чужих байтів. Літерали
+    // anti-replay для ВСІХ кадрів (03_05 §2.1), а MIC не дає зліпити зойк із чужих байтів. Літерали
     // паніки живуть у Pack_CCM_Panic_Payload (lora_ccm.h, host-тест): байт 11 несе
     // той самий SEC.20-звіт, що й телеметрія — panic-код 0xFF у rev2.2 читався б
     // відкатом із critical-алертом (скіл firmware #25).
@@ -2566,7 +2275,7 @@ void Trigger_Emergency_LoRa_TX(void)
                                     CAD_T_SYM_SF9_BW125_US));
     Lora_Phy_Apply_Tx(LORA_PHY_TX_POWER_DBM_SOLDIER, panic_preamble);
 #endif
-    // 5. [FW.61] Шлемо й чекаємо ЦІЛИЙ кадр — з тією преамбулою, що пішла в
+    // [FW.61] Шлемо й чекаємо ЦІЛИЙ кадр — з тією преамбулою, що пішла в
     // SetTxConfig. ⛔ Сталої паузи замість цього часу не ставити: кадр летить
     // ≥ 165 мс (а з «останнім зойком» — секунди преамбули), і відновлення
     // SetTxConfig та Radio.Sleep нижче посеред ефіру обривають зойк.
@@ -2586,7 +2295,7 @@ void Trigger_Emergency_LoRa_TX(void)
     Lora_Phy_Apply_Tx(LORA_PHY_TX_POWER_DBM_SOLDIER, LORA_PHY_PREAMBLE_SYMBOLS);
 #endif
 
-    // 6. Примусово присипляємо радіо, щоб не садити батарею
+    // Примусово присипляємо радіо, щоб не садити батарею
     Radio.Sleep();
 }
 
@@ -2604,8 +2313,8 @@ static void Load_AES_Key(void)
 // НЕ Error_Handler(): відсутній KEYB — законна bench-плата, прошита до
 // KEYB-ери, вона деградує до односхемної поведінки на KEYL і чесно
 // позначає це прапорцем. Fail-open тут безпечний, бо fallback-ключ — той
-// самий, на якому такий кластер і живе; конвеєр пише обидва слоти в
-// будь-якій ері (command_builder), тож у полі прапорець мусить бути 0. Порядок у main() несучий: виклик ПЕРЕДУЄ
+// самий, на якому такий кластер і живе; конвеєр пише обидва слоти
+// завжди (command_builder), тож у полі прапорець мусить бути 0. Порядок у main() несучий: виклик ПЕРЕДУЄ
 // FW17_Restore_Key_Version — fallback бере K0, ратчений session не сміє
 // текти в амбієнт. Канон: 03_05 §2.1 (в) + §3.1.
 static void Load_Broadcast_Key(void)
@@ -2614,16 +2323,10 @@ static void Load_Broadcast_Key(void)
                                               bcast_key, FLASH_BCAST_KEY_WORDS);
 }
 
-// [SEC.11 / FW.30] Завантаження Lorenz K_seed з Protected Flash Sector.
-// Якщо seed не provisioned — lorenz_seed_valid = 0 (пристрій працює, але cold-start
-// видасть BIO_STATUS_VM_ERROR замість деривованих координат).
-// НЕ викликає Error_Handler() — на відміну від AES key, відсутність K_seed не є
-// фатальною (warm continuation через RTC все ще працює).
-
 // [FW.23] Публічний Ed25519-ключ печатки OTA кластера (KPUB, стор. 125). Порожній слот (зокрема старий "KOTA" —
 // симетричний ключ, який ця прошивка свідомо не читає) — ota_seal_pubkey_valid=0: печатка не пройде ⇒ жоден
-// OTA не запишеться (fail-safe; без ключа походження не довести). НЕ Error_Handler() — телеметрія й Lorenz
-// працюють без нього; лише OTA-канал лишається замкненим до provisioning.
+// OTA не запишеться (fail-safe; без ключа походження не довести). НЕ Error_Handler() — телеметрія
+// працює без нього; лише OTA-канал лишається замкненим до provisioning.
 static void Load_Ota_Seal_Pubkey(void)
 {
     ota_seal_pubkey_valid = Flash_Key_Read_Bytes((const uint32_t *)FLASH_OTA_KEY_ADDR, FLASH_OTA_PUBKEY_MAGIC,
@@ -2637,17 +2340,6 @@ static void Load_Node_Role(void)
 {
     g_node_role = Flash_Node_Role(*(const uint32_t *)FLASH_ROLE_ADDR);
 }
-
-// [SEC.11 / FW.30] Деривація початкового стану Лоренца при cold-start.
-// [FW.30] Knuth-hash плейсхолдер + approx_days (Y*365+M*30 —
-// без високосних) замінено повним контрактом SilkenNet::SeedDerivation:
-//   epoch_day → HMAC-SHA256(K_seed, "init|" || epoch_day_be8) → signed-unit-float.
-// Реалізація — pure-C silken_sha256.h / lorenz_seed.h, спільна з host-тестами;
-// parity проти OpenSSL доведено у test_seed_derivation.c. mbedTLS для FW.30
-// більше не потрібен (TODO закрито).
-//
-// Котру добу брати — календаря, останнього синку чи RTC-default — вирішує
-// Silken_Cold_Start_Epoch_Day (lorenz_seed.h).
 
 // [FW.49 S1] Єдине джерело wall-секунд: free-running RTC-календар (LSE йде
 // у STOP2, на відміну від замороженого SysTick). До першого time-sync
@@ -2703,8 +2395,8 @@ static void Soldier_Stop2_Enter(void)
 }
 #endif
 
-// [FW.49 S1] Beacon-UTC → RTC-календар: відтепер wall-clock абсолютний, і
-// epoch_day (SEC.11) переживає будь-який STOP2 без tick-екстраполяції.
+// [FW.49 S1] Beacon-UTC → RTC-календар: відтепер wall-clock абсолютний і
+// переживає будь-який STOP2 без tick-екстраполяції.
 // Best-effort: чи запис ліг, судить перечитування в Silken_Beacon_Commit (wall_time.h) —
 // на невдалому записі мітка синку не рухається. ⚠️ HAL_RTC_SetTime ховає таймаут входу в
 // INIT (його статус перезаписує вихід), тож можливий запис лише дати — базу delta_t це не
@@ -2727,13 +2419,13 @@ static void Wall_Calendar_Set(uint32_t unix_ts)
 
 // Функція конфігурації апаратного AES. Тіло наше: генерацію цієї функції в .ioc вимкнути (03_01, «USER CODE Zones»).
 // Post-ARCH.42 Variant B (2026-05-23): LoRa-канал на AES-128 (вибір; SE = SE050 — 03_05 §3.7).
-// FW.2 target — `CRYP_AES_CCM` 30B wire-rev2.2 проходом Silken_Ccm_Run
+// Телеметрія — `CRYP_AES_CCM`, 30 Б wire-rev2.2, проходом Silken_Ccm_Run
 // (cryp_hal.h); bench верифікує кремній проти OpenSSL (ccm_selftest).
 static void MX_CRYP_Init(void)
 {
   hcryp.Instance = AES;
-  // [FW.2 гейт (в)] Амбієнтний ECB обох ер = cluster-plane (KEYB): RX-decrypt
-  // downlink'а Королеви + TX 0x55/0x56, а в ECB-ері — і телеметрія. Session
+  // [FW.2 гейт (в)] Амбієнтний ECB = cluster-plane (KEYB): RX-decrypt
+  // downlink'а Королеви + TX 0x55/0x56/0x57. Session
   // (aes_key) живе ЛИШЕ всередині CCM-проходу (Silken_Ccm_Run), і цей Init
   // повертає сюди після нього. 03_05 §3.1.
   (void)Silken_Ecb128_Init(&hcryp, bcast_key);

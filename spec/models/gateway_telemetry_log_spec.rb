@@ -235,7 +235,7 @@ RSpec.describe GatewayTelemetryLog, type: :model do
   end
 
   # [FW.2 гейт (а)] Wire-видимість atomic-cutover'а (wire: queen_attest.h
-  # QATT_HFLAG_LEGACY_DROPS/QATT_HFLAG_CCM_SPOOF — біти 2/3 health_flags)
+  # QATT_HFLAG_CCM_SPOOF — біт 3 health_flags; біт 2 прошивка вже не ставить)
   describe "cutover visibility flags" do
     it "decodes legacy-drops bit (0x04)" do
       log = build(:gateway_telemetry_log, health_flags: 0x04)

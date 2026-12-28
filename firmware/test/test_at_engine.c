@@ -19,8 +19,7 @@
 #include "../queen/coap_pdu.h"
 #include "../queen/sim7070_coap.h"
 #include "../queen/sim7070_udp.h"
-/* Батчі флашу проти стелі CASEND; ширина слота — суперсет обох ер */
-#define EDGE_SLOT_PAYLOAD_MAX (FW2_CCM_AIR_PACKET_LEN - 4u)
+/* Батчі флашу проти стелі CASEND */
 #include "../queen/cifo_cache.h"
 #include "../queen/rx_route.h"
 #include "../common/queen_attest.h"
@@ -501,15 +500,15 @@ TEST(test_uplink_happy_path) {
     ASSERT_STREQ(modem_unread(&m), "");   /* і жоден OK не лишився чужій команді */
 }
 
-/* Найбільший батч ECB-ери сирими байтами: усі значення 0x00…0xFF (і '>', і 0x0A,
+/* Найбільший батч сирими байтами: усі значення 0x00…0xFF (і '>', і 0x0A,
  * і Ctrl-Z) доходять до модема незайманими, одним ліченим шматком. */
-TEST(test_uplink_carries_the_largest_ecb_batch_raw) {
+TEST(test_uplink_carries_the_largest_batch_raw) {
     static const Stage st[] = { ST_OPEN, ST_SEND, ST_PDU, ST_READ, ST_CLOSE };
     ModemSim m; modem_init(&m, st, 5);
     Sim7070Io io = { modem_src, modem_sink, &m };
     AtEngine e; At_Engine_Reset(&e);
 
-    uint8_t batch[QATT_HEADER_LEN + QATT_IV_LEN + 1056u + QATT_SIG_LEN]; /* 50 × 21 Б → 66 блоків */
+    uint8_t batch[QATT_HEADER_LEN + QATT_IV_LEN + 1056u + QATT_SIG_LEN]; /* 34 × 31 Б → 66 блоків */
     uint8_t pdu[sizeof batch + 64u];
     for (size_t i = 0; i < sizeof batch; i++) batch[i] = (uint8_t)i;
     uint16_t n = Coap_Build_Put(pdu, sizeof pdu, UP_MID, "telemetry", "batch",
@@ -771,22 +770,19 @@ static uint16_t batch_pdu_len(uint16_t records, uint16_t rec_len)
 }
 
 /* Межа батча — зі справжнього білдера PDU, а не з припущення: на запис більше — і вона вже перевищена. Батч їде одним
- * IP-пакетом і там, де MTU 1280 (RFC 7252 §4.6), хоч би заголовок був довшим, IPv6. ECB везе повний кеш одним батчем;
- * CCM — ні, а одним PDU він довший і за стелю команди (числа — 03_02 §3). */
+ * IP-пакетом і там, де MTU 1280 (RFC 7252 §4.6), хоч би заголовок був довшим, IPv6. Повний кеш
+ * одним PDU довший і за стелю команди (числа — 03_02 §3). */
 TEST(test_batch_against_casend_ceiling) {
     ASSERT_EQ(SIM7070_CASEND_MAX, 1459);
     ASSERT_TRUE(FLUSH_PDU_MAX <= SIM7070_CASEND_MAX);
     ASSERT_TRUE(FLUSH_PDU_MAX + 40u + 8u <= 1280u);
-    ASSERT_EQ(batch_pdu_len(0, 21), FLUSH_PDU_OVERHEAD);
+    ASSERT_EQ(batch_pdu_len(0, EDGE_RECORD_LEN), FLUSH_PDU_OVERHEAD);
 
-    ASSERT_TRUE(FLUSH_BATCH_RECORDS(21u) >= CACHE_MAX_ENTRIES);
-    ASSERT_EQ(batch_pdu_len(CACHE_MAX_ENTRIES, 21), 1207);
-
-    const uint16_t ccm = (uint16_t)FLUSH_BATCH_RECORDS(QUEEN_CCM_RECORD_LEN);
-    ASSERT_EQ(batch_pdu_len(ccm, QUEEN_CCM_RECORD_LEN), 1207);
-    ASSERT_TRUE(batch_pdu_len(ccm, QUEEN_CCM_RECORD_LEN) <= FLUSH_PDU_MAX);
-    ASSERT_TRUE(batch_pdu_len((uint16_t)(ccm + 1u), QUEEN_CCM_RECORD_LEN) > FLUSH_PDU_MAX);
-    ASSERT_TRUE(batch_pdu_len(CACHE_MAX_ENTRIES, QUEEN_CCM_RECORD_LEN) > SIM7070_CASEND_MAX);
+    const uint16_t ccm = (uint16_t)FLUSH_BATCH_RECORDS;
+    ASSERT_EQ(batch_pdu_len(ccm, EDGE_RECORD_LEN), 1207);
+    ASSERT_TRUE(batch_pdu_len(ccm, EDGE_RECORD_LEN) <= FLUSH_PDU_MAX);
+    ASSERT_TRUE(batch_pdu_len((uint16_t)(ccm + 1u), EDGE_RECORD_LEN) > FLUSH_PDU_MAX);
+    ASSERT_TRUE(batch_pdu_len(CACHE_MAX_ENTRIES, EDGE_RECORD_LEN) > SIM7070_CASEND_MAX);
 
     /* Понад стелю модема не чіпаємо взагалі. */
     ModemSim m; modem_init(&m, NULL, 0);
@@ -797,7 +793,7 @@ TEST(test_batch_against_casend_ceiling) {
     ASSERT_EQ(m.tx_len, 0);
 }
 
-/* [FW.2] Повний CCM-кеш доїжджає. Одним PDU він довший за AT+CASEND: розмова відмовляла щофлашу, кеш стояв, а з ним
+/* [FW.2] Повний кеш доїжджає. Одним PDU він довший за AT+CASEND: розмова відмовляла щофлашу, кеш стояв, а з ним
  * пульс і poll. Цикл — той самий, що у Flush_Cache_To_Rails: пакування → PUT → звільнення, кожен батч під власним MID. */
 TEST(test_full_ccm_cache_reaches_the_server) {
     static const Stage st[] = {
@@ -817,7 +813,7 @@ TEST(test_full_ccm_cache_reaches_the_server) {
     for (uint8_t did = 1; did <= CACHE_MAX_ENTRIES; did++) {
         uint8_t tail[EDGE_SLOT_PAYLOAD_MAX];
         memset(tail, did, sizeof tail);
-        (void)Cifo_Upsert(cache, &count, did, tail, -80, 0, EDGE_FMT_CCM_AIR, NULL);
+        (void)Cifo_Upsert(cache, &count, did, tail, -80, 0, NULL);
     }
 
     char uid[QATT_UID_MAX + 1u];
@@ -828,12 +824,12 @@ TEST(test_full_ccm_cache_reaches_the_server) {
     do {
         static uint8_t payload[QATT_BUFFER_SIZE], pdu[QATT_BUFFER_SIZE + 64];
         uint8_t *ct = &payload[QATT_HEADER_LEN + QATT_IV_LEN], packed;
-        const uint16_t len = Cifo_Pack_Batch(cache, &count, EDGE_FMT_CCM_AIR, ct, &packed);
+        const uint16_t len = Cifo_Pack_Batch(cache, ct, &packed);
         const uint16_t n = Coap_Build_Put(pdu, sizeof pdu, mid, "telemetry", "batch", uid, payload,
                                           (uint16_t)(QATT_HEADER_LEN + QATT_IV_LEN + (len + 15u) / 16u * 16u + QATT_SIG_LEN));
         ok = Sim7070_Coap_Put(&io, &e, UP_IP, 5683, pdu, n, mid++);
         if (ok) {
-            for (uint8_t r = 0; r < packed; r++) delivered[ct[r * QUEEN_CCM_RECORD_LEN + 3]]++;
+            for (uint8_t r = 0; r < packed; r++) delivered[ct[r * EDGE_RECORD_LEN + 3]]++;
             (void)Cifo_Release_Batch(cache, &count, packed);
         }
     } while (ok && count > 0u);
@@ -1292,7 +1288,7 @@ int main(void)
 
     printf("\n— Uplink-PUT —\n");
     RUN(test_uplink_happy_path);
-    RUN(test_uplink_carries_the_largest_ecb_batch_raw);
+    RUN(test_uplink_carries_the_largest_batch_raw);
     RUN(test_uplink_waits_for_a_slow_server);
     RUN(test_uplink_reads_even_without_the_data_indication);
     RUN(test_uplink_ok_without_reply_is_not_delivery);

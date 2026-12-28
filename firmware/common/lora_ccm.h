@@ -10,8 +10,7 @@
  * Frame Counter packing into RTC_BKP_DR15, and the B0/B1 blocks of CCM (how
  * they reach the AES registers — cryp_hal.h). Used by:
  *   - firmware/soldier/main.c  (encrypt path)
- *   - firmware/queen/main.c    (off the hot path: the Queen is a blind courier;
- *                               Queen_Parse_CCM_LoRa_Packet serves bench RX attestation)
+ *   - firmware/queen/          (lengths only: the Queen is a blind courier, rx_route.h)
  *   - firmware/test/test_ccm.c (host tests, AES-block mock per RM0461)
  *
  * Wire format (30 bytes on the air — rev2.1, founder decision 2026-07-03
@@ -27,7 +26,7 @@
  * 16..17 · 18 · 19 under branch (Б) in the same 30 B — the map below is
  * rev2.2, the bytes this firmware packs. The length is unchanged, so the
  * frame carries no revision discriminator: safe only because no CCM frame
- * has flown in the field before the FW.2 flip (ledger «Ціна»).
+ * has flown in the field yet (ledger «Ціна»).
  * ⚠️ This line said SF10 / "28..31B / 48 symbols / 493.6 ms" until the
  * profile was reconciled: those are LoRaWAN-detour numbers (ARCH.34), not
  * ours. The conclusion survived the correction — 28B and 30B are still one
@@ -111,16 +110,15 @@
  * а wire ревізується лише пакетом ревізії (budget-ledger 03_05 §2.1). */
 #define FW2_CCM_B0_FLAGS           0x5Au
 
-/* RTC_BKP_DR15 magic marker (high 8 bits). Distinct from
- * LORENZ_STATE_MAGIC (DR19) to keep slot-marker grep'able. */
+/* RTC_BKP_DR15 magic marker (high 8 bits). */
 #define FW2_FC_MAGIC_BYTE          0x46u    /* 'F' */
 #define FW2_FC_MAGIC_SHIFT         24
 #define FW2_FC_VALUE_MASK          0x00FFFFFFu  /* 24-bit counter */
 #define FW2_FC_HRNG_MIN            0x000001u
 #define FW2_FC_HRNG_MAX            0xFFFFFEu
 
-/* Status byte bit layout — same as 21B ECB packet; embedded inside
- * the encrypted payload here so a flipped bit fails the MIC. */
+/* Status byte bit layout: [panic:1 | status:2 | growth_points:5]. It rides inside the
+ * encrypted payload, so a flipped bit fails the MIC. */
 #define FW2_STATUS_PANIC_BIT       0x80u
 #define FW2_STATUS_CODE_MASK       0x60u    /* bits 6..5 */
 #define FW2_STATUS_CODE_SHIFT      5
@@ -233,7 +231,7 @@ static inline uint8_t Pack_FW2_Diag(uint8_t reset_cause, uint8_t time_uncertain,
                      (fc_degraded    ? FW2_DIAG_FC_DEGRADED_BIT    : 0u));
 }
 
-/* [FW.66 S4 (а)] Індекс байта статусу в plaintext. Контракт CCM-ери отримує plaintext зі
+/* [FW.66 S4 (а)] Індекс байта статусу в plaintext. Контракт отримує plaintext зі
  * статусом 0 і повертає байт статусу, а TX лише вписує його сюди — тож байти, які бачить
  * контракт, і байти в ефірі складає ОДИН виклик Pack_CCM_Sensor_Payload. */
 #define FW2_CCM_PT_STATUS_IDX 6u
@@ -242,12 +240,12 @@ static inline void Ccm_Pt_Set_Status(uint8_t pt[FW2_CCM_PLAINTEXT_LEN], uint8_t 
     pt[FW2_CCM_PT_STATUS_IDX] = status_byte;
 }
 
-/* [FW.66 S4] Що контракт CCM-ери ВЗАГАЛІ має право повернути: байт статусу без PANIC-біта (його
+/* [FW.66 S4] Що контракт ВЗАГАЛІ має право повернути: байт статусу без PANIC-біта (його
  * пише лише C-шлях паніки) і НЕ зі статусом 3 — vm_error пише C-міст сам (⚖️ коди, 03_05 §2.1).
  * Усе інше — збій контракту (VM_ERROR і лічильник відкату SEC.20), а не тихо обрізаний байт:
  * 256+x інакше став би x, −1 — 0x7F (статус 3 · gp 31), а контракт, що «заявляє» 3, обнуляв би
  * лічильник відкату й не відкочувався б ніколи. Статуси 1 і 2 приймаються — їх як порушення
- * відповідності судить сервер. Міст фліп FW.2 заморожує, тож ця перевірка — тут або ніде. */
+ * відповідності судить сервер. Моста OTA не оновлює, тож ця перевірка — тут або ніде. */
 #define FW2_STATUS_CODE_VM_ERROR   3u
 
 static inline int Ccm_Contract_Status_Ok(long long result) {

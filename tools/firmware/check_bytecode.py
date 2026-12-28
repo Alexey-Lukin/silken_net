@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """[FW.46 · FW.66 S4] Light stdlib drift gate for the committed mruby bytecode mirrors
-(firmware/common/*_bytecode.h — one per on-device contract era).
+(firmware/common/*_bytecode.h).
 
 Each mirror declares its own `Sources:` (compile order) and a `sources sha256:` stamp of
 their concatenation; this gate recomputes the hash from those files. Catches "edited a
@@ -19,8 +19,8 @@ import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-# Both eras must be present — an empty glob would make this gate vacuous.
-EXPECTED = {"lorenz_bytecode.h", "ccm_bytecode.h"}
+# Named, not globbed — an empty glob would make this gate vacuous.
+EXPECTED = {"ccm_bytecode.h"}
 
 
 def check(hdr: Path) -> bool:
