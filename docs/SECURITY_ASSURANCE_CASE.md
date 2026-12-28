@@ -12,7 +12,8 @@
 > (Postgres, Redis, the chains, the operator of whatever host runs the backend) except where SilkenNet code defends against
 > their misbehaviour.
 >
-> **Status.** Living document — last reviewed 2026-07-16. This is a *synthesis*: it argues and points to the
+> **Status.** Living document, written and maintained together with an AI agent; no separate human review and no
+> independent review is recorded. Last full pass 2026-07-16. This is a *synthesis*: it argues and points to the
 > canonical homes for mechanism detail rather than restating them (one-home, registered in
 > [`00_06`](00_06_SSOT_Documentation_Standard.md)). Open items are tracked in
 > [`00_07`](00_07_Action_Plan_Tracker.md) (`SEC.*` / `FW.*` IDs).
@@ -37,7 +38,9 @@ The argument below justifies these top-level claims:
    distribution registry; since the W1 cut the backend holds no token-signing key (the minter key left the secret set; the slasher key — with W2, 2026-12-03), and the only on-chain signer is the weekly anchor's key, whose contract admin is a keyless address; the device-key
    roadmap targets non-extractable hardware keys.
 4. **The web tier resists the common web-application weakness classes** (OWASP Top 10, 2021).
-5. **Released artifacts are reproducible and cryptographically verifiable** (signed build provenance).
+5. **The published container image is cryptographically verifiable** (signed build provenance, [`SECURITY.md`](../SECURITY.md)).
+   It is not bit-for-bit reproducible: its base layer takes the current Debian updates at build time. A version may have
+   no image of its own, and release tags are not signed.
 
 Each claim is backed by the trust-boundary guards (§3), the secure-design argument (§4), the weakness map
 (§5), and the verification evidence (§7) — bounded by the residual risks honestly stated in §6.
@@ -187,12 +190,13 @@ exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
   contract, its `SilkenTimelock` and the minter key were removed by the W1 cut, 2026-12-04). (The on-chain DAO and its flash-loan defense,
   E.35, were removed by the W4 cut, 2026-12-03.)
 - **Defense in depth** — anomaly/tamper telemetry carries zero growth points in *both* firmware and backend;
-  no weak crypto anywhere (no MD5/SHA-1/DES/RC4).
+  no MD5, DES or RC4, and SHA-1 only inside HMAC for one-time login codes (TOTP, RFC 6238). The one weak mode is the
+  radio link's default AES-128-ECB, without a MAC (§6).
 - **Economy of mechanism** — the project's explicit YAGNI "lazy-senior" ladder and Ruthless Pruning
   (`CLAUDE.md`) keep mechanisms minimal; input is validated at trust boundaries.
 
-Secure-by-default deployment (`config/environments/production.rb`): `force_ssl` + HSTS preload, a strict CSP
-with a per-request nonce, a full security-header set, and `httponly`/`secure`/`same_site:lax` cookies.
+Secure-by-default deployment (`config/environments/production.rb`): `force_ssl` + HSTS preload, a CSP
+with a per-request nonce — **report-only** until `CSP_ENFORCE=true`, so it blocks nothing yet — a full security-header set, and `httponly`/`secure`/`same_site:lax` cookies.
 
 ---
 
@@ -201,7 +205,7 @@ with a per-request nonce, a full security-header set, and `httponly`/`secure`/`s
 | # | Category | How it is countered | Where |
 |---|---|---|---|
 | **A01** | Broken Access Control | Tenant scope enforced **inside the query** (`acting_organization!.<assoc>.find`); **Pundit** policies on predicate surfaces (funds/PII) + role gates (`authorize_admin!/forester!`); on-chain **AccessControl** roles (the anchor's admin — a keyless address) | `app/controllers/api/v1/`, `app/policies/`, `app/controllers/api/v1/base_controller.rb`, `contracts/*.sol` |
-| **A02** | Cryptographic Failures | **Argon2id** passwords; AES-256-CBC/AES-128-CCM, HMAC-SHA256, HKDF, **Ed25519**; **no MD5/SHA-1/DES/RC4**; `force_ssl`+HSTS; secret scrubbing | `app/models/concerns/has_argon2_password.rb`, `config/initializers/{filter_parameter_logging,sentry}.rb` |
+| **A02** | Cryptographic Failures | **Argon2id** passwords; AES-256-CBC/AES-128-CCM, HMAC-SHA256, HKDF, **Ed25519**; **no MD5/DES/RC4**, SHA-1 only inside TOTP; the default radio mode is still AES-128-ECB (§6); `force_ssl`+HSTS; secret scrubbing | `app/models/concerns/has_argon2_password.rb`, `config/initializers/{filter_parameter_logging,sentry}.rb` |
 | **A03** | Injection | Strong-parameter **allowlists**; ActiveRecord parameterized queries; URI allowlist | `app/controllers/**` |
 | **A04** | Insecure Design | Boot-time `Web3NetworkGuard` (the minting guard clauses and the `manual_review` double-spend guard were removed by W1; the positive-A-evidence slashing gate by W2) | `app/services/security/web3_network_guard.rb` |
 | **A05** | Security Misconfiguration | Strict **CSP** (nonce, `frame-ancestors 'none'`, `object-src 'none'`); `X-Frame-Options: DENY`, nosniff, Referrer/COOP/CORP/Permissions-Policy; secure cookies; HSTS preload; `RAILS_ALLOWED_HOSTS` | `config/initializers/{content_security_policy,session_store}.rb`, `config/application.rb` (security headers — SEC.35: measured live 2026-09-02, pinned by `spec/requests/security_headers_spec.rb`), `config/environments/production.rb` |
@@ -232,7 +236,7 @@ An assurance case is credible because it states what is **not** yet fully closed
   account (pending marker, 5-min TTL, JSON gets `401 mfa_required`), the second factor is verified with
   anti-replay (`otp_last_used_at`), recovery codes are consumed exactly once and rotate behind a
   step-up; turning MFA on asks for the account password too, so an unattended session cannot lock
-  its owner out. The secret is AR-encrypted at rest. Residual honestly out of scope: WebAuthn/hardware-key
+  its owner out. The secret and the recovery codes are AR-encrypted at rest. Residual honestly out of scope: WebAuthn/hardware-key
   is deferred until the first B2B client demands it — TOTP shares the secret with the phone, so a
   phishing-proof factor remains unclaimed.
 - **Pre-mainnet.** No PRODUCTION deployment of the application has run yet (infrastructure provisioned 2026-08-31); the staging slot `canopy` has deployed through `kamal deploy` since 2026-09-02 on testnet twins, so the deploy-time guards (`verify-secrets`, force_ssl,
