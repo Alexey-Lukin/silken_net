@@ -15,7 +15,7 @@
  * FIPS-140-style usage: call Ccm_Run_Self_Test() at boot; if it returns
  * non-zero, REFUSE to enable CCM transmit (do not ship telemetry encrypted
  * by an engine that failed its KAT). A return of 0 is the attestation that
- * gates flipping `FW2_CCM_ENABLED` / `TELEMETRY_CCM_ENABLED`.
+ * a radio node needs before it goes to the field (03_05 §2.1, 2026-12-28); the code does not wait for it.
  *
  * Header-only (static inline) so it compiles into both the firmware build
  * and the host harness with no extra Makefile object. Requires a HAL
@@ -72,7 +72,7 @@ static inline int Ccm_Kat_Run_One(CRYP_HandleTypeDef *hcryp,
 }
 
 /* POST: golden vector + all extras. Returns count of FAILED vectors
- * (0 = attestation OK → safe to flip FW2_CCM_ENABLED).
+ * (0 = attestation OK → one of the conditions for a radio node to go to the field).
  * `hcryp` injected (see Ccm_Kat_Run_One) — mirrors the HAL global name. */
 // cppcheck-suppress shadowVariable
 static inline int Ccm_Run_Self_Test(CRYP_HandleTypeDef *hcryp,

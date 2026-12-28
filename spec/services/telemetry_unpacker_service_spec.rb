@@ -1227,7 +1227,7 @@ end
         it "pins FIRMWARE_RTC_DEFAULT_EPOCH_DAY to the real 2000-01-01 epoch day" do
           # [ARCH.41] Was 10_951 (leap-less firmware approximation
           # artifact); firmware now uses exact civil-days arithmetic
-          # (lorenz_seed.h Silken_Days_From_Civil → 10_957), and the recovery
+          # (wall_time.h Silken_Days_From_Civil → 10_957), and the recovery
           # candidate must equal Time.utc(2000,1,1).to_i / 86_400.
           expect(described_class::FIRMWARE_RTC_DEFAULT_EPOCH_DAY)
             .to eq(Time.utc(2000, 1, 1).to_i / 86_400)

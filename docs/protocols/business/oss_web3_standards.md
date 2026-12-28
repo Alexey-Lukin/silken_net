@@ -65,7 +65,7 @@
 ### 3.3 License-scanning + OpenSSF — 🟢
 
 - **Драбинка скану ліцензій** для нашого масштабу: SPDX (стоїть) → SBOM (стоїть) → точковий прогін **ScanCode** (безкоштовний; у репозиторії слідів прогону немає) → ⚪ **ORT**, лише якщо захочемо повний policy-pipeline. **FOSSA/Black Duck** — комерційні, для нас зайві ([Aikido top-scanners 2025](https://www.aikido.dev/blog/top-open-source-license-scanners), [AppSec Santa 2026](https://appsecsanta.com/sca-tools/open-source-license-compliance)).
-- ✅ **OpenSSF — тримати, не додавати:** **Best Practices Badge silver** з 2026-06-25 (OPS.10 — §🗄️) і **Scorecard GitHub Action** — щотижня й на push у `main`, SARIF і публічний бейдж ([`06_07 §1`](../../06_07_CICD_and_Runbook_Index.md)). ⚪ **Gold не цілимо:** вимагає ≥2 maintainers, а проєкт веде одна людина.
+- ✅ **OpenSSF — тримати, не додавати:** **Best Practices Badge** — silver з 2026-06-25 (OPS.10 — §🗄️) знято 2026-12-28 чесністю: заявка in progress, 99 %, лишився `crypto_working` (телеметрія за замовчуванням ще ECB; закриє зріз [`00_07`](../../00_07_Action_Plan_Tracker.md) FW.2) і **Scorecard GitHub Action** — щотижня й на push у `main`, SARIF і публічний бейдж ([`06_07 §1`](../../06_07_CICD_and_Runbook_Index.md)). ⚪ **Gold не цілимо:** вимагає ≥2 maintainers, а проєкт веде одна людина.
 
 ---
 
@@ -99,7 +99,7 @@
 | 7 | REUSE/SPDX per-file headers | ✅ теги по source-дереву + HARD-гейт | — | UNI.3 |
 | 8 | Ліцензійна карта доків = коду | ✅ `/NOTICE` і [`00_01 §8`](../../00_01_Vision_Mission_and_Roadmap.md) вирівняно, contracts = MIT | — | DOC-T.47 (closed) |
 | 9 | SBOM у CI; CRA: звітність з 2026-09-11, повне застосування 2027-12-11 | ✅ агрегований SBOM і SBOM образу; продукт не розміщено на ринку | 🟡 процеси manufacturer'а — з першим EU-контрагентом або EU-пілотом | **BIZ.24** |
-| 10 | OpenSSF Scorecard + Best Practices Badge | ✅ silver + Scorecard Action | тримати; ⚪ gold не цілимо | OPS.10 §🗄️ |
+| 10 | OpenSSF Scorecard + Best Practices Badge | 🟡 in progress, 99 % (silver знято 2026-12-28, лишився `crypto_working` — `00_07` FW.2) + ✅ Scorecard Action | тримати; ⚪ gold не цілимо | OPS.10 §🗄️ |
 | 11 | DCO + гейт | ✅ власний гейт `scripts/dco_check.rb`, required-чек із 2026-07-25 | IP-пункт про дані з ВНЗ — нога UNI.10 | UNI.20 §🗄️ |
 | 12 | AGPL-монетизація: open-core / dual-license / hosted / support | постава відповідає, модель не обрано | 🟡 разом із відповіддю, хто платить | BIZ.27 |
 

@@ -39,8 +39,9 @@ the firmware (`firmware/`), and the CI/CD + deploy configuration (`.github/`,
 
 Some hardware-gated weaknesses are tracked **openly** in the canon and are not
 treated as secret 0-days — for example the transitional **AES-128-ECB** LoRa link
-(no MAC/IV; replay/bit-flip exposure), which is documented in `docs/03_05` and is
-bench-gated for migration to AES-128-CCM. The open security backlog lives in
+(no MAC/IV; replay/bit-flip exposure), which is documented in `docs/03_05`.
+The code is moving to AES-128-CCM now (decided 2026-12-28); the bench attestation gates only a
+radio node going to the field. The open security backlog lives in
 `docs/00_07` (the `SEC.*` items).
 
 ## Safe harbor

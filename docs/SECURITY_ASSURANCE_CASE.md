@@ -91,8 +91,9 @@ the guard that enforces it.
 *Trust shift:* untrusted device output → gateway buffer.
 *Guards:*
 - **AES-128 link encryption** — shipping build is AES-128-**ECB** (transitional); the authenticated
-  AES-128-**CCM** path (8-byte MIC + 24-bit monotonic Frame Counter) is implemented and bench-gated
-  (`FW2_CCM_ENABLED` / `TELEMETRY_CCM_ENABLED`). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
+  AES-128-**CCM** path (8-byte MIC + 24-bit monotonic Frame Counter) is implemented behind
+  `FW2_CCM_ENABLED` / `TELEMETRY_CCM_ENABLED` and replaces ECB in the code now (decided 2026-12-28);
+  the bench attestation gates only a radio node going to the field. Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
   `firmware/common/lora_ccm.h`.
 - **Two-key model (FW.2 gate (в), 2026-07-03)** — the telemetry/panic CCM uplink rides a
   **per-device session key** (HKDF, so a node compromise cannot forge a neighbour's record), while the
@@ -225,7 +226,8 @@ An assurance case is credible because it states what is **not** yet fully closed
 - **Transitional LoRa AES-128-ECB (no MIC).** The shipping link mode is ECB: deterministic and
   unauthenticated, so a whole-block replay of an old "healthy" packet is possible at the link layer. It is
   bounded today by DCI divergence + sanity bounds + the panic replay counter, and closed by the
-  bench-gated **AES-128-CCM** path (`FW.2`). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md).
+  **AES-128-CCM** path (`FW.2`), which is replacing ECB in the code now; no node with a radio goes to the
+  field before the bench attestation. Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md).
 - **L0-custodial device signing.** Until the per-device hardware key (L2, a secure element — family open since 2026-12-09, SE05x a candidate) is provisioned, device
   attestation is custodial/gateway-level (L1) — the backend is part of the trust base for device identity.
   Roadmap: SE050-MIGRATION in [`00_07`](00_07_Action_Plan_Tracker.md).
@@ -315,7 +317,8 @@ The claims above are backed by enforced, automated evidence — not by assertion
   `SECURITY.md` ("Verifying release artifacts").
 - **This badge.** The OpenSSF Best Practices criteria (`crypto_*`, `input_validation`, `hardening`,
   `static_analysis_*`, `dynamic_analysis_*`, `signed_releases`, `implement_secure_design`) corroborate
-  individual claims here.
+  individual claims here — except `crypto_working`, which is not met while telemetry still defaults to
+  AES-128-ECB (above); since 2026-12-28 the entry is therefore in progress, not silver.
 
 ---
 

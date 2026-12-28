@@ -368,7 +368,7 @@ volatile uint8_t g_cad_activity = 0u;        // ставить OnCadDone; чит
 // #ifndef — щоб CI compile-варіант міг зібрати гілку `-DFW2_CCM_ENABLED=1`
 // проти справжнього WL-HAL, не чіпаючи бойового дефолту 0.
 #ifndef FW2_CCM_ENABLED
-#define FW2_CCM_ENABLED  0  // freeze-contract — flip після HAL verification (RUNBOOK §2)
+#define FW2_CCM_ENABLED  0  // знімає крок (3) зрізу ECB (00_07 FW.2); стенд тримає лише виїзд у поле
 #endif
 
 // [FW.54] Ціль сну — Standby з RTC на LSE без утримання SRAM2 (⚖️ founder 2026-10-05; 03_01 §1.10,
@@ -1517,7 +1517,7 @@ int main(void)
   MX_CRYP_Init();
   // [FW.2] POST: бенч-атестація CCM-двигуна на реальному кремнії. Результат у
   // g_ccm_selftest_failed (читати через SWD): 0 → кремній == OpenSSL == backend
-  // → дозволено flip FW2_CCM_ENABLED; >0 → CCM не вмикати, де шукати — RUNBOOK 2.1.
+  // → умова виїзду вузла з радіо в поле; >0 → у поле не їде, де шукати — RUNBOOK 2.1.
   // KAT-вектори: firmware/common/ccm_kat_vectors.h (єдине джерело, спільне з host).
   g_ccm_selftest_failed = Ccm_Run_Self_Test(&hcryp, NULL);
   MX_CRYP_Init(); // ECB назад після CCM-KAT, як у полі; sym-KAT ставить ту саму Silken_Ecb128_Init
@@ -3095,8 +3095,8 @@ static void MX_CRYP_Init(void)
 // ============================================================================
 // [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
 // ============================================================================
-// Гілка вмикається `#define FW2_CCM_ENABLED 1` після hardware bench
-// атестації CCM-двигуна (ccm_selftest KAT) на STM32WLE5JC. До flip — функції
+// Гілка стоїть за `FW2_CCM_ENABLED`, доки його не зніме крок (3) зрізу ECB (00_07 FW.2);
+// атестація ccm_selftest KAT на STM32WLE5JC тримає лише виїзд у поле. Доти — функції
 // нижче не викликаються з production cycle (Build_LoRa_Payload + ECB
 // продовжує жити), але host-тести у `firmware/test/test_ccm.c` ганяють той самий
 // прохід на моку блока AES за RM0461.

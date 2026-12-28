@@ -3,6 +3,8 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/13358/badge)](https://www.bestpractices.dev/projects/13358)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Alexey-Lukin/silken_net/badge)](https://securityscorecards.dev/viewer/?uri=github.com/Alexey-Lukin/silken_net)
 
+> **In English:** this is the index of the project's documents, and they are in Ukrainian. Start with the [README](https://github.com/Alexey-Lukin/silken_net#readme); the comparison planned for 2027 is described in English [on one page](protocols/hardware/pilot_comparison_en.md).
+
 > _"Ми не просто спостерігаємо за лісом. Ми даємо йому цифрову волю."_
 >
 > Та сама думка мовою, якою судиться кожне рішення на цих сторінках, — **критерій місії: дати живому свідчити про себе — правдиво, невідбирано, відтворювано** ([`00_01 §1.1`](00_01_Vision_Mission_and_Roadmap)).

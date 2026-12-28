@@ -104,17 +104,12 @@ The database defaults are `localhost`, `postgres` and `password`; uncomment the 
 ### 3. Database and demo forest
 
 ```bash
-bin/rails db:create db:schema:load
-bin/rails runner "PartitionMaintenanceWorker.new.perform"   # partitions before any data — see note
-bin/rails db:seed                                           # demo gateways, trees, keys
+bin/rails db:prepare   # schema, monthly partitions, demo gateways, trees and keys
 ```
 
-> **Why three commands and not `db:prepare`.** On an empty database `db:prepare` seeds at once,
-> before the partitions exist. `db/seeds.rb` back-dates the "silent tree" to `73.hours.ago`, so on
-> the 1st–3rd of a month that row targets the PREVIOUS month, while `db/structure.sql` only carries
-> the calendar frozen at dump time. If that month is missing, the row lands in the `_default` leaf
-> silently and then blocks `CREATE … PARTITION OF` for it permanently (runbook `docs/06_06` §5.5).
-> On `production` the seed refuses to run at all (slot guard; `00_07` OPS.38).
+> On an empty database `db:prepare` loads the schema and seeds in one go; the seed creates the
+> monthly partitions itself before its first row (`db/seeds.rb`). On `production` the seed refuses
+> to run at all (slot guard; `00_07` OPS.38).
 
 ### 4. Run it with simulated telemetry (no physical hardware)
 

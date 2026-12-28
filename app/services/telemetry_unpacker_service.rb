@@ -84,7 +84,7 @@ class TelemetryUnpackerService < ApplicationService
   # Unix epoch (946_684_800 / 86_400 = 10_957 exactly).
   # [ARCH.41] Was 10_951 — an artifact of the firmware's old
   # leap-less approximation (Y*365 + M*30 + D). The firmware now derives
-  # epoch_day via exact civil-days arithmetic (firmware/common/lorenz_seed.h
+  # epoch_day via exact civil-days arithmetic (firmware/common/wall_time.h
   # `Silken_Days_From_Civil`, host-test-pinned: 2000-01-01 → 10_957), so the
   # recovery candidate must match the real value.
   FIRMWARE_RTC_DEFAULT_EPOCH_DAY = 10_957

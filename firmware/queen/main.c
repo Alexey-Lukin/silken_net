@@ -115,7 +115,7 @@
 // #ifndef — щоб CI compile-варіант міг зібрати гілку `-DFW2_CCM_ENABLED=1`
 // проти справжнього WL-HAL, не чіпаючи бойового дефолту 0.
 #ifndef FW2_CCM_ENABLED
-#define FW2_CCM_ENABLED  0  // freeze-contract — flip після HAL verification
+#define FW2_CCM_ENABLED  0  // знімає крок (3) зрізу ECB (00_07 FW.2); стенд тримає лише виїзд у поле
 #endif
 
 // [FIX: AUDIT MISRA] Іменовані константи замість магічних чисел
@@ -2379,8 +2379,8 @@ static void MX_CRYP_Init(void)
 // ============================================================================
 // [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
 // ============================================================================
-// Замкнено (`#define FW2_CCM_ENABLED 0`) до bench-атестації CCM-двигуна на
-// кремнії. Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
+// Замкнено (`#define FW2_CCM_ENABLED 0`), доки прапор не зніме крок (3) зрізу ECB
+// (00_07 FW.2); стенда код не чекає. Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
 // (cryp_hal.h) на моку блока AES за RM0461.
 //
 // РОЛЬ ЦІЄЇ ФУНКЦІЇ (post-2026-07-03, інверсія довіри wire-rev2):

@@ -19,7 +19,7 @@
 |---|---|---|
 | Несуча · SF · BW · CR | 868.2 МГц · 9 · 125 кГц · 4/5 | [`03_05 §2.1`](../../03_05_Hardware_Symmetric_Crypto_and_Security.md) · `lora_phy.h` |
 | Потужність TX Солдата · підсилювач | +14 дБм · `RFO_LP` (гілка `RFO_HP` не потрібна) | `03_05 §2.1` · [`02_01 §3.1`](../../02_01_Hardware_Architecture_and_BOM.md) поз. 19 |
-| Airtime кадру | 164.9 мс (ECB, 16 Б, відвантажено) · 226.3 мс (CCM, 30 Б, FW.2 bench-gated) | `03_05 §2.1` · `lora_airtime.rb` |
+| Airtime кадру | 164.9 мс (ECB, 16 Б, відвантажено) · 226.3 мс (CCM, 30 Б, замінює ECB зрізом FW.2) | `03_05 §2.1` · `lora_airtime.rb` |
 | Під-цикли на VOUT | TinyML 7.92 мДж · Lorenz 3.96 мДж | [`02_03 §9.4`](../../02_03_BQ25570_MPPT_Nano_Power.md) |
 | VOUT · η_buck (active) | 3.3 В · 0.88 (канон тримає для 30–120 мА) | `02_03 §9.1` |
 | Чистий прибуток E_gen − E_sleep | 21.69 мДж/год (Сценарій C) | [`tx_cadence_budget.rb`](../../../tools/firmware/tx_cadence_budget.rb) |
