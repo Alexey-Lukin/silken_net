@@ -472,12 +472,12 @@
 |---|---|
 | **Файл** | `app/services/security/encryption_key_guard.rb` |
 | **Вхід** | `env` (Hash-подібний, типово `ENV`; інжектиться в тестах) |
-| **Що робить** | Чистий content-judge ключів ActiveRecord Encryption (дзеркалить `WeakKeyDetector`/`Web3NetworkGuard`). Перевіряє три `ACTIVE_RECORD_ENCRYPTION_*` ENV (primary/deterministic/key_derivation_salt): blank → «not set», `< 32` символів → «too short», інакше `Security::WeakKeyDetector.detect` (known-vector/degenerate/placeholder). Ключі шифрують колонки `hardware_keys` (device AES/Lorenz-seed) та `users.otp_secret` (TOTP-seed). [SEC.22] Живуть у ENV, НЕ в `credentials.yml.enc` — інакше поглибили б runtime-залежність від `RAILS_MASTER_KEY`, яку SEC.22 розчиняє. Blank-ключ НЕ провалюється в plaintext: non-deterministic `encrypts` з nil-ключем raise-ить Configuration на першому encrypt/decrypt → провіженінг+telemetry-decrypt+MFA були б dead-on-first-use. |
+| **Що робить** | Чистий content-judge ключів ActiveRecord Encryption (дзеркалить `WeakKeyDetector`/`Web3NetworkGuard`). Перевіряє три `ACTIVE_RECORD_ENCRYPTION_*` ENV (primary/deterministic/key_derivation_salt): blank → «not set», `< 32` символів → «too short», інакше `Security::WeakKeyDetector.detect` (known-vector/degenerate/placeholder). Ключі шифрують колонки `hardware_keys` (device AES/Lorenz-seed) та `users.otp_secret` (TOTP-seed) · `users.recovery_codes`. [SEC.22] Живуть у ENV, НЕ в `credentials.yml.enc` — інакше поглибили б runtime-залежність від `RAILS_MASTER_KEY`, яку SEC.22 розчиняє. Blank-ключ НЕ провалюється в plaintext: non-deterministic `encrypts` з nil-ключем raise-ить Configuration на першому encrypt/decrypt → провіженінг+telemetry-decrypt+MFA були б dead-on-first-use. |
 | **Зовнішні виклики** | — (in-memory). |
 | **Публічні методи** | `.violations(env = ENV) → Array<String>` (порожній = безпечно; префікс `[ar-encryption]`). |
 | **Тест coverage** | `spec/services/security/encryption_key_guard_spec.rb` — clean env, missing/blank/too-short кожного ключа, WeakKeyDetector-reason surface, all-missing-at-once. |
 | **Інвокери** | `config/initializers/active_record_encryption_keys_check.rb` (boot-time guard, див. нижче). |
-| **Cross-ref** | [`06_04 §5.7`](06_04_Secrets_Checklist), [`00_07` — SEC.22](00_07_Action_Plan_Tracker). AR-encryption на `users.otp_secret` тримає TOTP-seed поза plaintext. |
+| **Cross-ref** | [`06_04 §5.7`](06_04_Secrets_Checklist), [`00_07` — SEC.22](00_07_Action_Plan_Tracker). AR-encryption на `users.otp_secret` і `users.recovery_codes` тримає другий фактор поза plaintext. |
 
 #### Boot-time AR-encryption keys guard (initializer)
 

@@ -4,7 +4,7 @@
 # [SEC.22] Refuse to boot production / canopy without ActiveRecord Encryption keys.
 #
 # The three keys decrypt `hardware_keys` (device AES / Lorenz-seed columns) and
-# `users.otp_secret` (the TOTP seed). They live in ENV, never
+# `users.otp_secret` / `users.recovery_codes` (the second factor). They live in ENV, never
 # credentials.yml.enc — see config/environments/production.rb and docs/06_04 §5.7.
 # Without them, non-deterministic `encrypts` raises Configuration at the first
 # encrypt/decrypt, so provisioning + telemetry-decrypt + MFA are dead-on-first-use

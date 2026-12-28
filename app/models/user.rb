@@ -11,6 +11,10 @@ class User < ApplicationRecord
   # (AR-encryption з ENV, SEC.22; boot-guard fail-closed без ключів).
   encrypts :otp_secret
 
+  # Запасний код відчиняє ті самі двері, що й секрет, тож лежить так само. Не хеш: набір один раз показує окремий екран,
+  # і бере його з бази.
+  encrypts :recovery_codes
+
   # ⚖️ [SEC.18 форма B — crypto-shredding, founder 2026-11-04] Ключ, яким журнал
   # шифрує ip/user_agent ЦЬОГО субʼєкта (`AuditLog.seal_pii!`). Знищити ключ = стерти:
   # шифротекст в append-only рядку лишається, ланцюг верифікується, прочитати нічим.

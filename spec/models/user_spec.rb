@@ -383,6 +383,20 @@ RSpec.describe User, type: :model do
     end
   end
 
+  # База, її копія й дамп не мусять відчиняти двері: секрет 2FA був зашифрований, а запасні коди поруч — ні.
+  it "keeps recovery codes unreadable in the database" do
+    user = create(:user)
+    codes = user.generate_recovery_codes!
+
+    stored = described_class.connection.select_value(
+      described_class.where(id: user.id).select("recovery_codes::text AS stored").to_sql
+    )
+
+    expect(stored).to be_present
+    codes.each { |code| expect(stored).not_to include(code) }
+    expect(user.reload.parsed_recovery_codes).to eq(codes)
+  end
+
   describe "#recovery_codes_remaining" do
     it "returns 0 when no recovery codes are set" do
       user = build(:user, recovery_codes: nil)
