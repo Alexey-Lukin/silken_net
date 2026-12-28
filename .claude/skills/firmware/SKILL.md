@@ -67,6 +67,7 @@ points, it does not restate (so it can't drift). Verify a fact at its home befor
 36. What the programmer leaves behind decides what the bench reads next — a bare erase, a stale SRAM, a debug bit
 37. The modem's `OK` and `ERROR` are anonymous — let a NAMED line decide, never the final
 38. The RTC clock source lives in the backup domain, and a crystal is judged by the calendar moving, not by LSERDY
+39. A mute SPI slave is not an error: the line reads `0xFF` and HAL says `HAL_OK`, so silence looks exactly like erased flash
 
 <!-- /FIRMWARE-GOTCHAS-INDEX -->
 
