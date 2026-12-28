@@ -157,7 +157,6 @@ if(CMAKE_CROSSCOMPILING)
     # Гейтований набір — ОДИН список для двох споживачів: hal_check_ccm (компілює, тут) і
     # soldier_lora_e5_gated (лінкує, нижче), тож розійтись вони не можуть.
     set(SILKEN_GATED_DEFS
-      FW2_CCM_ENABLED=1
       ARCH34_HELIUM_ENABLED=1
       ARCH35_RING_ENABLED=1
       SEC21_MPU_ENABLED=1
@@ -272,7 +271,7 @@ if(CMAKE_CROSSCOMPILING)
       ${WL_HAL_SRC}/stm32wlxx_hal_flash.c
       ${WL_HAL_SRC}/stm32wlxx_hal_flash_ex.c
       ${WL_HAL_SRC}/stm32wlxx_hal_dma.c
-      # I2C — шина BME280 (HW.32; лінкують образи, де істинний вираз BME280_GLUE_ENABLED у main.c); GPIO — ключ BME280, піни консолі й датчика дендрометра логера
+      # I2C — шина BME280 (HW.32; лінкують усі образи); GPIO — ключ BME280, піни консолі й датчика дендрометра логера
       ${WL_HAL_SRC}/stm32wlxx_hal_i2c.c
       ${WL_HAL_SRC}/stm32wlxx_hal_i2c_ex.c
       ${WL_HAL_SRC}/stm32wlxx_hal_gpio.c
@@ -347,7 +346,7 @@ if(CMAKE_CROSSCOMPILING)
       queen/lorawan_glue/soft_timer.c
       ${WL_HAL_SRC}/stm32wlxx_hal_subghz.c)
     target_include_directories(soldier_lora_e5_radio PRIVATE ${LORA_E5_DIR}/radio queen/lorawan_glue)
-    target_compile_definitions(soldier_lora_e5_radio PRIVATE SILKEN_REAL_RADIO=1 FW2_CCM_ENABLED=1 TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS=0u)
+    target_compile_definitions(soldier_lora_e5_radio PRIVATE SILKEN_REAL_RADIO=1 TIME_SYNC_COLD_BOOT_GRACE_WAKEUPS=0u)
     set_source_files_properties(
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio.c
       ${SILKEN_EXTERN}/subghz-phy/radio_driver/radio_driver.c

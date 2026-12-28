@@ -132,7 +132,6 @@ static void MX_ADC_Init(void)
     if (HAL_ADC_Init(&hadc) != HAL_OK) Error_Handler();
 }
 
-#if BME280_GLUE_ENABLED
 /* [HW.32] I2C2 стенда (PB15 SCL · PA15 SDA, підтяжки R15/R16 на платі mini) і ключ BME280 у нулі:
  * рівень спершу, вихід потім, щоб сенсор ані миті не отримав живлення без запиту. */
 static void MX_I2C_Sense_Init(void)
@@ -160,7 +159,6 @@ static void MX_I2C_Sense_Init(void)
     hi2c_sense.Init.NoStretchMode    = I2C_NOSTRETCH_DISABLE;
     if (HAL_I2C_Init(&hi2c_sense) != HAL_OK) Error_Handler();
 }
-#endif
 
 #if FW70_LOGGER_ENABLED
 /* [FW.70] Консоль логера — USART2 на PA2 (TX2, J1-13) · PA3 (RX2, J1-14), 115200 8N1 — той самий
@@ -336,7 +334,6 @@ void HAL_ADC_MspInit(ADC_HandleTypeDef *h)
     __HAL_RCC_ADC_CLK_ENABLE();
 }
 
-#if BME280_GLUE_ENABLED
 void HAL_I2C_MspInit(I2C_HandleTypeDef *h)
 {
     GPIO_InitTypeDef g = {0};
@@ -356,7 +353,6 @@ void HAL_I2C_MspInit(I2C_HandleTypeDef *h)
     HAL_GPIO_Init(GPIOA, &g);   // PA15 — SDA (після скиду JTDI; AF4 знімає з нього JTAG)
     __HAL_RCC_I2C2_CLK_ENABLE();
 }
-#endif
 
 #if FW70_LOGGER_ENABLED
 void HAL_UART_MspInit(UART_HandleTypeDef *h)

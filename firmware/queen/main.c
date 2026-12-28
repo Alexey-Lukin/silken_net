@@ -110,14 +110,6 @@
 // ../common/wall_time.h (через rx_route.h), спільні із Солдатом. Шлеться у cold-boot
 // grace-вікні (hello) або сторожовим псом дрейфу. Відповідь — негайна перемотка маяка.
 
-// [FW.2] Гейт CCM-тракту Королеви (RX air-кадр + air+1-батч). Живе ТУТ (не біля
-// freeze-contract секції внизу), бо ринг/CIFO/flush вище споживають його.
-// #ifndef — щоб CI compile-варіант міг зібрати гілку `-DFW2_CCM_ENABLED=1`
-// проти справжнього WL-HAL, не чіпаючи бойового дефолту 0.
-#ifndef FW2_CCM_ENABLED
-#define FW2_CCM_ENABLED  0  // знімає крок (3) зрізу ECB (00_07 FW.2); стенд тримає лише виїзд у поле
-#endif
-
 // [FIX: AUDIT MISRA] Іменовані константи замість магічних чисел
 #define LORA_RX_INFINITE      0xFFFFFF  // Нескінченний таймаут прийому LoRa
 // ⚖️ FW.64 (founder 2026-09-28): 600000 (10 хв) — ПАРОЮ з Rails WORST_CASE_POLL_INTERVAL_S
@@ -242,14 +234,12 @@ static uint8_t Read_Queen_UID_From_Flash(void)
 // який компілюють і цей файл, і host-тест (гоча firmware #19).
 #include "lora_rx_ring.h"
 
-#if FW2_CCM_ENABLED
 // [FW.2] Сліди дропів CCM-ери (патерн lora_rx_drops). Wire-видимість =
 // QATT_HFLAG_LEGACY_DROPS / QATT_HFLAG_CCM_SPOOF у health-flags (гейт (а):
 // оператор бачить cutover-вікно без SWD); точні числа лишаються SWD-only.
 static uint16_t ccm_spoof_drops            = 0; // air-кадр з DID=0 — спуф (DID 0 зарезервовано, ARCH.54)
 static uint16_t ccm_legacy_telemetry_drops = 0; // 16B-телеметрія старих Солдатів
                                                 // (atomic-cutover: у 31B-батч не сміє)
-#endif
 
 uint8_t decrypted_payload[16];          // Розшифрований пакет від Солдата
 
@@ -315,9 +305,6 @@ uint8_t cache_count = 0;
 #endif
 
 #if ARCH35_RING_ENABLED
-#if !FW2_CCM_ENABLED
-#error "ARCH35_RING_ENABLED без FW2_CCM_ENABLED: кільце везе лише CCM-запис"
-#endif
 #include "cifo_ring.h"
 
 // --- SPI-глю W25Q32JV (datasheet cmd set) -------------------------------
@@ -934,7 +921,6 @@ int main(void)
             current_rssi = rx_rssi;  // зберігаємо для downstream-кешу та логів
             current_snr  = rx_snr;   // [E.8] SNR-tiebreaker у CIFO
 
-#if FW2_CCM_ENABLED
             // [FW.2] air-CCM-телеметрія — СЛІПИЙ КУР'ЄР: жодного декрипту
             // (per-DID ключі живуть лише на Rails — 03_05 §3.1), демукс за
             // cleartext DID з AAD, у CIFO лягає опаковий air-хвіст як є.
@@ -955,7 +941,6 @@ int main(void)
                 Lora_Phy_Listen(LORA_RX_INFINITE);
                 continue;
             }
-#endif
 
             // 1. РОЗШИФРОВУЄМО ПАКЕТ
             // 4 слова × 32 біти = 16 байт = один AES-128-ECB блок (post-ARCH.42 LoRa).
@@ -1049,7 +1034,6 @@ int main(void)
                              ((uint32_t)decrypted_payload[2] << 8)  |
                              (uint32_t)decrypted_payload[3];
 
-#if FW2_CCM_ENABLED
         // [FW.2] Змішана ера (atomic-cutover): 16B-телеметрія ще-не-прошитого
         // Солдата НЕ сміє лягти у 31B-батч — Rails тримає ОДИН stride на весь
         // батч (process_ccm_chunk), один чужий запис = каскадна корупція
@@ -1060,14 +1044,6 @@ int main(void)
         if (Queen_Rx_First_Hand(decrypted_payload) && ccm_legacy_telemetry_drops < 0xFFFFu) {
             ccm_legacy_telemetry_drops++;
         }
-#else
-        // Рефлекс услід за почутим кадром — єдине чуте вікно Солдата.
-        Queen_Reflex_Shots(sender_id, Queen_Rx_First_Hand(decrypted_payload), rx_ms);
-
-        // Замість миттєвої відправки, складаємо в CIFO-кеш
-        Process_And_Cache_Data(sender_id, decrypted_payload, current_rssi, current_snr,
-                               EDGE_FMT_ECB16);
-#endif
 
         // Re-arm RX перед забором наступного голосу з рингу
         Lora_Phy_Listen(LORA_RX_INFINITE);
@@ -1420,7 +1396,7 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
 {
     uint8_t        packed_count = 0;
     const uint16_t offset = Cifo_Pack_Batch(forest_cache, &cache_count,
-                                            FW2_CCM_ENABLED ? EDGE_FMT_CCM_AIR : EDGE_FMT_ECB16,
+                                            EDGE_FMT_CCM_AIR,
                                             binary_batch_buffer, &packed_count);
 
     // =========================================================================
@@ -1501,14 +1477,12 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     uint16_t total_size         = (uint16_t)(QATT_IV_LEN + padded_size);
     if (ed25519_ready) {
         uint8_t health_flags = 0u;
-#if FW2_CCM_ENABLED
         health_flags |= QATT_HFLAG_CCM_ERA;
         // [FW.2 гейт (а)] Wire-видимість cutover-вікна: біти замість
         // SWD-only лічильників — оператор бачить у health, що поруч ще
         // дихають непрошиті Солдати (legacy) або DID=0-спуфи.
         if (ccm_legacy_telemetry_drops > 0u) health_flags |= QATT_HFLAG_LEGACY_DROPS;
         if (ccm_spoof_drops > 0u)            health_flags |= QATT_HFLAG_CCM_SPOOF;
-#endif
 #if ARCH35_RING_ENABLED
         if (queen_ring.ring.mounted) health_flags |= QATT_HFLAG_RING;
 #endif
@@ -2319,8 +2293,7 @@ static void MX_CRYP_Init(void)
 // ============================================================================
 // [FW.2 / ARCH.42 Variant B] AES-128-CCM 30-byte LoRa packet (wire-rev2.2) — freeze-contract
 // ============================================================================
-// Замкнено (`#define FW2_CCM_ENABLED 0`), доки прапор не зніме крок (3) зрізу ECB
-// (00_07 FW.2); стенда код не чекає. Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
+// Host-тести у `firmware/test/test_ccm.c` ганяють той самий прохід
 // (cryp_hal.h) на моку блока AES за RM0461.
 //
 // РОЛЬ ЦІЄЇ ФУНКЦІЇ (post-2026-07-03, інверсія довіри wire-rev2):
@@ -2332,10 +2305,8 @@ static void MX_CRYP_Init(void)
 // транзит-ключа як опційний ранній валідатор — обидва поза hot path.
 //
 // SSOT для packet layout та packing helpers — `firmware/common/lora_ccm.h`, прохід
-// крізь CRYP — `cryp_hal.h`. (FW2_CCM_ENABLED визначений угорі, біля
-// LORA_RX_INFINITE — його споживає весь RX/CIFO/flush-тракт, не лише ця секція.)
+// крізь CRYP — `cryp_hal.h`.
 
-#if FW2_CCM_ENABLED || defined(HAL_MOCK_CCM_ENABLED)
 // Розшифрувати 30-байтний CCM LoRa-пакет (wire-rev2.2) від Солдата.
 // Повертає HAL_OK і заповнює:
 //   *out_did, *out_fc           — з відкритого AAD (DID + FC24)
@@ -2381,7 +2352,6 @@ int Queen_Parse_CCM_LoRa_Packet(const uint8_t in_packet[FW2_CCM_AIR_PACKET_LEN],
     *out_fc  = fc;
     return HAL_OK;
 }
-#endif // FW2_CCM_ENABLED || HAL_MOCK_CCM_ENABLED
 
 // =========================================================================
 // [PLAN 2.6] INDEPENDENT WATCHDOG (IWDG) — AUTO-RECOVERY FROM HANG

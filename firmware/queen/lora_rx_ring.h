@@ -30,11 +30,7 @@
 
 /* [FW.2] Ширина слота гейтована, щоб бойовий .bss не платив за інертний CCM-гейт
  * (ціна — budget-ledger 03_05 §2.1). */
-#if FW2_CCM_ENABLED
 #define LORA_RX_SLOT_PAYLOAD_MAX  FW2_CCM_AIR_PACKET_LEN
-#else
-#define LORA_RX_SLOT_PAYLOAD_MAX  16u
-#endif
 
 typedef struct {
     uint32_t heard_ms;                            /* тік RxDone, тобто кінець кадру */
@@ -95,11 +91,7 @@ static inline uint8_t LoRa_Rx_Ring_Pop(uint8_t *out_payload, uint8_t *out_len,
  * −128 — без затискання −130 став би +126 і отруїв би вибір жертви в CIFO. */
 static inline void LoRa_Rx_Accept(const uint8_t *payload, uint16_t size,
                                   int16_t rssi, int8_t snr, uint32_t now_ms) {
-#if FW2_CCM_ENABLED
     if (size != 16u && size != FW2_CCM_AIR_PACKET_LEN) return;
-#else
-    if (size != 16u) return;
-#endif
     if (rssi < -128) rssi = -128;
     if (rssi > 127)  rssi = 127;
     LoRa_Rx_Ring_Push(payload, (uint8_t)size, (int8_t)rssi, snr, now_ms);

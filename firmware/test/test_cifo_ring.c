@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FW2_CCM_ENABLED 1
 #include "../queen/cifo_ring.h"
 
 static int tests_failed = 0;

@@ -39,11 +39,7 @@
  * код-шляху CIFO/flush. Host-тест, що міряє обидві ери, визначає ширину сам
  * (суперсет) ДО include. */
 #ifndef EDGE_SLOT_PAYLOAD_MAX
-#if FW2_CCM_ENABLED
 #define EDGE_SLOT_PAYLOAD_MAX  (FW2_CCM_AIR_PACKET_LEN - 4u)
-#else
-#define EDGE_SLOT_PAYLOAD_MAX  16u
-#endif
 #endif
 
 typedef struct {

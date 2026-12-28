@@ -9,7 +9,7 @@
  * FW2_CCM_AIR_PACKET_LEN — 30 B since rev2.1),
  * Frame Counter packing into RTC_BKP_DR15, and the B0/B1 blocks of CCM (how
  * they reach the AES registers — cryp_hal.h). Used by:
- *   - firmware/soldier/main.c  (encrypt path, gated #if FW2_CCM_ENABLED)
+ *   - firmware/soldier/main.c  (encrypt path)
  *   - firmware/queen/main.c    (off the hot path: the Queen is a blind courier;
  *                               Queen_Parse_CCM_LoRa_Packet serves bench RX attestation)
  *   - firmware/test/test_ccm.c (host tests, AES-block mock per RM0461)

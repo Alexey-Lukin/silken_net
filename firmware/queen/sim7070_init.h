@@ -25,7 +25,7 @@
 #include "sim7070_coap.h"   /* SIM7070_CMD_LTE_ONLY · SIM7070_PDP */
 
 /* [HW.41] APN — build-time config, НЕ хардкод одного оператора: `#ifndef`-гейт
- * (голий #define клобберить `-D`, клас FW2_CCM_ENABLED/ARCH34_HELIUM_ENABLED)
+ * (голий #define клобберить `-D`, клас ARCH34_HELIUM_ENABLED)
  * override'иться при білді: `-DQUEEN_APN='"<carrier-apn>"'`. Дефолт `""` — не
  * здогадка «internet», а 3GPP-порожній APN (TS 27.007 §10.1.1: мережа сама добирає
  * профіль SIM'и), тож неконфігурований білд behavior-identical з auto-APN. */
