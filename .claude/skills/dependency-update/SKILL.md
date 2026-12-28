@@ -173,7 +173,7 @@ the pre-split order, append-only since — cite `dependency-update #N`.
 45. The `slither-version` pin and the leaflet version are dated upstream NEGATIVES — re-check each with two HTTP calls before re-deriving either
 46. Ask a transitive advisory whether it names the API our consumer ACTUALLY calls — non-applicability outlives the upstream fix
 47. A DEFAULT gem is invisible to BOTH advisory channels until it is pinned in the `Gemfile` — so step 0 must read the ruby-lang security feed by hand
-48. A DAILY-release gem makes `latest` almost never ripe — and `bundle update --conservative` fetches exactly `latest`
+48. `bundle update --conservative` fetches exactly `latest`, never the version you EXAMINED — pin the lock by hand, then `bundle install`
 49. Before "update the tool", ask whether the needed version is ALREADY in the tree by another path
 50. A ZERO from an inventory command is a claim about the INSTRUMENT until a positive control says otherwise
 51. `pip-compile` resolves markers for the platform that COMPILES, and a flag that names a target may bound nothing
