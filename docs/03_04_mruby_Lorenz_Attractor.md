@@ -318,7 +318,7 @@ end
 
 ### 4.2 Таблиця Рішень (Decision Table) — Лоренц як ГЕЙТ статусу
 
-> **[E.63] Лоренц гейтить лише статус; магнітуду growth_points у гомеостазі задає метаболізм (§4.3), а не Z.** Таблиця — статус 21-байтного запису: так його пакує `SilkenNet::Attractor.pack_status_byte` для емуляції вузла (`Hil::SoldierNode`), і цією смугою його судить `check_z_divergence!` (§5.3). Кадр прошивки статусу з Z не несе — §8.1.
+> **[E.63] Лоренц гейтить лише статус; магнітуду growth_points у гомеостазі задає метаболізм (§4.3), а не Z.** Таблиця — статус 21-байтного запису: цією смугою його судить `check_z_divergence!` (§5.3), а такого запису з 2026-12-28 не складає вже ніхто, крім спек. Кадр прошивки статусу з Z не несе — §8.1.
 
 | Z-значення | Статус (`bio_status`) | Назва | growth_points | Пояснення |
 |---|---|---|---|---|
@@ -430,7 +430,7 @@ bio_status    = (status_byte >> 5) & 0x03    # bits 6..5
 | **Вхід балів** | EMA `delta_t` з plaintext (індекси 12..13) | той самий EMA, розпакований з автентифікованого кадру |
 | **growth_points** | `Metabolic.homeostasis_gp(ema)` → 5 біт байта статусу (§4.3) | `expected_homeostasis_gp(ema)` × 2, заява — тест відповідності (§7.3); 21-байтний розбір — wire-decode `(byte & 0x1F) * 2` |
 | **Точність** | `Float` (binary64, software — ядро без FPU) | `Float` (binary64) |
-| **Статус** | 0 від контракту · 3 (`vm_error`) від C-моста | `(status_byte >> 5) & 0x03`; `Attractor.pack_status_byte(z, temp, delta_t, critical_z_min:, critical_z_max:)` — лише емуляція вузла Лоренца для `Hil::SoldierNode` [E.64]. ⚠️ Годується СИРИМ `z` (`[3]`), не округленим `[0]` |
+| **Статус** | 0 від контракту · 3 (`vm_error`) від C-моста | `(status_byte >> 5) & 0x03`; пакувальника на сервері немає: двійник (`Hil::SoldierNode`) заявляє статус 0 і бали з EMA, як контракт |
 | **Лоренц** | немає | 21-байтний розбір: старт — хвіст `telemetry_logs.lorenz_state_x/y/z` або HMAC від `hardware_keys.lorenz_seed_hex` (§2.1), `z.round(4)` → `TelemetryLog.z_value` і лист Меркла v1 ([`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline)) |
 
 > ✅ **Паритет заяви доведено на СПРАВЖНЬОМУ контракті (на хості):** `spec/services/silken_net/attractor_spec.rb` ганяє `ccm_contract.rb` підпроцесом `tools/firmware/contract_runner.rb` на всьому uint16-діапазоні EMA і звіряє весь байт статусу з `expected_homeostasis_gp`; той самий байткод на ARM ⟷ x86 звіряє FW.55 (QEMU, не кремній — [`03_01 §12.7`](03_01_Firmware_Lifecycle_and_DMA)). Паритет Лоренца прошивка ⟷ сервер — запис у §7.1.
@@ -456,7 +456,7 @@ ccm_contract.rb + metabolic_core.rb            app/services/telemetry_unpacker_s
                                                │     (silkennet_gp_conformance_mismatch_total)
                                                └── рядок без z
 
-[21-байтний запис — симулятори й спеки] ─────── process_chunk
+[21-байтний запис — лише спеки] ─────────────── process_chunk
                                                │
                                                ├── growth_points = (payload[10] & 0x1F) * 2
                                                ├── bio_status    = (payload[10] >> 5) & 0x03
@@ -466,7 +466,7 @@ ccm_contract.rb + metabolic_core.rb            app/services/telemetry_unpacker_s
                                                └── check_z_divergence! (§5.3)
 ```
 
-> 🔑 **Два правила серверного кроку — спадок паритету з Лоренцом пристрою [FW.66].** **КІЛЬКІСТЬ кроків:** на panic-рядку й на `vm_error` сервер Лоренца не крокує, хвоста не персистить і DCI не судить (`TelemetryUnpackerService#step_lorenz_and_judge!`) — пристрій на таких кадрах кроку теж не робив. **ТОЧНІСТЬ стану:** стартовий стан кадру й хвіст, що персиститься, сервер звужує до float32 (`SilkenNet::Attractor.as_rtc_state`), а судить double-Z — так тримав стан Солдат у RTC; так само звужує HIL-двійник (`Hil::SoldierNode`). Без звуження ланцюги розходились за 4–8 кадрів БЕЗ жодної втрати: хаос підсилює різницю округлення між кадрами, тож бітова рівність, доведена для ядра кроку, на ланцюг не переходить. Пін — `spec/lib/hil/soldier_node_spec.rb`; дефект відтворює `ruby tools/firmware/dci_chain_loss.rb server=double` (§7.3).
+> 🔑 **Два правила серверного кроку — спадок паритету з Лоренцом пристрою [FW.66].** **КІЛЬКІСТЬ кроків:** на panic-рядку й на `vm_error` сервер Лоренца не крокує, хвоста не персистить і DCI не судить (`TelemetryUnpackerService#step_lorenz_and_judge!`) — пристрій на таких кадрах кроку теж не робив. **ТОЧНІСТЬ стану:** стартовий стан кадру й хвіст, що персиститься, сервер звужує до float32 (`SilkenNet::Attractor.as_rtc_state`), а судить double-Z — так тримав стан Солдат у RTC. Без звуження ланцюги розходились за 4–8 кадрів БЕЗ жодної втрати: хаос підсилює різницю округлення між кадрами, тож бітова рівність, доведена для ядра кроку, на ланцюг не переходить. Дефект відтворює `ruby tools/firmware/dci_chain_loss.rb server=double` (§7.3).
 
 ### 5.3 Метод `homeostatic?` (Backend-Only)
 

@@ -21,7 +21,7 @@ M = SilkenNet::LoadTest
 
 opts = {
   port: 5683, duration: 5.0, workers: 1, trees: 50, batches: 100,
-  batch_size: 45, history: 0, rps: 500, lambda: nil, iterations: 2_000
+  batch_size: 45, rps: 500, lambda: nil, iterations: 2_000
 }
 mode = nil
 
@@ -42,7 +42,6 @@ parser = OptionParser.new do |o|
   o.on("--trees N", Integer, "provision N дерев") { |v| opts[:trees] = v }
   o.on("--batches N", Integer) { |v| opts[:batches] = v }
   o.on("--batch-size N", Integer) { |v| opts[:batch_size] = v }
-  o.on("--history N", Integer, "warm history-рядків/дерево") { |v| opts[:history] = v }
   o.on("--iterations N", Integer, "iter/thread (microbench)") { |v| opts[:iterations] = v }
 end
 parser.parse!
@@ -71,8 +70,8 @@ begin
       end
       abort("--lambda обов'язковий і > 0 для --arrival") if mode == :arrival && !opts[:lambda]&.positive?
 
-      warn "🌱 provisioning #{opts[:trees]} дерев (history=#{opts[:history]})..."
-      forest = M::Provisioning.provision(trees: opts[:trees], history_per_tree: opts[:history])
+      warn "🌱 provisioning #{opts[:trees]} дерев..."
+      forest = M::Provisioning.provision(trees: opts[:trees])
       if mode == :drain
         M::DrainBench.run_backlog(forest, batches: opts[:batches], batch_size: opts[:batch_size])
       else

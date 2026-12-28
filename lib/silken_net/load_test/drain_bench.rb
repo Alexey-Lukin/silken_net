@@ -31,6 +31,8 @@ module SilkenNet
     # Cache + Solid Cable — «Rails.cache»/broadcast НЕ Redis) каже job-процес: `silkennet_db_pool_*`.
     class DrainBench
       POLL_S = 0.5
+      # Спокійний кадр: у межах розпакувальника (`SAFE_*_RANGE`), тривоги не будить.
+      READING = { metabolism_s: 3600, voltage_mv: 3300, temperature_c: 20 }.freeze
       # Стільки без жодного нового рядка — і прогін закінчено, хай лягло й не все; батч триває секунди.
       QUIET_S = 60
 
@@ -88,15 +90,17 @@ module SilkenNet
 
         private
 
-        # Джоби з готовими батчами provisioned Королеви. Дерева повторюються між
-        # батчами (red-team #6: Lorenz-continuation теплішає).
+        # Джоби з готовими батчами provisioned Королеви. Кадри складає двійник вузла: дерева повторюються між
+        # батчами, тож номер у кожного свій, а EMA гріється, як у справжнього.
         def batch_jobs(result, batches, batch_size)
+          raise "TELEMETRY_CCM_ENABLED не увімкнено: сервер різав би батч CCM-кадрів по 21 байту" unless TelemetryUnpackerService.ccm_enabled?
+
           gateway = result.gateway
           key     = gateway.hardware_key.coap_binary_key
-          dids    = result.trees.map { |t| t.did.delete_prefix("SNET-").to_i(16) }
+          soldier = Hil::SoldierNode.new
           Array.new(batches) do
-            payload = TelemetryBatchFactory.encrypted_batch(key: key, dids: dids.sample(batch_size))
-            [ Base64.strict_encode64(payload), gateway.ip_address, gateway.uid ]
+            airs = result.trees.sample(batch_size).map { |tree| soldier.transmit(tree, **READING).air }
+            [ Base64.strict_encode64(TelemetryBatchFactory.encrypted_batch(key: key, airs: airs)), gateway.ip_address, gateway.uid ]
           end
         end
 

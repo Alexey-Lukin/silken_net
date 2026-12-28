@@ -6,13 +6,9 @@ module SilkenNet
     # = ===================================================================
     # 🌱 Provisioning — тимчасовий realistic бенчмарк-кластер для drain-bench
     # = ===================================================================
-    # red-team #6 / drain-cost TOP-2: порожня telemetry-історія = cold-cheapest
-    # toy — `previous_lorenz_state_for` бачить 1 партицію, 0 рядків, і КОЖЕН
-    # пакет іде найдешевшою cold-start гілкою. Тут: M дерев з distinct K_seed
-    # під однією Королевою, ensure партиції (drain пише created_at=now), опційна
-    # КРОС-ПАРТИЦІЙНА історія (warm continuation платить справжній MergeAppend),
-    # teardown за тегом. Runtime-safe raw-AR — bin/coap_load поза RSpec, тож без
-    # FactoryBot; дзеркалить db/seeds.rb.
+    # M дерев із власними ключами під однією Королевою, ensure партиції (drain пише
+    # created_at=now), teardown за тегом. Runtime-safe raw-AR — bin/coap_load поза
+    # RSpec, тож без FactoryBot; дзеркалить db/seeds.rb.
     class Provisioning
       Result = Struct.new(:gateway, :trees, :cluster, :organization, :tag, keyword_init: true)
 
@@ -21,7 +17,7 @@ module SilkenNet
       DID_BASE = 0x0F00_0000
 
       class << self
-        def provision(trees:, history_per_tree: 0, tag: SecureRandom.hex(4))
+        def provision(trees:, tag: SecureRandom.hex(4))
           raise ArgumentError, "trees має бути >= 1 (drain-каскад потребує дерев)" unless trees.positive?
 
           purge_leftovers! # crash-recovery: попередній прогін міг лишити хвіст
@@ -29,7 +25,7 @@ module SilkenNet
 
           org, cluster, family = provision_context(tag)
           gateway = provision_gateway(cluster, tag)
-          tree_records = Array.new(trees) { |i| provision_tree(cluster, family, i, history_per_tree) }
+          tree_records = Array.new(trees) { |i| provision_tree(cluster, family, i) }
 
           Result.new(gateway: gateway, trees: tree_records, cluster: cluster, organization: org, tag: tag)
         end
@@ -44,8 +40,7 @@ module SilkenNet
           result.organization.destroy
         end
 
-        # Попередня+поточна+наступна партиція — усі три дає worker (його вікно й
-        # накриває діапазон, у який пише `seed_history!` нижче). Спиратись на
+        # Попередня+поточна+наступна партиція — усі три дає worker. Спиратись на
         # календар `db/structure.sql` тут БІЛЬШЕ НЕ МОЖНА: дамп несе лише те, що
         # існувало на його момент, і разова прибирачка 2026-09-01 це показала.
         def ensure_partitions!
@@ -97,7 +92,7 @@ module SilkenNet
           gateway
         end
 
-        def provision_tree(cluster, family, index, history)
+        def provision_tree(cluster, family, index)
           did = format("SNET-%08X", DID_BASE + 1 + index)
           tree = ::Tree.create!(
             did: did, latitude: 49.4, longitude: 32.0, cluster: cluster, tree_family: family
@@ -108,31 +103,7 @@ module SilkenNet
             aes_key_hex: SecureRandom.hex(16).upcase,
             lorenz_seed_hex: SecureRandom.hex(32).upcase
           )
-          seed_history!(tree, history) if history.positive?
           tree
-        end
-
-        # Warm previous_lorenz_state: крос-партиційна історія так, щоб
-        # `previous_lorenz_state_for` платив реальний MergeAppend (не cold-cheap).
-        # 12-год кроки → count>60 розтягує рядки на попередній місяць.
-        def seed_history!(tree, count)
-          x0, y0, z0 = SilkenNet::SeedDerivation.initial_state(tree.hardware_key.binary_lorenz_seed)
-          now = Time.current
-          # Не заходимо за найранішу ГАРАНТОВАНУ партицію — prev-month, який створює
-          # `ensure_partitions!` вище. ⚠️ Ціна виходу за неї НЕ «INSERT падає»: усі три
-          # таблиці мають `_default`-лист, тож рядок тихо осідає ТУДИ, а після цього
-          # `CREATE … PARTITION OF` того місяця падає `PG::CheckViolation` НАЗАВЖДИ
-          # (переміряно 2026-08-28, `00_07` ARCH.70; рунбук `06_06 §5.5`).
-          earliest = now.beginning_of_month - 1.month
-          count.times do |k|
-            ts = now - (k * 43_200) # 12-год кроки
-            ts = earliest if ts < earliest
-            tree.telemetry_logs.create!(
-              created_at: ts, leaf_version: 1, # ECB-рядок із Z — лист v1
-              bio_status: :homeostasis, z_value: z0, growth_points: 18, voltage_mv: 4000,
-              lorenz_state_x: x0, lorenz_state_y: y0, lorenz_state_z: z0
-            )
-          end
         end
       end
     end

@@ -21,8 +21,7 @@ module FrameBridge
     def did     = format("SNET-%08X", air.unpack1("N"))
     def counter = ("\0".b + air[5, 3]).unpack1("N")
 
-    # Запис Королеви: від себе вона додає лише |RSSI| (`firmware/queen/rx_route.h`).
-    def record = air[0, 4] + [ -rssi ].pack("C") + air[4..]
+    def record = SilkenNet::LoadTest::TelemetryBatchFactory.record(air, rssi: rssi)
 
     def opened_by?(key)
       Cryptography::LoraCcm.decrypt(key: [ key ].pack("H*"), did_bytes: air[0, 4], gossip_ts_lsb: air.getbyte(4),

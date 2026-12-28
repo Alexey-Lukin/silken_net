@@ -11,61 +11,28 @@ module SilkenNet
     #    навантаження пайплайну (INF.23 load-harness)
     # = ===================================================================
     #
-    # Один дім для «що слати»: байт-валідні CoAP CON PUT
-    # /telemetry/batch/<uid> та AES-256-CBC батчі, байт-ідентичні емісії
-    # Королеви (дзеркало bin/forest_simulator §3-4 ↔ decrypt_aes воркера
-    # ↔ TelemetryUnpackerService PAYLOAD_FORMAT). Seedable за конструкцією:
-    # sensor-значення й DID-послідовність задає викликач, тож drain-прогін
-    # відтворюваний (той самий Lorenz-вхід). Випадкові лише MID та IV —
-    # семантику обробки вони не міняють.
+    # Один дім для «що робить Королева»: запис батча з кадру ефіру, конверт AES-256-CBC і CoAP CON PUT
+    # /telemetry/batch/<uid>. Сам кадр складає вузол — `Hil::SoldierNode` чи справжня плата (`lib/frame_bridge.rb`).
+    # Випадкові лише MID та IV — семантики обробки вони не міняють.
     #
     # Два рівні навантаження:
     #   • coap_datagram   — чистий intake-контракт (демон parse-ить CoAP і
     #     enqueue-ить; payload НЕ декриптить — це робить воркер), тож для
     #     виміру стелі demon-parse байти payload неважливі.
-    #   • encrypted_batch — валідний AES-256-CBC батч provisioned Королеви
-    #     (повний drain-каскад: decrypt → Lorenz → DCI → commit → fanout).
+    #   • encrypted_batch — валідний батч provisioned Королеви (повний drain-каскад:
+    #     decrypt → MIC → вікно повтору → бали → commit → fanout).
     module TelemetryBatchFactory
       module_function
 
       AES_BLOCK = 16
 
-      # Homeostasis wire-band (SilkenNet::Attractor::GP_HOMEO_MIN..MAX) —
-      # synthetic сенсори лишаються emission-eligible, щоб drain проходив
-      # увесь інтейк-каскад (бали кадру рахуються), а не відсікався як noise/anomaly.
-      DEFAULT_GROWTH_POINTS = 18
-
-      # 21-байт ECB chunk — дзеркало forest_simulator packing ↔
-      # TelemetryUnpackerService::PAYLOAD_FORMAT ("N n c C n C C a4"):
-      #   [DID:4 BE][RSSI:1] ‖ [DID:4][Vcap:2][Temp:1i][Acoustic:1][Metab:2]
-      #   [Status:1][TTL:1][Pad:4] (Pad[0..1] = звіт контракту, `fw_report.h`).
-      # Дефолти свідомо у Sanity Bounds розпакувальника (`SAFE_*_RANGE`) +
-      # homeostasis, щоб пакет проходив valid_sensor_data? і повний каскад.
-      # `acoustic: 0` — з HW.30 (пʼєзо зрізано) Солдат інших значень не шле.
-      def chunk(did_int:, rssi: 60, voltage_mv: 4000,
-                temperature_c: 20, acoustic: 0, metabolism_s: 30,
-                growth_points: DEFAULT_GROWTH_POINTS, ttl: 3, bio_status: 0)
-        # У CCM-ері сервер ріже батч по 31 байту: з ECB-кадрів не ліг би жоден рядок, а викликач рахував би їх поданими.
-        raise "TELEMETRY_CCM_ENABLED=true: фабрика збирає лише ECB-кадр" if TelemetryUnpackerService.ccm_enabled?
-
-        status_byte  = ((bio_status & 0x03) << 5) | (growth_points & 0x1F)
-        # Віртуальному вузлу OTA не доїжджає, тож він чесно звітує заводську базу.
-        firmware_pad = [ TelemetryLog::FW_REPORT_SEMANTIC_BIT, 0 ].pack("n n")
-        l2_header    = [ did_int, rssi ].pack("N C")
-        # Pack-формат — SSOT-дзеркало, беремо з дому (drift-guard: змінюється ТАМ).
-        l3_payload   = [ did_int, voltage_mv, temperature_c, acoustic,
-                         metabolism_s, status_byte, ttl, firmware_pad ]
-                       .pack(TelemetryUnpackerService::PAYLOAD_FORMAT)
-        l2_header + l3_payload
-      end
-
-      # Плаский (нешифрований) батч із chunk'ів для послідовності DID.
-      def plaintext_batch(dids, **chunk_opts)
-        dids.map { |did_int| chunk(did_int: did_int, **chunk_opts) }.join
+      # Запис Королеви: кадр ефіру як є, а від себе — лише |RSSI| після DID (`Cifo_Write_Record`, cifo_cache.h).
+      def record(air, rssi:)
+        air.byteslice(0, 4) + [ rssi.abs ].pack("C") + air.byteslice(4..)
       end
 
       # AES-256-CBC: [IV:16][CT:N*16], zero-pad, padding=0 — байт-ідентично
-      # Королеві (forest_simulator) й дзеркально decrypt_aes воркера.
+      # Королеві й дзеркально decrypt_aes воркера.
       def encrypt(plaintext, key)
         cipher = OpenSSL::Cipher.new("aes-256-cbc")
         cipher.encrypt
@@ -76,9 +43,9 @@ module SilkenNet
         iv + cipher.update(plaintext + ("\x00".b * pad)) + cipher.final
       end
 
-      # Готовий encrypted батч provisioned Королеви (key = `HardwareKey#coap_binary_key`, 32B).
-      def encrypted_batch(key:, dids:, **chunk_opts)
-        encrypt(plaintext_batch(dids, **chunk_opts), key)
+      # Готовий батч provisioned Королеви (key = `HardwareKey#coap_binary_key`, 32B) із кадрів ефіру.
+      def encrypted_batch(key:, airs:, rssi: -60)
+        encrypt(airs.map { |air| record(air, rssi: rssi) }.join, key)
       end
 
       # CoAP CON PUT /telemetry/batch/<uid> — wire-дзеркало Королеви

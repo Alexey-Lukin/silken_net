@@ -4,13 +4,16 @@
 require "rails_helper"
 
 RSpec.describe SilkenNet::LoadTest::DrainBench do
-  # Історія — рядки тих самих дерев, покладені ДО старту: у звіті їх бути не сміє.
-  let(:forest)     { SilkenNet::LoadTest::Provisioning.provision(trees: 2, history_per_tree: 1) }
+  # Рядки тих самих дерев, покладені ДО старту: у звіті їх бути не сміє.
+  let(:forest) do
+    SilkenNet::LoadTest::Provisioning.provision(trees: 2).tap { |f| f.trees.each { |tree| create(:telemetry_log, tree: tree) } }
+  end
   let(:started_at) { Time.current }
   let(:pushed_at)  { [] }
   let(:worker)     { {} } # `done_at` — коли він закінчить батч, який уже взяв із черги
 
   before do
+    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     freeze_time
     sidekiq_says
     forest
@@ -61,6 +64,13 @@ RSpec.describe SilkenNet::LoadTest::DrainBench do
 
     expect { described_class.run_backlog(forest, batches: 1) }.not_to have_enqueued_job
     expect(Sidekiq::Job.jobs).to be_empty
+  end
+
+  it "без CCM на сервері відмовляється ще до постановки: з його батча не ліг би жоден рядок" do
+    ENV.delete("TELEMETRY_CCM_ENABLED")
+
+    expect { described_class.run_backlog(forest, batches: 1) }.to raise_error(/TELEMETRY_CCM_ENABLED/)
+    expect(UnpackTelemetryWorker.jobs).to be_empty
   end
 
   describe "backlog → μ" do

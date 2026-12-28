@@ -4,16 +4,15 @@
 require "rails_helper"
 
 RSpec.describe SilkenNet::LoadTest::Provisioning do
-  it "provision-ить runnable кластер (Королева+дерева+ключі+історія) і прибирає його" do
-    result = described_class.provision(trees: 3, history_per_tree: 2)
+  it "provision-ить runnable кластер (Королева+дерева+ключі) і прибирає його" do
+    result = described_class.provision(trees: 3)
 
     expect(result.trees.size).to eq(3)
     # Королева = AES-256 (32B) — цим ключем drain-bench шифрує батч.
     expect(result.gateway.hardware_key.binary_key.bytesize).to eq(32)
 
     result.trees.each do |tree|
-      expect(tree.hardware_key.binary_lorenz_seed.bytesize).to eq(32) # distinct K_seed → Lorenz
-      expect(tree.telemetry_logs.count).to eq(2)                      # warm previous_lorenz_state
+      expect(tree.hardware_key.binary_key.bytesize).to eq(16) # AES-128 — ключ сесії, яким двійник закриває кадр
     end
 
     tree_ids = result.trees.map(&:id)
@@ -40,6 +39,7 @@ RSpec.describe SilkenNet::LoadTest::Provisioning do
   # Коли воркер став, гарнес прибирає ліс, а батчі лишаються в черзі. Під сталим UID їх читала б Королева наступного
   # прогону — ключем, якого для них ніколи не було: сплеск «шахрайства» і жодного рядка.
   it "батч, що лишився в черзі від минулого прогону, Королеві нового не дістається" do
+    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     past = described_class.provision(trees: 1)
     payload, _ip, uid = SilkenNet::LoadTest::DrainBench.send(:batch_jobs, past, 1, 1).sole
     described_class.teardown(past)

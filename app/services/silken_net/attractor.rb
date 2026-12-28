@@ -156,14 +156,8 @@ module SilkenNet
       z_value >= band[:min] && z_value <= anomaly_ceiling(temp, band[:max])
     end
 
-    # [E.64] (Z, temp, delta_t) → байт `[PanicFlag:1 | Status:2 | GrowthPoints:5]` — статус, яким
-    # `bin/forest_simulator` підписує синтетичний ECB-кадр: емуляція Солдата мусить рахувати, а не
-    # вгадувати (`bio_status = rand(0..3)` не зійшлось би з сервером ніколи). Складено з наявних
-    # половин (`anomaly_ceiling` · `expected_homeostasis_gp` · `GP_STRESS` · `GP_UNMEASURED`).
-    #
-    # ⚠️ ОГОЛОШЕНА СТЕЛЯ: доводить лише те, що ТРАКТ (пакування → шифр → транспорт → розпакування →
-    # продовження стану → DCI-звірка) сходиться. Незалежності обчислень більше не доводить ніщо:
-    # пристрій Лоренца не рахує. Знімається кроком (5) зрізу ECB (00_07 FW.2).
+    # [E.64] (Z, temp, delta_t) → байт `[PanicFlag:1 | Status:2 | GrowthPoints:5]` 21-байтного запису. Викликачів
+    # немає: ним підписував кадр симулятор лісу, доки не перейшов на CCM. Знімається кроком (5) зрізу ECB (00_07 FW.2).
     def self.pack_status_byte(z_val, temp, delta_t_s, critical_z_min:, critical_z_max:)
       if z_val < critical_z_min
         status, growth_points = 1, GP_STRESS

@@ -36,22 +36,19 @@ if SilkenNet::DeploymentSlot.current == "production"
   abort "⛔ Симулятор лісу заблоковано на слоті `production`: тут говорять лише справжні пристрої. Його місце — canopy."
 end
 
-# Тут, а не винятком із фабрики: цикл нижче ловить усе й повторював би відмову щопʼять секунд.
-if TelemetryUnpackerService.ccm_enabled?
-  abort "⛔ TELEMETRY_CCM_ENABLED=true: симулятор вміє лише ECB-кадр. З його батча в CCM-ері не ляже жоден рядок, " \
-        "зате піднімуться дві критичні тривоги — MIC і fraud."
+# Тут, а не винятком у циклі: той ловить усе й повторював би відмову щопʼять секунд.
+unless TelemetryUnpackerService.ccm_enabled?
+  abort "⛔ TELEMETRY_CCM_ENABLED не увімкнено: симулятор шле лише CCM-кадр, як і прошивка. Без цієї змінної сервер різав би " \
+        "його батч по 21 байту, і не ліг би жоден рядок. Її мусить мати й job-процес: батч розпаковує він."
 end
 
 # --- КОНСТАНТИ СИМУЛЯЦІЇ ---
 BATCH_SIZE_RANGE = (5..15)
 SLEEP_RANGE = (3..8)
 
-# [E.64] Проміжок між пробудженнями, з якого береться `delta_t`. Межі — заморожені
-# placeholder-пороги формули балів (`03_04 §4.3`), тож смуга виходить повна, 5..31: вужче
-# вікно (`rand(5..120)`) насичувало формулу, і КОЖЕН пакет ніс максимум.
-# ⛔ Сентинел `DELTA_T_UNKNOWN_S = 0` симулятор НЕ шле свідомо: його віддає вузол, у якого
-# ще не піднявся RTC (FW.49), а тут провіжинений флот із теплим ланцюгом — вигадувати йому
-# відмову міряти означало б фабрикувати стан.
+# [E.64] Проміжок між пробудженнями, з якого береться `delta_t`. Межі — заморожені placeholder-пороги формули
+# балів (`03_04 §4.3`): вужче вікно (`rand(5..120)`) насичувало формулу, і КОЖЕН пакет ніс максимум.
+# ⛔ `DELTA_T_UNKNOWN_S = 0` вимірювань не імітує: невимір у кадрі — лише від прогріву EMA, як у плати.
 WAKE_GAP_RANGE = (SilkenNet::Attractor::DELTA_T_FAST_S..SilkenNet::Attractor::DELTA_T_SLOW_S)
 # [OPS.37] Ціль — параметр, не літерал: на canopy симулятор біжить у job-контейнері app-хоста,
 # а демон-інтейк живе на анкері (INF.17), тож loopback там мовчить. Імʼя навмисно НЕ
@@ -78,10 +75,10 @@ puts "🔇 Мовчать: #{MUTED_QUEENS.join(', ')}" if MUTED_QUEENS.any?
 puts "=" * 56
 puts ""
 
-# [E.64] Модель Солдата — ОДИН дім, `lib/hil/soldier_node.rb` (там і повна врізка про
-# те, чому `rand` тут був не «спрощенням», а спростуванням DCI за побудовою, і три
-# оголошені стелі емуляції). Тут — лише виклик; оберт самого скрипта ганяє `spec/bin/forest_simulator_spec.rb`.
-soldier = Hil::SoldierNode.new
+# [E.64] Модель Солдата — ОДИН дім, `lib/hil/soldier_node.rb`: там і чому `rand` у заяві вузла був не «спрощенням», а
+# спростуванням за побудовою, і стелі емуляції. Оберт самого скрипта ганяє `spec/bin/forest_simulator_spec.rb`.
+# Після викату номери кадрів ідуть далі від переліку: у черзі ще можуть стояти кадри минулого процесу.
+soldier = Hil::SoldierNode.new(spoken: LEDGER&.last_counters || {})
 
 loop do
   # 1. ВИБІР КОРОЛЕВИ — лише сідової: батч від імені справжньої підробляв би саме те, чим стенд доводить тракт, — рядок у
@@ -101,8 +98,7 @@ loop do
 
   # 2. ВИБІР СОЛДАТІВ — активні дерева її кластера, теж лише сідові: кремнієвий паспорт пишуть завод і форма. Плату
   # стенда заводить міст (`lib/frame_bridge.rb`), паспорта в її кадрі немає, тож від вигаданих рядків її береже `active`.
-  # [E.64] `includes(:hardware_key)` — не оптимізація «про запас»: кожне дерево тепер
-  # читає власний `K_seed` для Lorenz-ланцюга, тож без preload'у це N+1 на КОЖЕН батч.
+  # `includes(:hardware_key)` — кожне дерево шифрує власним ключем, тож без preload'у це N+1 на КОЖЕН батч.
   trees = gateway.cluster.trees.active.where(silicon_uid_hex: nil).includes(:hardware_key)
                  .order("RANDOM()").limit(rand(BATCH_SIZE_RANGE))
 
@@ -114,47 +110,33 @@ loop do
 
   puts "👑 Queen #{gateway.uid} готує батч із #{trees.size} Солдатів..."
 
-  # 3. ПАКУВАННЯ + 4. AES-256-CBC — reuse TelemetryBatchFactory (One-Home розкладки
-  #    ECB-кадру й uplink-шифру; тут лишається тільки реалістична генерація значень).
+  # 3. КАДРИ ВУЗЛІВ → 4. БАТЧ КОРОЛЕВИ (запис і AES-256-CBC — TelemetryBatchFactory).
   batch_data = "".b
   frames = []
 
   trees.each do |tree|
-    did_int     = tree.did.delete_prefix("SNET-").to_i(16)
-    voltage     = rand(3200..4800)          # мВ (VDDA — на Z не впливає, E.63/FW.50)
-    temperature = rand(-10..45)             # °C (сире wire-значення = DCI-якір, FW.57 F2)
-    acoustic    = 0                         # [HW.30] пʼєзо зрізано — байт на дроті завжди 0
-    metabolism  = rand(WAKE_GAP_RANGE)      # delta_t — проміжок між пробудженнями, сек
-    rssi        = rand(50..90)              # інвертований RSSI (wire-значення)
-    ttl         = rand(1..7)                # mesh hops
+    voltage     = rand(3200..4800)     # мВ (VDDA — на бали не впливає, E.63/FW.50)
+    temperature = rand(-10..45)        # °C
+    metabolism  = rand(WAKE_GAP_RANGE) # delta_t — проміжок між пробудженнями, сек
+    rssi        = -rand(50..90)        # дБм, чує Королева
 
-    # [E.64] СТАТУС І БАЛИ ОБЧИСЛЮЮТЬСЯ, НЕ ГЕНЕРУЮТЬСЯ. `strict: false` — щоб одне
-    # непровіжинене дерево не вбивало батч; але воно НЕ ховається (рядок нижче).
-    reading = soldier.read(tree, temperature_c: temperature, acoustic: acoustic,
-                                 metabolism_s: metabolism, voltage_mv: voltage,
-                                 strict: false)
-    if reading.nil?
-      puts "   ⛔ #{tree.did}: немає провіженого K_seed — вузол не може обчислити Z. Пропуск (SEC.11)."
+    # `strict: false` — щоб одне непровіжинене дерево не вбивало батч; але воно НЕ ховається.
+    frame = soldier.transmit(tree, metabolism_s: metabolism, voltage_mv: voltage, temperature_c: temperature, strict: false)
+    if frame.nil?
+      puts "   ⛔ #{tree.did}: немає ключа сесії — вузол не може зашифрувати кадр. Пропуск."
       next
     end
 
-    batch_data << SilkenNet::LoadTest::TelemetryBatchFactory.chunk(
-      did_int: did_int, rssi: rssi, voltage_mv: voltage, temperature_c: temperature,
-      acoustic: acoustic, metabolism_s: metabolism, growth_points: reading.growth_points,
-      ttl: ttl, bio_status: reading.bio_status
-    )
-    frames << SilkenNet::LoadTest::FrameLedger::Frame.new(
-      queen_uid: gateway.uid, did: tree.did, rssi: -rssi, voltage_mv: voltage, temperature_c: temperature,
-      metabolism_s: metabolism, mesh_ttl: ttl, bio_status: reading.bio_status
-    )
+    batch_data << SilkenNet::LoadTest::TelemetryBatchFactory.record(frame.air, rssi: rssi)
+    frames << SilkenNet::LoadTest::FrameLedger::Frame.new(queen_uid: gateway.uid, did: tree.did, rssi: rssi,
+                                                          air: frame.air.unpack1("H*"))
 
-    puts "   🌳 #{tree.did} | #{voltage}mV #{temperature}°C | " \
-         "Z=#{reading.z.round(2)}#{reading.cold_start ? ' ❄️cold' : ''} " \
-         "bio:#{reading.bio_status} grow:#{reading.growth_points} TTL:#{ttl} RSSI:-#{rssi}"
+    puts "   🌳 #{tree.did} | FC #{frame.frame_counter} | #{voltage}mV #{temperature}°C | Δt #{metabolism}s " \
+         "EMA #{frame.ema_delta_t_s.zero? ? 'гріється' : "#{frame.ema_delta_t_s}s"} grow:#{frame.growth_points} RSSI:#{rssi}"
   end
 
   if batch_data.empty?
-    puts "   ⚠️  Батч порожній — жодне дерево не має K_seed. Пропуск."
+    puts "   ⚠️  Батч порожній — жодне дерево не має ключа. Пропуск."
     sleep rand(SLEEP_RANGE)
     next
   end

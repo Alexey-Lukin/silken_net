@@ -13,6 +13,7 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
   let(:reply)  { CoapClient::Response.new(success?: true, code: 0x44, class_string: "2.04") }
 
   before do
+    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     allow(CoapClient).to receive(:put) do |url, payload, **|
       sent << [ url, payload ]
       reply
@@ -108,11 +109,11 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
     expect(TelemetryLog.sole).to have_attributes("firmware_report_semantic?": true, firmware_report_contract_id: 0)
   end
 
-  it "у CCM-ері відмовляється одразу, а не шле батчі, з яких не ляже жоден рядок" do
+  it "без CCM на сервері відмовляється одразу, а не шле батчі, з яких не ляже жоден рядок" do
     plant
-    ENV["TELEMETRY_CCM_ENABLED"] = "true"
+    ENV.delete("TELEMETRY_CCM_ENABLED")
 
-    expect { one_turn }.to output(/CCM/).to_stderr
+    expect { one_turn }.to output(/TELEMETRY_CCM_ENABLED/).to_stderr
     expect(sent).to be_empty
   end
 
@@ -132,6 +133,16 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
 
       land_sent_batch
       expect(verdict).to have_attributes(proven?: true, judged: 3, missing: 0, trees: 3)
+    end
+
+    # Викат гасить симулятор, а черга сервера тим часом стоїть: обидва кадри мусять лягти.
+    it "після перезапуску рахує від переліку, тож кадр, що ще в черзі, і новий не збігаються" do
+      plant
+
+      2.times { expect { one_turn }.to output(/✅ Прийнято/).to_stdout }
+      expect { sent.each { |url, payload| UnpackTelemetryWorker.new.perform(Base64.strict_encode64(payload), queen.ip_address, File.basename(url)) } }
+        .to change(TelemetryLog, :count).by(2)
+      expect(verdict).to be_proven
     end
 
     it "батч, на який сервер не відповів успіхом, доставленим не вважає" do

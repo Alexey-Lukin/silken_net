@@ -6,11 +6,10 @@ module SilkenNet
     # [DOC-T.131] Перелік кадрів симулятора лісу і звірка «надіслано ⊥ лягло» — доказ події 5 → 6 сервера
     # (`00_03 §4.1`). Перелік — файл, а не таблиця: база тут підсудна, і разом із рядками зник би й свідок.
     #
-    # Номера ECB-кадр не несе, тож кадр упізнають за всім, що він ніс, і лічать: однакових у базі має бути не менше,
-    # ніж у переліку. Зайвий рядок не помилка — підтвердження губиться й у дорозі назад, а повтор батча кладе ECB вдруге.
-    # ⚠️ Напруга й температура звіряються без калібрування: у сідових дерев воно нульове.
+    # Кадр упізнають за його 30 байтами: номер у ньому свій, і вікно повтору двох однакових рядків не пускає, тож один
+    # кадр переліку — один рядок `raw_record`.
     class FrameLedger
-      Frame = Data.define(:queen_uid, :did, :rssi, :voltage_mv, :temperature_c, :metabolism_s, :mesh_ttl, :bio_status)
+      Frame = Data.define(:queen_uid, :did, :rssi, :air)
       Report = Data.define(:judged, :missing, :may_still_land, :examples, :in_flight, :unacknowledged, :torn, :since, :upto,
                            :trees, :slowest_landing_s, :silences) do
         # Порожній перелік нічого не довів, а в обірваному записі міг бути підтверджений кадр, якого вже не звірити.
@@ -54,7 +53,8 @@ module SilkenNet
       # Остання спроба лягає за край вікна повторів — не пізніше 17,6 год (`UplinkRetryPolicy`).
       LAST_RETRY = UplinkRetryPolicy::RETRY_WINDOW + 2.hours
       EXAMPLES = 20
-      ROW = /\A[^,\n]+(?:,[^,\n]+){#{Frame.members.size + 1}}\n?\z/
+      # Довжина кадру несуча: рядок, обірваний посеред нього, інакше читався б цілим, а кадр — утратою сервера.
+      ROW = /\A[^,\n]+(?:,[^,\n]+){#{Frame.members.size}},\h{60}\n?\z/
 
       def initialize(path)
         @path = path.to_s
@@ -65,6 +65,18 @@ module SilkenNet
         stamp = sent_at.utc.iso8601(6)
         rows = frames.map { |frame| [ stamp, acknowledged, *frame.to_h.values ].join(",") << "\n" }.join
         File.open(@path, "a+b") { |file| file.write(torn_tail?(file) ? "\n#{rows}" : rows) }
+      end
+
+      # Останній надісланий номер кожного дерева — звідси двійник рахує далі після перезапуску. Байти 5..7 кадру.
+      def last_counters
+        return {} unless File.exist?(@path)
+
+        File.foreach(@path).with_object({}) do |line, counters|
+          next unless line.match?(ROW)
+
+          _sent_at, _acknowledged, _queen, did, _rssi, air = line.split(",")
+          counters[did] = [ counters.fetch(did, 0), air[10, 6].hex ].max
+        end
       end
 
       def reconcile(now: Time.current)
@@ -90,8 +102,7 @@ module SilkenNet
           DROP TABLE IF EXISTS pg_temp.ledger_frames, pg_temp.ledger_landings;
           CREATE TEMP TABLE ledger_frames (
             sent_at timestamp NOT NULL, acknowledged boolean NOT NULL, queen_uid varchar NOT NULL, did varchar NOT NULL,
-            rssi integer NOT NULL, voltage_mv integer NOT NULL, temperature_c numeric NOT NULL,
-            metabolism_s integer NOT NULL, mesh_ttl integer NOT NULL, bio_status integer NOT NULL
+            rssi integer NOT NULL, air varchar NOT NULL
           ) ON COMMIT DROP
         SQL
         torn = 0
@@ -102,20 +113,16 @@ module SilkenNet
         torn
       end
 
-      # n-й однаковий кадр переліку — до n-го однакового рядка бази.
       def match(before:)
         ApplicationRecord.connection.execute(ApplicationRecord.sanitize_sql([ <<~SQL, { before: before.utc } ]))
           CREATE TEMP TABLE ledger_landings ON COMMIT DROP AS
-          WITH sent AS (
-            SELECT *, row_number() OVER (PARTITION BY #{IDENTITY} ORDER BY sent_at) AS n
-            FROM ledger_frames WHERE acknowledged AND sent_at < :before
-          ), landed AS (
-            SELECT #{IDENTITY}, telemetry_logs.created_at AS landed_at,
-                   row_number() OVER (PARTITION BY #{IDENTITY} ORDER BY telemetry_logs.created_at) AS n
+          WITH landed AS (
+            SELECT queen_uid, did, rssi, encode(raw_record, 'hex') AS air, telemetry_logs.created_at AS landed_at
             FROM telemetry_logs JOIN trees ON trees.id = telemetry_logs.tree_id
             WHERE telemetry_logs.created_at >= (SELECT min(sent_at) FROM ledger_frames)
           )
-          SELECT sent.*, landed.landed_at FROM sent LEFT JOIN landed USING (#{IDENTITY}, n)
+          SELECT ledger_frames.*, landed.landed_at FROM ledger_frames LEFT JOIN landed USING (#{IDENTITY})
+          WHERE acknowledged AND sent_at < :before
         SQL
       end
 

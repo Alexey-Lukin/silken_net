@@ -11,8 +11,7 @@ RSpec.describe "bench:ledger" do # rubocop:disable RSpec/DescribeClass
   let(:file) { Tempfile.new("forest_ledger") }
   let(:tree) { create(:tree) }
   let(:frame) do
-    SilkenNet::LoadTest::FrameLedger::Frame.new(queen_uid: "SNET-Q-00000001", did: tree.did, rssi: -61, voltage_mv: 3300,
-                                                temperature_c: -4, metabolism_s: 1800, mesh_ttl: 3, bio_status: 0)
+    SilkenNet::LoadTest::FrameLedger::Frame.new(queen_uid: "SNET-Q-00000001", did: tree.did, rssi: -61, air: "ab" * 30)
   end
 
   before { SilkenNet::LoadTest::FrameLedger.new(file.path).append([ frame ], sent_at: 1.hour.ago, acknowledged: true) }
@@ -29,7 +28,8 @@ RSpec.describe "bench:ledger" do # rubocop:disable RSpec/DescribeClass
   end
 
   it "кадр у базі — друкує звіт і виходить із нулем" do
-    create(:telemetry_log, tree: tree, created_at: 59.minutes.ago, **frame.to_h.except(:did))
+    create(:telemetry_log, :ccm_leaf, tree: tree, created_at: 59.minutes.ago, queen_uid: frame.queen_uid, rssi: frame.rssi,
+                                      raw_record: [ frame.air ].pack("H*"))
 
     expect { run_task }.to output(/✅ кожен із 1/).to_stdout
   end
