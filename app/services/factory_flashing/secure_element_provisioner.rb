@@ -11,7 +11,7 @@
 # emit — is bundled with the eval-kit work (00_07 SE050-MIGRATION B).
 #
 # Гілка B = Гілка A + identity-chip (SEC.14 provisioning-only): every runtime key
-# (KEYL · LSED · KEYB · KPUB) goes to STM32 Protected Flash through the SAME SWD
+# (KEYL · KEYB · KPUB) goes to STM32 Protected Flash through the SAME SWD
 # writes as Гілка A (CommandBuilder), because each has an MCU consumer — this class
 # adds only the identity objects. Slot map (canonical SSOT — docs/03_05 §3.7):
 #

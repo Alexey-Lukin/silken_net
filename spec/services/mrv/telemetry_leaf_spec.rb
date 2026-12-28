@@ -51,7 +51,7 @@ RSpec.describe Mrv::TelemetryLeaf do
     # Формулу v2 заморожено в LeafPayloadShape; доки v2 чинний, вона ≡ живій формулі сервера на ВСЬОМУ
     # u16. Калібрування E.63 червонить цей пін — і це лист v3, а не правка V2_POINTS.
     it "заморожена формула балів v2 ≡ серверному перерахунку на всьому діапазоні u16" do
-      live = ->(ema) { SilkenNet::Attractor.expected_homeostasis_gp(ema) * TelemetryUnpackerService::GROWTH_POINTS_WIRE_SCALE }
+      live = ->(ema) { SilkenNet::GrowthPoints.expected_homeostasis_gp(ema) * TelemetryUnpackerService::GROWTH_POINTS_WIRE_SCALE }
 
       expect((0..0xFFFF).reject { |ema| LeafPayloadShape.v2_credited_points(ema) == live.call(ema) }).to be_empty
     end

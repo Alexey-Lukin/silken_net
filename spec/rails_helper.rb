@@ -5,9 +5,8 @@
 require "spec_helper"
 ENV["RAILS_ENV"] ||= "test"
 # [SEC.11] PROVISIONING_MASTER_KEY is required by HardwareKeyService and
-# SilkenNet::SeedDerivation — there is no SecureRandom fallback. Pin a
-# stable test-mode value so the whole suite shares deterministic AES /
-# K_seed derivation.
+# OtaSealKeyService — there is no SecureRandom fallback. Pin a stable
+# test-mode value so the whole suite shares deterministic derivation.
 ENV["PROVISIONING_MASTER_KEY"] ||= "silken-net-test-master-key-32b!!"
 require_relative "../config/environment"
 # Prevent database truncation if the environment is production

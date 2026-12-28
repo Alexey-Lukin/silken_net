@@ -235,7 +235,7 @@ RSpec.describe Api::V1::TelemetryController, type: :request do
       # [ARCH.41] Четвертий аргумент пінується ФОРМОЮ, не значенням: він є міткою
       # часу прийому, тож дослівне порівняння зробило б приклад залежним від
       # годинника. Несуче тут одне — що він ВЗАГАЛІ їде, бо саме він переживає
-      # Sidekiq-ретрай і фіксує добу cold-start деривації Лоренца.
+      # Sidekiq-ретрай і датує рядок.
       expect(UnpackTelemetryWorker).to have_received(:perform_async).with(
         "AABBCCDD11223344", "127.0.0.1", own_gateway.uid,
         a_string_matching(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/)

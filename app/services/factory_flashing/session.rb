@@ -13,10 +13,9 @@
 #      every HKDF derivation below (SEC.3 DI — so a non-ENV adapter is
 #      honoured, not bypassed).
 #   2. Materialize the HardwareKey row through HardwareKeyService.build
-#      (the row's HKDF — same derivation firmware will run; KEYB and the epoch
-#      KEYL come from HardwareKeyService too, the seed from SeedDerivation,
-#      the OTA-seal pubkey from OtaSealKeyService — no fourth path). A dry-run
-#      derives the same and writes no row.
+#      (KEYB and the epoch KEYL come from HardwareKeyService too, the OTA-seal
+#      pubkey from OtaSealKeyService — no third path). A dry-run derives the
+#      same and writes no row.
 #   3. Generate the STM32CubeProgrammer command sequence (CommandBuilder).
 #   4. For Гілка B — also emit the ATCA write-zone transcript.
 #   5. Execute (dry-run or live subprocess via Executor).
@@ -31,7 +30,7 @@
 # downstream failure rolls back the HardwareKey + audit rows together and rolled-back
 # rows never enter the audit chain; the failure leaves a row of its own (#record_failure!).
 # The chip does not roll back. A tree key whose Flash write was launched is written
-# to the DB after the rollback (#keep_flashed_tree_key!), and a run that died without
+# to the DB after the rollback (#keep_flashed_keys!), and a run that died without
 # a verdict stays :active until the board's next session closes it and pays for its
 # epoch (#close_dead_runs!) — so the next run never reuses a key the chip may hold.
 module FactoryFlashing
@@ -183,7 +182,7 @@ module FactoryFlashing
           transcript:   @executor.results,
           key_epoch:    @flash_key_epoch
         ).record!
-        @session.complete! unless @executor.dry_run?
+        @session.complete!(HardwareKeyService.derive_master_check(master_key: @master_key)) unless @executor.dry_run?
 
         Outcome.new(
           session:          @session,
@@ -216,7 +215,7 @@ module FactoryFlashing
     def guard_fleet_master!
       return if @new_master_ack == @session.device_uid
 
-      witness = MasterKeySource.foreign_witness(Tree.all, master_key: @master_key)
+      witness = MasterKeySource.foreign_witness(ProvisioningSession.all, master_key: @master_key)
       return if witness.nil?
 
       raise PreflightError,
@@ -260,9 +259,6 @@ module FactoryFlashing
     # нонсів CCM (межу FC `0x14` стерто разом із журналом), і корінь, не
     # виводжуваний зі злитого K_v, — тобто це ж і відновлення після компрометації.
     # Старий ключ іде в grace до першого MIC новим (TelemetryUnpackerService).
-    # K_seed передеривовується ПОТОЧНИМ master (⚖️ founder 2026-09-29, 03_06 §5):
-    # під незмінним master це той самий сід, під новим — рівно лік компрометації,
-    # який обіцяє ранбук 06_04 §5.8 A.3; без цього LSED лишався б старим сідом.
     # Dry-run лише ПЛАНУЄ: піднята в БД епоха без прошитого чипа оглушила б вузол.
     # `EPOCH_FLOOR` — DR (06_06 §5.8): відкат бази забув епоху, яку чип уже тримає, а деривація детермінована,
     # тож «наступна» за рядком дала б той самий KEYL. Grace за стрибок не несемо: `previous_key_epoch` рахує
@@ -270,7 +266,6 @@ module FactoryFlashing
     def reprovision_tree_key!(key)
       epoch = [ key.epoch + 1, @epoch_floor ].max
       @flash_aes_key_hex = HardwareKeyService.derive_lora_key(@session.device_uid, epoch: epoch, master_key: @master_key)
-      @flash_lorenz_seed_hex = SilkenNet::SeedDerivation.derive_seed(@session.device_uid, master_key: @master_key)
       @flash_key_epoch = epoch
       return key if @executor.dry_run?
 
@@ -278,7 +273,7 @@ module FactoryFlashing
       # епоха ключа робить повтор нонса неможливим (03_05 §2.5).
       key.update!(epoch: epoch, key_version: 0, aes_key_hex: @flash_aes_key_hex,
                   previous_aes_key_hex: (key.aes_key_hex if epoch == key.epoch + 1), downlink_frame_counter: 0,
-                  lorenz_seed_hex: @flash_lorenz_seed_hex, rotated_at: Time.current)
+                  rotated_at: Time.current)
       key
     end
 
@@ -288,11 +283,13 @@ module FactoryFlashing
     # самий ключ, а повтор бере вже наступну. Код виходу `-w32` байдужий, досить запуску: CLI звіряє
     # після запису, і ні «mismatch», ні сигнал посеред команди не кажуть, що KEYL не ліг. Якщо й цей
     # запис не вдався, сесія лишається `active`, і за епоху платить наступна (#close_dead_runs!).
-    def keep_flashed_tree_key!
-      return if @executor.dry_run? || !@device.is_a?(Tree)
+    # Майстер цих ключів лишається на сесії: плата вже під ним, хоч її й не дошито.
+    def keep_flashed_keys!
+      return if @executor.dry_run?
       return if @executor.results.none? { |r| r.command.include?(" -w32 #{CommandBuilder::FLASH_KEY_ADDR} ") }
 
-      ensure_hardware_key
+      @session.update!(master_key_check: HardwareKeyService.derive_master_check(master_key: @master_key))
+      ensure_hardware_key if @device.is_a?(Tree)
     end
 
     # Залитий поточний KEYC і є доставкою ротованого ключа Королеві (SEC.3 —
@@ -310,7 +307,6 @@ module FactoryFlashing
         session:          @session,
         device:           @device,
         aes_key_hex:      @flash_aes_key_hex || hw_key.aes_key_hex,
-        lorenz_seed_hex:  @flash_lorenz_seed_hex || hw_key.lorenz_seed_hex,
         ota_seal_pub_hex: tree_ota_seal_pub,
         ed25519_seed_hex: gateway_voice_seed(hw_key),
         bcast_key_hex:    cluster_broadcast_key,
@@ -439,7 +435,7 @@ module FactoryFlashing
       @session.reload.with_lock do
         next unless @session.may_fail_with?
 
-        keep_flashed_tree_key!
+        keep_flashed_keys!
         record_failure!(@session, transcript: @executor.results, error: error.class.name)
         @session.fail_with!(reason)
       end

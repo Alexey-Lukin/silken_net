@@ -205,7 +205,7 @@ class TelemetryUnpackerService < ApplicationService
   # Сирий сентинел при відомому часі — і при ВИМІРЯНІЙ EMA: стан фільтра разом із прогрівом живе в RTC (DR10/DR12)
   # і кому переживає, а pulse SILENCE-1 несе сентинел в обох полях. Паніка (сенсори NULL) не слід.
   def coma_trace?(log)
-    unknown = SilkenNet::Attractor::DELTA_T_UNKNOWN_S
+    unknown = SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S
     log.metabolism_s == unknown && !log.time_unsynced_fallback && ![ nil, unknown ].include?(log.ema_delta_t_s)
   end
 
@@ -415,8 +415,7 @@ class TelemetryUnpackerService < ApplicationService
       Rails.logger.info "🕰️ [ARCH.41-B] DID #{hex_did}: Soldier ще не чув часу (diag time_uncertain) — час доїде конвертом poll-відповіді."
     end
 
-    # ⚖️ [FW.66 (Б)] CCM-ера Лоренца не має: ні серверного кроку, ні DCI, ні `K_seed`
-    # (`03_04 §7.3`). Печатку кадру тримає криптографія — MIC і межа повтору SEC.40, — а
+    # ⚖️ [FW.66 (Б), `03_04 §7.3`] Печатку кадру тримає криптографія — MIC і межа повтору SEC.40, — а
     # звірка метаболічна, і вона вже відбулась у `ccm_growth_points` вище: бали рахує сервер.
     commit_telemetry(tree, log_attributes)
 
@@ -555,7 +554,7 @@ class TelemetryUnpackerService < ApplicationService
   # сирий код в `bio_status`. Panic-кадр рядком виміру не є (ARCH.102) — нуль без суду.
   # ⚠️ Ціна (названа присудом): флотовий розсинхрон формули контракт ⟷ сервер забирає бали
   # уражених кадрів у чесних дерев НАЗАВЖДИ; заяву справжнього контракту на всьому uint16-діапазоні
-  # EMA пінить `attractor_spec`. «Не виміряно» (`DELTA_T_UNKNOWN_S`) виключене з балів, не з
+  # EMA пінить `growth_points_spec`. «Не виміряно» (`DELTA_T_UNKNOWN_S`) виключене з балів, не з
   # тесту: формула дає нуль, а ненульова заява на ньому — той самий слід чужого контракту.
   # ⚠️ Лічильник спрацьовує ДО авторитетного допуску SEC.40 (`commit_telemetry`), як і
   # `TELEMETRY_CCM_DECRYPT_OK_TOTAL`: дубль, що прослизнув пре-фільтр у гонці воркерів, лічиться
@@ -566,7 +565,7 @@ class TelemetryUnpackerService < ApplicationService
     return 0 if status_byte.anybits?(PANIC_FLAG_BIT) || bio_status == :vm_error
 
     wire_gp = status_byte & 0x1F
-    expected_gp = SilkenNet::Attractor.expected_homeostasis_gp(ema_delta_t_s)
+    expected_gp = SilkenNet::GrowthPoints.expected_homeostasis_gp(ema_delta_t_s)
     if bio_status != :homeostasis
       reason = "резервний код статусу #{(status_byte >> 5) & 0x03}"
     elsif wire_gp != expected_gp

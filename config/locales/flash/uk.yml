@@ -18,7 +18,6 @@ uk:
       released: 'Тривогу #%{id} відпущено.'
     firmwares:
       deployment_dispatched: Наказ на еволюцію v%{version} поставлено в чергу — Королеви заберуть його власним poll-ом після наступного флашу.
-      deployment_era_mismatch: 'OTA відхилено: ера контракту (ECB/CCM) не збігається з ерою Королев кластера, або Королева ще не надіслала пульсу, з якого ера читається.'
       deployment_foreign_master_key: 'OTA відхилено: плати кластера прошито під іншим майстер-ключем, ніж у сервера, тож кожен Солдат відкинув би образ. Ключ сервера звіряє адміністратор платформи; після цього ту саму версію можна розгорнути знову.'
       deployment_left_out: 'Без наказу лишились Королеви: %{skipped} — %{list}. Цієї версії вони вже не дістануть — потрібен новий запис прошивки, його завантажує адміністратор платформи.'
       deployment_no_targets: 'OTA відхилено: немає придатних шлюзів для розгортання.'
@@ -30,17 +29,15 @@ uk:
       deployment_skipped: 'Пропущено кластерів: %{skipped} — %{list}.'
       deployment_skipped_more: і ще %{number}
       file_too_large: Розмір файлу перевищує ліміт %{limit} КБ.
-      gateway_without_address: ще не виходила в ефір
+      gateway_not_heard: ще не озивалась із цього кластера
       invalid_canary_percentage: canary_percentage має бути цілим числом від 1 до 100.
       invalid_target_type: 'target_type має бути одним з: %{allowed}.'
       skip_reasons:
         foreign_master_key: плати кластера прошито під іншим майстер-ключем, ніж у сервера
-        no_era_pulse: Королева ще не надіслала пульсу, з якого читається ера
         no_gateways: немає придатних Королев
         not_for_every_soldier: прошивка не для кожного Солдата кластера
         oversized_firmware: прошивка понад стелю збирання
         rollback: версія не вища за вже розіслану
-        wire_era_mismatch: ера контракту не збігається з ерою Королев
       target_all: Весь ліс
       target_cluster: 'Кластер #%{id}'
       target_type_mismatch: target_type не відповідає типу обладнання прошивки (%{expected}).

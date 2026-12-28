@@ -125,14 +125,9 @@ module Ota
             next
           end
 
-          if (era_reason = era_rejection(cluster, uids))
-            skipped << SkippedCluster.new(cluster.id, cluster.name, era_reason)
-            next
-          end
-
           # [SEC.3] Печатку підписує майстер сервера, а KPUB на плату поклала станція — від свого. Розійшлись — образ
           # відкине кожен вузол, а версію вже спалено. Судить кожен кластер за своїми платами: ротація йде по одному.
-          if FactoryFlashing::MasterKeySource.foreign_witness(cluster.trees)
+          if FactoryFlashing::MasterKeySource.foreign_witness(ProvisioningSession.where(device_uid: cluster.trees.select(:did)))
             skipped << SkippedCluster.new(cluster.id, cluster.name, "foreign_master_key")
             next
           end
@@ -175,9 +170,9 @@ module Ota
              .select(:cluster_id, :uid, :state, :pending_firmware_id, deployable).group_by(&:cluster_id)
     end
 
-    # У робочому стані відсіяти могла лише адреса.
+    # У робочому стані відсіяти могло лише те, що Королева звідси ще не озивалась.
     def skipped_gateway(gateway)
-      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "no_address" : gateway.state)
+      SkippedGateway.new(gateway.uid, gateway.cluster_id, gateway.state.in?(%w[idle active]) ? "not_heard" : gateway.state)
     end
 
     # [ARCH.57] Слід наказу — у тій самій транзакції, що й спалення версії: дія незворотна й накриває ліс,
@@ -186,36 +181,6 @@ module Ota
       AuditLog.create!(user: @actor, organization: @organization, action: "firmware_deploy_ordered", auditable: @firmware,
                        metadata: { firmware_version: @firmware.version, canary_percentage: @canary_percentage,
                                    cluster_ids: cluster_ids, gateways: gateways })
-    end
-
-    # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера контракту ⟷ ера Королев: ера Королеви —
-    # прапорець її останнього СВІЖОГО пульсу (`ccm_era?`). Пульс потрібен від кожного шлюзу КОГОРТИ
-    # (без нього — відмова, fail-closed), а розбіжність судиться ще й по ЖИВИХ Королевах кластера — в ефірі або з
-    # доведеним poll-ом: печатка й KEYB — на кластер, тож кампанію чує кожен Солдат, що чує будь-яку Королеву когорти.
-    # Poll тут несучий: чий підпис розійшовся з реєстром, та `faulty` і не `online`, а її Солдати чують сусідку.
-    # 🔴 Мовчазна голосу не має: свіжість пульсу міряється від `last_seen_at` того самого шлюзу, тож у мертвої
-    # Королеви останній пульс «свіжий» вічно, і одна списана з ECB закривала б CCM-кампанії всьому кластеру.
-    # ⚠️ Ціна: ECB-Королева, що мовчить лише тимчасово, теж не голосує — це вікно тримає правило чекліста
-    # фліпу («жодного OTA в кластер посеред cutover'а»). До спалення hiwater, тож відмова версії не палить.
-    # Без мітки живості — переведена з іншого кластера: дорогою могла побувати на стенді, тож її старий пульс когорті не
-    # доказ, доки вона не озветься тут.
-    def era_rejection(cluster, cohort_uids)
-      queens = cluster.gateways
-      seen = queens.online.or(queens.polling).or(queens.where(uid: cohort_uids)).pluck(:uid, :last_seen_at).to_h
-      pulses = GatewayTelemetryLog.latest_per_gateway(seen.keys)
-                                  .select { |uid, pulse| era_pulse_fresh?(pulse, seen[uid]) }
-      return "no_era_pulse" unless cohort_uids.all? { |uid| seen[uid] && pulses.key?(uid) }
-      return "wire_era_mismatch" unless pulses.each_value.all? { |pulse| pulse.ccm_era? == @firmware.wire_era_ccm? }
-
-      nil
-    end
-
-    # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає й непідписаний батч, з якого ліг рядок
-    # [ARCH.109], — тож Королева без підпису чи щойно перепрошита жива, а її ера сказала б пульсом будь-якого віку.
-    # Та, чиї підписи ВІДКИДАЮТЬ, живості не рухає: за вікно живості вона `faulty`, тобто поза когортою, — а доки поллить,
-    # голосує останнім пульсом, який ми прийняли.
-    def era_pulse_fresh?(pulse, last_seen_at)
-      last_seen_at.nil? || pulse.created_at >= last_seen_at - Gateway::LIVENESS_WINDOW_S.seconds
     end
 
     def target_clusters

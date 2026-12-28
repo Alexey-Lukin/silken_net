@@ -3,7 +3,7 @@
 
 require "rails_helper"
 
-RSpec.describe SilkenNet::Attractor do
+RSpec.describe SilkenNet::GrowthPoints do
   # [ARCH.102] Дзеркало сентинела «метаболізм не виміряно»; дім значення й підстави —
   # `firmware/bio_contracts/metabolic_core.rb`. Невимір дає нуль: доти його підміняло «нейтральне» число, і відмова
   # виміряти діставала МАКСИМУМ балів.

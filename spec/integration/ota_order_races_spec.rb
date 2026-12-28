@@ -21,14 +21,12 @@ RSpec.describe "An OTA order beside the other writers of the same Queens" do
   after do
     threads.each(&:join)
   ensure
-    [ EwsAlert, AuditLog, GatewayTelemetryLog, HardwareKey, Gateway, BioContractFirmware, Cluster, User, Organization ]
+    [ EwsAlert, AuditLog, HardwareKey, Gateway, BioContractFirmware, Cluster, User, Organization ]
       .each(&:delete_all)
   end
 
   def queen(seen: Time.current, **attrs)
-    create(:gateway, cluster: cluster, last_seen_at: seen, **attrs).tap do |gateway|
-      create(:gateway_telemetry_log, gateway: gateway, created_at: seen)
-    end
+    create(:gateway, cluster: cluster, last_seen_at: seen, **attrs)
   end
 
   def order!(firmware)

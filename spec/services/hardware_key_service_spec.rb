@@ -29,8 +29,7 @@ RSpec.describe HardwareKeyService, type: :service do
       HardwareKey.create!(
         device_uid: tree.did,
         aes_key_hex: original_key,
-        previous_aes_key_hex: nil,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        previous_aes_key_hex: nil
       )
     end
 
@@ -95,8 +94,7 @@ RSpec.describe HardwareKeyService, type: :service do
       kat_tree = create(:tree, did: "SNET-DEADBEEF", cluster: cluster, tree_family: tree_family)
       HardwareKey.create!(
         device_uid: kat_tree.did,
-        aes_key_hex: "000102030405060708090A0B0C0D0E0F",
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: "000102030405060708090A0B0C0D0E0F"
       )
 
       new_key = described_class.new(kat_tree).rotate!
@@ -313,8 +311,7 @@ RSpec.describe HardwareKeyService, type: :service do
       HardwareKey.create!(
         device_uid: tree.did,
         aes_key_hex: original_key,
-        previous_aes_key_hex: nil,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        previous_aes_key_hex: nil
       )
     end
 
@@ -337,8 +334,7 @@ RSpec.describe HardwareKeyService, type: :service do
       gw_hw_key = HardwareKey.create!(
         device_uid: gateway.uid,
         aes_key_hex: gw_key_hex,
-        previous_aes_key_hex: nil,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        previous_aes_key_hex: nil
       )
 
       new_key = described_class.rotate(gateway.uid)
@@ -396,7 +392,7 @@ RSpec.describe HardwareKeyService, type: :service do
 
     before do
       open_ratchet_gate!
-      HardwareKey.create!(device_uid: did, aes_key_hex: original_key, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+      HardwareKey.create!(device_uid: did, aes_key_hex: original_key)
     end
 
     after { HardwareKey.where(device_uid: did).delete_all }
@@ -554,7 +550,7 @@ RSpec.describe HardwareKeyService, type: :service do
   describe "key update downlink (post-FW.17)" do
     it "gateway rotation enqueues no downlink at all" do
       gateway = create(:gateway, :online, cluster: cluster, ip_address: "192.168.1.1")
-      HardwareKey.create!(device_uid: gateway.uid, aes_key_hex: SecureRandom.hex(32).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+      HardwareKey.create!(device_uid: gateway.uid, aes_key_hex: SecureRandom.hex(32).upcase)
 
       new_key = nil
       expect { new_key = described_class.rotate(gateway.uid) }.not_to(change { Sidekiq::Queues["downlink"].size })
@@ -579,14 +575,21 @@ RSpec.describe HardwareKeyService, type: :service do
       expect(via_param).to eq(oracle)
     end
 
-    it "provision threads the param into both the AES key and Lorenz K_seed" do
+    it "provision threads the param into the AES key" do
       described_class.provision(tree, master_key: di_key)
       row = HardwareKey.find_by!(device_uid: tree.did)
 
       expect(row.aes_key_hex).to eq(described_class.derive_lora_key(tree.did, master_key: di_key))
       expect(row.aes_key_hex).not_to eq(described_class.derive_lora_key(tree.did))
-      expect(row.lorenz_seed_hex).to eq(SilkenNet::SeedDerivation.derive_seed(tree.did, master_key: di_key))
-      expect(row.lorenz_seed_hex).not_to eq(SilkenNet::SeedDerivation.derive_seed(tree.did))
+    end
+  end
+
+  # Значення лежить на кожній дошитій сесії, тож зміна salt чи info зробила б «чужим» майстер усього флоту.
+  # Вектор пораховано незалежно (RFC 5869 на hmac/hashlib).
+  describe ".derive_master_check" do
+    it "matches the golden vector" do
+      expect(described_class.derive_master_check(master_key: "silken-check-golden-master-key"))
+        .to eq("61432A798B147EB5BFD377E6B74D6ACE228F08FCDA622A1AD94ABFA35631A127")
     end
   end
 end

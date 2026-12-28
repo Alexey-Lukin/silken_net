@@ -231,12 +231,16 @@ class Gateway < ApplicationRecord
   # тоді чекають, доки повтори тривають, а `queen_offline` горить (ціна й межі — `04_01`, рядок `polling?`).
   scope :polling, -> { where(last_poll_at: LIVENESS_WINDOW_S.seconds.ago..) }
 
-  # [SEC.20] Придатний для OTA-кампанії: є куди слати (ip) + не в сервісних станах (`COMMAND_REFUSING_STATES`) + не тягне
-  # старішої версії (`updating`). Останнє береже не образ — нову Королева почала б із чистого буфера
+  # [SEC.20] Придатний для OTA-кампанії: уже озивався з цього кластера + не в сервісних станах
+  # (`COMMAND_REFUSING_STATES`) + не тягне старішої версії (`updating`).
+  # Голос — це адреса й мітка живості: адресу пише перший доказ, а мітку стирає переїзд. Без нього наказ лише спалив би
+  # версію кластера: переведена Королева ще може стояти на старому місці чи на стенді.
+  # Останнє береже не образ — нову Королева почала б із чистого буфера
   # (`Queen_Ota_Campaign_Dawn`), — а збирання на деревах: ті, що вже почали стару, лишились би здебільшого без обох.
   # Чи забирати таку Королеву, — ⚖️ 04_03 §5.7, чекає на відповідь founder-а.
   scope :ota_deployable, -> {
-    where.not(ip_address: [ nil, "" ]).where.not(state: COMMAND_REFUSING_STATES + %w[updating])
+    where.not(ip_address: [ nil, "" ]).where.not(last_seen_at: nil)
+      .where.not(state: COMMAND_REFUSING_STATES + %w[updating])
   }
 
   # [ARCH.75, ⚖️ founder 2026-10-24] Межа ОДИНОЧНИХ наказів — один дім на обидва тракти

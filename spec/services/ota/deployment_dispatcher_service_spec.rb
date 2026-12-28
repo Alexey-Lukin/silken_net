@@ -9,17 +9,6 @@ RSpec.describe Ota::DeploymentDispatcherService do
   let(:firmware) { create(:bio_contract_firmware) }
   let(:actor) { create(:user, :admin, organization: organization) }
 
-  # ⚖️ [FW.66 S4] Гард ери читає останній пульс КОЖНОГО шлюзу когорти, і без пульсу відмовляє —
-  # тож шлюз цієї спеки народжується з пульсом. Фабрика контракту — ECB, тож дефолтний пульс теж.
-  def queen(ccm: false, **attrs)
-    create(:gateway, **attrs).tap { |gw| pulse!(gw, ccm: ccm) }
-  end
-
-  def pulse!(gateway, ccm: false, at: Time.current)
-    create(:gateway_telemetry_log, gateway: gateway, created_at: at,
-                                   health_flags: ccm ? GatewayTelemetryLog::HFLAG_CCM_ERA : 0)
-  end
-
   def call_service(cluster_id: cluster.id, canary_percentage: 100, fw: firmware)
     described_class.call(
       firmware: fw,
@@ -32,7 +21,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
 
   describe "per-gateway targeting (FW.60 poll-тракт)" do
-    let!(:gateways) { Array.new(2) { queen(cluster: cluster) } }
+    let!(:gateways) { Array.new(2) { create(:gateway, cluster: cluster) } }
 
     it "persists pending_firmware_id per eligible gateway and never push-enqueues" do
       result = call_service
@@ -91,11 +80,11 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
   # [ARCH.57] Наказ незворотний, тож слід про нього стоїть і падає разом зі спаленням версії.
   describe "the trail in the organization's journal" do
-    let!(:gateway) { queen(cluster: cluster) }
+    let!(:gateway) { create(:gateway, cluster: cluster) }
 
     it "is one row for the whole campaign, naming only the clusters that got the order" do
       second = create(:cluster, organization: organization)
-      queen(cluster: second)
+      create(:gateway, cluster: second)
       create(:cluster, organization: organization) # без Королев — наказу не дістане
 
       call_service(cluster_id: nil)
@@ -121,7 +110,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
   end
 
   describe "anti-rollback guard (Rails mirror of Soldier Flash-KV 0x15, strictly >)" do
-    let!(:gateway) { queen(cluster: cluster) }
+    let!(:gateway) { create(:gateway, cluster: cluster) }
 
     it "skips a cluster whose hiwater already reached firmware.id" do
       cluster.update!(ota_version_hiwater: firmware.id)
@@ -155,11 +144,11 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
   describe "eligibility filter" do
     it "skips gateways without ip_address, in maintenance/faulty/updating" do
-      queen(cluster: cluster, ip_address: nil)
-      queen(cluster: cluster, state: :maintenance)
-      queen(cluster: cluster, state: :faulty)
-      queen(cluster: cluster, state: :updating)
-      eligible = queen(cluster: cluster, state: :idle)
+      create(:gateway, cluster: cluster, ip_address: nil)
+      create(:gateway, cluster: cluster, state: :maintenance)
+      create(:gateway, cluster: cluster, state: :faulty)
+      create(:gateway, cluster: cluster, state: :updating)
+      eligible = create(:gateway, cluster: cluster, state: :idle)
 
       result = call_service
 
@@ -172,13 +161,13 @@ RSpec.describe Ota::DeploymentDispatcherService do
     # як повна кампанія. Решту канарки лишено свідомо — вона сюди не входить.
     describe "whom the campaign left behind" do
       it "is every unfit gateway of the clusters it reached, with the reason" do
-        queen(cluster: cluster)
-        unfit = { "no_address" => queen(cluster: cluster, ip_address: nil),
-                  "maintenance" => queen(cluster: cluster, state: :maintenance),
-                  "faulty" => queen(cluster: cluster, state: :faulty, ip_address: nil),
-                  "updating" => queen(cluster: cluster, state: :updating) }
+        create(:gateway, cluster: cluster)
+        unfit = { "not_heard" => create(:gateway, cluster: cluster, ip_address: nil),
+                  "maintenance" => create(:gateway, cluster: cluster, state: :maintenance),
+                  "faulty" => create(:gateway, cluster: cluster, state: :faulty, ip_address: nil),
+                  "updating" => create(:gateway, cluster: cluster, state: :updating) }
         bare = create(:cluster, organization: organization)
-        queen(cluster: bare, state: :faulty) # кластер без наказу: його версію не спалено
+        create(:gateway, cluster: bare, state: :faulty) # кластер без наказу: його версію не спалено
 
         left = call_service(cluster_id: nil).skipped_gateways
 
@@ -188,7 +177,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
       # Свіп тиші оголосив її мовчазною вже після відбору когорти.
       it "never names a gateway that got the order, even if the sweep has declared it faulty meanwhile" do
-        gateway = queen(cluster: cluster)
+        gateway = create(:gateway, cluster: cluster)
         allow(Ota::PackageStore).to receive(:warm!) { gateway.update_columns(state: :faulty) }
 
         result = call_service
@@ -201,8 +190,8 @@ RSpec.describe Ota::DeploymentDispatcherService do
       # Дзеркало: Королева озвалась, доки кампанія пакувалась. У когорту вона вже не потрапила, тож мовчати про неї не
       # можна, хоч зараз вона й справна.
       it "names a gateway that returned to service while the campaign was being packaged" do
-        queen(cluster: cluster)
-        returned = queen(cluster: cluster, state: :faulty)
+        create(:gateway, cluster: cluster)
+        returned = create(:gateway, cluster: cluster, state: :faulty)
         allow(Ota::PackageStore).to receive(:warm!) { returned.update_columns(state: :idle) }
 
         result = call_service
@@ -213,14 +202,14 @@ RSpec.describe Ota::DeploymentDispatcherService do
       end
 
       it "never names the healthy rest of a canary" do
-        Array.new(4) { queen(cluster: cluster) }
+        Array.new(4) { create(:gateway, cluster: cluster) }
 
         expect(call_service(canary_percentage: 25).skipped_gateways).to eq([])
       end
     end
 
     it "does NOT burn hiwater for a cluster with zero eligible gateways" do
-      queen(cluster: cluster, ip_address: nil)
+      create(:gateway, cluster: cluster, ip_address: nil)
 
       result = call_service
 
@@ -237,12 +226,12 @@ RSpec.describe Ota::DeploymentDispatcherService do
     let!(:older) { create(:bio_contract_firmware) } # до лінивого `firmware`, тож його id менший
 
     def holding(state)
-      queen(cluster: cluster, state: state, pending_firmware_id: older.id, ota_started_at: 2.hours.ago)
+      create(:gateway, cluster: cluster, state: state, pending_firmware_id: older.id, ota_started_at: 2.hours.ago)
     end
 
     it "keeps it while she is still fetching, and is named among those left without the order" do
       busy = holding(:updating)
-      queen(cluster: cluster)
+      create(:gateway, cluster: cluster)
 
       result = call_service
 
@@ -253,7 +242,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
     it "gives it up when it was never announced, and is named apart from those who had nothing to give up" do
       waiting = holding(:idle)
-      queen(cluster: cluster)
+      create(:gateway, cluster: cluster)
 
       expect(call_service.retargeted_gateways).to eq([ waiting.uid ])
       expect(waiting.reload).to have_attributes(pending_firmware_id: firmware.id, state: "idle",
@@ -273,7 +262,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
   end
 
   describe "canary cohort (per-cluster, stable first-N-by-id)" do
-    let!(:gateways) { Array.new(4) { queen(cluster: cluster) } }
+    let!(:gateways) { Array.new(4) { create(:gateway, cluster: cluster) } }
 
     it "takes ceil(count * pct / 100) gateways, lowest ids first" do
       result = call_service(canary_percentage: 25)
@@ -293,7 +282,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
   # Іншого OTA-шляху, ніж бродкаст Королеви на всіх Солдатів, що її чують, немає: прошивку «для Королеви» він
   # роздавав деревам, а версію палив назавжди.
   describe "whom the firmware is for" do
-    let!(:gateway) { queen(cluster: cluster) }
+    let!(:gateway) { create(:gateway, cluster: cluster) }
 
     { "the Queen herself" => { target_hardware_type: "Gateway" },
       "hardware nobody named" => { target_hardware_type: nil },
@@ -311,7 +300,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
   end
 
   describe "oversized-firmware gate (FW.60 · FW.67 — стелі збирання Королеви й Солдата)" do
-    let!(:gateway) { queen(cluster: cluster) }
+    let!(:gateway) { create(:gateway, cluster: cluster) }
     let(:oversized) { create(:bio_contract_firmware, bytecode_payload: "01" * 9_000) } # понад усі стелі
 
     # Оператор дізнається стелю з повідомлення: доти воно казало 93 чанки, а гейт відмовляв уже понад 72.
@@ -354,13 +343,13 @@ RSpec.describe Ota::DeploymentDispatcherService do
     # пропущений першим проходом, не добирається, і збирання стає, хоч `ota_buffer` (93) його вмістив би.
     it "rejects a campaign that fits ota_buffer but not the 0x55 re-request bitmap" do
       past_rerequest = create(:bio_contract_firmware, bytecode_payload: "01" * 800) # 73 LoRa-чанки
-      queen(cluster: cluster)
+      create(:gateway, cluster: cluster)
 
       expect(call_service(fw: past_rerequest).skipped_clusters.map(&:reason)).to eq([ "oversized_firmware" ])
       expect(cluster.reload.ota_version_hiwater).to eq(0)
     end
 
-    # ⚖️ [FW.66 S4 · FW.67] Справжній контракт CCM-ери мусить вкладатися в УСІ стелі OTA без
+    # ⚖️ [FW.66 S4 · FW.67] Справжній контракт пристрою мусить вкладатися в УСІ стелі OTA без
     # підйому — інакше ратифікована драбина FW.67 вимагає підняти ту стелю тією ж ревізією
     # (00_07 FW.67). Байткод і стелю бітмапи перезапиту 0x55 пін читає з прошивки.
     it "fits the real CCM-era contract under the Queen, Soldier and 0x55 re-request ceilings" do
@@ -368,9 +357,9 @@ RSpec.describe Ota::DeploymentDispatcherService do
       hex = header[header.index("{")..header.rindex("}")].scan(/0x(\h{2})/).join
       rereq = Rails.root.join("firmware/common/ota_rerequest_wire.h").read
       rereq_cap = rereq[/#define OTA_REQ_BITMAP_MAX_BYTES\s+(\d+)u/, 1].to_i * 8
-      ccm = create(:bio_contract_firmware, bytecode_payload: hex, wire_era: "ccm")
+      contract = create(:bio_contract_firmware, bytecode_payload: hex)
 
-      manifest = OtaPackagerService.prepare(ccm, chunk_size: OtaChunkable::CHUNK_SIZE)[:manifest]
+      manifest = OtaPackagerService.prepare(contract, chunk_size: OtaChunkable::CHUNK_SIZE)[:manifest]
 
       expect(rereq_cap).to eq(described_class::SOLDIER_REREQUEST_MAX_CHUNKS)
       expect(manifest[:lora_total_chunks]).to be <= rereq_cap
@@ -386,120 +375,39 @@ RSpec.describe Ota::DeploymentDispatcherService do
     end
   end
 
-  # ⚖️ [FW.66 S4, 2026-10-10 — врізка 03_04 §7.3] Контракт чужої ери на вузлі — три vm_error,
-  # відкат і спалена версія; гард судить когорту ДО спалення hiwater.
-  describe "wire-era guard (contract era ⟷ the cohort's Queen pulse)" do
-    let(:ccm_firmware) { create(:bio_contract_firmware, wire_era: "ccm") }
+  # Переїзд мітку живості стирає, а адресу ні. Між ділянками Королева часто їде через стенд, тож до першого голосу звідси
+  # наказ лише спалив би версію кластера.
+  describe "a Queen moved in from another cluster" do
+    let(:moved) { create(:gateway, cluster: create(:cluster, organization: organization)).tap { |gw| gw.update!(cluster: cluster) } }
 
-    it "rejects an era mismatch before burning hiwater or targeting anyone" do
-      gw = queen(cluster: cluster) # ECB-пульс
+    it "gets no order and burns no version until she is heard from here" do
+      moved
 
-      result = call_service(fw: ccm_firmware)
-
-      expect(result.skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
+      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_gateways" ])
       expect(cluster.reload.ota_version_hiwater).to eq(0)
-      expect(gw.reload.pending_firmware_id).to be_nil
-    end
-
-    it "fails closed on a Queen that has sent no pulse yet" do
-      create(:gateway, cluster: cluster)
-
-      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
-      expect(cluster.reload.ota_version_hiwater).to eq(0)
-    end
-
-    it "dispatches a CCM contract to a CCM cohort" do
-      queen(cluster: cluster, ccm: true)
-
-      expect(call_service(fw: ccm_firmware).dispatched_gateways).to eq(1)
-    end
-
-    it "reads the era from the LATEST pulse (a Queen flipped to CCM is CCM)" do
-      gw = create(:gateway, cluster: cluster)
-      pulse!(gw, at: 2.hours.ago)
-      pulse!(gw, ccm: true, at: 1.hour.ago)
-
-      expect(call_service(fw: ccm_firmware).dispatched_gateways).to eq(1)
-    end
-
-    it "asks a pulse only of the canary cohort, not of the gateways it leaves out" do
-      first = queen(cluster: cluster)
-      create(:gateway, cluster: cluster) # поза когортою 25 % і без пульсу
-
-      result = call_service(canary_percentage: 25)
-
-      expect(result.dispatched_gateways).to eq(1)
-      expect(first.reload.pending_firmware_id).to eq(firmware.id)
-    end
-
-    # Печатка й KEYB — на кластер: кампанію чує кожен Солдат, що чує будь-яку Королеву когорти.
-    it "refuses on a mismatch anywhere in the cluster, even outside the canary cohort" do
-      queen(cluster: cluster)              # у когорті 25 % — ECB, як контракт
-      queen(cluster: cluster, ccm: true)   # поза когортою — CCM
-
-      expect(call_service(canary_percentage: 25).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
-    end
-
-    # Свіжість пульсу міряється від `last_seen_at` ТОГО Ж шлюзу, тож у мертвої Королеви останній пульс «свіжий»
-    # вічно — без межі «в ефірі зараз» одна списана ECB-Королева закривала б кластеру OTA назавжди.
-    it "does not let a dead Queen's last pulse veto the campaign" do
-      dead = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.hours.ago)
-      pulse!(dead, at: 3.hours.ago) # ECB, свіжий відносно власного last_seen_at
-      queen(cluster: cluster, ccm: true)
-
-      expect(call_service(fw: ccm_firmware).dispatched_gateways).to eq(1)
-    end
-
-    # Дзеркало: `faulty`, яку вже чути, OTA не отримує, але її Солдати кампанію чують — вона голосує.
-    it "still counts a Queen outside the cohort that is on the air" do
-      heard = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: Time.current)
-      pulse!(heard) # ECB
-      queen(cluster: cluster, ccm: true)
-
-      expect(call_service(fw: ccm_firmware).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
-    end
-
-    # Королева, чий ключ підпису розійшовся з реєстром, живості не доводить і стає `faulty`, але щогодини приходить по
-    # накази (ARCH.75) — отже жива, і її ECB-Солдати чують кампанію сусідки так само.
-    it "still counts a Queen that only polls — alive, though her signature proves nothing" do
-      polling = create(:gateway, cluster: cluster, state: :faulty, last_seen_at: 3.hours.ago, last_poll_at: 5.minutes.ago)
-      pulse!(polling, at: 3.hours.ago) # ECB, останній прийнятий
-      queen(cluster: cluster, ccm: true)
-
-      expect(call_service(fw: ccm_firmware).skipped_clusters.map(&:reason)).to eq([ "wire_era_mismatch" ])
-    end
-
-    # Пульс пишеться лише з підписаного конверта, а `last_seen_at` рухає й непідписаний батч, з якого ліг рядок.
-    it "treats a pulse older than the liveness window before last_seen_at as no pulse" do
-      gw = create(:gateway, cluster: cluster)
-      pulse!(gw, at: (Gateway::LIVENESS_WINDOW_S + 3600).seconds.ago)
-      gw.update_column(:last_seen_at, Time.current)
-
-      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
-    end
-
-    # Між ділянками Королева часто їде через стенд, і старий пульс про прошивку, з якою її поставили тут, не каже нічого.
-    it "asks a Queen moved in from another cluster for a pulse sent from here" do
-      moved = queen(cluster: create(:cluster, organization: organization))
-      moved.update!(cluster: cluster)
-
-      expect(call_service.skipped_clusters.map(&:reason)).to eq([ "no_era_pulse" ])
 
       moved.heard!
-      pulse!(moved)
       expect(call_service.dispatched_gateways).to eq(1)
+    end
+
+    it "is named among those left without it when her neighbours get it" do
+      create(:gateway, cluster: cluster)
+      moved
+
+      result = call_service
+
+      expect(result.dispatched_gateways).to eq(1)
+      expect(result.skipped_gateways.map(&:to_h)).to eq([ { uid: moved.uid, cluster_id: cluster.id, reason: "not_heard" } ])
     end
   end
 
   # [SEC.3] Печатку підписує майстер сервера, а KPUB на плату поклала станція — від свого. Розійшлись — образ відкине
-  # кожен вузол, і видно це лише за сідом дерева, яке завод дошив.
+  # кожен вузол, і видно це лише за сесією, що плату дошила.
   describe "the server's master key against the one the boards were flashed with" do
-    let!(:gateway) { queen(cluster: cluster) }
+    let!(:gateway) { create(:gateway, cluster: cluster) }
 
     def flashed_tree(master:, into: cluster, at: Time.current)
-      tree = create(:tree, cluster: into)
-      HardwareKeyService.provision(tree, master_key: master)
-      create(:provisioning_session, device_uid: tree.did, state: "completed", completed_at: at)
+      create(:provisioning_session, :flashed, device_uid: create(:tree, cluster: into).did, master: master, completed_at: at)
     end
 
     it "refuses before burning the version when the boards carry another master's seal key" do
@@ -523,7 +431,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
     # Ротація йде кластер за кластером: перешитий сусід не каже нічого про ліс, що досі тримає старий KPUB.
     it "judges every cluster by its own boards" do
       reflashed = create(:cluster, organization: organization)
-      queen(cluster: reflashed)
+      create(:gateway, cluster: reflashed)
       flashed_tree(master: "the master before the rotation", at: 1.day.ago)
       flashed_tree(master: ENV.fetch("PROVISIONING_MASTER_KEY"), into: reflashed)
 
@@ -533,7 +441,7 @@ RSpec.describe Ota::DeploymentDispatcherService do
       expect(result.skipped_clusters.map(&:to_a)).to eq([ [ cluster.id, cluster.name, "foreign_master_key" ] ])
     end
 
-    # Сід, якого завод не писав (db/seeds, стенд, поле), про майстра не каже нічого.
+    # Ключ, якого завод не писав (db/seeds, стенд, поле), про майстра не каже нічого.
     it "asks nothing where the factory has flashed no board yet" do
       create(:hardware_key, device_uid: create(:tree, cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
 
@@ -544,10 +452,10 @@ RSpec.describe Ota::DeploymentDispatcherService do
   describe "targeting scope" do
     it "whole-forest (nil cluster_id) covers every org cluster but never foreign orgs" do
       second_cluster = create(:cluster, organization: organization)
-      queen(cluster: cluster)
-      queen(cluster: second_cluster)
+      create(:gateway, cluster: cluster)
+      create(:gateway, cluster: second_cluster)
       foreign_cluster = create(:cluster) # інша організація
-      queen(cluster: foreign_cluster)
+      create(:gateway, cluster: foreign_cluster)
 
       result = call_service(cluster_id: nil)
 
@@ -557,8 +465,8 @@ RSpec.describe Ota::DeploymentDispatcherService do
 
     it "mixed forest: stale cluster skipped, fresh cluster dispatched" do
       stale = create(:cluster, organization: organization, ota_version_hiwater: firmware.id)
-      queen(cluster: stale)
-      queen(cluster: cluster)
+      create(:gateway, cluster: stale)
+      create(:gateway, cluster: cluster)
 
       result = call_service(cluster_id: nil)
 

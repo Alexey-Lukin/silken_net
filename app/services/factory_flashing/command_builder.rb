@@ -9,13 +9,14 @@
 # (firmware/common/flash_keys.h; ім'я Королеви — firmware/queen/queen_uid.h):
 #
 #   0x0803E000  [magic "KEYL" :4 ][ aes_lora_key :16 ]                 # Tree = session (per-device); Gateway = broadcast-значення (див. нижче)
-#   0x0803E014  [magic "LSED" :4 ][ k_seed       :32 ]                 # Tree only
 #   0x0803E040  [magic "KEYC" :4 ][ aes_coap_key :32 ]                 # Gateway only
 #   0x0803E064  [magic "EDSK" :4 ][ ed25519_seed :32 ]                 # Gateway only — L1 QATT
 #   0x0803E800  [magic "KPUB" :4 ][ ota_seal_pub :32 ]                 # Tree only — FW.23 публічний ключ Ed25519-печатки OTA кластера (стор. 125; 0x0803D000 належить Flash-KV)
 #   0x0803E828  [magic "KEYB" :4 ][ bcast_key    :16 ]                 # Tree only — FW.2 (в) cluster control-plane; +40 (не +36): dw-вирівнювання WL
 #   0x0803F800  [magic "QUID" :4 ][ len :1 ][ uid :len ]                # Gateway only — ім'я Королеви (стор. 127); байтами, не BE-словами
 #   0x0803D000  [журнал Flash-KV: SKV1 · FINI · 0x15 · 0x14]                 # Tree, кожен провіжн — FW.17 (FlashKvImage); стор. 122–123 стираються обидві, з ними й 126 (контракт OTA)
+#
+# 0x0803E014–0x0803E037 — дірка: слова тут лишаються стертими, їх ніхто не читає, а решта адрес стоїть.
 #
 # [FW.2 гейт (в), двоключова модель] Gateway KEYL-слот прошивається
 # BROADCAST-значенням (HKDF cluster-домену, derive_broadcast_key) — Королева
@@ -31,8 +32,7 @@ module FactoryFlashing
     FLASH_OTA_KEY_ADDR  = "0x0803E800"   # Сторінка 125 за KEYL-сторінкою — FW.23 публічний ключ печатки OTA кластера (firmware: FLASH_OTA_KEY_ADDR)
     FLASH_KEY_ADDR      = "0x0803E000"
     UID_BASE_ADDR       = "0x1FFF7590"   # 96-біт silicon UID — ті самі три слова читає firmware did_derive.h
-    FLASH_SEED_ADDR     = "0x0803E014"   # FLASH_KEY_ADDR + 4 (magic) + 16 (key)
-    FLASH_COAP_KEY_ADDR = "0x0803E040"   # After K_seed (4 magic + 32 = 36 bytes) — see Queen flash layout
+    FLASH_COAP_KEY_ADDR = "0x0803E040"
     FLASH_EDSK_ADDR     = "0x0803E064"   # After CoAP key (4 magic + 32) — L1 QATT голос Королеви
     FLASH_BCAST_KEY_ADDR = "0x0803E828"  # KPUB (36B) + 4B dw-паддінг — FW.2 (в) KEYB (firmware: FLASH_BCAST_KEY_ADDR)
     FLASH_QUEEN_UID_ADDR = "0x0803F800"  # Сторінка 127 Королеви — її ім'я (firmware: QUEEN_UID_FLASH_ADDR)
@@ -43,7 +43,6 @@ module FactoryFlashing
     KPUB_MAGIC = "0x4B505542" # "KPUB" OTA seal public key magic (firmware: FLASH_OTA_PUBKEY_MAGIC) — FW.23
     KEYB_MAGIC = "0x4B455942" # "KEYB" cluster broadcast key magic (firmware: FLASH_BCAST_KEY_MAGIC) — FW.2 (в)
     KEYL_MAGIC = "0x4B45594C" # "KEYL" LoRa key magic (firmware: FLASH_KEY_MAGIC)
-    LSED_MAGIC = "0x4C534544" # "LSED" Lorenz K_seed magic (firmware: FLASH_SEED_MAGIC)
     KEYC_MAGIC = "0x4B455943" # "KEYC" CoAP key magic (firmware: FLASH_COAP_KEY_MAGIC)
     EDSK_MAGIC = "0x4544534B" # "EDSK" Ed25519 seed magic (firmware: FLASH_ED25519_SEED_MAGIC)
     QUID_MAGIC = "0x51554944" # "QUID" Queen UID magic (firmware: QUEEN_UID_MAGIC, queen/queen_uid.h)
@@ -71,7 +70,6 @@ module FactoryFlashing
     # @param session   [ProvisioningSession]
     # @param device    [Tree|Gateway]
     # @param aes_key_hex     [String] 32 hex (Tree LoRa) or 64 hex (Gateway CoAP)
-    # @param lorenz_seed_hex [String, nil] 64 hex; required for Tree
     # @param ota_seal_pub_hex [String, nil] 64 hex; required for Tree — публічний
     #   Ed25519-ключ печатки OTA кластера (OtaSealKeyService, FW.23). Без нього
     #   Солдат не знаходить magic "KPUB", і OTA лишається вічно fail-closed.
@@ -86,14 +84,13 @@ module FactoryFlashing
     # @param kv_journal_words [Hash, nil] Tree-only, кожен провіжн — образ журналу
     #   Flash-KV (FlashKvImage.words): обидві його сторінки стираються, навіть та,
     #   у яку образ нічого не пише (FW.17, 03_05 §3.8).
-    def initialize(session:, device:, aes_key_hex:, lorenz_seed_hex: nil, ota_seal_pub_hex: nil, ed25519_seed_hex: nil, bcast_key_hex: nil,
+    def initialize(session:, device:, aes_key_hex:, ota_seal_pub_hex: nil, ed25519_seed_hex: nil, bcast_key_hex: nil,
                    probe_sn: nil, kv_journal_words: nil)
       @session = session
       @probe_sn = probe_sn
       @connect = self.class.connect(probe_sn)
       @device = device
       @aes_key_hex = aes_key_hex.to_s
-      @lorenz_seed_hex = lorenz_seed_hex.to_s
       @ota_seal_pub_hex = ota_seal_pub_hex.to_s
       @ed25519_seed_hex = ed25519_seed_hex.to_s
       @bcast_key_hex = bcast_key_hex.to_s
@@ -126,7 +123,7 @@ module FactoryFlashing
     # Тіло гілки: стирання сторінок ключів + key-writes + IWDG-заморозка + RDP (без preflight).
     # [SE050-MIGRATION, ⚖️ делеговано 2026-09-27] Набір Protected-Flash-ключів
     # ОДИН для обох гілок: кожен із них має MCU-споживача (KEYL/KEYB — CRYP
-    # радіо-AES, LSED — Lorenz-VM, KPUB — перевірка OTA-печатки зі стор. 125), а SE за
+    # радіо-AES, KPUB — перевірка OTA-печатки зі стор. 125), а SE за
     # SEC.14 лише ідентичність — його кроки емітить SecureElementProvisioner.
     # ⛔ Доти Гілка B SWD-ключів не писала зовсім: KEYL-less Солдат іде в
     # Error_Handler на першому boot, а Gilka-B Королева не мала навіть KEYC.
@@ -143,7 +140,7 @@ module FactoryFlashing
       raise ArgumentError, "aes_key_hex must be hexadecimal" unless @aes_key_hex.match?(/\A[0-9A-Fa-f]+\z/)
 
       # [FW.2 (в)] Обидва типи й обидві гілки: без KEYB-значення транскрипт дає
-      # або цеглу (Queen без KEYL), або Солдата, що в обох ерах не говорить із Королевою.
+      # або цеглу (Queen без KEYL), або Солдата, який із Королевою не говорить.
       raise ArgumentError, "bcast_key_hex is required (32 hex, FW.2 broadcast key)" unless @bcast_key_hex.length == 32
       raise ArgumentError, "bcast_key_hex must be hexadecimal" unless @bcast_key_hex.match?(/\A[0-9A-Fa-f]+\z/)
 
@@ -156,8 +153,6 @@ module FactoryFlashing
       raise ArgumentError, "kv_journal_words is Tree-only (FW.17 re-provision)" if @kv_journal_words && !@device.is_a?(Tree)
 
       return unless @device.is_a?(Tree)
-      raise ArgumentError, "Tree provisioning requires lorenz_seed_hex (64 hex)" unless @lorenz_seed_hex.length == 64
-      raise ArgumentError, "lorenz_seed_hex must be hexadecimal" unless @lorenz_seed_hex.match?(/\A[0-9A-Fa-f]+\z/)
       raise ArgumentError, "Tree provisioning requires ota_seal_pub_hex (64 hex, FW.23 OTA seal public key)" unless @ota_seal_pub_hex.length == 64
       raise ArgumentError, "ota_seal_pub_hex must be hexadecimal" unless @ota_seal_pub_hex.match?(/\A[0-9A-Fa-f]+\z/)
     end
@@ -166,10 +161,9 @@ module FactoryFlashing
       words = {}
 
       if @device.is_a?(Tree)
-        # Tree: 16-byte LoRa AES-128 key + 32-byte Lorenz K_seed + 32-byte OTA seal public key.
+        # Tree: 16-byte LoRa AES-128 key + 32-byte OTA seal public key + 16-byte cluster key.
         raise ArgumentError, "Tree requires 32-hex AES-128 key" unless @aes_key_hex.length == 32
         words.merge!(block_words(FLASH_KEY_ADDR, KEYL_MAGIC, @aes_key_hex))
-        words.merge!(block_words(FLASH_SEED_ADDR, LSED_MAGIC, @lorenz_seed_hex))
         # [FW.23] Публічний ключ печатки — окрема сторінка 0x0803E800; без нього
         # Load_Ota_Seal_Pubkey лишає перевірку fail-closed і жоден OTA не застосовується.
         words.merge!(block_words(FLASH_OTA_KEY_ADDR, KPUB_MAGIC, @ota_seal_pub_hex))

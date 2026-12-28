@@ -335,7 +335,7 @@ RSpec.describe InsightGeneratorService, type: :service do
       end
     end
 
-    # ⚖️ [E.64 (Б)] Гомеостаз — категорія z нашого `K_seed`, не вимір здоровʼя: 0.0 тут був би
+    # ⚖️ [E.64 (Б)] Код 0 каже, що контракт відпрацював, а не що дерево здорове: 0.0 тут був би
     # виміряним нулем, з якого кластер дістав би «здоровʼя 100 %», а хроніка — «гомеостаз».
     it "[E.64 (Б)] gives a homeostasis day no stress verdict — nil, not a measured 0.0" do
       create(:telemetry_log, tree: tree,
@@ -559,12 +559,12 @@ RSpec.describe InsightGeneratorService, type: :service do
     end
 
     # ⚖️ [E.64 (Б), founder 2026-10-10] Стрес = лише ПРЯМІ сигнали, а жодного не задротовано —
-    # тож на БУДЬ-ЯКОМУ статусі й за будь-яких z/temp вердикту немає: `nil`. Не 0.0 (виміряний
-    # нуль), не 0.6 (член статусу — лотерея `K_seed`), не 1.0 на vm_error (SLASH-1). Історія
+    # тож на БУДЬ-ЯКОМУ статусі й за будь-якої температури вердикту немає: `nil`. Не 0.0 (виміряний
+    # нуль), не 0.6 (член статусу: біології він не несе), не 1.0 на vm_error (SLASH-1). Історія
     # знятих членів — коментар шва `calculate_stress_index`.
     context "with stress_index calculations [E.64 (Б)]" do
       TelemetryLog.bio_statuses.each_key do |status|
-        it "#{status} day with z=3.0 and 40 °C → stress nil in the insight and on the tree" do
+        it "#{status} day at 40 °C → stress nil in the insight and on the tree" do
           # Учорашнє 0.6 колишнього члена статусу мусить зійти в `nil`, а не дожити.
           tree.update_column(:latest_stress_index, 0.6)
           create(:telemetry_log, tree: tree,

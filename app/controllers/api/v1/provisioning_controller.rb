@@ -132,9 +132,8 @@ module Api
           next if @device.errors.any? || !@device.save
 
           # КРИПТОГРАФІЧНА ПРОПИСКА
-          # [SEC.11] HardwareKeyService.provision derives both the AES
-          # key and the Lorenz K_seed in one call — single source of
-          # truth for "create HardwareKey at provisioning time".
+          # HardwareKeyService.provision — the one place that creates a
+          # HardwareKey at provisioning time.
           HardwareKeyService.provision(@device)
 
           # [M2M Auth]: Реєструємо Ed25519 public key для M2M автентифікації шлюзу
@@ -226,11 +225,11 @@ module Api
 
         respond_to do |format|
           format.json do
-            # [P0 BLOCKER FIX] [SEC.11] Neither the AES key nor the
-            # Lorenz K_seed is ever returned over the network. The backend
-            # derives them via HKDF from PROVISIONING_MASTER_KEY, and the
-            # factory writes only the DERIVED keys into the device
-            # (03_06 §2). Response carries only the DID and a marker.
+            # [P0 BLOCKER FIX] [SEC.11] The AES key is never returned over
+            # the network. The backend derives it via HKDF from
+            # PROVISIONING_MASTER_KEY, and the factory writes only the
+            # DERIVED keys into the device (03_06 §2). Response carries
+            # only the DID and a marker.
             render json: {
               did: device_identifier,
               device: @device.as_json(only: [ :id, :did, :status, :cluster_id ]),

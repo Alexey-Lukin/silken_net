@@ -18,7 +18,6 @@ lt:
       released: 'Įspėjimas #%{id} atlaisvintas.'
     firmwares:
       deployment_dispatched: Diegimo užsakymas v%{version} įtrauktas į eilę — Queen šliuzai jį paims kitame poll užklausime.
-      deployment_era_mismatch: 'OTA atmesta: kontrakto ryšio era (ECB/CCM) nesutampa su klasterio Queen era, arba Queen dar neatsiuntė pulso, iš kurio skaitoma era.'
       deployment_foreign_master_key: 'OTA atmesta: klasterio plokštės užprogramuotos su kitu pagrindiniu raktu, nei turi serveris, todėl kiekvienas Soldier šį atvaizdą atmestų. Serverio raktą patikrina platformos administratorius; po to tą pačią versiją galima diegti dar kartą.'
       deployment_left_out: 'Be užsakymo liko Queen šliuzų: %{skipped} — %{list}. Šios versijos jie nebegaus — reikia naujo mikroprograminės įrangos įrašo, jį įkelia platformos administratorius.'
       deployment_no_targets: 'OTA atmesta: nėra tinkamų šliuzų diegimui.'
@@ -30,17 +29,15 @@ lt:
       deployment_skipped: 'Praleista klasterių: %{skipped} — %{list}.'
       deployment_skipped_more: ir dar %{number}
       file_too_large: Failo dydis viršija %{limit} KB limitą.
-      gateway_without_address: dar nebuvo prisijungęs
+      gateway_not_heard: iš šio klasterio dar neatsiliepė
       invalid_canary_percentage: canary_percentage turi būti sveikasis skaičius nuo 1 iki 100.
       invalid_target_type: 'target_type turi būti vienas iš: %{allowed}.'
       skip_reasons:
         foreign_master_key: klasterio plokštės užprogramuotos su kitu pagrindiniu raktu, nei turi serveris
-        no_era_pulse: Queen dar neatsiuntė pulso, iš kurio skaitoma era
         no_gateways: nėra tinkamų Queen šliuzų
         not_for_every_soldier: mikroprograminė įranga skirta ne kiekvienam klasterio Soldier
         oversized_firmware: mikroprograminė įranga viršija surinkimo lubas
         rollback: versija ne aukštesnė už jau išsiųstą
-        wire_era_mismatch: kontrakto era nesutampa su Queen era
       target_all: Visas miškas
       target_cluster: 'Klasteris #%{id}'
       target_type_mismatch: target_type neatitinka mikroprograminės įrangos aparatūros tipo (%{expected}).

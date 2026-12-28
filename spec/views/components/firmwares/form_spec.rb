@@ -57,7 +57,7 @@ RSpec.describe Firmwares::Form do
     it "associates every label with a real form control" do
       doc = Nokogiri::HTML5.fragment(html)
 
-      expect(doc.css("label").size).to eq(4), "очікувались 4 мітки — пін інакше вакуумний"
+      expect(doc.css("label").size).to eq(3), "очікувались 3 мітки — пін інакше вакуумний"
       expect(LabelAssociation.orphan_labels(doc).map { |l| l.text.strip }).to be_empty
     end
 
@@ -89,16 +89,6 @@ RSpec.describe Firmwares::Form do
     it "пропонує лише те цільове залізо, якому OTA вміє доставити контракт" do
       expect(option_values("target_hardware_type")).to eq([ "Tree" ])
       expect(BioContractFirmware::HARDWARE_TYPES).to include("Tree")
-    end
-
-    # ⚖️ [FW.66 S4] Ера — властивість байткоду: поле без попереднього вибору (порожній варіант
-    # першим і нічого `selected`), обовʼязкове, і значення — рівно ті, що приймає модель.
-    it "пропонує ери дроту моделі без попереднього вибору" do
-      select = Nokogiri::HTML5.fragment(html).at_css('select[name="firmware[wire_era]"]')
-
-      expect(option_values("wire_era")).to eq([ "" ] + BioContractFirmware::WIRE_ERAS)
-      expect(select["required"]).not_to be_nil
-      expect(select.css("option[selected]")).to be_empty
     end
 
     it "renders the Tree (Soldier) hardware option" do

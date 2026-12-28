@@ -279,8 +279,7 @@ RSpec.describe "FW.1 — Provisioning End-to-End Flow", type: :request do
     let!(:existing) do
       HardwareKey.create!(
         device_uid: SilkenNet::DidDerivation.wire_did_from_uid_hex(dup_uid),
-        aes_key_hex: SecureRandom.hex(32).upcase,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: SecureRandom.hex(32).upcase
       )
     end
 

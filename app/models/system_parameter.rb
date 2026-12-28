@@ -19,12 +19,8 @@ class SystemParameter < ApplicationRecord
   CACHE_TTL = 24.hours
   CACHE_KEY_PREFIX = "system_parameter"
 
-  # ⛔ No Lorenz keys here — the Lorenz constants are bit-identical with the flashed
-  # firmware (FW.7, 03_04 §1.2) and are not parameters at all (04_01 §7, the SystemParameter card).
   VALUE_TYPES = %w[integer float decimal string boolean json].freeze
-  # `tokenomics`/`insurance` знято з їхніми ключами (W1/W3, DOC-T.131); `lorenz` і `hardware` — без
-  # жодного писача (`lorenz` суперечив ⛔ вище; його тримала лише фікстура). `minting` лишився —
-  # під ним сіється поріг газу якоря `oracle_min_balance_eth` (назва старша за зріз).
+  # `minting` — під ним сіється поріг газу якоря `oracle_min_balance_eth` (назва старша за зріз W1).
   CATEGORIES = %w[
     minting alerts general
   ].freeze

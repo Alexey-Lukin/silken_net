@@ -69,15 +69,14 @@ module Downlink
 
     # [FW.68] Кампанія живе лише в RAM Королеви, а дерева збирають її тижнями, тож ребут посеред роздачі губить її для всіх,
     # хто ще не зібрав. На пульсі, що показав ребут, чинна кампанія кластера, яку ця Королева вже раз зібрала, знову стає її
-    # ціллю. Нової чи старішої не починаємо, а чужої ери не вертаємо: перешивка під неї — теж ребут (⚖️ FW.66 S4: жодного
-    # OTA посеред cutover'а).
+    # ціллю. Нової чи старішої не починаємо.
     # 🔴 Пускач — підписаний пульс, а не `fw=0`: poll свіжості не несе (`Downlink::PullMac`), і повтор перехопленого щоразу
     # відкривав би доставлену кампанію.
     # Версію знімаємо: байтів у Королеви вже немає, а кампанію, яку зняв сторож ARCH.59, інакше вернув би наступний ребут —
     # повторну видає людина. Умова на NULL — у самому записі: диспетчер — інший процес, і його новіша кампанія перемагає.
     def self.recall_delivered_firmware!(gateway)
       firmware = BioContractFirmware.find_by(id: gateway.cluster.ota_version_hiwater, version: gateway.firmware_version)
-      return unless firmware && firmware.wire_era_ccm? == gateway.latest_gateway_telemetry_log.ccm_era?
+      return unless firmware
 
       Gateway.where(id: gateway.id, pending_firmware_id: nil)
              .update_all(pending_firmware_id: firmware.id, ota_started_at: Time.current, firmware_version: nil)

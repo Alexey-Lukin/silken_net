@@ -4,7 +4,7 @@
  *                розкладка обох вузлів і єдиний читач.
  *
  * Слот — [магія:4][слова]. Пише його завод (FactoryFlashing::CommandBuilder, `-w32`), тож слово у Flash —
- * те саме число, що в його транскрипті. Ключ AES — слова, і в блок він іде як є. Сімʼя (K_seed, Ed25519) і
+ * те саме число, що в його транскрипті. Ключ AES — слова, і в блок він іде як є. Сімʼя Ed25519 і
  * публічний ключ печатки — байти, старший уперед (FW.30): memcpy на LE Cortex-M4 перевернув би кожне слово,
  * і печатка не зійшлася б ніколи — тихий вічний REJECT.
  *
@@ -25,10 +25,8 @@
 #define FLASH_KEY_WORDS           4             /* AES-128 LoRa (ARCH.42): Солдат — ключ сесії, Королева — значення KEYB */
 #define FLASH_KEY_MAGIC           0x4B45594CUL  /* "KEYL" */
 
-/* Солдат. K_seed пише завод, а прошивка не читає (00_07 FW.2, крок 6); роль — одне слово-магія без ключа. */
-#define FLASH_SEED_ADDR           (FLASH_KEY_ADDR + 20)
-#define FLASH_SEED_WORDS          8
-#define FLASH_SEED_MAGIC          0x4C534544UL  /* "LSED" */
+/* 0x0803E014–0x0803E037 — дірка: її ніхто не пише й не читає, а решта адрес стоїть.
+ * Солдат: роль — одне слово-магія без ключа. */
 #define FLASH_ROLE_ADDR           (FLASH_KEY_ADDR + 56)
 #define ROLE_SOLDIER_MAGIC        0x534F4C44UL  /* "SOLD" — звичайний Солдат-датчик */
 #define ROLE_PROVISIONER_MAGIC    0x50524F56UL  /* "PROV" — Провідник (ARCH.26) */

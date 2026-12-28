@@ -93,9 +93,8 @@ module FrameBridge
            .find_or_create_by!(uid: GATEWAY_UID)
     Tree.create_with(cluster: cluster, tree_family: family, status: :dormant).find_or_create_by!(did: did)
 
-    HardwareKey.create_with(aes_key_hex: key, lorenz_seed_hex: SecureRandom.hex(32)).find_or_create_by!(device_uid: did)
-    HardwareKey.create_with(aes_key_hex: SecureRandom.hex(32), lorenz_seed_hex: SecureRandom.hex(32))
-               .find_or_create_by!(device_uid: GATEWAY_UID).coap_binary_key
+    HardwareKey.create_with(aes_key_hex: key).find_or_create_by!(device_uid: did)
+    HardwareKey.create_with(aes_key_hex: SecureRandom.hex(32)).find_or_create_by!(device_uid: GATEWAY_UID).coap_binary_key
   end
 
   def deliver(frame, key, gateway_key)

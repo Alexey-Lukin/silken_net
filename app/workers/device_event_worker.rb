@@ -6,8 +6,8 @@
 # упізнати), витягує cleartext-поля і форвардить їх під ВЛАСНИМ Ed25519-підписом
 # (рунг L1 драбини довіри — той самий EDSK/механізм, що QATT-батч). Rails
 # верифікує gateway-origin проти Королевиного `HardwareKey.ed25519_public_key_hex`
-# (той самий registry, що QATT + M2M-auth) — LoRa-ключа НЕ торкається (Rails
-# per-Tree LoRa-ключа не має ні в ECB-, ні в CCM-ері by design).
+# (той самий registry, що QATT + M2M-auth) — LoRa-ключа НЕ торкається: кадр
+# розшифрувала сама Королева.
 #
 # Trust L1-observational: подія НІКОЛИ не рухає money-path — лише ops-алерт
 # (до зрізу W2 slash-виключення дзеркалили firmware_fault). Per-event device-підпис фізично

@@ -43,8 +43,8 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
       expect(response).to have_http_status(:created)
       json = response.parsed_body
       expect(json["did"]).to be_present
-      # [SEC.11] Zero-Trust: aes_key is never returned in the response.
-      # K_seed stays in-process; the response only confirms provisioning.
+      # [SEC.11] Zero-Trust: aes_key is never returned in the response —
+      # it only confirms provisioning.
       expect(json["aes_key"]).to be_nil
     end
 
@@ -119,7 +119,7 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
 
       expect {
         post "/firmwares",
-             params: { firmware: { version: "6.0.0", bytecode_payload: "AABB0011", wire_era: "ecb" } },
+             params: { firmware: { version: "6.0.0", bytecode_payload: "AABB0011" } },
              headers: { "Authorization" => "Bearer #{super_admin.generate_token_for(:api_access)}",
                         "Accept" => "application/json" }
       }.to change(BioContractFirmware, :count).by(1)
@@ -157,7 +157,6 @@ RSpec.describe "Provisioning, firmwares, and controller CRUD flows" do
 
     it "POST /firmwares/:id/deploy targets gateways for the poll-тракт (FW.60)" do
       gateway = create(:gateway, cluster: cluster)
-      create(:gateway_telemetry_log, gateway: gateway) # ⚖️ [FW.66 S4] ера Королеви — з її пульсу
 
       post "/firmwares/#{firmware.id}/deploy",
            params: { cluster_id: cluster.id, target_type: "Tree", canary_percentage: 10 },

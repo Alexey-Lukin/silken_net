@@ -152,7 +152,7 @@ class AlertDispatchService
     # (`00_01 §1.1`).
   end
 
-  # Публічний метод для DCI-розбіжності з InsightGeneratorService. Окремий від
+  # Публічний метод для розбіжності даних, яку побачив InsightGeneratorService. Окремий від
   # create_and_dispatch_alert!, бо розбіжність вимагає людської перевірки й не повинна
   # тригерити автоматичну EmergencyResponseService.
   # ⚖️ [SLASH-1, делеговано 2026-09-22] Ключ — СПОСТЕРЕЖЕННЯ, не вердикт: `05_05 §6`

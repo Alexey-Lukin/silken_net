@@ -49,7 +49,7 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       case "$FAKE_STM32_MODE" in
         verify_fail)
           case "$@" in
-            *"-w32 0x0803E000"*) echo "Error: Data mismatch found at 0x0803E014" >&2; exit 7;;
+            *"-w32 0x0803E000"*) echo "Error: Data mismatch found at 0x0803E004" >&2; exit 7;;
           esac;;
         rdp_fail)
           case "$@" in
@@ -126,6 +126,16 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       # монтаж записано, а «залізо підтвердило» скаже лише пульс вузла (UI.7)
       expect(MaintenanceRecord.find_by!(maintainable: tree))
         .to have_attributes(action_type: "installation", hardware_verified: false)
+    end
+
+    # Свідок майстра лишається на сесії, і лише там: у журнал, звідки рядка не прибрати, він не йде.
+    it "leaves the check value of the station's master on the session and nowhere else" do
+      session = make_session
+      live_service(session).run
+
+      check = session.reload.master_key_check
+      expect(check).to eq(HardwareKeyService.derive_master_check(master_key: "master"))
+      expect([ AuditLog, MaintenanceRecord ].flat_map { |journal| journal.all.map(&:attributes) }.to_json).not_to include(check)
     end
   end
 
@@ -305,14 +315,14 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
       ENV["FAKE_STM32_MODE"] = "erase_fail"
       expect { live_service(session).run }.to raise_error(FactoryFlashing::Executor::CommandFailedError)
 
-      expect(session.reload).to be_failed
+      expect(session.reload).to have_attributes(state: "failed", master_key_check: nil)
       expect { live_service(session).run }.to raise_error(described_class::PreflightError, /got failed\) — схвалення діє на один прогін/)
     end
 
     it "не план: dry-run лишає сесію схваленою, і вона ж іде вживу" do
       described_class.run(session: session, master_key_source: master_key_source,
                           executor: FactoryFlashing::Executor.new(io: StringIO.new))
-      expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil)
+      expect(session.reload).to have_attributes(state: "supervisor_approved", started_at: nil, master_key_check: nil)
 
       expect(live_service(session).run.session).to be_completed
       # перша прошивка лишається першою: корінь нульової епохи, і попереднього ключа в неї немає
@@ -425,42 +435,21 @@ RSpec.describe FactoryFlashing::Session, ".run", type: :service do
     end
   end
 
-# [FW.17] K_seed на re-provision — поточним master (⚖️ founder 2026-09-29, 03_06 §5):
-# під незмінним master крок ідемпотентний, під новим — лік компрометації з ранбука
-# 06_04 §5.8 A.3. Рядок і LSED міняються разом лише в живому прогоні.
-describe "K_seed на re-provision дерева" do
-  def run_with_master(master)
-    source = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: master)
-    described_class.run(session: make_session,
-                        executor: FactoryFlashing::Executor.new(dry_run: false, io: StringIO.new),
-                        master_key_source: source)
+  # [FW.17] Re-provision іде поточним master (⚖️ founder 2026-09-29, 03_06 §5): під новим це і є лік
+  # компрометації з ранбука 06_04 §5.8 A.3, і рядок міняється разом із KEYL на чипі.
+  it "re-provision під новим master шиє корінь із нього — рядок і KEYL разом" do
+    HardwareKeyService.provision(tree, master_key: "master")
+    fresh = HardwareKeyService.derive_lora_key(tree.did, epoch: 1, master_key: "master-2")
+
+    live_service(make_session, source: instance_double(FactoryFlashing::MasterKeySource::EnvAdapter,
+                                                       fetch_master_key: "master-2")).run
+
+    expect(HardwareKey.find_by!(device_uid: tree.did).aes_key_hex).to eq(fresh)
+    expect(flash_image(shim_invocations).values_at(*(0x0803E004..0x0803E010).step(4)).join.gsub("0x", "")).to eq(fresh)
   end
-
-  before { HardwareKeyService.provision(tree, master_key: "master") }
-
-  it "під тим самим master лишає той самий сід — у рядку й у LSED" do
-    seed = HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex
-
-    run_with_master("master")
-
-    expect(HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex).to eq(seed)
-    expect(flash_image(shim_invocations)[0x0803E018]).to eq("0x#{seed[0, 8]}")
-  end
-
-  it "під новим master передеривовує сід — рядок і LSED разом" do
-    old_seed = HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex
-    new_seed = SilkenNet::SeedDerivation.derive_seed(tree.did, master_key: "master-2")
-
-    run_with_master("master-2")
-
-    expect(new_seed).not_to eq(old_seed)
-    expect(HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex).to eq(new_seed)
-    expect(flash_image(shim_invocations)[0x0803E018]).to eq("0x#{new_seed[0, 8]}")
-  end
-end
 
   # [SEC.3] KEYB і KPUB виводяться з майстра станції, а в базу не лягають: чужий майстер дійшов би до
-  # «completed» мовчки. Видно його лише проти сіда дерева, яке завод уже дошив.
+  # «completed» мовчки. Видно його лише проти сесії, що вже дошила дерево.
   describe "майстер станції проти майстра флоту" do
     let(:foreign) { instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: "master-2") }
 
@@ -481,9 +470,8 @@ end
       end
     end
 
-    # Королева перешивається останньою, але її сід лишається від старого майстра — свідком вона не є.
     it "оголошена ротація пропускає названу плату, і далі флот судять уже за нею" do
-      HardwareKeyService.provision(queen = create(:gateway), master_key: "master")
+      queen = create(:gateway)
       announced = make_session(device_uid: create(:tree).did)
       live_service(announced, source: foreign, new_master_ack: announced.device_uid).run
 
@@ -493,8 +481,36 @@ end
         .to raise_error(described_class::PreflightError, /не той, під яким прошито/)
     end
 
-    # Сід, якого конвеєр не писав (db/seeds, стенд), про майстра не каже нічого — навіть наймолодший.
-    it "своєму майстрові не заважає молодше дерево з чужим сідом" do
+    # Те саме дерево, перешите під оголошеним новим майстром: свідок — остання його сесія, а не перша.
+    it "перешивка тієї самої плати під оголошеним майстром міняє свідка" do
+      announced = make_session
+      live_service(announced, source: foreign, new_master_ack: announced.device_uid).run
+
+      expect(live_service(make_session(device_uid: create(:tree).did), source: foreign).run.session).to be_completed
+    end
+
+    # Королев при ротації шиють першими: доки їх не чули, забутий старий майстер прошив би дерево, яке їх не чує.
+    it "після Королеви під новим майстром дерево під старим не шиється" do
+      announced = make_session(device_uid: create(:gateway).uid)
+      live_service(announced, source: foreign, new_master_ack: announced.device_uid).run
+
+      expect { live_service(make_session(device_uid: create(:tree).did)).run }
+        .to raise_error(described_class::PreflightError, /не той, під яким прошито #{announced.device_uid}/)
+    end
+
+    it "перешивка, що впала вже після запису ключів, лишає майстра, який тепер на чипі" do
+      announced = make_session
+      ENV["FAKE_STM32_MODE"] = "rdp_fail"
+      expect { live_service(announced, source: foreign, new_master_ack: announced.device_uid).run }
+        .to raise_error(FactoryFlashing::Executor::CommandFailedError)
+
+      ENV["FAKE_STM32_MODE"] = "ok"
+      expect { live_service(make_session(device_uid: create(:tree).did)).run }
+        .to raise_error(described_class::PreflightError, /не той, під яким прошито #{tree.did}/)
+    end
+
+    # Ключ, якого конвеєр не писав (db/seeds, стенд), про майстра не каже нічого — навіть наймолодший.
+    it "своєму майстрові не заважає молодше дерево з чужим ключем" do
       create(:hardware_key, :for_tree)
 
       expect(live_service(make_session(device_uid: create(:tree).did)).run.session).to be_completed
@@ -728,7 +744,7 @@ end
       it "запису про перший не обриває: ключ чипа й провал уже в базі, коли він виходить назовні" do
         ENV["FAKE_STM32_MODE"] = "rdp_fail"
         service = live_service(make_session)
-        allow(service).to receive(:keep_flashed_tree_key!).and_wrap_original do |original|
+        allow(service).to receive(:keep_flashed_keys!).and_wrap_original do |original|
           Process.kill("TERM", Process.pid)
           sleep 0.05
           original.call

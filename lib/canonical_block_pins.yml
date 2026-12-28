@@ -39,13 +39,13 @@ metabolic_gp_core:
   - GP_HOMEO_MAX
   sha256: 2bfb99a9ec710d10e6be2cd98abd64560b2007285ceaba9b4d8f6fd3bfe80112
   mirrors:
-  - app/services/silken_net/attractor.rb (self-declared "byte-identical mirror" —
+  - app/services/silken_net/growth_points.rb (self-declared "byte-identical mirror" —
     GP_HOMEO_MIN/MAX + DELTA_T_FAST_S/SLOW_S; [FW.66 S4] parity with the REAL CCM-era
-    contract is spec-covered — attractor_spec «CCM-era contract parity», boundaries
+    contract is spec-covered — growth_points_spec «CCM-era contract parity», boundaries
     + sweep)
   - docs/03_04_mruby_Lorenz_Attractor.md §4.3 — m(delta_t) formula + GP table
   - CLAUDE.md §5 «Критичні інваріанти» (growth_points = m(delta_t))
-  note: 'Post-E.63 the growth points of a frame are m(delta_t), not Z — so these consts
+  note: 'The growth points of a frame are m(delta_t) (E.63) — so these consts
     set the points in telemetry_logs and in the anchor leaf. GP_HOMEO_MAX=31 is also
     the 5-bit wire ceiling (status<<5|gp). [FW.66 S4] metabolic_core.rb is the ONE
     device home of the formula, compiled into the device contract (ccm_contract.rb).

@@ -3,7 +3,7 @@
 
 # [SEC.22] Refuse to boot production / canopy without ActiveRecord Encryption keys.
 #
-# The three keys decrypt `hardware_keys` (device AES / Lorenz-seed columns) and
+# The three keys decrypt `hardware_keys` (device AES columns) and
 # `users.otp_secret` / `users.recovery_codes` (the second factor). They live in ENV, never
 # credentials.yml.enc — see config/environments/production.rb and docs/06_04 §5.7.
 # Without them, non-deterministic `encrypts` raises Configuration at the first

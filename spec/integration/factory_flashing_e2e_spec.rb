@@ -106,7 +106,6 @@ RSpec.describe "Factory Flashing E2E (Rake trio)", :aggregate_failures do
 
     hw_key = HardwareKey.find_by!(device_uid: "SNET-80B12004")
     expect(hw_key.aes_key_hex.length).to eq(32) # 16-byte LoRa key for Tree
-    expect(hw_key.lorenz_seed_hex).to be_present
 
     # Firmware-equivalence — the AES key persisted MUST match a fresh
     # HKDF derivation from the same PROVISIONING_MASTER_KEY.

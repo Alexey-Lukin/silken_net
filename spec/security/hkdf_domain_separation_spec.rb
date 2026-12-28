@@ -24,10 +24,8 @@ require "rails_helper"
 #      два різні сервіси законно ділять `"cluster:N"` (KEYB ⊥ ключ печатки OTA). Саме тому
 #      вся вага domain separation лежить на info — і саме тому його
 #      унікальність мусить бути ГЕЙТОМ, а не домовленістю.
-#   3. Конвенція «де живе ідентичність» НАВМИСНО різна між сервісами
-#      (`HardwareKeyService` кладе її в salt, `SeedDerivation` — в info), і
-#      вирівнювати її НЕ МОЖНА: `firmware/soldier/main.c` дзеркалить обидві
-#      форми побайтово, тож зміна пере-ключила б увесь флот. Гейт цього не
+#   3. Ідентичність пристрою чи кластера живе в salt. Перенести її не можна: ключі
+#      вже виведено так, тож зміна пере-ключила б увесь флот. Гейт цього не
 #      судить свідомо.
 RSpec.describe "HKDF domain separation [SEC.34]" do # rubocop:disable RSpec/DescribeClass
   # Кожен запис — «хто деривує» → info-рядок, яким він відділяє свій домен.
@@ -41,7 +39,7 @@ RSpec.describe "HKDF domain separation [SEC.34]" do # rubocop:disable RSpec/Desc
       # info-рядком, міг лишитись у полі — новий домен його не займає.
       "retired: HardwareKeyService::IOTEX_HKDF_INFO" => "silken-ed25519-iotex-v1",
       "OtaSealKeyService::HKDF_INFO" => OtaSealKeyService::HKDF_INFO,
-      "SilkenNet::SeedDerivation::HKDF_INFO_PREFIX" => SilkenNet::SeedDerivation::HKDF_INFO_PREFIX
+      "HardwareKeyService::MASTER_CHECK_HKDF_INFO" => HardwareKeyService::MASTER_CHECK_HKDF_INFO
     }
   end
 
@@ -67,7 +65,7 @@ RSpec.describe "HKDF domain separation [SEC.34]" do # rubocop:disable RSpec/Desc
   # `info: HKDF_INFO` у новому коді підхопило б те, що в лексичному скоупі.
   # Аліас у `HardwareKeyService` знято [SEC.34]; гейт тримає лінію.
   it "keeps the bare name HKDF_INFO in exactly ONE class" do
-    owners = [ HardwareKeyService, OtaSealKeyService, SilkenNet::SeedDerivation ].select do |klass|
+    owners = [ HardwareKeyService, OtaSealKeyService ].select do |klass|
       klass.const_defined?(:HKDF_INFO, false)
     end
 
@@ -92,7 +90,7 @@ RSpec.describe "HKDF domain separation [SEC.34]" do # rubocop:disable RSpec/Desc
 
         arg = Regexp.last_match(1).strip
         # Легальні форми: голе імʼя константи (`HKDF_INFO`, `info`) або
-        # інтерполяція, що НЕСЕ константу (`"#{HKDF_INFO_PREFIX}|#{uid}"`).
+        # інтерполяція, що НЕСЕ константу (`"#{HKDF_INFO}:e#{epoch}"`).
         next if arg.match?(/\A[a-z_][A-Za-z0-9_]*\z/)          # параметр методу
         next if arg.match?(/\A[A-Z][A-Za-z0-9_:]*\z/)          # константа
         next if arg.match?(/#\{[A-Z][A-Za-z0-9_:]*\}/)         # інтерполяція константи

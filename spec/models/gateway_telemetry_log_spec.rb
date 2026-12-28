@@ -237,10 +237,9 @@ RSpec.describe GatewayTelemetryLog, type: :model do
   # [FW.2 гейт (а)] Wire-видимість atomic-cutover'а (wire: queen_attest.h
   # QATT_HFLAG_CCM_SPOOF — біт 3 health_flags; біт 2 прошивка вже не ставить)
   describe "ccm-spoof flag" do
-    it "decodes ccm-spoof bit (0x08) alongside ccm_era (0x01)" do
-      log = build(:gateway_telemetry_log, health_flags: 0x09)
-      expect(log.ccm_spoof_seen?).to be true
-      expect(log.ccm_era?).to be true
+    it "decodes ccm-spoof bit (0x08) beside the era bit (0x01) every pulse carries" do
+      expect(build(:gateway_telemetry_log, health_flags: 0x09).ccm_spoof_seen?).to be true
+      expect(build(:gateway_telemetry_log, health_flags: 0x01).ccm_spoof_seen?).to be false
     end
 
     it "is nil-safe (KENOSIS: insert_all може лишити nil)" do
@@ -275,9 +274,9 @@ RSpec.describe GatewayTelemetryLog, type: :model do
     end
 
     it "keeps the neighbouring flags readable while a cause is present" do
-      log = build(:gateway_telemetry_log, health_flags: 0x80 | 0x01 | 0x08)
+      log = build(:gateway_telemetry_log, health_flags: 0x80 | 0x02 | 0x08)
       expect(log.reset_cause).to eq(:iwdg)
-      expect(log.ccm_era?).to be true
+      expect(log.ring_mounted?).to be true
       expect(log.ccm_spoof_seen?).to be true
     end
 

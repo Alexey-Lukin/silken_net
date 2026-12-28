@@ -1016,8 +1016,8 @@ RSpec.describe DocsLinter do
     end
 
     it "does NOT flag a value-referenced hex with no adjacent name, beside another def" do
-      # the real 03_01 line: DR19 compared to the LZST value, while LSED is *defined*
-      md = %(cold-start if DR19 ≠ `0x4C5A5354`; seed magic `"LSED"` = `0x4C534544`\n)
+      # DR19 compared to a magic value, while KEYL is *defined*
+      md = %(cold-start if DR19 ≠ `0x4C5A5354`; key magic `"KEYL"` = `0x4B45594C`\n)
       expect(described_class.magic_marker_hex_drift(md)).to be_empty
     end
 

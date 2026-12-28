@@ -18,7 +18,6 @@ lv:
       released: 'Brīdinājums #%{id} atbrīvots.'
     firmwares:
       deployment_dispatched: Izvietošanas rīkojums v%{version} ierindots — Queen vārtejas to paņems nākamajā poll pieprasījumā.
-      deployment_era_mismatch: 'OTA noraidīta: līguma sakaru ēra (ECB/CCM) nesakrīt ar klastera Queen ēru, vai Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru.'
       deployment_foreign_master_key: 'OTA noraidīta: klastera plates programmētas ar citu galveno atslēgu, nekā ir serverim, tāpēc katrs Soldier šo attēlu noraidītu. Servera atslēgu pārbauda platformas administrators; pēc tam to pašu versiju var izvietot vēlreiz.'
       deployment_left_out: 'Bez rīkojuma palika Queen vārtejas: %{skipped} — %{list}. Šo versiju tās vairs nesaņems — nepieciešams jauns programmaparatūras ieraksts, to augšupielādē platformas administrators.'
       deployment_no_targets: 'OTA noraidīta: nav piemērotu vārteju izvietošanai.'
@@ -30,17 +29,15 @@ lv:
       deployment_skipped: 'Izlaisti klasteri: %{skipped} — %{list}.'
       deployment_skipped_more: un vēl %{number}
       file_too_large: Faila izmērs pārsniedz %{limit} KB ierobežojumu.
-      gateway_without_address: vēl nav bijusi tiešsaistē
+      gateway_not_heard: no šī klastera vēl nav atsaukusies
       invalid_canary_percentage: canary_percentage jābūt veselam skaitlim no 1 līdz 100.
       invalid_target_type: 'target_type jābūt vienam no: %{allowed}.'
       skip_reasons:
         foreign_master_key: klastera plates programmētas ar citu galveno atslēgu, nekā ir serverim
-        no_era_pulse: Queen vēl nav nosūtījusi pulsu, no kura nolasa ēru
         no_gateways: nav piemērotu Queen vārteju
         not_for_every_soldier: programmaparatūra nav paredzēta katram klastera Soldier
         oversized_firmware: programmaparatūra pārsniedz montāžas griestus
         rollback: versija nav augstāka par jau nosūtīto
-        wire_era_mismatch: līguma ēra nesakrīt ar Queen ēru
       target_all: Viss mežs
       target_cluster: 'Klasteris #%{id}'
       target_type_mismatch: target_type neatbilst programmaparatūras aparatūras tipam (%{expected}).

@@ -14,8 +14,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
   let!(:hardware_key) do
     HardwareKey.create!(
       device_uid: extracted_did,
-      aes_key_hex: SecureRandom.hex(16).upcase,
-      lorenz_seed_hex: SecureRandom.hex(32).upcase
+      aes_key_hex: SecureRandom.hex(16).upcase
     )
   end
 
@@ -493,7 +492,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       let!(:tree2) do
         t = create(:tree, did: extracted_did2)
         t.create_device_calibration! if t.device_calibration.nil?
-        HardwareKey.create!(device_uid: t.did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+        HardwareKey.create!(device_uid: t.did, aes_key_hex: SecureRandom.hex(16).upcase)
         t
       end
 
@@ -1006,8 +1005,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       other_key_hex = SecureRandom.hex(16).upcase
       HardwareKey.create!(
         device_uid: other_extracted,
-        aes_key_hex: other_key_hex,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: other_key_hex
       )
 
       c1 = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
@@ -1027,7 +1025,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       # Кадр, що ВАРТИЙ балів (узгоджена заява, m(3600 с) = 19 → 38). ⊕ [DOC-T.131 · W1] Доказом
       # допуску був баланс гаманця; гаманець знято, тож доказ — рядок телеметрії (бали в ньому).
       def frame(fc)
-        gp = SilkenNet::Attractor.expected_homeostasis_gp(3600)
+        gp = SilkenNet::GrowthPoints.expected_homeostasis_gp(3600)
         build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: gp, ema: 3600, ttl: 3, fc: fc)
       end
 
@@ -1634,7 +1632,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
 
     it "stores the server recompute × 2 when the device claim conforms" do
       # [FW.66 (Б)] Бали CCM-кадру рахує сервер: m(ema = 3600 с) → 19, рядок — 38.
-      gp = SilkenNet::Attractor.expected_homeostasis_gp(3600)
+      gp = SilkenNet::GrowthPoints.expected_homeostasis_gp(3600)
       chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
                               dt: 100, status: gp, ttl: 3, fc: 200, ema: 3600)
       expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
@@ -1725,7 +1723,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
     # тест відповідності: розбіжність = нуль балів кадру й власний лічильник, fraud не чіпається.
     describe "GP hold — the server recompute decides the points, the claim is a conformance test" do
       let(:ema) { 3600 }
-      let(:gp) { SilkenNet::Attractor.expected_homeostasis_gp(ema) }
+      let(:gp) { SilkenNet::GrowthPoints.expected_homeostasis_gp(ema) }
 
       before do
         allow(Rails.logger).to receive(:warn)
@@ -1746,7 +1744,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       end
 
       it "withholds the frame's points on a diverging claim — own counter, never the fraud page" do
-        bad_gp = gp == SilkenNet::Attractor::GP_HOMEO_MAX ? gp - 1 : gp + 1
+        bad_gp = gp == SilkenNet::GrowthPoints::GP_HOMEO_MAX ? gp - 1 : gp + 1
 
         # Рядок пишеться (вимір лишається), бали — ні: ні відкладено, ні шляхом повернення.
         expect(ccm_row(status: bad_gp, fc: 42).growth_points).to eq(0)
@@ -1776,7 +1774,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       end
 
       it "reads the unmeasured EMA as zero points, and an honest zero claim as conformant" do
-        unknown = SilkenNet::Attractor::DELTA_T_UNKNOWN_S
+        unknown = SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S
 
         expect(ccm_row(status: 0, fc: 47, ema: unknown, dt: 0).growth_points).to eq(0)
         expect(SilkenNet::Metrics::GP_CONFORMANCE_MISMATCH_TOTAL).not_to have_received(:increment)
@@ -1785,7 +1783,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       # «Не виміряно» виключене з БАЛІВ, не з ТЕСТУ: справжній контракт на EMA = 0 заявляє нуль,
       # тож ненульова заява — той самий слід чужого контракту, і лічильник його бачить.
       it "still judges a non-zero claim at the unmeasured EMA — a foreign contract's trace" do
-        unknown = SilkenNet::Attractor::DELTA_T_UNKNOWN_S
+        unknown = SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S
 
         expect(ccm_row(status: gp, fc: 48, ema: unknown, dt: 0).growth_points).to eq(0)
         expect(SilkenNet::Metrics::GP_CONFORMANCE_MISMATCH_TOTAL).to have_received(:increment).once
@@ -1830,7 +1828,7 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       # Заява балів узгоджена з EMA кадру — щоб приклади не лічили чужої розбіжності.
       def ema_frame(fc:, dt:, ema:)
         build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: dt, ema: ema, ttl: 3, fc: fc,
-                        status: SilkenNet::Attractor.expected_homeostasis_gp(ema))
+                        status: SilkenNet::GrowthPoints.expected_homeostasis_gp(ema))
       end
 
       it "чесна пара з попереднім кадром у БД — 0 (golden-рядки прошивки 3 → 4)" do

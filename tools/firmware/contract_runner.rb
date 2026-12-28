@@ -4,7 +4,7 @@
 # [FW.57 F4 · FW.66 S4] Isolated runner for the REAL firmware contract.
 #
 # Loads ONLY the device sources (no Rails, no Bundler — the contract is dependency-free) and runs
-# them as a subprocess, so spec/services/silken_net/attractor_spec.rb compares the REAL contract's
+# them as a subprocess, so spec/services/silken_net/growth_points_spec.rb compares the REAL contract's
 # status byte to the backend mirror DIRECTLY — instead of against a hand-copied re-implementation
 # that can silently drift while both "parity" sides still agree.
 #

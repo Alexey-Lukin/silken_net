@@ -69,7 +69,7 @@ RSpec.describe SystemParameter, type: :model do
       end
     end
 
-    it "rejects the categories removed without a writer (lorenz — FW.7 constants are not parameters)" do
+    it "rejects the categories removed without a writer" do
       %w[lorenz hardware tokenomics insurance].each do |cat|
         param.category = cat
         expect(param).not_to be_valid, "expected category '#{cat}' to be rejected"

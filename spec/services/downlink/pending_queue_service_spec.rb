@@ -637,10 +637,10 @@ RSpec.describe Downlink::PendingQueueService do
   describe "Королева ребутнулась посеред роздачі" do
     let(:firmware) { create(:bio_contract_firmware, bytecode_payload: "AB" * 64) }
 
-    before { pulse(uptime: 5000, ago: 1.hour) } # живе давно; ера — звідси ж, без пульсу диспетчер відмовить
+    before { pulse(uptime: 5000, ago: 1.hour) } # живе давно
 
-    def pulse(uptime:, ago: 0.seconds, flags: 0)
-      GatewayTelemetryWorker.new.perform(gateway.uid, { "uptime_min" => uptime, "cifo_fill" => 0, "flags" => flags },
+    def pulse(uptime:, ago: 0.seconds)
+      GatewayTelemetryWorker.new.perform(gateway.uid, { "uptime_min" => uptime, "cifo_fill" => 0, "flags" => 0 },
                                          ago.ago.utc.iso8601(6))
     end
 
@@ -729,17 +729,6 @@ RSpec.describe Downlink::PendingQueueService do
         expect(says(0).bytes).to all(eq(0))
         expect(gateway.reload.pending_firmware_id).to be_nil
       end
-    end
-
-    # ⚖️ [FW.66 S4 (б)] «Жодного OTA в кластер посеред cutover'а»: перешивка Королеви під іншу еру — теж ребут. Запізнілий
-    # пульс попереднього життя, оброблений після нового, ери їй не вертає.
-    it "контракту чужої ери не повертає, хоч у якому порядку оброблено пульси" do
-      deliver!(firmware)
-      pulse(uptime: 0, flags: GatewayTelemetryLog::HFLAG_CCM_ERA)
-      expect(gateway.reload.pending_firmware_id).to be_nil
-
-      pulse(uptime: 0, ago: 30.minutes)
-      expect(gateway.reload.pending_firmware_id).to be_nil
     end
 
     # Диспетчер — інший процес: наказ, що ліг між читанням рядка й записом, старшою кампанією не перетирається.

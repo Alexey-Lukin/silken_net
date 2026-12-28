@@ -56,9 +56,9 @@ RSpec.describe Hil::SoldierNode do
   # ⊥ Ліхтар: без нього приклад вище був би зелений і на вузлі, який бали ВИГАДУЄ.
   it "вигадану заяву сервер бачить і бали забирає" do
     3.times { land(transmit) }
-    allow(SilkenNet::Attractor).to receive(:expected_homeostasis_gp).and_return(31)
+    allow(SilkenNet::GrowthPoints).to receive(:expected_homeostasis_gp).and_return(31)
     invented = transmit
-    allow(SilkenNet::Attractor).to receive(:expected_homeostasis_gp).and_call_original
+    allow(SilkenNet::GrowthPoints).to receive(:expected_homeostasis_gp).and_call_original
 
     expect { land(invented) }.to change(SilkenNet::Metrics::GP_CONFORMANCE_MISMATCH_TOTAL, :get).by(1)
     expect(tree.telemetry_logs.order(:id).last.growth_points).to eq(0)

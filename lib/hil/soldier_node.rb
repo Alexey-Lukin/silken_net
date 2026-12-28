@@ -26,8 +26,8 @@ module Hil
   # ⚠️ Без переліку лишається тільки сервер, і номери кадрів, що ще стоять у черзі, повторяться — сервер
   # відкине другий як дубль. ⛔ Стрибком уперед цього не лікувати: другий перезапуск виштовхне чергу з вікна.
   #
-  # ⚠️ ОГОЛОШЕНА СТЕЛЯ: формула балів тут серверна (`Attractor.expected_homeostasis_gp`), тож зелене доводить
-  # ТРАКТ (шифр → транспорт → MIC → вікно → бали), а не контракт пристрою: його заяву судить `attractor_spec`,
+  # ⚠️ ОГОЛОШЕНА СТЕЛЯ: формула балів тут серверна (`GrowthPoints.expected_homeostasis_gp`), тож зелене доводить
+  # ТРАКТ (шифр → транспорт → MIC → вікно → бали), а не контракт пристрою: його заяву судить `growth_points_spec`,
   # а байти шифру — KAT прошивки. Датчика повітря двійник не має, тож VPD — «немає сенсора».
   class SoldierNode
     # Кадр в ефірі й те, що вузол у нього поклав.
@@ -60,7 +60,7 @@ module Hil
       memory = @memory[tree.did] ||= Memory.new(last_known_frame(tree) + 1, 0, 0)
       memory.frame_counter += 1
       ema = feed(memory, metabolism_s)
-      points = SilkenNet::Attractor.expected_homeostasis_gp(ema)
+      points = SilkenNet::GrowthPoints.expected_homeostasis_gp(ema)
 
       Frame.new(air: seal(tree.did, key, memory.frame_counter,
                           sensor_payload(voltage_mv, temperature_c, metabolism_s, points, ema)),

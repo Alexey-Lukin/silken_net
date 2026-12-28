@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 module SilkenNet
-  # [Lorenz de-risk / 05_05 §8] Ground-truth validation harness.
+  # [05_05 §8] Ground-truth validation harness: device and expert labels against each other.
   #
   # Push-button correlation analysis of the DIRECT signals against field ground
   # truth, to be run once paired (telemetry, ground-truth) observations exist.
@@ -15,10 +15,7 @@ module SilkenNet
   #   • Does `stress_index` track ground-truth decline?        → spearman
   #   • Does device bio_status agree with expert labels?       → cohens_kappa
   #   • Is a stress detector safe (low false positives)?       → binary_metrics[:fpr]
-  #
-  # Nothing here is about Lorenz any more: nobody computes Z, and why it said
-  # nothing about the tree is 05_05 §8.1. The module name is historical.
-  module LorenzValidationService
+  module GroundTruthValidationService
     module_function
 
     # Spearman rank correlation in [-1, 1]. Robust to non-linear monotonic

@@ -11,7 +11,7 @@
 # and Timelock contracts, those sections are tombstones now, and the one deployable
 # surface left is `StateRootAnchor` — restated in `05_04` (its «Roles & Events»
 # bullet and the flow diagram). Mirrors are WANTED — the same judgement the
-# canonical-pin engine records for the Lorenz block — so the answer is not to
+# canonical-pin engine records for its blocks — so the answer is not to
 # delete them but to pin them.
 #
 # What rotted, and why nothing went red: E.60 Фаза 1б added `bytes32 archiveRoot`

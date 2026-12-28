@@ -343,8 +343,7 @@ CREATE TABLE public.bio_contract_firmwares (
     target_hardware_type character varying,
     tree_family_id bigint,
     rollout_percentage integer DEFAULT 0,
-    compatible_hardware_versions jsonb DEFAULT '[]'::jsonb NOT NULL,
-    wire_era character varying NOT NULL
+    compatible_hardware_versions jsonb DEFAULT '[]'::jsonb NOT NULL
 );
 
 
@@ -775,7 +774,6 @@ CREATE TABLE public.hardware_keys (
     previous_aes_key_hex character varying,
     rotated_at timestamp(6) without time zone,
     ed25519_public_key_hex character varying,
-    lorenz_seed_hex character varying,
     key_version integer DEFAULT 0 NOT NULL,
     epoch integer DEFAULT 0 NOT NULL,
     downlink_frame_counter bigint DEFAULT 0 NOT NULL
@@ -908,7 +906,8 @@ CREATE TABLE public.provisioning_sessions (
     completed_at timestamp(6) without time zone,
     error_message text,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    master_key_check character varying
 );
 
 
@@ -3427,6 +3426,8 @@ ALTER TABLE public.telemetry_logs
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228210100'),
+('20261228210000'),
 ('20261228200000'),
 ('20261228140000'),
 ('20261226170100'),

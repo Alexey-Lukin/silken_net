@@ -85,6 +85,6 @@ module Telemetry
       end
     end
 
-    def unknown = SilkenNet::Attractor::DELTA_T_UNKNOWN_S
+    def unknown = SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S
   end
 end

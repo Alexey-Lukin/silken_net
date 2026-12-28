@@ -18,8 +18,8 @@ python3 tools/ground_truth/build_slice.py  # санітизація + зріз �
 
 Найдорожча помилка тут — не технічна, а адресна, і вона вже стояла записаною в трекері.
 
-- **Це не вхід для `SilkenNet::LorenzValidationService`.** Той сервіс — чиста функція над
-  `Array<Hash>` з ключами `stress_index` · `ground_truth_decline` · `z_value` · `sap_flow`;
+- **Це не вхід для `SilkenNet::GroundTruthValidationService`.** Той сервіс — чиста функція над
+  `Array<Hash>` з ключами `stress_index` · `ground_truth_decline` · `sap_flow`;
   жодного з цих полів у наборі немає **за побудовою**, бо він описує таксацію виділу й
   призначений захід. Дописати сервісу read-шлях заради цього означало б зламати його
   оголошену чистоту, щоб напис став правдивим.

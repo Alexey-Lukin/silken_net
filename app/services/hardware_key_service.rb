@@ -27,6 +27,10 @@ class HardwareKeyService
   BROADCAST_KEY_SIZE_BYTES = 16
   BROADCAST_HKDF_INFO      = "silken-aes-128-broadcast-key"
 
+  MASTER_CHECK_SIZE_BYTES = 32
+  MASTER_CHECK_HKDF_SALT  = "silken-master-key-check-v1"
+  MASTER_CHECK_HKDF_INFO  = "silken-master-key-check"
+
   # ⛔ [SEC.34] Тут стояли compat-аліаси `KEY_SIZE_BYTES`/`HKDF_INFO` = CoAP-пара,
   # позначені «поточний default до повного code-side rollout». Rollout відбувся:
   # вимір 2026-08-23 дав НУЛЬ споживачів обох — усі сайти вже звуться явно
@@ -39,9 +43,9 @@ class HardwareKeyService
   # Помилка подвійної ротації: пристрій ще не підтвердив попереднє оновлення ключа.
   class RotationPendingError < StandardError; end
 
-  # [FW.17] Ratchet-ротація Tree-ключа замкнена до FW.2 CCM: в ECB-ері LoRa-шар
-  # знімає Королева, Rails ключа вузла не бачить, тож grace ротації не закрилось би
-  # ніколи, а 0x9E перевидавався б на кожному poll'і. Дзеркало FW17_RATCHET_ENABLED.
+  # [FW.17] Ratchet-ротація Tree-ключа замкнена, доки прошивка кроку не вмикає: 0x9E,
+  # якого вузол не виконує, перевидавався б на кожному poll'і, а grace ротації не
+  # закрилось би ніколи. Дзеркало FW17_RATCHET_ENABLED.
   class RatchetGateClosedError < StandardError; end
 
   # ENV-гейт диспатчу ратчет-ротації (default off — інертний шлях, 03_05 §3.8).
@@ -69,11 +73,6 @@ class HardwareKeyService
   #      пишеться ніколи: один зчитаний вузол віддав би ключі всього флоту.
   #   2. device_uid (DID дерева або uid шлюзу)
   #
-  # [SEC.11] Provisioning тепер також деривує Lorenz K_seed через
-  # SilkenNet::SeedDerivation і зберігає його разом із AES ключем.
-  # Метод повертає AES hex (для backwards-compat з існуючими callers);
-  # K_seed читається з створеного `HardwareKey.lorenz_seed_hex`.
-  #
   # Ключ НІКОЛИ не передається по мережі.
   def self.provision(device, master_key: nil)
     build(device, master_key: master_key).tap(&:save!).aes_key_hex
@@ -81,11 +80,9 @@ class HardwareKeyService
 
   # Той самий рядок, ще не записаний: план прошивки деривує справжні ключі, а чип їх ще не тримає.
   def self.build(device, master_key: nil)
-    device_uid = device.respond_to?(:did) ? device.did : device.uid
     HardwareKey.new(
-      device_uid: device_uid,
-      aes_key_hex: derive_key_for(device, master_key: master_key),
-      lorenz_seed_hex: SilkenNet::SeedDerivation.derive_seed(device_uid, master_key: master_key)
+      device_uid: device.respond_to?(:did) ? device.did : device.uid,
+      aes_key_hex: derive_key_for(device, master_key: master_key)
     )
   end
 
@@ -122,6 +119,14 @@ class HardwareKeyService
 
     hkdf_derive("cluster:#{cluster_id}", info: BROADCAST_HKDF_INFO,
                 length: BROADCAST_KEY_SIZE_BYTES, master_key: master_key)
+  end
+
+  # [SEC.3] Контрольне значення самого майстра — не ключ: його кладе на сесію завод, а звіряє `foreign_witness`.
+  # Назад до майстра воно не веде, і вгадувати за ним нема чого: інших, ніж 256 випадкових біт, адаптер не пускає.
+  # ⛔ Salt та info не міняти: кожен уже записаний майстер став би «чужим» (golden-пін у спеці).
+  def self.derive_master_check(master_key: nil)
+    hkdf_derive(MASTER_CHECK_HKDF_SALT, info: MASTER_CHECK_HKDF_INFO,
+                length: MASTER_CHECK_SIZE_BYTES, master_key: master_key)
   end
 
   # Gateway CoAP AES-256 key — без змін після ARCH.42 (32 bytes).

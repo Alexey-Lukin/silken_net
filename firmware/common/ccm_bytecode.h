@@ -4,7 +4,7 @@
  * Sources:   firmware/bio_contracts/metabolic_core.rb firmware/bio_contracts/ccm_contract.rb
  * mruby:     4.0.0 (firmware/extern/mruby submodule)
  * float:     double (NO MRB_USE_FLOAT — FW.19 / FW.7 byte-parity)
- * sources sha256: 9943af78a2f26f269aa970622888320216d1e19d0d1edf97b22da50f951e0a20
+ * sources sha256: b4294e00b3f9d493b133eda3d82d98a96dacb5839503c8ec1bd1e698a24ba37a
  *
  * Regenerate: tools/firmware/gen_bytecode.sh
  * Drift-gate: tools/firmware/check_bytecode.py (light, stdlib)

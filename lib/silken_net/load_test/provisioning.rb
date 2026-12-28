@@ -86,8 +86,7 @@ module SilkenNet
           # Queen-канал: AES-256 (32 байти) — цим ключем drain-bench шифрує батч.
           ::HardwareKey.create!(
             device_uid: uid,
-            aes_key_hex: SecureRandom.hex(32).upcase,
-            lorenz_seed_hex: SecureRandom.hex(32).upcase
+            aes_key_hex: SecureRandom.hex(32).upcase
           )
           gateway
         end
@@ -97,11 +96,10 @@ module SilkenNet
           tree = ::Tree.create!(
             did: did, latitude: 49.4, longitude: 32.0, cluster: cluster, tree_family: family
           )
-          # Tree LoRa-канал AES-128 (16 байт); distinct K_seed → distinct Lorenz.
+          # Tree LoRa-канал AES-128 (16 байт).
           ::HardwareKey.create!(
             device_uid: did,
-            aes_key_hex: SecureRandom.hex(16).upcase,
-            lorenz_seed_hex: SecureRandom.hex(32).upcase
+            aes_key_hex: SecureRandom.hex(16).upcase
           )
           tree
         end

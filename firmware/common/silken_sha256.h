@@ -170,8 +170,7 @@ static void Silken_Sha256(const uint8_t *data, size_t len,
 }
 
 /* HMAC-SHA256 (RFC 2104): H((K' ^ opad) || H((K' ^ ipad) || msg)).
- * K_seed = 32 байти < block, але довгі ключі теж обробляються коректно
- * (хешуються до 32) — повна відповідність OpenSSL::HMAC.
+ * Ключ, довший за блок, хешується до 32 байтів — повна відповідність OpenSSL::HMAC.
  * `inline` (не голий `static`) — дзеркало сусіднього `Silken_Hmac_Sha256_Concat`:
  * TU, що включає цей header лише заради `Silken_Sha256`, інакше ловить
  * -Wunused-function на HMAC-половину, якою не користується. */

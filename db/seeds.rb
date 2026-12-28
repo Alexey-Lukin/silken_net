@@ -329,7 +329,6 @@ firmware = BioContractFirmware.create!(
   version: "v2.1.0-silken",
   bytecode_payload: SecureRandom.hex(256),
   target_hardware_type: "Tree",
-  wire_era: "ccm",
   is_active: true
 )
 
@@ -353,7 +352,7 @@ gateways = []
   )
   # [СИНХРОНІЗОВАНО]: HardwareKey використовує aes_key_hex.
   # Post-ARCH.42 (2026-05-23): Gateway CoAP channel — AES-256 (32 bytes / 64 hex) — без змін.
-  HardwareKey.create!(device_uid: uid, aes_key_hex: SecureRandom.hex(32).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+  HardwareKey.create!(device_uid: uid, aes_key_hex: SecureRandom.hex(32).upcase)
 
   Actuator.create!(
     gateway: gw,
@@ -385,7 +384,7 @@ amazon_gw = Gateway.create!(
   last_seen_at: Time.current,
   state: :active
 )
-HardwareKey.create!(device_uid: amazon_gw.uid, aes_key_hex: SecureRandom.hex(32).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+HardwareKey.create!(device_uid: amazon_gw.uid, aes_key_hex: SecureRandom.hex(32).upcase)
 
 fire_siren = Actuator.create!(
   gateway: amazon_gw,
@@ -520,7 +519,7 @@ quiet_day = InsightGeneratorService.new.send(:generate_summary, 0)
   )
 
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
-  HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+  HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase)
 
   # 🔥 Десь кожне двадцяте дерево міряє спеку, 41 °C, і число тут НЕСУЧЕ: `fire_limit` цього кластера — 60 °C (§2), а пожежна
   # гілка `AlertDispatchService` стоїть ПЕРШОЮ, тож вищий замір той самий живий код класифікував би як
@@ -596,7 +595,7 @@ demo_metabolism_s = 20 # Amazon і Кодекс-ліси нижче
   )
 
   # Post-ARCH.42 (2026-05-23): Tree LoRa channel — AES-128 (16 bytes / 32 hex).
-  HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+  HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase)
 
   hear_frame.call(tree, queen_uid: amazon_gw.uid, voltage_mv: amazon_packet_voltage_mv, temperature_c: 32,
                         metabolism_s: demo_metabolism_s, rssi: -rand(55..80))
@@ -658,7 +657,7 @@ codex_forests.each_with_index do |(slug, family), idx|
     last_seen_at: Time.current,
     state: :active
   )
-  HardwareKey.create!(device_uid: gw_uid, aes_key_hex: SecureRandom.hex(32).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+  HardwareKey.create!(device_uid: gw_uid, aes_key_hex: SecureRandom.hex(32).upcase)
 
   8.times do |i|
     did = "SNET-#{format("%08X", 300 + (idx * 8) + i)}"
@@ -670,7 +669,7 @@ codex_forests.each_with_index do |(slug, family), idx|
       tree_family: family,
       tiny_ml_model: family == pine ? pine_acoustic_model : nil
     )
-    HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+    HardwareKey.create!(device_uid: did, aes_key_hex: SecureRandom.hex(16).upcase)
     hear_frame.call(tree, queen_uid: gw_uid, voltage_mv: 3800, temperature_c: 18, metabolism_s: demo_metabolism_s, rssi: -rand(55..80))
     tree.mark_seen!(3800)
     codex_trees << tree

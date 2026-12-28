@@ -20,8 +20,8 @@
 #include "lora_ccm.h"          /* Pack_CCM_Sensor_Payload — той самий складальник, що в main.c */
 
 /* Контракт на межах Δt. Очікування — числа серверної формули
- * (`SilkenNet::Attractor.expected_homeostasis_gp`; її паритет із контрактом на всьому
- * діапазоні судить spec/services/silken_net/attractor_spec.rb), статус — 0. */
+ * (`SilkenNet::GrowthPoints.expected_homeostasis_gp`; її паритет із контрактом на всьому
+ * діапазоні судить spec/services/silken_net/growth_points_spec.rb), статус — 0. */
 int main(void)
 {
     static const struct { uint16_t ema; long gp; } cases[] = {

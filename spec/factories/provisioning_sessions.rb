@@ -22,6 +22,15 @@ FactoryBot.define do
       state { "supervisor_approved" }
     end
 
+    # Плату дошито — і на сесії лежить контрольне значення майстра, яким це зроблено.
+    trait :flashed do
+      transient { master { ENV.fetch("PROVISIONING_MASTER_KEY") } }
+
+      state { "completed" }
+      completed_at { Time.current }
+      master_key_check { HardwareKeyService.derive_master_check(master_key: master) }
+    end
+
     trait :active do
       supervisor_approved
       started_at { Time.current }

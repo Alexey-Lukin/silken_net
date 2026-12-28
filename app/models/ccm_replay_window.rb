@@ -58,7 +58,7 @@ class CcmReplayWindow < ApplicationRecord
       connection.select_value(sanitize_sql([ ADMIT_SQL, { device_uid:, key_epoch:, frame_counter:, now: Time.current } ]))
     end
 
-    # Нелокуюче читання — пре-фільтр ДО побічних ефектів кадру (DCI, CMD_TIME_SYNC):
+    # Нелокуюче читання — пре-фільтр ДО побічних ефектів кадру (лічильники, лог):
     # очевидний повтор далі не йде. Рішення ухвалює лише `admit!`.
     # nil — кадр свіжий; :duplicate — уже прийнятий; :below_window — під вікном.
     def rejection(device_uid:, key_epoch:, frame_counter:)

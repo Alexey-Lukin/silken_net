@@ -34,7 +34,7 @@ module Telemetry
       elapsed = now - since
       return nil if elapsed < MIN_ELAPSED_S
 
-      measured = delta_ts.compact.reject { |dt| dt == SilkenNet::Attractor::DELTA_T_UNKNOWN_S }
+      measured = delta_ts.compact.reject { |dt| dt == SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S }
       return nil if measured.empty?
 
       measured.sum / elapsed.to_f

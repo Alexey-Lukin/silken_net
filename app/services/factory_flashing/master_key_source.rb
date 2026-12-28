@@ -74,14 +74,20 @@ module FactoryFlashing
     end
 
     # Форму ключа судить адаптер, а чи це майстер флоту — лише сам флот: KEYB і KPUB виводяться з майстра, а в базу не
-    # лягають. Свідок — сід того з `trees`, яке завод дошив останнім: майстер один на всі кластери, а сіди демо-дерев і
-    # Королев після ротації — не з нього. Повертає його DID, коли майстер інший; nil — той самий або звіряти нема з чим.
-    def self.foreign_witness(trees, master_key: nil)
-      flashed = ProvisioningSession.completed.where(device_uid: trees.select(:did)).order(:completed_at).last
-      witness = HardwareKey.find_by(device_uid: flashed.device_uid) if flashed
-      return if witness.nil?
+    # лягають. Свідок — плата, яку дошито останньою серед `sessions`: на сесії лежить контрольне значення майстра, і ні
+    # ратчет, ні нова епоха ключа його не міняють. Каже вона про ключі, що на ній ЗАРАЗ: перешивка, яка впала вже після
+    # їх запису, теж лишила значення. Повертає імʼя плати, коли майстер інший; nil — той самий або звіряти нема з чим.
+    # Кого питати, вирішує викликач: завод — усі плати, бо Королева живе на тому ж майстрі; OTA — лише дерева кластера,
+    # бо печатку звіряють вони, а перешита Королева за непрошитий ліс не свідчить.
+    # Сесія без значення не свідчить, і судить попередня: чиїм майстром її дошито, ніхто не записав, а відмова сказала б
+    # людині «чужий» про те, чого не міряли. Живий прогін її не лишає — `complete!` без значення не виконається.
+    def self.foreign_witness(sessions, master_key: nil)
+      told = sessions.where.not(master_key_check: nil).order(:completed_at)
+      board = told.completed.last&.device_uid
+      return if board.nil?
 
-      witness.device_uid unless SilkenNet::SeedDerivation.derive_seed(witness.device_uid, master_key: master_key) == witness.lorenz_seed_hex
+      check = HardwareKeyService.derive_master_check(master_key: master_key)
+      board unless ActiveSupport::SecurityUtils.secure_compare(told.where(device_uid: board).last.master_key_check, check)
     end
   end
 end

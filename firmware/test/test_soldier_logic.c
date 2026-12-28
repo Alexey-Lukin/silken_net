@@ -463,9 +463,8 @@ TEST(test_fw5_wire_ema_forwards_the_extremes_once_warm) {
  * spec/services/factory_flashing/command_builder_spec.rb. Міняєш тут → міняй там. Слот дістаємо
  * за адресою з flash_keys.h, тож тест судить і магію, і зсув, і порядок байтів, а не лише читача.
  */
-static const uint32_t factory_page_124[14] = {
-    0x4B45594C, 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF,
-    0x4C534544, 0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF, 0xFFEEDDCC, 0xBBAA9988, 0x77665544, 0x33221100
+static const uint32_t factory_page_124[6] = {
+    0x4B45594C, 0x01234567, 0x89ABCDEF, 0x01234567, 0x89ABCDEF, 0xFFFFFFFF
 };
 static const uint32_t factory_page_125[16] = {
     0x4B505542, 0xA1B2C3D4, 0xE5F60718, 0x293A4B5C, 0x6D7E8F90, 0x0F1E2D3C, 0x4B5A6978, 0x8796A5B4, 0xC3D2E1F0, 0xFFFFFFFF,
@@ -505,7 +504,7 @@ TEST(test_load_key_magic_present_key_all_zeros_error) {
 
 TEST(test_load_key_wrong_magic_error) {
     uint32_t key[FLASH_KEY_WORDS] = {0};
-    ASSERT_EQ(Flash_Key_Read(SLOT_124(FLASH_SEED_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);  /* сусідній слот */
+    ASSERT_EQ(Flash_Key_Read(SLOT_125(FLASH_OTA_KEY_ADDR), FLASH_KEY_MAGIC, key, FLASH_KEY_WORDS), 0);  /* сусідній слот */
     for (int i = 0; i < FLASH_KEY_WORDS; i++) ASSERT_EQ(key[i], 0);
 }
 
@@ -542,35 +541,28 @@ TEST(test_load_bcast_empty_slot_falls_back_to_session) {
     }
 }
 
-TEST(test_factory_page_125_opens_with_the_seal_key) {
-    /* Золотий ключ печатки звіряє test_ota_seal.c; тут — що слот стоїть там, де його пише завод. */
-    uint8_t pub[32] = {0};
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_125(FLASH_OTA_KEY_ADDR), FLASH_OTA_PUBKEY_MAGIC, pub, FLASH_OTA_PUBKEY_WORDS), 1);
-    ASSERT_EQ(pub[0], 0xA1);
-    ASSERT_EQ(pub[31], 0xF0);
-}
-
-/* ── K_seed ── */
-TEST(test_load_seed_provisioned_success) {
-    /* Слово 0x00112233 → байти 00 11 22 33: hex-рядок бекенда, а не памʼять LE-ядра. */
+/* ── Ключ печатки OTA: байти, не слова ── */
+TEST(test_load_seal_pubkey_provisioned_success) {
+    /* Золотий ключ звіряє test_ota_seal.c; тут — що слот стоїть там, де його пише завод, і що слово 0xA1B2C3D4 —
+     * це байти A1 B2 C3 D4: hex-рядок бекенда, а не памʼять LE-ядра. */
     static const uint8_t want[32] = {
-        0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,
-        0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x00 };
-    uint8_t seed[33];
-    memset(seed, 0xAA, sizeof(seed));
-    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_124(FLASH_SEED_ADDR), FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 1);
-    ASSERT_EQ(memcmp(seed, want, 32), 0);
-    ASSERT_EQ(seed[32], 0xAA);
+        0xA1,0xB2,0xC3,0xD4,0xE5,0xF6,0x07,0x18,0x29,0x3A,0x4B,0x5C,0x6D,0x7E,0x8F,0x90,
+        0x0F,0x1E,0x2D,0x3C,0x4B,0x5A,0x69,0x78,0x87,0x96,0xA5,0xB4,0xC3,0xD2,0xE1,0xF0 };
+    uint8_t pub[33];
+    memset(pub, 0xAA, sizeof(pub));
+    ASSERT_EQ(Flash_Key_Read_Bytes(SLOT_125(FLASH_OTA_KEY_ADDR), FLASH_OTA_PUBKEY_MAGIC, pub, FLASH_OTA_PUBKEY_WORDS), 1);
+    ASSERT_EQ(memcmp(pub, want, 32), 0);
+    ASSERT_EQ(pub[32], 0xAA);
 }
 
-TEST(test_load_seed_empty_slot_leaves_the_seed_alone) {
-    const uint32_t zero_seed[9] = { FLASH_SEED_MAGIC };
-    const uint32_t *empty[3] = { erased_slot, SLOT_124(FLASH_KEY_ADDR), zero_seed };
+TEST(test_load_seal_pubkey_empty_slot_leaves_the_buffer_alone) {
+    const uint32_t zero_key[9] = { FLASH_OTA_PUBKEY_MAGIC };
+    const uint32_t *empty[3] = { erased_slot, SLOT_124(FLASH_KEY_ADDR), zero_key };
     for (int k = 0; k < 3; k++) {
-        uint8_t seed[32];
-        memset(seed, 0xAA, sizeof(seed));
-        ASSERT_EQ(Flash_Key_Read_Bytes(empty[k], FLASH_SEED_MAGIC, seed, FLASH_SEED_WORDS), 0);
-        for (int i = 0; i < 32; i++) ASSERT_EQ(seed[i], 0xAA);
+        uint8_t pub[32];
+        memset(pub, 0xAA, sizeof(pub));
+        ASSERT_EQ(Flash_Key_Read_Bytes(empty[k], FLASH_OTA_PUBKEY_MAGIC, pub, FLASH_OTA_PUBKEY_WORDS), 0);
+        for (int i = 0; i < 32; i++) ASSERT_EQ(pub[i], 0xAA);
     }
 }
 
@@ -2076,9 +2068,10 @@ TEST(test_arch27_role_corrupted_magic_falls_back_to_soldier) {
         ASSERT_EQ(Flash_Node_Role(ROLE_PROVISIONER_MAGIC ^ (1u << bit)), ROLE_SOLDIER);
 }
 
-/* Слот ролі — одразу за K_seed; завод його не пише, тож у транскрипті там кінчаються слова. */
-TEST(test_arch27_role_slot_follows_the_seed) {
-    ASSERT_EQ((FLASH_ROLE_ADDR - FLASH_KEY_ADDR) / 4u, sizeof(factory_page_124) / 4u);
+/* Адреса ролі стоїть, хоч перед нею й дірка: завод слота не пише, і слова його транскрипту до неї не сягають. */
+TEST(test_arch27_role_slot_keeps_its_address) {
+    ASSERT_EQ(FLASH_ROLE_ADDR, 0x0803E038u);
+    ASSERT_EQ(FLASH_ROLE_ADDR >= FLASH_KEY_ADDR + sizeof(factory_page_124), 1);
 }
 
 /* ════════════════════════════════════════════════════════════════════
@@ -2969,11 +2962,10 @@ int main(void)
     printf("\n  [FW.2 (в)] Cluster Broadcast Key (KEYB) Loading:\n");
     RUN(test_load_bcast_provisioned_success);
     RUN(test_load_bcast_empty_slot_falls_back_to_session);
-    RUN(test_factory_page_125_opens_with_the_seal_key);
 
-    printf("\n  Flash-слот K_seed (SEC.11):\n");
-    RUN(test_load_seed_provisioned_success);
-    RUN(test_load_seed_empty_slot_leaves_the_seed_alone);
+    printf("\n  Ключ печатки OTA (FW.23):\n");
+    RUN(test_load_seal_pubkey_provisioned_success);
+    RUN(test_load_seal_pubkey_empty_slot_leaves_the_buffer_alone);
 
     printf("\n  Громадянський календар (FW.49):\n");
     RUN(test_days_from_civil_known_dates);
@@ -3089,7 +3081,7 @@ int main(void)
     RUN(test_arch27_role_unprovisioned_falls_back_to_soldier);
     RUN(test_arch27_role_zero_flash_falls_back_to_soldier);
     RUN(test_arch27_role_corrupted_magic_falls_back_to_soldier);
-    RUN(test_arch27_role_slot_follows_the_seed);
+    RUN(test_arch27_role_slot_keeps_its_address);
 
     printf("\n  Drift-Monitor + Panic Sync Request (FW.20-S2):\n");
     RUN(test_fw20s2_cold_boot_says_hello_then_requests_by_cooldown);

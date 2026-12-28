@@ -17,16 +17,6 @@ class BioContractFirmware < ApplicationRecord
   # не оновлює ніщо. Читають форма завантаження й диспетчер.
   OTA_HARDWARE_TYPE = "Tree"
 
-  # ⚖️ [FW.66 S4, 2026-10-10 — врізка `03_04 §7.3`] Ера дроту, під яку зібрано контракт: ECB-міст
-  # кличе `calculate_state` (9 аргументів), CCM — власну точку входу з 14 байтами plaintext. C-міст
-  # OTA не оновлює, тож контракт чужої ери на вузлі — три `vm_error`, відкат і спалена версія;
-  # диспетчер звіряє еру з пульсом Королеви (`Ota::DeploymentDispatcherService`). Дефолту немає
-  # свідомо: ера — властивість байткоду, і вгадувати її не можна.
-  WIRE_ERAS = %w[ecb ccm].freeze
-  # Присутність — окремим валідатором: порожній вибір форми каже «заповніть», а не «поза переліком».
-  enum :wire_era, WIRE_ERAS.index_with(&:itself), prefix: true, validate: { allow_nil: true }
-  validates :wire_era, presence: true
-
   # --- ЗВ'ЯЗКИ ---
   # Трекінг версій — SemVer-РЯДОК, і це вся правда:
   #   * `Gateway.firmware_version` — останній контракт Солдатів, ДОСТАВЛЕНИЙ цій Королеві, не її власна прошивка

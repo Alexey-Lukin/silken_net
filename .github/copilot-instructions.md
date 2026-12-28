@@ -5,7 +5,7 @@
 
 **SilkenNet** — open radio node for sampled witness trees; no token in the mission (façade 2026-12-01, `docs/00_07` DOC-T.131) (dendrometer on a Ti rod + primary cell — EBFC removed 2026-11-22 → STM32 Soldier → LoRa → Queen gateway → Rails 8.1 / Ruby 4.0.10 / PostgreSQL / Sidekiq → weekly L1 state anchor; the money path, SCC mint included, was cut in blocks W5…W1 — `docs/00_07` DOC-T.131).
 
-`CLAUDE.md` is short (orientation + routing): what-it-is §1 · **skill-routing table §2** (domain→skill→doc-home) · commands §3 · style/YAGNI §4 · critical invariants §5 (queues, AES, Lorenz/StatusByte) · gotchas §6 · repo-map §7 · Solidity/Foundry §8. Depth lives in the numbered `docs/NN_NN` (the skill routes you) + `docs/00_07` (open work / blockers).
+`CLAUDE.md` is short (orientation + routing): what-it-is §1 · **skill-routing table §2** (domain→skill→doc-home) · commands §3 · style/YAGNI §4 · critical invariants §5 (queues, AES, StatusByte) · gotchas §6 · repo-map §7 · Solidity/Foundry §8. Depth lives in the numbered `docs/NN_NN` (the skill routes you) + `docs/00_07` (open work / blockers).
 
 ---
 
@@ -20,8 +20,7 @@ Repo custom-instructions for Copilot Chat, PR review, and completions. For any n
 Not a restatement of facts (those live in `CLAUDE.md`) — just the traps + where to look:
 
 - **LoRa crypto = AES-`128`** (NOT 256 — common stale assumption): telemetry CCM, control frames ECB; CoAP = AES-256-CBC → `§5`.
-- **Backend Lorenz = Float (IEEE 754 double)**, NOT BigDecimal (post-FW.7); server-only — the device computes no Lorenz → `§6`.
-- **StatusByte changed post-FW.29** = `[PanicFlag:1 | status:2 | growth_points:5]` (don't assume 6-bit GP) → `§5`. Ruby unpack: `"N n c C n C C a4"`.
+- **StatusByte changed post-FW.29** = `[PanicFlag:1 | status:2 | growth_points:5]` (don't assume 6-bit GP) → `§5`. Ruby unpack = `TelemetryUnpackerService::CCM_SENSOR_PAYLOAD_FORMAT`.
 - **`db/structure.sql`**, never `schema.rb`. Thin controllers — logic only in `app/services/` / `app/workers/`.
 - **Sidekiq `:strict: true`** strict queue-drain order → `§5` (don't change a worker's queue without justification).
 - **Partitioned models are TWO** (`TelemetryLog` · `GatewayTelemetryLog`), and since W1 neither has a One-Home helper — a row lookup carries the `created_at` bound itself; take the rule from `§6`. ⚠️ A mirror drifting alone is exactly what this tier is prone to — verify against `grep -rl 'self.primary_key = "id"' app/models/`, not against a sibling mirror.

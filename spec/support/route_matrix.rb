@@ -131,7 +131,7 @@ module RouteMatrix
       "account_security#change_password" => { current_password: PASSWORD, new_password: "another-long-one", new_password_confirmation: "another-long-one" },
       "account_security#erase_account" => { current_password: PASSWORD },
       "actuators#execute" => { action_payload: "OPEN", duration_seconds: 60 },
-      "firmwares#create" => { firmware: { version: "9.9.9", bytecode_payload: "AABB", target_hardware_type: "Tree", wire_era: "ecb" } },
+      "firmwares#create" => { firmware: { version: "9.9.9", bytecode_payload: "AABB", target_hardware_type: "Tree" } },
       "helium_sos#create" => { dev_eui: "AABBCCDDEEFF0011", payload: "AAAA" },
       "locales#update" => { locale: "lt" },
       "maintenance_records#attest" => { content_version: 1.day.ago.utc.iso8601(6) },

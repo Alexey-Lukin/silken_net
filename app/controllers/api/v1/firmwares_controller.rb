@@ -61,7 +61,7 @@ module Api
               # парк — ні, тож глобальний підрахунок віддавав адміну організації чужі
               # пристрої. Інвентар СВОЄЇ організації сторінка друкує сама.
               data: @firmwares.as_json(
-                only: [ :id, :version, :target_hardware_type, :wire_era, :created_at, :binary_sha256 ]
+                only: [ :id, :version, :target_hardware_type, :created_at, :binary_sha256 ]
               ),
               pagy: pagy_metadata(@pagy)
             }
@@ -123,7 +123,7 @@ module Api
               # Набір дзеркалить `index` і контракт `04_03 §5.8`.
               render json: {
                 message: I18n.t("flash.firmwares.uploaded", version: @firmware.version),
-                firmware: @firmware.as_json(only: [ :id, :version, :target_hardware_type, :wire_era, :binary_sha256, :created_at ])
+                firmware: @firmware.as_json(only: [ :id, :version, :target_hardware_type, :binary_sha256, :created_at ])
               }, status: :created
             end
             format.html { redirect_to firmwares_path, success: I18n.t("flash.firmwares.uploaded", version: @firmware.version) }
@@ -236,8 +236,6 @@ module Api
               "deployment_foreign_master_key"
             elsif result.skipped_clusters.any? { |sc| sc.reason == "rollback" }
               "deployment_rejected_stale"
-            elsif result.skipped_clusters.any? { |sc| %w[wire_era_mismatch no_era_pulse].include?(sc.reason) }
-              "deployment_era_mismatch"
             else
               "deployment_no_targets"
             end
@@ -323,7 +321,7 @@ module Api
       end
 
       def gateway_reason_label(reason)
-        return I18n.t("flash.firmwares.gateway_without_address") if reason == "no_address"
+        return I18n.t("flash.firmwares.gateway_not_heard") if reason == "not_heard"
 
         Views::Shared::UI::StatusBadge.label(reason)
       end
@@ -337,7 +335,7 @@ module Api
         # мас-присвоєння (`create` робить `.except` рівно на цю пару), тож ключ без
         # колонки — не «зайвий дозвіл», а `ActiveModel::UnknownAttributeError` → 500.
         # Саме так тут жили `target_hardware` і `notes`.
-        params.require(:firmware).permit(:version, :binary_file, :target_hardware_type, :tree_family_id, :bytecode_payload, :wire_era)
+        params.require(:firmware).permit(:version, :binary_file, :target_hardware_type, :tree_family_id, :bytecode_payload)
       end
     end
   end

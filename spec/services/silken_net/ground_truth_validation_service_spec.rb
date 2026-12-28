@@ -3,10 +3,10 @@
 
 require "rails_helper"
 
-# [Lorenz de-risk / 05_05 §8] Unit coverage for the ground-truth validation harness.
+# [05_05 §8] Unit coverage for the ground-truth validation harness.
 # Pure functions — no DB. Verifies the stats are correct so the eventual
 # ground-truth analysis can be trusted.
-RSpec.describe SilkenNet::LorenzValidationService do
+RSpec.describe SilkenNet::GroundTruthValidationService do
   describe ".pearson" do
     it "is +1.0 for a perfect positive linear relationship" do
       expect(described_class.pearson([ 1, 2, 3, 4 ], [ 2, 4, 6, 8 ])).to be_within(1e-9).of(1.0)

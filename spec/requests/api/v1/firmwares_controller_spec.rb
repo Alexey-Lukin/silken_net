@@ -15,20 +15,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       create(:bio_contract_firmware, version: "2.0.0")
     end
     let(:cluster) { create(:cluster, organization: organization) }
-    # ⚖️ [FW.66 S4] Ера Королеви читається з її пульсу; без пульсу диспетчер відмовляє.
-    let!(:gateway) { create(:gateway, cluster: cluster).tap { |gw| create(:gateway_telemetry_log, gateway: gw) } }
-
-    it "rejects a contract of the other wire era with 422 and names the reason" do
-      ccm = create(:bio_contract_firmware, version: "2.1.0", wire_era: "ccm")
-
-      post "/firmwares/#{ccm.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
-
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(response.parsed_body["error"]).to eq(I18n.t("flash.firmwares.deployment_era_mismatch"))
-      expect(response.parsed_body["skipped_clusters"].sole["reason"]).to eq("wire_era_mismatch")
-      expect(gateway.reload.pending_firmware_id).to be_nil
-    end
-
+    let!(:gateway) { create(:gateway, cluster: cluster) }
 
     it "targets the gateway via pending_firmware_id (FW.60 poll-тракт, без push-enqueue)" do
       post "/firmwares/#{firmware.id}/deploy",
@@ -130,9 +117,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
     # Вада не в прошивці: новий запис тут не поможе, і порада мусить казати про ключ сервера.
     it "names the server's key when the boards were flashed under another master" do
-      board = create(:tree, cluster: cluster)
-      HardwareKeyService.provision(board, master_key: "the station's own master")
-      create(:provisioning_session, device_uid: board.did, state: "completed", completed_at: Time.current)
+      create(:provisioning_session, :flashed, device_uid: create(:tree, cluster: cluster).did, master: "the station's own master")
 
       post "/firmwares/#{firmware.id}/deploy", params: { cluster_id: cluster.id }, headers: headers, as: :json
 
@@ -185,7 +170,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
   # ⚖️ [ARCH.61, founder 2026-09-05] Каталог прошивок спільний для всіх організацій, а `admin` — роль однієї:
   # завантажене ним бачив і міг розгорнути адмін будь-якої іншої. Розгортання — дія у власному лісі — його.
   describe "who may feed the shared catalogue" do
-    let(:upload) { { firmware: { version: "6.6.6", bytecode_payload: "DEADBEEF", wire_era: "ecb" } } }
+    let(:upload) { { firmware: { version: "6.6.6", bytecode_payload: "DEADBEEF" } } }
 
     it "refuses an organization admin at both doors, and nothing lands in the catalogue" do
       expect { post "/firmwares", params: upload, headers: headers, as: :json }.not_to change(BioContractFirmware, :count)
@@ -250,7 +235,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       get "/firmwares", headers: headers, as: :json
 
       row = response.parsed_body["data"].find { |f| f["id"] == firmware.id }
-      expect(row.keys).to match_array(%w[id version target_hardware_type wire_era created_at binary_sha256])
+      expect(row.keys).to match_array(%w[id version target_hardware_type created_at binary_sha256])
     end
 
     it "renders HTML dashboard for firmware index" do
@@ -363,12 +348,11 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       rendered_fields = response.body.scan(/name="firmware\[([a-z_]+)\]"/).flatten.uniq
       # Пін на РОЗМІР множини: зішкрібання, що не знайшло нічого, зробило б приклад
       # вакуумним — порожній payload проходить будь-яким контролером.
-      expect(rendered_fields).to include("version", "target_hardware_type", "wire_era")
+      expect(rendered_fields).to include("version", "target_hardware_type", "binary_file")
 
       known = {
         "version" => "7.7.7",
         "target_hardware_type" => BioContractFirmware::HARDWARE_TYPES.first,
-        "wire_era" => "ccm",
         "binary_file" => Rack::Test::UploadedFile.new(
           StringIO.new("\xDE\xAD".b), "application/octet-stream", true, original_filename: "fw.bin"
         )
@@ -380,14 +364,13 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       expect(response).to redirect_to(firmwares_path)
       saved = BioContractFirmware.find_by(version: "7.7.7")
       expect(saved&.target_hardware_type).to eq(BioContractFirmware::HARDWARE_TYPES.first)
-      expect(saved&.wire_era).to eq("ccm")
     end
 
     # Версія теж їде в повідомленні, тобто в cookie: задовга зберігала рядок і віддавала 500 замість сторінки.
     it "відмовляє версії, що не вмістилась би в cookie, і вміщає найдовшу дозволену" do
       html_headers = { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
       upload = ->(version) do
-        post "/firmwares", params: { firmware: { version: version, bytecode_payload: "DEADBEEF", wire_era: "ecb" } }, headers: html_headers
+        post "/firmwares", params: { firmware: { version: version, bytecode_payload: "DEADBEEF" } }, headers: html_headers
       end
 
       expect { upload.call("1.#{"0" * 4000}") }.not_to change(BioContractFirmware, :count)
@@ -404,25 +387,16 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     # того, що надішле клієнт.
     it "ключ, якого модель не має, більше не валить сервер" do
       post "/firmwares",
-           params: { firmware: { version: "8.8.8", bytecode_payload: "DEADBEEF", wire_era: "ecb",
+           params: { firmware: { version: "8.8.8", bytecode_payload: "DEADBEEF",
                                  target_hardware: "stm32_l0", notes: "легасі-клієнт" } },
            headers: headers, as: :json
 
       expect(response).to have_http_status(:created)
     end
 
-    # ⚖️ [FW.66 S4] Ера — властивість байткоду, дефолту немає: без неї контракт не народжується.
-    it "refuses a contract that does not name its wire era" do
-      post "/firmwares", params: { firmware: { version: "4.0.1", bytecode_payload: "DEADBEEF" } },
-                         headers: headers, as: :json
-
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(BioContractFirmware.find_by(version: "4.0.1")).to be_nil
-    end
-
     it "creates firmware successfully as JSON" do
       post "/firmwares",
-           params: { firmware: { version: "4.0.0", bytecode_payload: "DEADBEEF", wire_era: "ecb" } },
+           params: { firmware: { version: "4.0.0", bytecode_payload: "DEADBEEF" } },
            headers: headers, as: :json
       expect(response).to have_http_status(:created)
       # Відповідь не повертає завантажений байткод: голий `@firmware` серіалізує
@@ -433,7 +407,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     # Каталог спільний, тож слід іде в системний ланцюг, а не в журнал однієї організації.
     it "writes into the system journal who uploaded the contract" do
       post "/firmwares",
-           params: { firmware: { version: "4.0.2", bytecode_payload: "DEADBEEF", wire_era: "ecb" } },
+           params: { firmware: { version: "4.0.2", bytecode_payload: "DEADBEEF" } },
            headers: headers, as: :json
 
       expect(AuditLog.sole).to have_attributes(action: "firmware_uploaded", user_id: super_admin.id, organization_id: nil,
@@ -465,7 +439,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     it "refuses a file the model would refuse without reading it into memory" do
       expect_any_instance_of(ActionDispatch::Http::UploadedFile).not_to receive(:read)
 
-      post "/firmwares", params: { firmware: { version: "9.9.9", wire_era: "ecb", binary_file: binary(256.kilobytes + 1) } },
+      post "/firmwares", params: { firmware: { version: "9.9.9", binary_file: binary(256.kilobytes + 1) } },
                          headers: headers.merge("Accept" => "application/json")
 
       expect(response).to have_http_status(:unprocessable_content)
@@ -474,7 +448,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     it "accepts a file of exactly the largest size the model takes" do
-      post "/firmwares", params: { firmware: { version: "9.9.8", wire_era: "ecb", binary_file: binary(256.kilobytes) } },
+      post "/firmwares", params: { firmware: { version: "9.9.8", binary_file: binary(256.kilobytes) } },
                          headers: headers.merge("Accept" => "application/json")
 
       expect(response).to have_http_status(:created)
@@ -492,7 +466,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     # Прямий `bytecode_payload` минає файл, тож його межу тримає сама модель.
     it "rejects an oversized bytecode_payload with the model's own limit" do
       post "/firmwares",
-           params: { firmware: { version: "9.9.9", wire_era: "ecb", bytecode_payload: "AA" * (256.kilobytes + 1) } },
+           params: { firmware: { version: "9.9.9", bytecode_payload: "AA" * (256.kilobytes + 1) } },
            headers: headers, as: :json
 
       expect(response).to have_http_status(:unprocessable_content)
@@ -508,7 +482,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
 
 
     it "redirects with a notice on successful HTML deploy (the UI one-click path)" do
-      gw = create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      gw = create(:gateway, cluster: cluster)
 
       post "/firmwares/#{firmware.id}/deploy",
            headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
@@ -540,7 +514,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       let(:beta) { create(:organization) }
       let(:beta_cluster) { create(:cluster, organization: beta) }
       let!(:queens) do
-        [ cluster, beta_cluster ].map { |c| create(:gateway, cluster: c).tap { |q| create(:gateway_telemetry_log, gateway: q) } }
+        [ cluster, beta_cluster ].map { |c| create(:gateway, cluster: c) }
       end
 
       def deploy_form
@@ -583,7 +557,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     # Кнопка /firmwares `cluster_id` не передає, тож частковий успіх — штатний випадок: без переліку пропущених
     # кампанія, що минула пів лісу, читалась повною.
     it "names the clusters a partial campaign skipped, and why" do
-      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      create(:gateway, cluster: cluster)
       bare = create(:cluster, organization: organization)
 
       post "/firmwares/#{firmware.id}/deploy",
@@ -596,7 +570,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     # Несправна в мить кампанії Королева випадала з неї мовчки, а версію для її кластера вже спалено: оператор читав
     # «Королеви заберуть», і дерева, що чують лише її, лишались на старому контракті.
     it "names the Queens the campaign left behind, on the page and in JSON" do
-      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      create(:gateway, cluster: cluster)
       faulty = create(:gateway, cluster: cluster, state: :faulty)
 
       post "/firmwares/#{firmware.id}/deploy",
@@ -612,7 +586,6 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     it "names apart the Queens it takes over from an older version, on the page and in JSON" do
       busy = create(:gateway, cluster: cluster, pending_firmware_id: firmware.id)
       free = create(:gateway, cluster: cluster)
-      [ busy, free ].each { |queen| create(:gateway_telemetry_log, gateway: queen) }
 
       post "/firmwares/#{create(:bio_contract_firmware).id}/deploy",
            headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
@@ -624,7 +597,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
     end
 
     it "says nothing about skipped clusters when there are none" do
-      create(:gateway, cluster: cluster).tap { |queen| create(:gateway_telemetry_log, gateway: queen) }
+      create(:gateway, cluster: cluster)
 
       post "/firmwares/#{firmware.id}/deploy",
            headers: { "Authorization" => "Bearer #{api_token}", "Accept" => "text/html" }
@@ -642,7 +615,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       allow(service).to receive(:call).and_return(service::Result.new(
         dispatched_gateways: 8, retargeted_gateways: uids,
         skipped_clusters: uids.each_index.map { |i| service::SkippedCluster.new(i, "#{i} #{'Черкаський бір ' * 20}", longest) },
-        skipped_gateways: uids.map { |uid| service::SkippedGateway.new(uid, cluster.id, "no_address") }
+        skipped_gateways: uids.map { |uid| service::SkippedGateway.new(uid, cluster.id, "not_heard") }
       ))
       admin.update!(locale: "uk")
       sign_in_via_form(admin, password: "password12345")
@@ -658,8 +631,7 @@ RSpec.describe Api::V1::FirmwaresController, type: :request do
       reasons = Rails.root.join("app/services/ota/deployment_dispatcher_service.rb").read
                      .scan(/SkippedCluster\.new\([^)]*, "(\w+)"\)|return "(\w+)"/).flatten.compact
 
-      expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "wire_era_mismatch", "no_era_pulse",
-                                 "not_for_every_soldier", "foreign_master_key")
+      expect(reasons).to include("rollback", "no_gateways", "oversized_firmware", "not_for_every_soldier", "foreign_master_key")
       missing = I18n.available_locales.product(reasons).reject { |l, r| I18n.exists?("flash.firmwares.skip_reasons.#{r}", l) }
       expect(missing).to be_empty
     end

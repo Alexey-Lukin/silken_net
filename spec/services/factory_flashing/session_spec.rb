@@ -151,20 +151,19 @@ RSpec.describe FactoryFlashing::Session do
       expect(outcome.audit_log.metadata).to include("key_epoch" => 1, "dry_run" => true)
     end
 
-# [FW.17] K_seed поточним master (⚖️ founder 2026-09-29): dry-run ПЛАНУЄ новий сід у
-# LSED, а рядок лишає — інакше план і пристрій розійшлися б на першому ж живому прогоні.
-it "plans a new-master K_seed into LSED on a dry run and leaves the row's seed" do
-  HardwareKeyService.provision(tree, master_key: "master")
-  old_seed = HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex
-  new_seed = SilkenNet::SeedDerivation.derive_seed(tree.did, master_key: "master-2")
-  source = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: "master-2")
+    # План іде поточним master, а рядок лишає — інакше план і пристрій розійшлися б на першому ж живому прогоні.
+    it "plans the KEYL of a new master on a dry run and leaves the row's key" do
+      HardwareKeyService.provision(tree, master_key: "master")
+      source = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: "master-2")
 
-  commands = described_class.run(session: make_session(gilka: "A"), executor: executor,
-                                 master_key_source: source).transcript.map(&:command)
+      commands = described_class.run(session: make_session(gilka: "A"), executor: executor,
+                                     master_key_source: source).transcript.map(&:command)
 
-  expect(flash_image(commands)[0x0803E018]).to eq("0x#{new_seed[0, 8]}")
-  expect(HardwareKey.find_by!(device_uid: tree.did).lorenz_seed_hex).to eq(old_seed)
-end
+      planned = HardwareKeyService.derive_lora_key(tree.did, epoch: 1, master_key: "master-2")
+      expect(flash_image(commands)[0x0803E004]).to eq("0x#{planned[0, 8]}")
+      expect(HardwareKey.find_by!(device_uid: tree.did).aes_key_hex)
+        .to eq(HardwareKeyService.derive_lora_key(tree.did, master_key: "master"))
+    end
 
     # [FW.17] Свіжий журнал і на ПЕРШОМУ провіжні дерева (⚖️ founder 2026-09-29, 03_06 §5):
     # плата зі стенда несе чужий журнал, і вціліла версія 0x13 чи DLFC 0x12 оглушили б вузол.
@@ -244,10 +243,12 @@ end
     let!(:session) { make_session(gilka: "A") }
 
     it "never returns the raw master key in Outcome" do
-      outcome = described_class.run(
-        session: session, executor: executor, master_key_source: master_key_source
-      )
-      expect(outcome.to_h.values.compact.to_s).not_to include("master")
+      raw = SecureRandom.hex(32)
+      source = instance_double(FactoryFlashing::MasterKeySource::EnvAdapter, fetch_master_key: raw)
+
+      outcome = described_class.run(session: session, executor: executor, master_key_source: source)
+
+      expect(outcome.to_h.values.compact.to_s).not_to include(raw)
     end
   end
 
@@ -274,11 +275,6 @@ end
         length: HardwareKeyService::LORA_KEY_SIZE_BYTES, hash: "SHA256"
       ).unpack1("H*").upcase
       expect(hw.aes_key_hex).to eq(oracle)
-
-      expect(hw.lorenz_seed_hex).not_to eq(SilkenNet::SeedDerivation.derive_seed(tree.did))
-      expect(hw.lorenz_seed_hex).to eq(
-        SilkenNet::SeedDerivation.derive_seed(tree.did, master_key: di_key)
-      )
     end
 
     it "Гілка B: обидва OTA call-sites отримують адаптерний ключ" do
@@ -355,7 +351,7 @@ end
 
     it "never overwrites a completed session with a failure" do
       session.start!
-      ProvisioningSession.find(session.id).complete!
+      ProvisioningSession.find(session.id).complete!("C0DE")
 
       allow(Rails.logger).to receive(:error)
 

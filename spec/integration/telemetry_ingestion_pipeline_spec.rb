@@ -23,14 +23,12 @@ RSpec.describe "Telemetry ingestion pipeline end-to-end" do
 
     before do
       tree.create_device_calibration! if tree.device_calibration.nil?
-      # [SEC.11] HardwareKey with K_seed is required by
-      # TelemetryUnpackerService — every tree gets one at provisioning.
+      # TelemetryUnpackerService requires a HardwareKey — every tree gets one at provisioning.
       tree.create_hardware_key!(
         device_uid: tree.did,
         # Post-ARCH.42: Tree LoRa AES-128 key = 16 bytes / 32 hex chars.
         # Gateway-shape (64 hex) залишається для Queen HardwareKey rows.
-        aes_key_hex: SecureRandom.hex(16).upcase,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: SecureRandom.hex(16).upcase
       )
       allow(AlertDispatchService).to receive(:analyze_and_trigger!)
     end

@@ -4,7 +4,7 @@
 require "rails_helper"
 
 RSpec.describe Telemetry::EmaRecurrence do
-  let(:unknown) { SilkenNet::Attractor::DELTA_T_UNKNOWN_S }
+  let(:unknown) { SilkenNet::GrowthPoints::DELTA_T_UNKNOWN_S }
 
   # 🔴 Паритет МІЖ мовами: α — з того самого заголовка, що компілює прошивка, а таблиці — з її host-тесту.
   # Власних копій спек не тримає: інакше кожна сторона звіряла б арифметику лише сама з собою, і зміна α в

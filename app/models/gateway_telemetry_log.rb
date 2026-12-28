@@ -29,7 +29,7 @@ class GatewayTelemetryLog < ApplicationRecord
   COAP_FAIL_COUNTER_SPAN = 256
 
   # [ARCH.54] health_flags бітфілд (wire-дім: queen_attest.h QATT_HFLAG_*)
-  HFLAG_CCM_ERA      = 0x01
+  HFLAG_CCM_ERA      = 0x01 # прошивка ставить завжди, сервер не читає: ера дроту одна
   HFLAG_RING         = 0x02
   # [FW.2 гейт (а)] Королева бачила CCM-кадр із DID = 0. Біт 0x04 вільний (доти — 16-Б телеметрія).
   HFLAG_CCM_SPOOF    = 0x08
@@ -116,8 +116,7 @@ class GatewayTelemetryLog < ApplicationRecord
     (2 * cellular_signal_csq) - 113
   end
 
-  # [ARCH.54] Прапорці ери з пульсу (wire: queen_attest.h)
-  def ccm_era?  = health_flags.to_i.anybits?(HFLAG_CCM_ERA)
+  # [ARCH.54] Прапорці з пульсу (wire: queen_attest.h)
   def ring_mounted? = health_flags.to_i.anybits?(HFLAG_RING)
   def ccm_spoof_seen?    = health_flags.to_i.anybits?(HFLAG_CCM_SPOOF)
 

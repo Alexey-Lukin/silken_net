@@ -43,7 +43,7 @@ SLEEP_RANGE = (3..8)
 # [E.64] Проміжок між пробудженнями, з якого береться `delta_t`. Межі — заморожені placeholder-пороги формули
 # балів (`03_04 §4.3`): вужче вікно (`rand(5..120)`) насичувало формулу, і КОЖЕН пакет ніс максимум.
 # ⛔ `DELTA_T_UNKNOWN_S = 0` вимірювань не імітує: невимір у кадрі — лише від прогріву EMA, як у плати.
-WAKE_GAP_RANGE = (SilkenNet::Attractor::DELTA_T_FAST_S..SilkenNet::Attractor::DELTA_T_SLOW_S)
+WAKE_GAP_RANGE = (SilkenNet::GrowthPoints::DELTA_T_FAST_S..SilkenNet::GrowthPoints::DELTA_T_SLOW_S)
 # [OPS.37] Ціль — параметр, не літерал: на canopy симулятор біжить у job-контейнері app-хоста,
 # а демон-інтейк живе на анкері (INF.17), тож loopback там мовчить. Імʼя навмисно НЕ
 # `COAP_HOST` — та змінна вже зайнята UDP-пробою адмін-панелі (`api.silkennet.com`, env.clear);

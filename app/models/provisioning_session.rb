@@ -59,9 +59,11 @@ class ProvisioningSession < ApplicationRecord
                   after: -> { update!(started_at: Time.current) }
     end
 
+    # [SEC.3] Контрольне значення майстра, яким дошито плату, — обовʼязкове: за ним наступна прошивка й кампанія OTA
+    # впізнають чужий майстер (`FactoryFlashing::MasterKeySource.foreign_witness`).
     event :complete do
       transitions from: :active, to: :completed,
-                  after: -> { update!(completed_at: Time.current) }
+                  after: ->(master_key_check) { update!(completed_at: Time.current, master_key_check:) }
     end
 
     event :fail_with do

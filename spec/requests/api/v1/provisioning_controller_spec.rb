@@ -48,8 +48,7 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
     it "rejects duplicate hardware_uid registration" do
       HardwareKey.create!(
         device_uid: "AABBCCDD11223344",
-        aes_key_hex: SecureRandom.hex(32).upcase,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: SecureRandom.hex(32).upcase
       )
 
       post "/provisioning/register", params: valid_params, headers: headers, as: :json
@@ -99,32 +98,26 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
         expect(body["key_derivation"]).to eq("hkdf-sha256")
       end
 
-      # [SEC.11] Neither the AES key nor the Lorenz K_seed is ever
-      # returned over the network — both are derived independently on
-      # firmware via HKDF from PROVISIONING_MASTER_KEY.
-      it "never returns aes_key, lorenz_seed, or warning in response [SEC.11]" do
+      # [SEC.11] The AES key is never returned over the network: the
+      # factory writes the derived one into the device.
+      it "never returns aes_key or warning in response [SEC.11]" do
         post "/provisioning/register", params: gateway_params, headers: headers, as: :json
 
         expect(response).to have_http_status(:created)
         body = response.parsed_body
         expect(body).not_to have_key("aes_key")
-        expect(body).not_to have_key("lorenz_seed")
         expect(body).not_to have_key("warning")
       end
 
-      # [SEC.11] HardwareKey persists both AES key and K_seed, derived
-      # deterministically from the pinned test PROVISIONING_MASTER_KEY.
-      it "persists deterministic K_seed on HardwareKey [SEC.11]" do
+      # [SEC.11] Derived from the pinned test PROVISIONING_MASTER_KEY, not random.
+      it "persists the deterministic key on HardwareKey [SEC.11]" do
         allow(HardwareKeyService).to receive(:provision).and_call_original
 
         post "/provisioning/register", params: gateway_params, headers: headers, as: :json
 
         expect(response).to have_http_status(:created)
-        body = response.parsed_body
-        hw_key = HardwareKey.find_by(device_uid: body["did"])
-        expect(hw_key.lorenz_seed_hex).to match(/\A[0-9A-F]{64}\z/)
-        expect(hw_key.lorenz_seed_hex).to eq(SilkenNet::SeedDerivation.derive_seed(body["did"]))
-        expect(hw_key.binary_lorenz_seed.bytesize).to eq(32)
+        did = response.parsed_body["did"]
+        expect(HardwareKey.find_by!(device_uid: did).aes_key_hex).to eq(HardwareKeyService.derive_device_key(did))
       end
     end
 
@@ -507,8 +500,7 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
       uid = "SNET-Q-AABBCCDD"
       HardwareKey.create!(
         device_uid: uid,
-        aes_key_hex: SecureRandom.hex(32).upcase,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
+        aes_key_hex: SecureRandom.hex(32).upcase
       )
 
       post "/provisioning/register",

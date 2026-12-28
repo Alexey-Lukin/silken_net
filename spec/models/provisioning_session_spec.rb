@@ -149,10 +149,25 @@ RSpec.describe ProvisioningSession do
     end
 
     describe "#complete!" do
-      it "transitions active → completed and stamps completed_at" do
+      it "transitions active → completed and stamps completed_at with the master's check value" do
         active = create(:provisioning_session, :active)
-        expect { active.complete! }.to change(active, :state).from("active").to("completed")
-        expect(active.completed_at).to be_within(2.seconds).of(Time.current)
+        expect { active.complete!("C0DE") }.to change(active, :state).from("active").to("completed")
+        expect(active.reload).to have_attributes(completed_at: be_within(2.seconds).of(Time.current), master_key_check: "C0DE")
+      end
+
+      # Дошита сесія без нього лишила б флот без свідка — і мовчки.
+      it "does not complete without the check value" do
+        active = create(:provisioning_session, :active)
+
+        expect { active.complete! }.to raise_error(ArgumentError)
+        expect(active.reload).to be_active
+      end
+
+      it "hides the check value from logs and inspect" do
+        flashed = create(:provisioning_session, :flashed)
+
+        expect(flashed.inspect).to include("master_key_check: [FILTERED]")
+        expect(flashed.inspect).not_to include(flashed.master_key_check)
       end
     end
 
