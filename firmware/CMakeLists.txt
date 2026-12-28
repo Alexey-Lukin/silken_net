@@ -134,8 +134,8 @@ if(CMAKE_CROSSCOMPILING)
     # [FW.26] RAM-гейт міряв обидва образи нарізно: бойовий (гейти 0) і фліпнутий.
     # + ARCH34_HELIUM_ENABLED=1: Queen KV-mount/Bind_Nvm-обв'язка (гейтована
     # гілка ARCH.34, HAL_FLASH_*) бачить WL-HAL цією ж лінзою.
-    # + ARCH35_RING_ENABLED=1: гейтована ARCH.35 flash-ring-обв'язка (6 #if-блоків
-    # у main.c, W25Q32 SPI) теж крос-компілюється цією лінзою — інакше дрейф
+    # + ARCH35_RING_ENABLED=1: гейтована ARCH.35 flash-ring-обв'язка (#if-блоки
+    # main.c, W25Q32 SPI) разом із драйвером flash_ring.c теж крос-компілюється цією лінзою — інакше дрейф
     # flash_ring.h API від stale call-sites = compile-fail лише при фліпі на bench
     # (queen_hal_check.c #include'ить main.c цілком; OBJECT-lib = compile-only).
     # + SEC21_MPU_ENABLED=1: гейтований Silken_Mpu_Apply (MPU->RBAR/RASR/CTRL,
@@ -169,7 +169,8 @@ if(CMAKE_CROSSCOMPILING)
       FW54_STANDBY_ENABLED=1)
     add_library(hal_check_ccm OBJECT
       hal_glue/soldier_hal_check.c
-      hal_glue/queen_hal_check.c)
+      hal_glue/queen_hal_check.c
+      common/flash_ring.c)
     target_include_directories(hal_check_ccm PRIVATE
       hal_glue common
       ${SILKEN_EXTERN}/subghz-phy/radio_driver

@@ -297,17 +297,17 @@ uint8_t cache_count = 0;
 // =========================================================================
 // CIFO переповнюється за ~46 хв @100 Soldiers без uplink'а (каденція 1.54 год, 02_03 §9.6) — евікшн мовчки
 // губить телеметрію лісу. Ring (../common/flash_ring.{h,c}, host-тестований
-// NOR-мок + power-cut) дає ~197k слотів буфера: спіл евікшнів і провалених
+// NOR-мок + power-cut) дає ~133k слотів буфера: спіл евікшнів і провалених
 // flush'ів, drain FIFO при відновленні uplink'а (06_08 §1.2 L1 two-tier).
 //
 // 🟡 СТАТУС: ВИМКНЕНО (ARCH35_RING_ENABLED 0) — W25Q32 ще не в Queen BOM
 // (02_05 §2.1 row 16 «Заплановано») і SPI-периферія не розведена; фліп =
 // board-freeze (.ioc: MX_SPI1_Init + CS-пін) + bench; збірка при фліпі:
-// + ../common/flash_ring.c (як test_flash_ring). ⛔ У поле — лише разом із CCM: бэклог їде
-// після живих кадрів, а порядок серверові дає тільки FC (02_05 §2.1). Драйвер слотує
-// 21-байтний wire-запис батча БІТОВО як Cifo_Pack_Batch — спіл/дрейн
-// не перекодовують. Семантика at-least-once: power-cut може повторити
-// доставку (бекенд толерує дубль), але не губить.
+// + ../common/flash_ring.c (як test_flash_ring). Лише разом із CCM: бэклог їде
+// після живих кадрів, а порядок серверові дає тільки FC (02_05 §2.1). Що кеш
+// віддає кільцю й бере назад — cifo_ring.h (судить test_cifo_ring), тут лише SPI
+// й мить виклику. At-least-once: power-cut може повторити доставку (бекенд
+// толерує дубль), але не губить.
 #include "../common/flash_ring.h"
 
 #ifndef ARCH35_RING_ENABLED
@@ -315,6 +315,11 @@ uint8_t cache_count = 0;
 #endif
 
 #if ARCH35_RING_ENABLED
+#if !FW2_CCM_ENABLED
+#error "ARCH35_RING_ENABLED без FW2_CCM_ENABLED: кільце везе лише CCM-запис"
+#endif
+#include "cifo_ring.h"
+
 // --- SPI-глю W25Q32JV (datasheet cmd set) -------------------------------
 // MX_SPI1_Init + W25Q32_CS_* пін — board-freeze фаза (.ioc), як HAL-глю
 // FW.46: тут лише протокол. PP (0x02) програмує В МЕЖАХ 256-байтної
@@ -326,6 +331,8 @@ extern SPI_HandleTypeDef hspi1;
 #define W25_CMD_READ   0x03u
 #define W25_CMD_SE     0x20u
 #define W25_CMD_RDSR   0x05u
+#define W25_CMD_JEDEC  0x9Fu
+#define W25_MANUFACTURER 0xEFu   // Winbond — перший байт JEDEC ID
 #define W25_PAGE_SIZE  256u
 #define W25_SPI_TO_MS  100u
 #define W25_ERASE_TO_MS 400u  // typ ~45 мс, max 400 мс (datasheet)
@@ -360,9 +367,22 @@ static int W25_Write_Enable(void)
     return 1;
 }
 
+// Німий чип SPI-майстер помилкою не бачить: лінія віддає 0xFF, HAL каже OK, і кільце прочитало б
+// порожнечу — черга обнулилась би, хоч у флеші вона ціла. Тож спершу питаємо ім'я. Чип, зайнятий
+// стиранням, теж мовчить, і відповідь та сама: зараз не читати.
+static int W25_Answers(void)
+{
+    uint8_t id = 0;
+    int ok = W25_Xfer_Begin(W25_CMD_JEDEC, 0, 0) &&
+             HAL_SPI_Receive(&hspi1, &id, 1, W25_SPI_TO_MS) == HAL_OK;
+    W25Q32_CS_HIGH();
+    return ok && id == W25_MANUFACTURER;
+}
+
 static int Ring_Ops_Read(void *io, uint32_t addr, uint8_t *buf, uint32_t len)
 {
     (void)io;
+    if (!W25_Answers()) return 0;
     if (!W25_Xfer_Begin(W25_CMD_READ, addr, 1)) { W25Q32_CS_HIGH(); return 0; }
     int ok = HAL_SPI_Receive(&hspi1, buf, (uint16_t)len, W25_SPI_TO_MS) == HAL_OK;
     W25Q32_CS_HIGH();
@@ -400,39 +420,14 @@ static int Ring_Ops_Erase(void *io, uint16_t sector)
 static const FlashRingOps queen_ring_ops = {
     Ring_Ops_Read, Ring_Ops_Program, Ring_Ops_Erase
 };
-static FlashRing queen_ring;
-static uint8_t   queen_ring_mounted = 0;
-// Скільки ring-записів зараз перелито у CIFO і чекає підтвердження
-// доставки (consume — лише після send_success: power-cut → дубль, не втрата).
-static uint8_t   ring_inflight = 0;
+static CifoRing queen_ring;
 
-// Слот CIFO → wire-запис (бітове дзеркало пакувальника Cifo_Pack_Batch:
-// DID:4 BE + |RSSI| + payload:16 = 21B у ECB-ері).
-// ⚠️ [FW.2/ARCH.35] На спільному фліпі з CCM запис росте до air+1 (= QUEEN_CCM_RECORD_LEN,
-// rev2.1 = 31B; Cifo_Pack_Batch, cifo_cache.h) → ring потребує RE-LAYOUT
-// ДО фліпа: FLASH_RING_RECORD_SIZE 21→31 + FLASH_RING_SLOTS_PER_SECTOR (192×31 не влазить
-// у 4096-сектор → ~130) + Serialize fmt-aware. Compile-time _Static_assert тут НЕ ставити:
-// hal_check_ccm фліпає обидва гейти для coverage БЕЗ ring-31-layout → assert падав би
-// на CI (це справжня 🔗 фліп-день робота, а не guard — 00_07 FW.2).
-static void Ring_Serialize_Slot(const EdgeCache *slot, uint8_t out[FLASH_RING_RECORD_SIZE])
+// Mount-scan читає head/tail/count з in-band заголовків секторів (жодних RTC-покажчиків — переживає і
+// VBAT-loss). Відмова → tier вимкнений, CIFO живе як без нього (деградація, не смерть); стан несе біт
+// QATT_HFLAG_RING у health-блоці QATT-v2.
+static void Queen_Ring_Mount(void)
 {
-    out[0] = (uint8_t)(slot->uid >> 24);
-    out[1] = (uint8_t)(slot->uid >> 16);
-    out[2] = (uint8_t)(slot->uid >> 8);
-    out[3] = (uint8_t)(slot->uid & 0xFFu);
-    out[4] = (uint8_t)(-(int16_t)slot->rssi);
-    memcpy(&out[5], slot->payload, 16);
-}
-
-static void Ring_Deserialize_Slot(const uint8_t rec[FLASH_RING_RECORD_SIZE], EdgeCache *slot)
-{
-    slot->uid = ((uint32_t)rec[0] << 24) | ((uint32_t)rec[1] << 16) |
-                ((uint32_t)rec[2] << 8)  | (uint32_t)rec[3];
-    slot->rssi = (int8_t)(-(int16_t)rec[4]);
-    slot->snr  = 0; // SNR не їде у wire-записі — лише evict-tiebreaker, 0 чесний
-    memcpy(slot->payload, &rec[5], 16);
-    slot->fmt  = EDGE_FMT_ECB16; // 21B-запис = legacy-розкладка (див. ⚠️ FW.2 вище)
-    slot->is_active = 2; // 2 = перелитий з ring'а (flash-копія ще не consumed)
+    (void)FlashRing_Mount(&queen_ring.ring, &queen_ring_ops, NULL, FLASH_RING_W25Q32_SECTORS);
 }
 #endif // ARCH35_RING_ENABLED
 
@@ -851,12 +846,7 @@ int main(void)
   memset(cmd_dedup_ring, 0, sizeof(cmd_dedup_ring));
 
 #if ARCH35_RING_ENABLED
-  // [ARCH.35] Mount overflow-ring'а: mount-scan відновлює head/tail/count
-  // з in-band заголовків секторів (жодних RTC-покажчиків — переживає і
-  // VBAT-loss). Відмова → tier вимкнений, CIFO живе як раніше (деградація,
-  // не смерть); стан несе біт QATT_HFLAG_RING у health-блоці QATT-v2.
-  queen_ring_mounted = FlashRing_Mount(&queen_ring, &queen_ring_ops, NULL,
-                                       FLASH_RING_W25Q32_SECTORS);
+  Queen_Ring_Mount();
 #endif
 
 #if ARCH34_HELIUM_ENABLED
@@ -1199,21 +1189,10 @@ void OnRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr)
 // ЛОГІКА КЕШУ (Дедуплікація та CIFO) — ядро й облік у cifo_cache.h
 // =========================================================================
 #if ARCH35_RING_ENABLED
-// [ARCH.35] Витіснений запис більше не гине мовчки — спіл у ring. Хук
-// Cifo_Upsert: отримує жертву ДО її перезапису. Перелитий слот
-// (is_active==2) не дублюємо: його flash-копія ще unconsumed і повернеться
-// наступним drain'ом — лише знімаємо з inflight-обліку, щоб consume після
-// send_success її не списав. Відмова Append = старий лосс-шлях.
+// [ARCH.35] Витіснений голос не гине мовчки — лягає у флеш (хук Cifo_Upsert).
 static void Cifo_Spill_To_Ring(EdgeCache *victim)
 {
-    if (!queen_ring_mounted) return;
-    if (victim->is_active == 2u) {
-        if (ring_inflight > 0u) ring_inflight--;
-    } else {
-        uint8_t rec[FLASH_RING_RECORD_SIZE];
-        Ring_Serialize_Slot(victim, rec);
-        (void)FlashRing_Append(&queen_ring, rec);
-    }
+    Cifo_Ring_Spill(&queen_ring, victim);
 }
 #define CIFO_SPILL_HOOK Cifo_Spill_To_Ring
 #else
@@ -1531,7 +1510,7 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
         if (ccm_spoof_drops > 0u)            health_flags |= QATT_HFLAG_CCM_SPOOF;
 #endif
 #if ARCH35_RING_ENABLED
-        if (queen_ring_mounted) health_flags |= QATT_HFLAG_RING;
+        if (queen_ring.ring.mounted) health_flags |= QATT_HFLAG_RING;
 #endif
         // [FW.59] Причина ребута — стала на весь аптайм, тож їде КОЖНИМ
         // конвертом, а не лише першим: перший флеш після перевтілення цілком
@@ -1612,12 +1591,9 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     // поверх старого, а в CCM-ері — поруч).
     const uint8_t from_ring = Cifo_Release_Batch(forest_cache, &cache_count, packed_count);
 #if ARCH35_RING_ENABLED
-    // [ARCH.35] Durable-списуємо рівно ті ring-записи, що поїхали цим батчем (consume лише
-    // після підтвердження — power-cut дає дубль, не втрату).
-    if (queen_ring_mounted && from_ring > 0u) {
-        (void)FlashRing_Consume(&queen_ring, from_ring);
-        ring_inflight = (uint8_t)(ring_inflight - from_ring);
-    }
+    // [ARCH.35] Списуємо рівно ті записи кільця, що поїхали цим батчем, і лише після «взяв»:
+    // power-cut дає дубль, не втрату.
+    Cifo_Ring_Delivered(&queen_ring, from_ring);
 #else
     (void)from_ring;
 #endif
@@ -1741,49 +1717,13 @@ uint8_t Flush_Cache_To_Rails(uint8_t fails)
     }
 
 #if ARCH35_RING_ENABLED
-    if (queen_ring_mounted && send_success) {
-        // [ARCH.35] Uplink живий — drain-refill: тягнемо найстаріші недоставлені
-        // у порожній CIFO — наступний flush повезе їх існуючою машинерією (FW.51-
-        // семантика збережена). ⛔ Не між батчами: флаш, що доливає сам себе, дренував би
-        // весь бэклог, не слухаючи лісу.
-        // Слоти — за зростанням, як записи: на цьому стоять вибір жертви (Cifo_Pick_Victim)
-        // і списання доставленого (Cifo_Release_Batch).
-        uint8_t rec[FLASH_RING_RECORD_SIZE];
-        while (cache_count < CACHE_MAX_ENTRIES &&
-               FlashRing_Count(&queen_ring) > ring_inflight &&
-               FlashRing_Read_Tail(&queen_ring, ring_inflight, rec)) {
-            for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-                if (!forest_cache[i].is_active) {
-                    Ring_Deserialize_Slot(rec, &forest_cache[i]);
-                    cache_count++;
-                    ring_inflight++;
-                    break;
-                }
-            }
-        }
-    } else if (queen_ring_mounted) {
-        // [ARCH.35] Не доставлено (мережі немає чи retry вичерпано): спіл свіжих записів у ring
-        // звільняє RAM під нову годину телеметрії — дані чекають у флеші
-        // (раніше FW.51 тримав їх у RAM, і евікшни губили нове). Перелиті
-        // (is_active==2) не дублюємо — їхні flash-копії ще unconsumed.
-        // Відмова Append (ring помер) → слот лишається в CIFO, як до ARCH.35.
-        uint8_t spilled = 0;
-        for (int i = 0; i < CACHE_MAX_ENTRIES; i++) {
-            if (forest_cache[i].is_active == 2u) {
-                forest_cache[i].is_active = 0;
-                spilled++;
-            } else if (forest_cache[i].is_active) {
-                uint8_t rec[FLASH_RING_RECORD_SIZE];
-                Ring_Serialize_Slot(&forest_cache[i], rec);
-                if (FlashRing_Append(&queen_ring, rec)) {
-                    forest_cache[i].is_active = 0;
-                    spilled++;
-                }
-            }
-        }
-        cache_count -= spilled;
-        ring_inflight = 0;
-    }
+    // [ARCH.35] Uplink живий — флеш віддає найстаріше в порожній кеш, і його везе наступний флаш. Мовчить —
+    // свіже йде у флеш, а RAM слухає нову годину лісу.
+    // Не змонтувалось на старті (чип мовчав чи ще стирав, коли скинуло нас) — пробуємо знову: Королева
+    // живе без ребута місяцями.
+    if (!queen_ring.ring.mounted) Queen_Ring_Mount();
+    if (send_success) Cifo_Ring_Refill(&queen_ring, forest_cache, &cache_count);
+    else              Cifo_Ring_Park(&queen_ring, forest_cache, &cache_count);
 #endif
 
     // [FW.60] Poll-після-флашу — єдиний call-site усього inbound-тракту: звідси оживає

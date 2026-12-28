@@ -185,32 +185,38 @@ static inline CifoOutcome Cifo_Upsert(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *c
      QATT_HEADER_LEN + QATT_IV_LEN + QATT_SIG_LEN)
 #define FLUSH_BATCH_RECORDS(rec_len) ((FLUSH_PDU_MAX - FLUSH_PDU_OVERHEAD) / 16u * 16u / (rec_len))
 
-/* Наступний батч: перші активні слоти за зростанням, скільки везе один PDU. Запис: [DID:4 BE][|RSSI|][payload] — 21 Б
- * у ECB-ері, 31 (air+1, хвіст ефіру незайманим) у CCM. Слотів тут НЕ звільняють: до підтвердження вони — єдина копія
+/* Слот → запис [DID:4 BE][|RSSI|][payload]: 21 Б у ECB-ері, 31 (air+1, хвіст ефіру незайманим) у CCM. Один
+ * на батч і на кільце у флеші (cifo_ring.h). Повертає довжину. */
+static inline uint8_t Cifo_Write_Record(const EdgeCache *s, uint8_t *out)
+{
+    const uint8_t tail = Cifo_Payload_Len(s->fmt);
+    out[0] = (uint8_t)(s->uid >> 24);
+    out[1] = (uint8_t)(s->uid >> 16);
+    out[2] = (uint8_t)(s->uid >> 8);
+    out[3] = (uint8_t)(s->uid);
+    out[4] = (uint8_t)(-(int16_t)s->rssi);   /* int16: -128 без UB */
+    memcpy(&out[5], s->payload, tail);
+    return (uint8_t)(5u + tail);
+}
+
+/* Наступний батч: перші активні слоти за зростанням, скільки везе один PDU. Слотів тут НЕ звільняють: до підтвердження вони — єдина копія
  * (FW.51). Батч однорідний, бо Rails тримає один крок на весь буфер; слот іншого формату за побудовою неможливий, та
  * лишений активним він не поїхав би ніколи й збив би звільнення нижче, — тож його гасимо.
  * Повертає довжину, *packed — скільки слотів. */
 static inline uint16_t Cifo_Pack_Batch(EdgeCache c[CACHE_MAX_ENTRIES], uint8_t *count, uint8_t fmt,
                                        uint8_t *out, uint8_t *packed)
 {
-    const uint8_t tail = Cifo_Payload_Len(fmt);
     uint16_t len = 0;
     uint8_t  n   = 0;
 
-    for (int i = 0; i < CACHE_MAX_ENTRIES && n < FLUSH_BATCH_RECORDS(5u + tail); i++) {
+    for (int i = 0; i < CACHE_MAX_ENTRIES && n < FLUSH_BATCH_RECORDS(5u + Cifo_Payload_Len(fmt)); i++) {
         if (!c[i].is_active) continue;
         if (c[i].fmt != fmt) {
             c[i].is_active = 0;
             (*count)--;
             continue;
         }
-        out[len++] = (uint8_t)(c[i].uid >> 24);
-        out[len++] = (uint8_t)(c[i].uid >> 16);
-        out[len++] = (uint8_t)(c[i].uid >> 8);
-        out[len++] = (uint8_t)(c[i].uid);
-        out[len++] = (uint8_t)(-(int16_t)c[i].rssi);   /* int16: -128 без UB */
-        memcpy(&out[len], c[i].payload, tail);
-        len = (uint16_t)(len + tail);
+        len = (uint16_t)(len + Cifo_Write_Record(&c[i], &out[len]));
         n++;
     }
     *packed = n;
