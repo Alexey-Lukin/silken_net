@@ -257,6 +257,27 @@ RSpec.describe Api::V1::ProvisioningController, type: :request do
       end
     end
 
+    # Місце питає лише ця форма, і браузер його вимагав, а сервер — ні: JSON-клієнт діставав вузол без місця.
+    [ [ "tree", "0039002F3138511538323634", Tree ], [ "gateway", "SNET-Q-BB22CC33", Gateway ] ].each do |type, uid, model|
+      it "refuses a #{type} without its place and writes nothing" do
+        node = { hardware_uid: uid, device_type: type, cluster_id: own_cluster.id, family_id: tree_family.id, latitude: 49.4285 }
+
+        expect { post "/provisioning/register", params: { provisioning: node }, headers: headers, as: :json }
+          .not_to change { [ model.count, MaintenanceRecord.count ] }
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.parsed_body["errors"]).to eq([ "#{model.human_attribute_name(:longitude)} can't be blank" ])
+      end
+    end
+
+    it "names every refusal at once, not the place first" do
+      post "/provisioning/register", headers: headers, as: :json,
+                                     params: { provisioning: { hardware_uid: "0039002F3138511538323634", device_type: "tree", cluster_id: own_cluster.id } }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body["errors"]).to include(/species/i, /latitude/i, /longitude/i)
+    end
+
     context "when device_type is unknown" do
       let(:bad_type_params) do
         {

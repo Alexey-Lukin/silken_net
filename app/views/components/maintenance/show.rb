@@ -467,9 +467,9 @@ module Maintenance
     end
 
     def meta_row(label, value)
-      div(class: "flex justify-between") do
+      div(class: "flex justify-between gap-2") do
         span(class: "text-gaia-text-muted") { "#{label}:" }
-        span(class: "text-gaia-text truncate ml-2") { value }
+        span(class: "min-w-0 text-right text-gaia-text wrap-anywhere") { value }
       end
     end
 

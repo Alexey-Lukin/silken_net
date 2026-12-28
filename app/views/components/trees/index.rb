@@ -61,12 +61,13 @@ module Trees
         class: "group relative p-3 border border-gaia-border-strong bg-gaia-surface hover:border-gaia-primary transition-all duration-300"
       ) do
         # DID та Статус
-        div(class: "flex justify-between items-start mb-3") do
-          div do
+        div(class: "flex justify-between items-start gap-2 mb-3") do
+          div(class: "min-w-0 flex flex-wrap items-center gap-1") do
             span(class: "text-mini font-mono text-gaia-text-subtle group-hover:text-gaia-text") { tree.did.last(6) }
-            span(class: "ml-1") { render Views::Shared::UI::StatusBadge.new(status: tree.status) }
+            render Views::Shared::UI::StatusBadge.new(status: tree.status)
           end
-          div(class: tokens("h-1.5 w-1.5 rounded-full", tree_status_led(tree)))
+          # `shrink-0`: бейдж не переноситься, і тісна плитка стискала б до нуля саме лампу, тобто загрозу й тишу.
+          div(class: tokens("h-1.5 w-1.5 shrink-0 rounded-full", tree_status_led(tree)))
         end
         p(class: "mb-3 text-micro text-status-warning-text font-mono") { t(".heard_unregistered") } if tree.heard_unregistered?
 

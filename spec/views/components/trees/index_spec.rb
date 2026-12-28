@@ -107,7 +107,7 @@ RSpec.describe Trees::Index do
   #     компонент доти ніс рукописну копію правила, і спека цементувала копію.
   describe "LED indicator" do
     it "shows emerald LED for active, recently seen tree" do
-      expect(html).to include("h-1.5 w-1.5 rounded-full bg-gaia-primary-strong")
+      expect(html).to include("h-1.5 w-1.5 shrink-0 rounded-full bg-gaia-primary-strong")
     end
 
     it "shows red pulsing LED when under threat" do
@@ -121,14 +121,14 @@ RSpec.describe Trees::Index do
       trees = [ build_tree(last_seen_at: (Tree::SILENCE_THRESHOLD + 1.hour).ago) ]
       rendered = render_component(cluster: cluster, trees: trees, pagy: pagy)
 
-      expect(rendered).to include("h-1.5 w-1.5 rounded-full bg-gaia-text-subtle")
-      expect(rendered).not_to include("h-1.5 w-1.5 rounded-full bg-gaia-primary-strong")
+      expect(rendered).to include("h-1.5 w-1.5 shrink-0 rounded-full bg-gaia-text-subtle")
+      expect(rendered).not_to include("h-1.5 w-1.5 shrink-0 rounded-full bg-gaia-primary-strong")
     end
 
     it "shows gray LED when last_seen_at is nil" do
       trees = [ build_tree(last_seen_at: nil) ]
       rendered = render_component(cluster: cluster, trees: trees, pagy: pagy)
-      expect(rendered).to include("h-1.5 w-1.5 rounded-full bg-gaia-text-subtle")
+      expect(rendered).to include("h-1.5 w-1.5 shrink-0 rounded-full bg-gaia-text-subtle")
     end
   end
 

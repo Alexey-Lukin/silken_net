@@ -128,6 +128,7 @@ module Api
             device_identifier = @device.uid
           end
 
+          require_place(@device) if @device.errors.empty? # невідомий тип уже має свою відмову
           next if @device.errors.any? || !@device.save
 
           # КРИПТОГРАФІЧНА ПРОПИСКА
@@ -178,10 +179,17 @@ module Api
             tree.assign_attributes(last_seen_at: nil, latest_voltage_mv: nil)
           end
           # Без координат цей ритуал нічого не робить, а запис монтажу лишав би щоразу новий.
-          %i[latitude longitude].each { |field| tree.errors.add(field, :blank) if tree[field].nil? }
+          require_place(tree)
           record_installation!(did) if tree.errors.empty? && tree.save
           tree
         end
+      end
+
+      # Модель місця не вимагає: заводська плата його ще не має. Питає його лише ця форма, а шлюзові дописати координат
+      # згодом нічим. Спершу — валідація моделі: усі відмови форми приходять разом, а не по одній на відправку.
+      def require_place(device)
+        device.validate
+        %i[latitude longitude].each { |field| device.errors.add(field, :blank) if device[field].nil? }
       end
 
       # Ключ підпису судить модель, а її відмова — помилка вводу: відкочуємо ритуал і кажемо її там само, де й решту

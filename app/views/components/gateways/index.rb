@@ -65,7 +65,7 @@ module Gateways
             h3(class: "text-lg font-light tracking-widest text-gaia-text-strong uppercase") { t("gateways.item.label", uid: gateway.uid) }
             p(class: "text-tiny font-mono text-gaia-text-subtle") { t("gateways.item.cluster", name: gateway.cluster&.name || t("gateways.item.unassigned")) }
           end
-          div(class: tokens("h-2 w-2 rounded-full", led_class))
+          div(class: tokens("h-2 w-2 shrink-0 rounded-full", led_class))
         end
 
         div(class: "grid grid-cols-2 gap-4 mb-6") do

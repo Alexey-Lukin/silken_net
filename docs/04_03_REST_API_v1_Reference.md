@@ -762,8 +762,7 @@ Turbo-стріму детерміноване й без TTL, а ActionCable пі
 | `device_type` | String | ✅ | `"tree"` або `"gateway"`; інше → `422` з `errors` |
 | `cluster_id` | Integer | ✅ | ID кластера для прив'язки |
 | `family_id` | Integer | Лише для `tree` | ID породи дерева (TreeFamily) |
-| `latitude` | Float | ✅ | Широта GPS |
-| `longitude` | Float | ✅ | Довгота GPS |
+| `latitude` · `longitude` | Float | ✅ | GPS вузла. Без будь-якої з двох — `422` з `errors` і жодного запису, для дерева й шлюзу однаково (⊕ 2026-12-28; доти вимагав лише браузер, і JSON-клієнт діставав `201` без місця, а шлюзові дописати його потім нічим) |
 | `ed25519_public_key` | String (HEX) | Опційно, лише для `gateway` | 64 hex, інакше `422` з `errors` і жодного запису; для дерева ігнорується. Ed25519 public key Gateway: M2M Auth + [L1 QATT] верифікація batch-підпису (wire-дім [`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
 
 **Success Response `201 Created` (єдиний режим — HKDF, hard cutover):**
