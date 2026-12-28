@@ -17,9 +17,6 @@ class UnpackTelemetryWorker
   # тихим дропом даних. Канон — `04_02 §11`.
   sidekiq_options queue: "uplink"
 
-  # [FW.2] Підписаний батч іншої ери дроту, ніж `TELEMETRY_CCM_ENABLED`.
-  class WireEraMismatchError < StandardError; end
-
   # Розмір IV для AES-256-CBC (один AES-блок = 16 байт)
   AES_IV_SIZE = 16
 
@@ -69,15 +66,9 @@ class UnpackTelemetryWorker
   # ⛔ Не за `sender_ip`: адреса — вихід CGNAT чи роутера, спільний для багатьох Королев, тож батч незнайомої читався б
   # ключем сусідки, і хибний слід вів би до здорової (`03_02 §4`). Адреса тут — лише для запису на доведений шлюз.
   #
-  # 🔴 `received_at_iso` — момент ПРИЙОМУ пакета, зафіксований інтейком і
-  # серіалізований у job-аргументи, тобто він ПЕРЕЖИВАЄ Sidekiq-ретрай [ARCH.41].
-  # Без нього cold-start деривація Лоренца падала на `Time.now.utc` у момент
-  # ОБРОБКИ: ретрай через межу півночі UTC давав інший `epoch_day` → інший
-  # (x₀,y₀,z₀) → категоричний DCI-мисматч на чесному дереві. ⚠️ Три ратифіковані
-  # мітигації ARCH.41 цього кута НЕ покривають: `-C` (grace) і `-B` (sentinel)
-  # стережуть НЕсинхронізований пристрій, а `-A` (`try_time_sync_recovery`)
-  # викликається лише при `!cold_start_flag` — тобто рівно там, де деривації нема.
-  # ⚠️ І день ОБРОБКИ тут не рятує в жодній формі: `telemetry_log.created_at`
+  # 🔴 `received_at_iso` — момент ПРИЙОМУ пакета, зафіксований інтейком і серіалізований у job-аргументи, тобто він
+  # ПЕРЕЖИВАЄ Sidekiq-ретрай [ARCH.41 · ARCH.59]: ним штампуються живість шлюзу й дерева, конверт і пульс Королеви.
+  # ⚠️ Час ОБРОБКИ його не замінить: `telemetry_log.created_at`
   # ставиться при вставці, тобто на ретраї він теж новий — цей аргумент є єдиною
   # величиною тракту, що не рухається між спробами.
   # 🔒 `nil` лишається легальним (bench/HIL/спеки кличуть воркер напряму) і
@@ -105,7 +96,7 @@ class UnpackTelemetryWorker
     end
 
     # [ARCH.41 · ARCH.59 лік 2] Момент ПРИЙОМУ — один розбір на джобу: ним штампуються живість
-    # шлюзу, конверт, пульс Королеви й доба cold-derive.
+    # шлюзу, конверт і пульс Королеви.
     @received_at = parse_received_at(received_at_iso)
 
     # 3. ДЕШИФРУВАННЯ БАТЧА — ключем, який Королева тримає ЗАРАЗ
@@ -153,18 +144,6 @@ class UnpackTelemetryWorker
         return
       end
 
-      # 🔴 [FW.2] Прапорець ери один на всі кластери, а біт ери (останній байт header'а) підписаний разом із батчем, тож
-      # чужої розкладки не вгадуємо: ECB-розбір CCM-батча дає вигадані рядки й пожежі, а решта кадрів зникає за
-      # «успіхом». Виняток лишає батч у повторах: прапорець наздожене — той самий jid його дотисне, ні — DeadSet.
-      # Доти рядків немає ні від кого, а Королева на вигляд здорова (живість і пульс уже стоять), тож кожна спроба
-      # лічиться: мітку читає P0 `sn-alert-wire-era-mismatch`.
-      # Непідписаному біту ери вірити не можна — там пасок стоїть у розборі (`TelemetryUnpackerService#process_chunk`).
-      if gateway_attested &&
-         envelope.getbyte(QATT_HEADER_LEN - 1).anybits?(GatewayTelemetryLog::HFLAG_CCM_ERA) != TelemetryUnpackerService.ccm_enabled?
-        SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "wire_era_mismatch" })
-        raise WireEraMismatchError, "#{gateway.uid}: ера підписаного батча розійшлась із TELEMETRY_CCM_ENABLED"
-      end
-
       # ⚖️ [FW.66 (Б) · S8b — `05_02 §E.60`] Конверт АТЕСТОВАНОГО батча — доказ листа Меркла v2: його
       # байти зберігаються ДО розпакування (рядки посилаються на вже записаний), ідемпотентно для ретраю.
       # Неатестований (`:unverified`) і heartbeat не зберігаються: перший нічого не доводить, на другий
@@ -192,19 +171,17 @@ class UnpackTelemetryWorker
 
     # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
     # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
-    # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож на ECB він лягає ще раз.
+    # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож їх повтор не судить.
     landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256, decrypted_data) : []
     judge_again(landed.last) if landed.any?
 
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
-    # Конвеєр: [DID:4][RSSI:1][Payload:16] x N
     # [L1 QATT] gateway_attested протягується до кожного TelemetryLog-рядка.
-    # [ARCH.41] received_at — стабільний між ретраями якір доби для cold-derive.
-    summary = unpack(decrypted_data, landed, gateway.id,
-                     gateway_attested: gateway_attested, qatt_envelope_sha256: qatt_envelope_sha256, received_at: @received_at)
+    summary = TelemetryUnpackerService.call(decrypted_data, gateway.id, gateway_attested: gateway_attested,
+                                            qatt_envelope_sha256: qatt_envelope_sha256, received_at: @received_at)
     # [ARCH.109] L0: підпису немає, тож доказ — закомічений рядок. Час уже проштампував розпакувальник
     # (першим рядком, до сповіщень кадру); тут — IP і рядок у памʼяті, який читає зведення нижче.
-    after_unpack { gateway.heard!(new_ip: sender_ip, at: @received_at) } if !gateway_attested && summary.committed.positive?
+    gateway.heard!(new_ip: sender_ip, at: @received_at) if !gateway_attested && summary.committed.positive?
 
     # ⚡ [СИНХРОНІЗАЦІЯ]: Трансляція ЗВЕДЕННЯ конверта в Матрицю (UI).
     # 🔴 [UI.16] Виклик СТОЯВ ТУТ ВИЩЕ — перед розпакуванням, — і саме тому [UI.4]
@@ -224,10 +201,10 @@ class UnpackTelemetryWorker
     # збій бази: той `TelemetryUnpackerService#perform` піднімає сам, і nonce лишається за цією джобою — ретрай
     # тим самим jid дотисне батч (`:resumed`), а не прочитається повтором.
     if qatt_envelope_sha256 && summary.committed.positive?
-      after_unpack { QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current) }
+      QattEnvelope.where(sha256: qatt_envelope_sha256).update_all(unpacked_at: Time.current)
     end
     # [L1 QATT] Фаза 2: батч розпаковано — nonce стає незворотним ("done").
-    after_unpack { finalize_qatt_nonce! } if @qatt_nonce_digest
+    finalize_qatt_nonce! if @qatt_nonce_digest
 
     # [S2.4] Track successful CoAP packet processing for Prometheus
     SilkenNet::Metrics::COAP_PACKETS_RECEIVED_TOTAL.increment(labels: { status: "success" })
@@ -243,20 +220,6 @@ class UnpackTelemetryWorker
 
   private
 
-  # [ARCH.45] Кроки ПІСЛЯ розпакування: рядки вже лягли, тож повертати батч на повтор заради позначки чи IP можна
-  # лише там, де повтор їх не подвоїть. На ECB ручається за це тільки збережений конверт (`#unpack`), а батч без нього ліг
-  # би ще раз, тож збій тут, хай який, лишає слід, а не повтор. Ціна: конверт без позначки читається «нерозпакованим», і
-  # після строку nonce його чужий повтор ліг би ще раз.
-  def after_unpack
-    yield
-  rescue StandardError => e
-    raise if TelemetryUnpackerService.replay_safe?
-
-    Rails.logger.error "🛑 [Uplink] Крок після розпакування не вдався (#{e.class}: #{e.message}) — рядки в базі, " \
-                       "ECB-батч не повторюємо."
-    SilkenNet::SentryReport.capture(e)
-  end
-
   # [ARCH.59] Рядки, які цей конверт уже поклав, у порядку запису. Дерева батча — заради індексу: за самим хешем база
   # читала б телеметрію всього місяця. Доба запасу під межею — на розбіжність годинників демона й job-процесу.
   def landed_rows(envelope_sha256, batch)
@@ -269,58 +232,24 @@ class UnpackTelemetryWorker
   # [FW.2 · ARCH.35] Місце CCM-кадру в порядку пристрою суд дістає й тут: обігнаний каже лише про минуле. Епоху ключа, якої
   # рядок не несе, знає вікно повтору.
   def judge_again(row)
-    id_mask = TelemetryUnpackerService.ccm_enabled? ? TelemetryLog::FW_REPORT_CCM_ID_MASK : TelemetryLog::FW_REPORT_ID_MASK
-    if row.frame_counter
-      epoch = CcmReplayWindow.where(device_uid: row.tree.did, created_at: ..row.created_at).order(created_at: :desc).pick(:key_epoch)
-      device_order = { frame: [ epoch, row.frame_counter ], overtaken: row.newer_frames.exists? }
-    end
-    AlertDispatchService.analyze_and_trigger!(row, fw_report_id_mask: id_mask, received_at: @received_at, **device_order)
+    epoch = CcmReplayWindow.where(device_uid: row.tree.did, created_at: ..row.created_at).order(created_at: :desc).pick(:key_epoch)
+    AlertDispatchService.analyze_and_trigger!(row, received_at: @received_at, overtaken: row.newer_frames.exists?,
+                                                   frame: [ epoch, row.frame_counter ])
   rescue StandardError => e
     Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
     SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })
   end
 
-  # [ARCH.59] Те, що вже лягло, на CCM відкине вікно повтору, а зведення сервіс візьме з бази. На ECB дедупу кадрів немає:
-  # рядки подвоїлись би, і ланцюг Лоренца крокнув би по них удруге. Тож там розпаковуємо лише решту — Королева батча вже
-  # не тримає, — а зведення доповнюємо самі: стрічка й позначка судять конверт, а не прохід.
-  def unpack(batch, landed, gateway_id, **origin)
-    return TelemetryUnpackerService.call(batch, gateway_id, **origin) if landed.empty? || TelemetryUnpackerService.replay_safe?
-
-    rest = TelemetryUnpackerService.call(records_not_landed(batch, landed), gateway_id, **origin)
-    rest.with(records: rest.records + landed.size, committed: rest.committed + landed.size,
-              statuses: rest.statuses.merge(landed.map { |row| row.bio_status.to_sym }.tally) { |_status, now, before| now + before },
-              panics: rest.panics + landed.count(&:panic))
-  end
-
-  # Записи лягають у порядку батча, тож у кожного дерева рядки вже мають перші — стільки, скільки їх лежить.
-  # ⚠️ Стеля: відкинутий кадр (шум) рядка не має, тож сусід того самого дерева, що ліг за ним, ляже ще раз.
-  def records_not_landed(batch, landed)
-    left = landed.map { |row| row.tree.did }.tally
-    TelemetryUnpackerService.records_of(batch).reject { |record|
-      did = TelemetryUnpackerService.did_of(record)
-      (left[did] = left.fetch(did, 0) - 1) >= 0
-    }.join
-  end
-
-  # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки,
-  # що кличуть воркер напряму) означає «прийом = зараз».
-  #
-  # `Time.zone.iso8601`, НЕ `Time.iso8601` — house-конвенція (скіл `backend` #31).
-  # ⚠️ Стеля названа чесно: для рядків, які шлють наші enqueuer'и (`.utc.iso8601`,
-  # тобто завжди із `Z`), обидві форми дають ОДНАКОВИЙ `epoch_day` — виміряно.
-  # Розходяться вони рівно на мітці БЕЗ суфікса зони: там `Time.iso8601` читає
-  # зону ПРОЦЕСУ й на машині західніше UTC зсуває добу на одиницю. Конвенція
-  # тут страхує майбутнього викликача, а не сьогоднішній тракт.
-  # 🔒 Деградація названа: невалідний рядок падає на «зараз», а не валить обробку.
-  # Це свідомий обмін — аргумент є ОПТИМІЗАЦІЄЮ точності доби й (з ARCH.59 лік 2) штампа
-  # живості шлюзу, і жоден пакет не має бути втрачений через криву мітку часу; ціна
-  # деградації дорівнює тій поведінці, яка була до цього фіксу.
+  # [ARCH.41] Момент прийому з job-аргументів → `Time`. `nil` (bench/HIL/спеки, що кличуть воркер напряму) означає
+  # «прийом = зараз». `Time.zone.iso8601`, НЕ `Time.iso8601` — house-конвенція (скіл `backend` #31).
+  # 🔒 Деградація названа: невалідний рядок падає на «зараз», а не валить обробку — жоден пакет не має бути втрачений
+  # через криву мітку часу.
   def parse_received_at(iso)
     return nil if iso.blank?
 
     Time.zone.iso8601(iso.to_s)
   rescue ArgumentError, TypeError
-    Rails.logger.warn "⚠️ [ARCH.41] Невалідний received_at #{iso.inspect} — деривація доби падає на «зараз»"
+    Rails.logger.warn "⚠️ [ARCH.41] Невалідний received_at #{iso.inspect} — беру «зараз»"
     nil
   end
 
@@ -478,7 +407,7 @@ class UnpackTelemetryWorker
   # власний post-success retry ріжуться однаково. Безумовний SET безпечний:
   # NX у claim гарантує, що ключ тримає саме наш token. Rescue обов'язковий —
   # без нього Redis-аутедж ПІСЛЯ успішного unpack вертав би на повтор батч, з
-  # якого вже все лягло: марно, а ECB-батч без збереженого конверта — ще й удруге.
+  # якого вже все лягло.
   def finalize_qatt_nonce!
     nonce_key = Kredis.namespaced_key("qatt_nonce:#{@qatt_nonce_digest}")
     Kredis.redis(config: :shared).set(nonce_key, QATT_NONCE_DONE, ex: QATT_NONCE_TTL.to_i)

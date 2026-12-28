@@ -126,8 +126,7 @@ groups:
       # або хибна пара DID/FrameCounter — жоден не лікується retry.
       # ⚠️ Лише підписаний батч (`attested`): непідписаний збити одним бітом може кожен,
       # хто перехопив одну датаграму, — його читає sn-alert-unattested-rejects.
-      # Поріг `gt 0` не шумить ЗА ПОБУДОВОЮ: CCM-шлях gated (TELEMETRY_CCM_ENABLED
-      # default off), тож база нульова й перша ж подія справжня.
+      # Поріг `gt 0` не шумить ЗА ПОБУДОВОЮ: чесний кадр MIC проходить завжди, тож перша ж подія справжня.
       # -----------------------------------------------------------------------
       - uid: sn-alert-ccm-mic-fail
         title: "🔴 CCM MIC verification failed (tamper / wrong key)"
@@ -256,62 +255,12 @@ groups:
         for: 2m
         annotations:
           summary: "Fraud rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можлива атака або hardware tamper."
-          description: "Кадр приїхав у ПІДПИСАНОМУ батчі, тож його справді почула Королева, а не стороння датаграма (ті — warning sn-alert-unattested-rejects). TelemetryUnpackerService відхилив пакети (sensor noise, unknown DID — в ECB-ері зокрема кадр під чужим ключем, — або запис, чий внутрішній DID не дорівнює DID запису) або позначив розбіжність метаболізму ECB-кадру (GP поза смугою прошивки; CCM-розбіжність заяви з перерахунком лічиться окремо — silkennet_gp_conformance_mismatch_total, warning, ⚖️ FW.66 (Б)). Категорійна DCI-розбіжність сюди більше не входить: вона здебільшого чесний розсинхрон ланцюга й лічиться окремо — silkennet_dci_categorical_mismatch_total, без алерту (⚖️ FW.66, 2026-10-05; 03_04 §7.3). Перевір: чи це відомий новий Soldier (треба provisioning), чи mass replay attack."
+          description: "Кадр приїхав у ПІДПИСАНОМУ батчі, тож його справді почула Королева, а не стороння датаграма (ті — warning sn-alert-unattested-rejects). TelemetryUnpackerService відхилив пакети (sensor noise або unknown DID). Розбіжність заяви вузла з перерахунком балів лічиться окремо — silkennet_gp_conformance_mismatch_total, warning (⚖️ FW.66 (Б)), кадр під чужим ключем — silkennet_telemetry_ccm_mic_fail_total. Перевір: чи це відомий новий Soldier (треба provisioning), чи mass replay attack."
           runbook_url: "docs/05_02_Proof_of_Growth_Pipeline.md"
         labels:
           severity: critical
           component: telemetry
           team: security
-
-      # -----------------------------------------------------------------------
-      # P0: Підписаний батч не тієї ери, що TELEMETRY_CCM_ENABLED [FW.2, 03_05 §2.2]
-      # Такого батча воркер не розпаковує, а лишає в повторах, тож fraud і MIC мовчать, а
-      # Королеви на вигляд здорові: підпис чинний, пульс є. Рядків — і пожеж — при цьому
-      # немає ні від кого, і DeadSet скаже про це лише за вікном повторів. Наслідок той
-      # самий, що в `sn-alert-gateway-faulty` (кластер осліп), тільки на весь флот.
-      # ⚠️ P0 стороннім кнопки не дає: еру судять лише в чинно підписаному батчі.
-      # ⚠️ Вікно запиту — довше за найдовшу паузу повтору (`UplinkRetryPolicy`): коротше
-      # гасило б і запалювало правило щогодини, доки батчі чекають.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-wire-era-mismatch
-        title: "🔴 Signed batches of the wrong wire era (fleet telemetry not unpacked)"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 7200, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: 'sum by (slot) (increase(silkennet_coap_packets_received_total{status="wire_era_mismatch"}[2h]))'
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 0m
-        annotations:
-          summary: "Батчі не тієї ери, що TELEMETRY_CCM_ENABLED: {{ $values.B.Value | printf \"%.0f\" }} спроб за 2h, і жоден кадр із них не ліг — зокрема пожежний."
-          description: "Підписаний заголовок Королеви каже одну еру (ECB чи CCM), а TELEMETRY_CCM_ENABLED job-процесу — іншу, тож батч не розпаковано: ні рядків, ні тривог про пожежу, хоча Королеви на звʼязку й last_attested_at свіжий. Якщо фліпу FW.2 зараз немає — прапорець загубив чи змінив деплой: поверни його в env job-ролі й перезапусти її. Якщо фліп чи відкат іде — прапорець один на всі кластери, а прошивка частини Королев ще іншої ери: доведи до однієї. Батчі не втрачено: вони чекають у повторах (UplinkRetryPolicy) і за годину з лишком після ліку ляжуть самі; хто пересидів вікно, той у DeadSet — повторити поіменно (06_06 §5.1). Котра Королева — рядок «ера підписаного батча розійшлась» у лозі job-процесу. 03_05 §2.2 / FW.2."
-          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
-        labels:
-          severity: critical
-          component: telemetry
-          team: ops
 
       # -----------------------------------------------------------------------
       # P0: Oracle balance ratio критично низький
@@ -380,55 +329,6 @@ groups:
           severity: critical
           component: web3
           team: ops
-
-      # -----------------------------------------------------------------------
-      # P0: Panic replay — повтор panic-кадру
-      # ⚠️ Лише кадри ПІДПИСАНОГО батча (`attested`), як у sn-alert-fraud-detected: непідписаний
-      # перехоплений батч стає «панікою» від одного біта, і повторювати його може будь-хто.
-      # Поріг `gt 0`, а не частота: Королева тримає один запис на DID, тож повтори одного дерева
-      # дають одну відмову на флаш, і частотного порогу вони не дістали б ніколи. База нульова,
-      # доки в Солдата немає писача паніки (HW.30); з ним поодинокий дубль — буденність, і поріг
-      # треба переглянути.
-      # -----------------------------------------------------------------------
-      - uid: sn-alert-panic-replay
-        title: "🔴 Panic packet replay attack detected"
-        condition: C
-        data:
-          - refId: A
-            relativeTimeRange: { from: 300, to: 0 }
-            datasourceUid: ${DATASOURCE_UID}
-            model:
-              expr: 'rate(silkennet_panic_replay_rejected_total{attested="true"}[5m])'
-              refId: A
-          - refId: B
-            datasourceUid: "__expr__"
-            model:
-              type: reduce
-              refId: B
-              expression: A
-              reducer: last
-          - refId: C
-            datasourceUid: "__expr__"
-            model:
-              type: threshold
-              refId: C
-              expression: B
-              conditions:
-                - evaluator: { params: [0], type: gt }
-                  operator: { type: and }
-                  query: { params: [B] }
-                  reducer: { params: [], type: last }
-        noDataState: OK
-        execErrState: Error
-        for: 2m
-        annotations:
-          summary: "Panic replay rate = {{ $values.B.Value | printf \"%.4f\" }}/s. Можливий forged panic packet injection."
-          description: "SEC.10 Frame Counter nonce (атомарна unique-вставка в Postgres, SEC.39) відхиляє дублікати. Батчі ПІДПИСАНІ, тож кадр принесла сама Королева, а не стороння датаграма (непідписані — warning sn-alert-unattested-rejects). Досить одного повтору: з HW.30 у Солдата немає писача паніки, тож будь-який panic-кадр — аномалія прошивки або підробка (сам він алерту не піднімає), а повтор означає одне з ДВОХ: хтось шле записаний кадр у її ефір знову або той самий кадр доїхав двічі — сусід переслав, чи Королева повторила флаш, на який не дістала відповіді. Збій сховища сюди більше не потрапляє — він гучна втрата кадру в лозі чанка (00_07 SEC.39). Звір DID pattern."
-          runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md#21-soldier--queen-lora-uplink-aes-128-ccm-службові-кадри--aes-128-ecb"
-        labels:
-          severity: critical
-          component: security
-          team: security
 
       # -----------------------------------------------------------------------
       # P0: Scrape target down — метрики «осліпли» (S2.4 / 06_03 §2.9).
@@ -1141,8 +1041,7 @@ groups:
       # відповіді: на дослівному queen/main.c за втрат 5 % датаграм — 28 діб із 90 при 80
       # деревах, ≈ 2 при 45 і менше (03_02 §4). Тож це не пейдж «tamper», а «розберись,
       # котра», і мирна в описі стоїть першою.
-      # ⚠️ Поріг `gt 0` мовчить, лише доки CCM-шлях gated (TELEMETRY_CCM_ENABLED default
-      # off); відділити мирні повтори міткою лічильника — 00_07 SEC.40.
+      # ⚠️ Поріг `gt 0` мовчить, лише доки в полі немає Королеви з радіо; відділити мирні повтори міткою лічильника — 00_07 SEC.40.
       # -----------------------------------------------------------------------
       - uid: sn-alert-ccm-fc-replay
         title: "⚠️ CCM frame rejected by the replay window (replay / FC below window)"
@@ -1299,7 +1198,7 @@ groups:
             relativeTimeRange: { from: 3600, to: 0 }
             datasourceUid: ${DATASOURCE_UID}
             model:
-              expr: 'sum by (slot) (increase(silkennet_telemetry_fraud_detected_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_telemetry_ccm_mic_fail_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_panic_replay_rejected_total{attested="false"}[1h]))'
+              expr: 'sum by (slot) (increase(silkennet_telemetry_fraud_detected_total{attested="false"}[1h])) + sum by (slot) (increase(silkennet_telemetry_ccm_mic_fail_total{attested="false"}[1h]))'
               refId: A
           - refId: B
             datasourceUid: "__expr__"
@@ -1324,7 +1223,7 @@ groups:
         for: 5m
         annotations:
           summary: "{{ $values.B.Value | printf \"%.0f\" }} кадрів непідписаних батчів відхилено за 1h — джерела не доведено."
-          description: "Батч без чинного підпису Королеви, а в ньому шум, невідомий DID, MIC, що не сходиться, повтор панічного кадру або бали поза смугою прошивки (такий кадр лягає). (1) Сторонній: UID їде відкритим текстом, тож такий батч кладе будь-хто. (2) Наша Королева говорить без підпису — ключ не прошито, не зареєстровано (attest_no_pubkey) чи зареєстрований пошкоджено (attest_bad_stored_key): тоді причина та сама, що в P0 sn-alert-fraud-detected, sn-alert-ccm-mic-fail або sn-alert-panic-replay, але P0 за неї не буде, доки ключ не зареєстровано (HardwareKey#register_attestation_key!). Розводить їх gateways.last_attested_at: свіжий — справжні батчі цієї Королеви підписані, отже (1). Котрий кадр і чий — рядок самого кадру в лозі job-процесу: DID, причина і наприкінці «· Королева <UID>». 03_05 §2.2."
+          description: "Батч без чинного підпису Королеви, а в ньому шум, невідомий DID, або MIC, що не сходиться. (1) Сторонній: UID їде відкритим текстом, тож такий батч кладе будь-хто. (2) Наша Королева говорить без підпису — ключ не прошито, не зареєстровано (attest_no_pubkey) чи зареєстрований пошкоджено (attest_bad_stored_key): тоді причина та сама, що в P0 sn-alert-fraud-detected чи sn-alert-ccm-mic-fail, але P0 за неї не буде, доки ключ не зареєстровано (HardwareKey#register_attestation_key!). Розводить їх gateways.last_attested_at: свіжий — справжні батчі цієї Королеви підписані, отже (1). Котрий кадр і чий — рядок самого кадру в лозі job-процесу: DID, причина і наприкінці «· Королева <UID>». 03_05 §2.2."
           runbook_url: "docs/03_05_Hardware_Symmetric_Crypto_and_Security.md"
         labels:
           severity: warning

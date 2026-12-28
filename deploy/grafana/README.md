@@ -76,7 +76,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 
 | Секція | Метрики | S2.2 item |
 |--------|---------|-----------|
-| Telemetry Ingest + Fraud | processed_total, fraud_total, panic_replay, coap_packets by status (acoustic_overflow і tinyml_threshold_invalid_reports знято з HW.30 — пʼєзо й TinyML на Солдаті немає) | Telemetry ingest rate + fraud detection |
+| Telemetry Ingest + Fraud | processed_total, fraud_total, ccm_fc_replay, coap_packets by status (acoustic_overflow і tinyml_threshold_invalid_reports знято з HW.30 — пʼєзо й TinyML на Солдаті немає) | Telemetry ingest rate + fraud detection |
 | Sidekiq Queues | queue_size × черга, queue_latency × черга | Sidekiq queues (усі черги `config/sidekiq.yml`, size + latency) |
 | Treasury / Oracle | oracle_balance_ratio, oracle_balance by network+signer (INF.22 per-signer: ethereum anchor; Polygon minter знято зрізом W1, slasher — W2, aux etherisc — W3) | Treasury / Oracle balance monitoring |
 | Database Pool | db_pool_connections / db_pool_size, db_pool_waiting | Database connection pool stats |
@@ -92,9 +92,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-partition-maintenance-failed | partition maintenance failures > 0 за 24h | critical | 0m |
 | sn-alert-fraud-detected | fraud rate > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
 | sn-alert-ccm-mic-fail | ccm_mic_fail rate[5m] > 0, лише підписані батчі (`attested="true"`) — чужий ключ або підробка | critical | 0m |
-| sn-alert-wire-era-mismatch | coap_packets_received (wire_era_mismatch) increase[2h] > 0 — підписані батчі не тієї ери, що TELEMETRY_CCM_ENABLED: жоден не розпаковано | critical | 0m |
 | sn-alert-oracle-balance-critical | oracle_balance_ratio < 0.2 | critical | 5m |
-| sn-alert-panic-replay | panic replay > 0/s, лише підписані батчі (`attested="true"`) | critical | 2m |
 | sn-alert-scrape-target-down | min by (slot, process) up{job="silken_net_scraper"} < 1 (5 таргетів: 3 production + 2 canopy; NoData→Alerting = Alloy впав) | critical | 5m |
 | sn-alert-rate-limit-store-errors | time() − rate_limit_store_error_timestamp < 10 хв — ліміт запитів і бан не діють (INF.22); поодинокий збій не будить, гасне саме | critical | 10m |
 | sn-alert-sidekiq-sample-stale | time() − sidekiq_sample_timestamp > 120 с у job-процесі — Redis черг не відповідає, правила про черги читають ЗАМЕРЗЛЕ (INF.22) | critical | 5m |
@@ -109,7 +107,7 @@ Alerting → Alert rules → Import → paste `alerts/silkennet-alerts.yaml`
 | sn-alert-ccm-fc-replay | ccm_fc_replay_rejected rate[15m] > 0 — кадр відкинуло вікно анти-повтору (SEC.40); спершу перевір повтор самої Королеви — ознака в описі правила | warning | 5m |
 | sn-alert-gp-conformance-mismatch | gp_conformance_mismatch increase[1h] > 0 — бали, які заявило дерево, не збіглися з перерахунком (FW.66) | warning | 5m |
 | sn-alert-fw2-fc-degraded | fw2_fc_degraded_reports increase[1h] > 0 — Flash дерева не бере межі лічильника кадрів | warning | 5m |
-| sn-alert-unattested-rejects | fraud + ccm_mic_fail + panic_replay (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
+| sn-alert-unattested-rejects | fraud + ccm_mic_fail (`attested="false"`) increase[1h] > 0 — відхилені кадри непідписаного батча, джерела не доведено | warning | 5m |
 | sn-alert-anchor-stalled | anchor_missed_weeks > 0 (скількох тижневих печаток бракує зараз; 1 з 4 anchor-сигналів ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-stuck-sent | ethereum_anchor_stuck_sent_depth min_over_time[2h] > 0 (:sent не досяг :confirmed; ARCH.66) | warning | 1h |
 | sn-alert-ethereum-anchor-manual-review | ethereum_anchor_manual_review_depth > 0 (seal чекає людської звірки; ARCH.66) | warning | 1h |

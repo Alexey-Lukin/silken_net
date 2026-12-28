@@ -47,13 +47,6 @@ class Tree < ApplicationRecord
   # --- ДЕЛЕГУВАННЯ ---
   delegate :name, to: :tree_family, prefix: true
 
-  # Смуга Лоренца, якою судив контракт пристрою, доки він його мав; тепер вона лише серверна —
-  # ЄДИНА смуга категоричного DCI (`TelemetryUnpackerService#check_z_divergence!`), і йде з ним
-  # кроком (5) зрізу ECB (00_07 FW.2).
-  GLOBAL_LORENZ_Z_MIN = 2.0
-  GLOBAL_LORENZ_Z_MAX = 45.0
-  DEVICE_DEFAULT_LORENZ_BAND = { min: GLOBAL_LORENZ_Z_MIN, max: GLOBAL_LORENZ_Z_MAX }.freeze
-
   # --- СТАН (The Lifecycle) ---
   # ⚠️ `dormant` каже дві речі, і розводять їх координати: із ними — сон, який оголосила людина, без них — плата із
   # заводу, якої в лісі ще немає (⚖️ 2026-12-25, `04_01 §2`).

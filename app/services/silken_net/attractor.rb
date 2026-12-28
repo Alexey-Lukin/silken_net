@@ -2,62 +2,14 @@
 # frozen_string_literal: true
 
 module SilkenNet
-  # Lorenz attractor — server only: the device half left the firmware with step (3) of the ECB
-  # cut (00_07 FW.2), this one leaves with step (5). The live half is `expected_homeostasis_gp`.
+  # Бали кадру — серверна половина формули `m(delta_t)` [E.63]; дім формули — `03_04 §4.3`, пристроєва —
+  # `firmware/bio_contracts/metabolic_core.rb`. Імʼя історичне: ядро Лоренца знято зрізом ECB (00_07 FW.2).
   #
-  # [SEC.11] After the seed-provenance hard cutover, the attractor has
-  # NO concept of `chaos_seed` or DID-derived initial coordinates. The
-  # caller (TelemetryUnpackerService) supplies (x₀, y₀, z₀) directly,
-  # derived from per-device K_seed via SilkenNet::SeedDerivation. This
-  # is what makes Dual Computation Integrity numerically comparable
-  # between server-Z and device-Z — both sides start from byte-identical
-  # initial coordinates and run the same iteration kernel.
+  # Кадр везе EMA `delta_t` — рівно те число, яке зʼїв контракт пристрою («wire = вхід GP»), — тож перерахунок точний і
+  # без стану. Він і ВИРІШУЄ бали, а заява пристрою — лише тест відповідності (`TelemetryUnpackerService#ccm_growth_points`).
   class Attractor
-    # [FIX FW.7] Float (IEEE 754 double) — bit-identical to firmware mruby.
-    # BigDecimal давав "юридичну точність", але РІЗНУ від firmware: після 250 ітерацій
-    # хаотичного Лоренца Z-значення розходились на десятки одиниць.
-    # Dual Computation Integrity вимагає ОДНАКОВОЇ математики на обох сторонах.
-    # На бали server-Z не впливає: вони від вердикту DCI не залежать — `check_z_divergence!`
-    # лише лічить розбіжність (`03_04 §7.3`), а на CCM-шляху Лоренца немає взагалі [FW.66 (Б)].
-    BASE_SIGMA = 10.0
-    BASE_RHO   = 28.0
-    BASE_BETA  = 8.0 / 3.0  # IEEE 754: 2.6666666666666665 — ідентично firmware
-
-    DT = 0.01
-    ITERATIONS = 250
-
-    # Межі стабільності (Chaos Clamps) — захищають σ/ρ від "вибуху"
-    # при екстремальних температурах/акустиці.
-    SIGMA_LIMITS = (5.0..30.0)
-    RHO_LIMITS   = (10.0..50.0)
-
-    # [E.63] β БІЛЬШЕ НЕ збурюється метаболізмом (раніше [FW.5] perturb_beta).
-    # β не рухає z-нерухому точку Лоренца (z_eq = ρ−1) → delta_t-сигнал виходив
-    # економічно нульовий, vcap — інвертований. Метаболізм тепер задає
-    # growth_points НАПРЯМУ на пристрої (firmware Metabolic.homeostasis_gp — metabolic_core.rb);
-    # backend декодує wire growth_points ECB-кадру у TelemetryUnpackerService
-    # (`(status_byte & 0x1F) * 2`), а бали CCM-кадру рахує сам — expected_homeostasis_gp
-    # нижче (`ccm_growth_points`, FW.66 (Б)). Лоренц тут — чистий хаос для DCI: server-Z
-    # та device-Z обидва на β=BASE_BETA → категоричний check_z_divergence!
-    # лишається валідним. delta_t_s/vcap_mv приймаються лише для сумісності
-    # викликів — на Z більше не впливають. Присуд — 00_07 E.63.
-    BASELINE_DELTA_T_S = 60
-    NOMINAL_VCAP_MV    = 3300
-
-    # [E.63/E.64] growth_points wire-band guaranteed by firmware pack_status_byte
-    # (left with step (3) of the ECB cut) — mirrored here for the stateless conformance
-    # check TelemetryUnpackerService#check_metabolic_divergence!: homeostasis →
-    # GP ∈ [GP_HOMEO_MIN, GP_HOMEO_MAX]; stress → GP_STRESS.
-    # [E.63 (г), wire-rev2.1 2026-07-03] The wire now ALSO carries the
-    # EMA-smoothed delta_t — the exact number Metabolic.homeostasis_gp consumed on
-    # the device (contract «wire = GP input») → the exact stateless recompute
-    # below (expected_homeostasis_gp) is possible, and on the CCM path it is no
-    # longer observational: it DECIDES the frame's points, the device claim is a
-    # conformance test (TelemetryUnpackerService#ccm_growth_points — FW.66 (Б) GP
-    # hold, 03_04 §7.3). Raw dT keeps riding bytes 12..13 for diagnostics (03_01 §13.6).
     GP_HOMEO_MIN = 5
     GP_HOMEO_MAX = 31
-    GP_STRESS    = 1
 
     # [ARCH.102 / SILENCE-1] ВИХІДНА половина сентинела «метаболізм не виміряно».
     # `DELTA_T_UNKNOWN_S` нижче називає ВХІД; на дроті та сама відмова виглядає як
@@ -97,143 +49,6 @@ module SilkenNet
       m  = m.clamp(0.0, 1.0)
       gp = (GP_HOMEO_MIN + (m * (GP_HOMEO_MAX - GP_HOMEO_MIN))).round
       gp.clamp(GP_HOMEO_MIN, GP_HOMEO_MAX)
-    end
-
-    # [SEC.11] Sole entry-point for Z-axis computation. Both branches —
-    # cold start (initial coords from K_seed via SilkenNet::SeedDerivation)
-    # and warm continuation (initial coords = previous TelemetryLog tail)
-    # — call this method. Returns [z_rounded, x_final, y_final, z_final]
-    # so the caller can persist the trajectory tail to
-    # `TelemetryLog.lorenz_state_*`.
-    def self.calculate_z_from_state(x0, y0, z0, temp, acoustic, delta_t_s = BASELINE_DELTA_T_S, vcap_mv = NOMINAL_VCAP_MV)
-      _ = [ delta_t_s, vcap_mv ]  # [E.63] no longer affect Z (kept for call-compat)
-      start_time  = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      # [FIX] Coerce all inputs to Float — DeviceCalibration returns
-      # BigDecimal from the DB, and a single BigDecimal operand infects
-      # every multiplication in the Lorenz loop with arbitrary-precision
-      # arithmetic (exponential precision growth → apparent hang).
-      temp_f      = temp.to_f
-      acoustic_f  = acoustic.to_f
-      local_sigma = (BASE_SIGMA + (acoustic_f * 0.1)).clamp(SIGMA_LIMITS.min, SIGMA_LIMITS.max)
-      local_rho   = (BASE_RHO + (temp_f * 0.2)).clamp(RHO_LIMITS.min, RHO_LIMITS.max)
-
-      x, y, z = iterate_lorenz(x0.to_f, y0.to_f, z0.to_f, local_sigma, local_rho, BASE_BETA)
-
-      duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time
-      SilkenNet::Metrics::LORENZ_COMPUTATION_DURATION.observe(duration) if defined?(SilkenNet::Metrics)
-
-      [ z.round(4), x, y, z ]
-    end
-
-    # [FW.66] Стан між кадрами — таким, яким його тримає Солдат: `float lorenz_x/y/z` і
-    # RTC DR16–DR18 по 32 біти (`firmware/soldier/main.c`), тобто кожен крок пристрій
-    # починає з float32, рахує в double (mruby) і звужує результат назад. Сервер, що
-    # продовжує ланцюг у double, розходиться з пристроєм за кілька кадрів БЕЗ жодної
-    # втрати: хаос підсилює різницю округлення між кадрами (`03_04 §5`). Тож стартовий
-    # стан кадру й хвіст, що персиститься, проходять через це звуження, а судження Z —
-    # ні: пристрій класифікує double-Z до звуження. `pack("e")` округлює до найближчого
-    # парного, як `(float)` у C. Звуження ідемпотентне.
-    def self.as_rtc_state(xyz)
-      xyz.map { |v| [ v.to_f ].pack("e").unpack1("e") }
-    end
-
-    # [E.64] ρ-відносна верхня межа аномалії: ceiling = ρ(temp) + (critical_z_max − BASE_RHO).
-    # Зберігає absolute critical_z_max при ρ=BASE_RHO; ambient-temp більше НЕ тригерить
-    # хибну аномалію. Присуд — 00_07 E.64.
-    def self.anomaly_ceiling(temp, critical_z_max)
-      rho = (BASE_RHO + temp.to_f * 0.2).clamp(RHO_LIMITS.min, RHO_LIMITS.max)
-      rho + (critical_z_max.to_f - BASE_RHO)
-    end
-
-    # [E.64] homeostasis = вище stress-підлоги (absolute critical_z_min) і нижче
-    # ρ-відносної anomaly-стелі. `temp` обов'язковий (потрібен для ρ). `band` — `{ min:, max: }`,
-    # та сама форма, що `Tree::DEVICE_DEFAULT_LORENZ_BAND`, якою судить DCI.
-    #
-    # ⛔ [E.64 ⚖️ 2026-09-05] Викликачів немає: біо-гілку `AlertDispatchService` → `severe_drought`
-    # знято як Z-похідне твердження про здоров'я, а спека паритету, заради якої предикат жив далі,
-    # пішла разом із контрактом Лоренца на пристрої. Знімається кроком (5) зрізу ECB (00_07 FW.2).
-    def self.homeostatic?(z_value, band, temp)
-      z_value >= band[:min] && z_value <= anomaly_ceiling(temp, band[:max])
-    end
-
-    # [E.64] (Z, temp, delta_t) → байт `[PanicFlag:1 | Status:2 | GrowthPoints:5]` 21-байтного запису. Викликачів
-    # немає: ним підписував кадр симулятор лісу, доки не перейшов на CCM. Знімається кроком (5) зрізу ECB (00_07 FW.2).
-    def self.pack_status_byte(z_val, temp, delta_t_s, critical_z_min:, critical_z_max:)
-      if z_val < critical_z_min
-        status, growth_points = 1, GP_STRESS
-      elsif z_val > anomaly_ceiling(temp, critical_z_max)
-        status, growth_points = 2, 0
-      else
-        status, growth_points = 0, expected_homeostasis_gp(delta_t_s)
-      end
-
-      (status << 5) | (growth_points & 0x1F)
-    end
-
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    # ВІЗУАЛІЗАЦІЯ ТРАЄКТОРІЇ
-    # [ОПТИМІЗАЦІЯ ПАМ'ЯТІ] Плаский Float-масив [x1,y1,z1,x2,y2,z2,...]
-    # ідеальний для Float32Array у JavaScript (Three.js/Deck.gl).
-    # [SEC.11] Caller supplies (x₀, y₀, z₀) from K_seed-derived coords —
-    # there is no DID-as-seed shortcut.
-    # = :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-    def self.generate_trajectory(x0, y0, z0, temp, acoustic, delta_t_s = BASELINE_DELTA_T_S, vcap_mv = NOMINAL_VCAP_MV)
-      _ = [ delta_t_s, vcap_mv ]  # [E.63] no longer affect Z
-      x = x0.to_f
-      y = y0.to_f
-      z = z0.to_f
-      local_sigma = (BASE_SIGMA + (acoustic.to_f * 0.1)).clamp(SIGMA_LIMITS.min, SIGMA_LIMITS.max)
-      local_rho   = (BASE_RHO + (temp.to_f * 0.2)).clamp(RHO_LIMITS.min, RHO_LIMITS.max)
-
-      Array.new(ITERATIONS * 3) do |i|
-        if i % 3 == 0 && i > 0
-          dx = local_sigma * (y - x)
-          dy = x * (local_rho - z) - y
-          dz = (x * y) - (BASE_BETA * z)
-
-          x += dx * DT
-          y += dy * DT
-          z += dz * DT
-        end
-
-        case i % 3
-        when 0 then x.round(4)
-        when 1 then y.round(4)
-        when 2 then z.round(4)
-        end
-      end
-    end
-
-    # Спільне ядро ітерацій Лоренца.
-    # [FIX FW.7] Float арифметика без round() між ітераціями — ідентично firmware mruby.
-    # mruby на MCU виконує x += dx * DT без будь-якого округлення між ітераціями.
-    # Overflow bounded: з clamped σ∈[5,30] та ρ∈[10,50] траєкторія лишається на
-    # порядки нижче Float64 overflow — це і є єдине твердження, яке тут несуче.
-    # ⛔ Не вписувати сюди «точних» меж |x|/|y|/|z|: тут стояли 25/35/50, і вимір
-    # їх спростував на ВСІХ трьох осях — 32.3 / 37.8 / 83.8 на 1500 cold-start
-    # зернах при ρ=50 **І σ=30**, тобто на ОБОХ клампах разом. ⚠️ Умову називай
-    # повністю: та сама ρ=50 з дефолтною акустикою (σ=10) дає |z|max 62.5, тож
-    # «при ρ=50» саме по собі число не відтворює. Значення тут — КІНЦЕВЕ z після
-    # 250 ітерацій (те, що пакував `Pack_FW2_Device_Z` до wire-rev2.2), не максимум УЗДОВЖ
-    # траєкторії: той на тих самих клампах доходить до ~125 (`generate_trajectory`).
-    # Число, поставлене поруч із висновком, читається як його
-    # виведення, тож хибна межа тут спокушає обрізати діапазони, що з неї ростуть
-    # (u16 device_z q=2⁻⁹ — `03_04 §7.1`). Треба межа — ЗМІРЯЙ:
-    #   bin/rails runner 'require "securerandom"; p 1500.times.map { s=SecureRandom.bytes(32);
-    #     x,y,z=SilkenNet::SeedDerivation.initial_state(s)
-    #     SilkenNet::Attractor.calculate_z_from_state(x,y,z,110.0,255,15,3300)[3].abs }.max'
-    private_class_method def self.iterate_lorenz(x, y, z, local_sigma, local_rho, local_beta)
-      ITERATIONS.times do
-        dx = local_sigma * (y - x)
-        dy = x * (local_rho - z) - y
-        dz = (x * y) - (local_beta * z)
-
-        x += dx * DT
-        y += dy * DT
-        z += dz * DT
-      end
-
-      [ x, y, z ]
     end
   end
 end

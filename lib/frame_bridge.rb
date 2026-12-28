@@ -55,7 +55,7 @@ module FrameBridge
     gateway_key = enroll(own.first.did, key)
     frames.each { |frame| io.puts deliver(frame, key, gateway_key) }
   rescue CoapClient::NetworkError
-    raise Refusal, "Сервер на 127.0.0.1 мовчить: чи біжить `TELEMETRY_CCM_ENABLED=true bin/dev`?"
+    raise Refusal, "Сервер на 127.0.0.1 мовчить: чи біжить `bin/dev`?"
   end
 
   # Кадр — це LEN і RX одразу за ним. Половину без пари теж віддаємо: кадр почуто, і мовчки він зникати не сміє.
@@ -133,8 +133,8 @@ module FrameBridge
       return "рядка за #{ROW_WAIT_S} с немає — причина в log/#{Rails.env}.log"
     end
 
-    raise Refusal, "Сервер узяв кадр FC #{frame.counter}, а рядка за #{ROW_WAIT_S} с немає: чи стоїть у його вікні " \
-                   "TELEMETRY_CCM_ENABLED=true? Причина — у log/#{Rails.env}.log, за #{frame.did}."
+    raise Refusal, "Сервер узяв кадр FC #{frame.counter}, а рядка за #{ROW_WAIT_S} с немає: чи біжить у його вікні " \
+                   "Sidekiq? Причина — у log/#{Rails.env}.log, за #{frame.did}."
   end
 
   def row_of(frame) = TelemetryLog.find_by(raw_record: frame.air)

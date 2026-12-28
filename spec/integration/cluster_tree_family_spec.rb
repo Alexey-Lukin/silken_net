@@ -131,34 +131,4 @@ RSpec.describe "Cluster health and tree family management" do
       expect(family.display_name).to eq(family.name)
     end
   end
-
-  describe "SilkenNet::Attractor calculations" do
-    # [SEC.11] Post-cutover the attractor takes (x₀, y₀, z₀) directly.
-    # These tests exercise that surface with deterministic inputs.
-    it "computes deterministic z values for identical (x₀, y₀, z₀)" do
-      z1 = SilkenNet::Attractor.calculate_z_from_state(0.1, 0.2, 0.3, 25.0, 5).first
-      z2 = SilkenNet::Attractor.calculate_z_from_state(0.1, 0.2, 0.3, 25.0, 5).first
-      expect(z1).to eq(z2)
-    end
-
-    it "returns different values for different inputs" do
-      z1 = SilkenNet::Attractor.calculate_z_from_state(0.1, 0.2, 0.3, 25.0, 5).first
-      z2 = SilkenNet::Attractor.calculate_z_from_state(-0.4, 0.5, -0.1, 50.0, 80).first
-      expect(z1).not_to eq(z2)
-    end
-
-    it "checks homeostasis correctly" do
-      band = Tree::DEVICE_DEFAULT_LORENZ_BAND # 2.0 / 45.0
-      # [E.64] homeostatic? takes temp (ρ-relative ceiling); temp=0 → ρ=28 → ceiling=45
-      expect(SilkenNet::Attractor.homeostatic?(25.0, band, 0.0)).to be true
-      expect(SilkenNet::Attractor.homeostatic?(1.0, band, 0.0)).to be false
-      expect(SilkenNet::Attractor.homeostatic?(50.0, band, 0.0)).to be false
-    end
-
-    it "generates trajectory as flat array" do
-      trajectory = SilkenNet::Attractor.generate_trajectory(0.1, 0.2, 0.3, 25.0, 5)
-      expect(trajectory.length).to eq(SilkenNet::Attractor::ITERATIONS * 3)
-      expect(trajectory).to all(be_a(Float))
-    end
-  end
 end

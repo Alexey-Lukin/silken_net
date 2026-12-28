@@ -20,7 +20,7 @@ RSpec.describe "CoAP intake e2e: Queen PDU grammar → Rails pipeline", type: :i
 
   # Queen-Sentinel батч (DID=0, RSSI=0 — локальний; 03_02 §7): канонічний
   # wire-білдер TelemetryChunkHelper (auto-include за *telemetry*-шляхом).
-  let(:sentinel_chunk) { build_chunk("00000000", 0, 4_100, 25, 22, 3_600, 7, 0) }
+  let(:sentinel_chunk) { build_chunk("00000000", 0, 4_100, 25, 3_600, 7, 0) }
 
   # AES-256-CBC конверт Королеви: [IV:16][ct], zero-padding до блоку —
   # точний flush-формат firmware (03_02 §3).

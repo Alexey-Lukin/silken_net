@@ -45,7 +45,7 @@ RSpec.describe "keys:bump_firmware_ids" do # rubocop:disable RSpec/DescribeClass
       restore_backup_taken_at(in_backup, sequence_at: in_backup + ahead)
       expect { run_task(margin) }.to output.to_stdout
 
-      reported = ->(id) { id & TelemetryLog::FW_REPORT_CCM_ID_MASK }
+      reported = ->(id) { id & TelemetryLog::FW_REPORT_ID_MASK }
       may_run = (in_backup...(in_backup + margin.to_i)).map(&reported)
       expect(may_run).not_to include(reported.call(create(:bio_contract_firmware).id))
     end

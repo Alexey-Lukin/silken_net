@@ -4,16 +4,13 @@
 require "rails_helper"
 
 RSpec.describe TelemetryUnpackerService, type: :service do
-  # build_chunk / build_chunk_with_params / build_panic_chunk /
-  # build_ccm_chunk live in spec/support/telemetry_chunk_helper.rb
-  # — auto-included for any spec whose path matches *telemetry*.
+  # build_chunk і build_ccm_chunk живуть у spec/support/telemetry_chunk_helper.rb — підключаються самі, за шляхом *telemetry*.
 
   let(:did_hex) { "0000ABCD" }
   let(:extracted_did) { format("SNET-%08X", did_hex.to_i(16)) }
 
   let!(:tree) { create(:tree, did: extracted_did) }
-  # [SEC.11] HardwareKey with K_seed is required for every uplink —
-  # TelemetryUnpackerService raises MissingLorenzSeedError otherwise.
+  # Ключ сесії — без нього кадру не відкрити.
   let!(:hardware_key) do
     HardwareKey.create!(
       device_uid: extracted_did,
@@ -26,52 +23,8 @@ RSpec.describe TelemetryUnpackerService, type: :service do
     tree.create_device_calibration! if tree.device_calibration.nil?
     silence_broadcasts!(:tree_map)
     allow(AlertDispatchService).to receive(:analyze_and_trigger!)
-    # [SEC.11] Pin the post-cutover entry-point so attribute-level
-    # assertions are stable. Returns [z, x, y, z_final] tuple.
-    allow(SilkenNet::Attractor).to receive(:calculate_z_from_state)
-      .and_return([ 0.5, 0.1, 0.2, 0.5 ])
   end
 
-# 🔴 [ARCH.41] Доба cold-start деривації мусить іти з моменту ПРИЙОМУ, а не
-# обробки. Дефект був вузький і саме тому небезпечний: три ратифіковані
-# мітигації ARCH.41 (-A recovery, -B sentinel, -C grace) покривають
-# НЕсинхронізований пристрій і WARM-мисматч, а `try_time_sync_recovery`
-# гейтований `!cold_start_flag` — тобто рівно на cold-start, де деривація й
-# відбувається, ловити мисматч нікому.
-describe "[ARCH.41] доба cold-derive береться з ПРИЙОМУ, не з обробки" do
-  let(:chunk) { build_chunk(did_hex, -70, 3500, 22, 5, 100, 10, 3) }
-
-  before { allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_call_original }
-
-  it "ретрай ПІСЛЯ межі півночі UTC деривує з доби прийому, а не з доби спроби" do
-    received = Time.utc(2026, 8, 20, 23, 59, 30)
-    day_of_receipt = received.to_i / 86_400
-
-    # Обробка (чи ретрай) відбувається вже НАСТУПНОЇ доби.
-    travel_to(Time.utc(2026, 8, 21, 0, 1, 0)) do
-      described_class.call(chunk, nil, received_at: received)
-    end
-
-    expect(SilkenNet::SeedDerivation).to have_received(:initial_state)
-      .with(anything, day_of_receipt)
-    # Ліхтар на РІЗНИЦЮ: без неї пін був би зелений і тоді, коли обидві доби збіглись.
-    expect(day_of_receipt).not_to eq(Time.utc(2026, 8, 21, 0, 1, 0).to_i / 86_400)
-  end
-
-  it "без мітки прийому чесно падає на добу обробки (bench/HIL-форма)" do
-    processing = Time.utc(2026, 8, 21, 0, 1, 0)
-
-    travel_to(processing) do
-      described_class.call(chunk, nil)
-    end
-
-    expect(SilkenNet::SeedDerivation).to have_received(:initial_state)
-      .with(anything, processing.to_i / 86_400)
-  end
-end
-
-  # [SEC.42 (б)] Частка покриття Σ delta_t — спостереження: гістограма на справжньому шляху
-  # конверта, а точкою відліку є прийом ДО цієї обробки, не той, що рухає `mark_seen!`.
   describe "[SEC.42 (б)] частка покриття Σ delta_t" do
     let(:metric) { SilkenNet::Metrics::TELEMETRY_DELTA_T_COVERAGE }
 
@@ -80,7 +33,7 @@ end
     it "спостерігає Σ сирих delta_t кадрів дерева проти часу від ПОПЕРЕДНЬОГО прийому" do
       now = Time.utc(2026, 10, 9, 12, 0, 0)
       tree.update_column(:last_seen_at, now - 7200)
-      batch = build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3) + build_chunk(did_hex, -70, 3500, 22, 0, 1800, 10, 3)
+      batch = build_chunk(did_hex, -70, 3500, 22, 3600, 10, 3) + build_chunk(did_hex, -70, 3500, 22, 1800, 10, 3)
 
       travel_to(now) { described_class.call(batch) }
 
@@ -92,7 +45,7 @@ end
     it "під беклогом рахує від прийому до прийому, не до обробки, і штампує дерево моментом прийому" do
       received = Time.utc(2026, 10, 9, 12, 0, 0)
       tree.update_column(:last_seen_at, received - 7200)
-      batch = build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3) + build_chunk(did_hex, -70, 3500, 22, 0, 1800, 10, 3)
+      batch = build_chunk(did_hex, -70, 3500, 22, 3600, 10, 3) + build_chunk(did_hex, -70, 3500, 22, 1800, 10, 3)
 
       travel_to(received + 3600) { described_class.call(batch, nil, received_at: received) }
 
@@ -107,7 +60,7 @@ end
       tree.update_column(:last_seen_at, received)
 
       travel_to(received + 60) do
-        described_class.call(build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3), nil, received_at: received)
+        described_class.call(build_chunk(did_hex, -70, 3500, 22, 3600, 10, 3), nil, received_at: received)
       end
 
       expect(metric).not_to have_received(:observe)
@@ -116,42 +69,9 @@ end
     it "мовчить на першому прийомі дерева" do
       tree.update_column(:last_seen_at, nil)
 
-      described_class.call(build_chunk(did_hex, -70, 3500, 22, 0, 3600, 10, 3))
+      described_class.call(build_chunk(did_hex, -70, 3500, 22, 3600, 10, 3))
 
       expect(metric).not_to have_received(:observe)
-    end
-  end
-
-  # ⚖️ [FW.49 · «(а)»] Слід коми — лише CCM-ери: ECB-кадр EMA не везе, тож сирий нуль на ньому слідом не є
-  # (решта осей — у блоці CCM нижче).
-  it "does not observe a coma trace on an ECB frame — it carries no EMA [FW.49]" do
-    allow(SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP).to receive(:observe)
-    tree.update_column(:last_seen_at, 2.hours.ago)
-
-    expect { described_class.call(build_chunk(did_hex, -70, 3500, 22, 0, 0, 10, 3)) }.to change(TelemetryLog, :count).by(1)
-
-    expect(SilkenNet::Metrics::TELEMETRY_COMA_TRACE_GAP).not_to have_received(:observe)
-  end
-
-  describe "[FW.57 F2] Lorenz/DCI uses the raw wire temp, not drift-corrected temperature_c" do
-    it "passes the RAW wire temp to the attractor; persists the calibrated value" do
-      tree.device_calibration.update!(temperature_offset_c: 3.0)
-      captured = nil
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state) do |*args|
-        captured = args
-        [ 0.5, 0.1, 0.2, 0.5 ]
-      end
-
-      described_class.call(build_chunk(did_hex, -70, 3500, 22, 5, 100, 10, 3))
-
-      expect(captured[3]).to eq(22)                       # raw wire temp — NOT 25 (22 + 3 offset)
-      expect(TelemetryLog.last.temperature_c).to eq(25.0) # calibrated value still persisted
-    end
-
-    it "#lorenz_temperature prefers the threaded raw temp, else falls back to temperature_c" do
-      service = described_class.new("", nil)
-      expect(service.send(:lorenz_temperature, { temperature_c: 25.0, lorenz_temperature_c: 22 })).to eq(22)
-      expect(service.send(:lorenz_temperature, { temperature_c: 22.0 })).to eq(22.0)
     end
   end
 
@@ -160,45 +80,21 @@ end
     expect { described_class.call("") }.not_to change(TelemetryLog, :count)
   end
 
-  it "unpacks a valid 21-byte chunk and creates a telemetry log" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-    expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-
-    log = TelemetryLog.last
-    expect(log.tree).to eq(tree)
-    expect(log.voltage_mv).to eq(3500)
-    expect(log.temperature_c).to eq(25.0)
-    expect(log.acoustic_events).to eq(5)
-    expect(log.metabolism_s).to eq(100)
-    expect(log.rssi).to eq(-70)
-    expect(log.z_value).to eq(0.5)
-    expect(log.mesh_ttl).to eq(3)
-    # [L1 QATT] без явного прапора — L0 (legacy/неатестований батч)
-    expect(log.gateway_attested).to be(false)
-  end
-
-  it "writes an ECB row as a v1 leaf — Z, no raw frame [FW.66 (Б) · S8]" do
-    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))
-    expect([ TelemetryLog.last.leaf_version, TelemetryLog.last.raw_record ]).to eq([ 1, nil ])
-  end
-
-  # ⚖️ [FW.66 (Б) · S8b] Доказ походження один на батч — і на ECB-рядку (лист v1 його не несе, рядок — так).
   it "stamps the stored envelope hash on the row, and nil for a batch without one [S8b]" do
     sha = QattEnvelope.record!(envelope: "\x02".b + Random.bytes(96), gateway: create(:gateway),
                                public_key_hex: "ab" * 32, received_at: Time.current)
 
-    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3), nil, gateway_attested: true, qatt_envelope_sha256: sha)
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 100, 0, 3), nil, gateway_attested: true, qatt_envelope_sha256: sha)
     expect(TelemetryLog.last.qatt_envelope_sha256).to eq(sha)
 
-    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 101, 0, 3))
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 101, 0, 3))
     expect(TelemetryLog.last.qatt_envelope_sha256).to be_nil
   end
 
   # [FW.29] PanicFlag (біт 7 StatusByte) персиститься — панічність queryable,
   # relayed_via_mesh? знає стартовий TTL (3 normal / 5 panic)
   it "does not mark a normal packet as panic (PanicFlag bit 7 = 0)" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+    chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
     described_class.call(chunk)
     expect(TelemetryLog.last.panic).to be(false)
   end
@@ -211,13 +107,13 @@ end
     online_at_dispatch = nil
     allow(AlertDispatchService).to receive(:analyze_and_trigger!) { online_at_dispatch = Gateway.find(gateway.id).online? }
 
-    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3), gateway.id)
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 100, 0, 3), gateway.id)
 
     expect(online_at_dispatch).to be(true)
   end
 
   it "stamps gateway_attested on every row when the batch was Queen-attested" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+    chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
 
     expect { described_class.call(chunk, nil, gateway_attested: true) }
       .to change(TelemetryLog, :count).by(1)
@@ -226,14 +122,14 @@ end
   end
 
   it "rejects sensor data outside safe voltage range" do
-    chunk = build_chunk(did_hex, -70, 5001, 25, 5, 100, 0, 3)
+    chunk = build_chunk(did_hex, -70, 5001, 25, 100, 0, 3)
 
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
   # Гарячого краю тут немає навмисно: 127 — стеля самого дроту, тож «занадто гаряче» він сказати не вміє.
   it "rejects sensor data below the safe temperature range" do
-    chunk = build_chunk(did_hex, -70, 3500, -46, 5, 100, 0, 3)
+    chunk = build_chunk(did_hex, -70, 3500, -46, 100, 0, 3)
 
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
@@ -249,8 +145,8 @@ end
     end
 
     [ 91, 127 ].each do |celsius|
-      it "raises fire_detected from an ECB frame at #{celsius} °C and never counts it as fraud" do
-        expect { described_class.call(build_chunk(did_hex, -70, 3300, celsius, 0, 3600, 18, 3)) }
+      it "raises fire_detected from a frame at #{celsius} °C and never counts it as fraud" do
+        expect { described_class.call(build_chunk(did_hex, -70, 3300, celsius, 3600, 18, 3)) }
           .to change(TelemetryLog, :count).by(1)
           .and change { tree.ews_alerts.alert_type_fire_detected.count }.by(1)
 
@@ -264,7 +160,7 @@ end
     it "raises it from a board nobody has registered at its tree yet" do
       tree.update!(status: :dormant, latitude: nil, longitude: nil)
 
-      expect { described_class.call(build_chunk(did_hex, -70, 3300, 91, 0, 3600, 18, 3)) }
+      expect { described_class.call(build_chunk(did_hex, -70, 3300, 91, 3600, 18, 3)) }
         .to change { tree.ews_alerts.alert_type_fire_detected.count }.by(1)
       expect(tree.reload).to be_dormant.and be_fresh_signal
     end
@@ -276,62 +172,34 @@ end
     end
   end
 
-  # [FW.50] Сентинел температури — лише CCM-ери: ECB-розбір і далі судить −128 межею
-  # `SAFE_TEMP_RANGE`, тож межа ер не протікає (ECB-байт не латали — там він вхід ρ Лоренца).
-  it "still rejects the CCM temperature sentinel on the ECB path" do
-    chunk = build_chunk(did_hex, -70, 3500, described_class::CCM_TEMP_UNMEASURED_C, 5, 100, 0, 3)
-
-    expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
-  end
-
-  # 🔴 [FW.2] Королева бере DID запису з самого кадру, тож у чесному вони рівні завжди. CCM-запис, розрізаний по 21 байту,
-  # несе справжній DID лише ззовні: далі стоять байти шифротексту — тут вони читаються як 3300 мВ і 79 °C.
-  it "never reads a record whose inner DID is not the record's own — no invented row, no invented fire" do
-    allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
-    allow(EmergencyResponseService).to receive(:call)
-    ccm_record = [ did_hex.to_i(16), 70 ].pack("NC") + [ 0x42, 0, 7 ].pack("CCn") + [ 3300, 79 ].pack("nc") + "\x00".b * 19
-
-    expect { described_class.call(ccm_record) }.not_to change(TelemetryLog, :count)
-    expect(tree.ews_alerts).to be_empty
-  end
-
   it "skips chunks shorter than 21 bytes" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)[0..19]
+    chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)[0..19]
 
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
   it "skips unknown DIDs not found in registry" do
-    chunk = build_chunk("FFFFFFFF", -70, 3500, 25, 5, 100, 0, 3)
+    chunk = build_chunk("FFFFFFFF", -70, 3500, 25, 100, 0, 3)
 
     expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
   end
 
   # ⊕ [DOC-T.131 · W1] Зарахування балів у гаманець (і відро ліміту E.64) знято разом із гаманцем; бали
   # кадру лишаються в рядку телеметрії й листі якоря (Б4).
-  it "stores the growth points on the row (×2 backend upscale)" do
-    # [FW.29-PACK] wire status_byte = 10 (homeostasis, gp=10) → stored gp = 20
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 10, 3)
-
-    expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-    expect(TelemetryLog.last.growth_points).to eq(20)
-  end
-
   it "calls AlertDispatchService to analyze telemetry" do
-    chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+    chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
 
     described_class.call(chunk)
 
-    # [FW.65] ECB-шлях подає ширину свого дроту — 14 біт contract-id.
     expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
-      .with(an_instance_of(TelemetryLog), fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil)
+      .with(an_instance_of(TelemetryLog), received_at: nil, overtaken: false, frame: [ hardware_key.epoch, 1 ])
   end
 
   # Без цього батч, що перечекав відмову бази, датував би пожежу часом обробки, і протокол лічив би від нього вікно.
   it "hands the alerting service the moment the batch was received" do
     received_at = 3.hours.ago
 
-    described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3), received_at: received_at)
+    described_class.call(build_chunk(did_hex, -70, 3500, 25, 100, 0, 3), received_at: received_at)
 
     expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
       .with(an_instance_of(TelemetryLog), hash_including(received_at: received_at))
@@ -344,7 +212,7 @@ end
     # `.increment` саме тому, що жоден інший приклад цього не побачить: розходження
     # тихе обабіч (лічильник росте, рядка немає, помилки немає).
     it "does not count a chunk that never committed" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+      chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
       allow_any_instance_of(described_class).to receive(:check_firmware_mismatch!).and_raise(ActiveRecord::RecordInvalid)
       allow(Rails.logger).to receive(:error).with(/Telemetry Error/)
       allow(SilkenNet::Metrics::TELEMETRY_PROCESSED_TOTAL).to receive(:increment)
@@ -357,7 +225,7 @@ end
     # Позитивна половина — інакше пін вище зелений і на знятому інкременті
     # (§Guard-craft: мутація в ОБИДВА боки, «не рахує» доводить лише половину).
     it "counts a chunk that did commit" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+      chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
       allow(SilkenNet::Metrics::TELEMETRY_PROCESSED_TOTAL).to receive(:increment)
 
       described_class.call(chunk)
@@ -373,7 +241,7 @@ end
       # Пульс Королеви живе у ПІДПИСАНОМУ QATT-v2 header'і
       # (UnpackTelemetryWorker#enqueue_envelope_health), не псевдодеревом:
       # стара милиця читалась Солдатськими офсетами і брехала полями.
-      chunk = build_chunk("00000000", -70, 3500, 25, 5, 100, 0, 3)
+      chunk = build_chunk("00000000", -70, 3500, 25, 100, 0, 3)
       before_jobs = GatewayTelemetryWorker.jobs.size
 
       expect { described_class.call(chunk, gateway.id) }.not_to change(TelemetryLog, :count)
@@ -382,141 +250,33 @@ end
     end
   end
 
-  describe "[FW.18b] TTL-байт як бітфілд [thr_invalid:5 | TTL:3]" do
-    # Golden-байти ECB-кадру, якого прошивка вже не шле (розбір іде кроком (5) зрізу ECB,
-    # 00_07 FW.2). 0x3B = Pack(ttl=3, invalid=7);
-    # 0xFD = Pack(ttl=5, invalid=31, wire-сатурація). [HW.30] Prometheus-метрику
-    # знято (TinyML на Солдаті паркується, писача немає) — декодування й
-    # warn-лог лишаються сторожею старої прошивки, їх і пінимо.
-
-    it "маскує mesh_ttl до нижніх 3 біт і логує ненульовий звіт лічильника" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 0x3B)
-
-      allow(Rails.logger).to receive(:warn).and_call_original
-      described_class.call(chunk)
-
-      expect(Rails.logger).to have_received(:warn).with(/FW\.18b.*#{extracted_did}.*лічильник 7/)
-      expect(TelemetryLog.last.mesh_ttl).to eq(3)
-    end
-
-    it "читає wire-сатурований лічильник 31 при panic-TTL 5 і каже про сатурацію" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 0xFD)
-
-      allow(Rails.logger).to receive(:warn).and_call_original
-      described_class.call(chunk)
-
-      expect(Rails.logger).to have_received(:warn).with(/лічильник 31 \(wire-сатурація/)
-      expect(TelemetryLog.last.mesh_ttl).to eq(5)
-    end
-
-    it "legacy-байт (чистий TTL, лічильник 0) не пише FW.18b-логу" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-      allow(Rails.logger).to receive(:warn).and_call_original
-      described_class.call(chunk)
-
-      expect(TelemetryLog.last.mesh_ttl).to eq(3)
-      expect(Rails.logger).not_to have_received(:warn).with(/FW\.18b/)
-    end
-  end
-
   describe "interpret_status" do
     it "maps status codes 1, 2, 3 to stress, anomaly, vm_error" do
       # [FW.29-PACK] Status byte layout: [PanicFlag:1 (bit 7) | Status:2 (bits 6..5) | GP:5 (bits 4..0)]
       # code 1 → :stress (status_byte = 0b010_00000 = 32)
-      chunk_stress = build_chunk(did_hex, -70, 3500, 25, 5, 100, 32, 3)
+      chunk_stress = build_chunk(did_hex, -70, 3500, 25, 100, 32, 3)
       described_class.call(chunk_stress)
       log = TelemetryLog.last
       expect(log.bio_status).to eq("stress")
 
       # code 2 → :anomaly (status_byte = 0b100_00000 = 64)
-      chunk_anomaly = build_chunk(did_hex, -70, 3500, 25, 5, 100, 64, 3)
+      chunk_anomaly = build_chunk(did_hex, -70, 3500, 25, 100, 64, 3)
       described_class.call(chunk_anomaly)
       log = TelemetryLog.last
       expect(log.bio_status).to eq("anomaly")
 
       # code 3 → :vm_error (status_byte = 0b110_00000 = 96 = BIO_STATUS_VM_ERROR 0x60)
-      chunk_vm_error = build_chunk(did_hex, -70, 3500, 25, 5, 100, 96, 3)
+      chunk_vm_error = build_chunk(did_hex, -70, 3500, 25, 100, 96, 3)
       described_class.call(chunk_vm_error)
       log = TelemetryLog.last
       expect(log.bio_status).to eq("vm_error")
     end
   end
 
-  describe "error handling" do
-    it "logs error and continues when process_chunk raises" do
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_raise(StandardError.new("test error"))
-
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-      allow(Rails.logger).to receive(:error).with(/Telemetry Error/)
-      expect { described_class.call(chunk) }.not_to raise_error
-      expect(Rails.logger).to have_received(:error).with(/Telemetry Error/)
-    end
-  end
-
-  # 🔴 [ARCH.45] Збій бази — не битий кадр. ECB дедупу кадрів не має, тож ретрай законний, лише доки не ліг жоден
-  # рядок: інакше він подвоїв би решту й крокнув би ланцюг Лоренца вдруге.
-  describe "database failure inside an ECB batch" do
-    let(:batch) { Array.new(2) { build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3) }.join }
-
-    # `outcomes` — що стається з кожним чанком по черзі.
-    def database_answers(*outcomes)
-      allow_any_instance_of(described_class).to receive(:check_firmware_mismatch!) do
-        raise ActiveRecord::ConnectionFailed, "server closed the connection" if outcomes.shift == :down
-      end
-    end
-
-    it "raises when no row was committed, so the job is retried instead of reported as done" do
-      database_answers(:down, :down)
-
-      expect { described_class.call(batch) }.to raise_error(ActiveRecord::ConnectionFailed)
-    end
-
-    it "keeps a partly committed batch — a retry would double its rows" do
-      database_answers(:up, :down)
-
-      expect(described_class.call(batch)).to have_attributes(records: 2, committed: 1)
-    end
-  end
-
-  # 🔴 [SEC.11 · ARCH.45] Дерево в реєстрі без зерна (factory:flash створив, сесія не дійшла; ключ знищено) — дефект
-  # ОДНОГО вузла. Доти його виняток летів крізь цикл: кадри до нього вже лежали в базі, після — не лягали ніколи, а
-  # кожен повтор джоби клав перші ще раз (бали, листя якоря, ланцюг Лоренца) — на 16-годинних повторах до 14 разів.
-  describe "a tree without a seed inside an ECB batch" do
-    def frame(hex) = build_chunk(hex, -70, 3500, 25, 5, 100, 0, 3)
-
-    before do
-      create(:tree, did: "SNET-0000BEEF") # у реєстрі є, ключа немає
-      last = create(:tree, did: "SNET-0000CAFE")
-      create(:hardware_key, device_uid: last.did, aes_key_hex: SecureRandom.hex(16).upcase)
-    end
-
-    it "costs that tree its frame, not the frames after it — and asks for no retry" do
-      summary = nil
-      expect { summary = described_class.call(frame(did_hex) + frame("0000BEEF") + frame("0000CAFE")) }
-        .to change(TelemetryLog, :count).by(2)
-
-      expect(summary).to have_attributes(records: 3, committed: 2)
-      expect(TelemetryLog.joins(:tree).pluck("trees.did")).to contain_exactly(extracted_did, "SNET-0000CAFE")
-    end
-
-    # Повтору не буде, тож про загублений кадр мусить сказати хтось інший: доти це робив сам піднятий виняток.
-    it "tells a human about the frame it dropped" do
-      allow(SilkenNet::SentryReport).to receive(:capture)
-
-      described_class.call(frame(did_hex) + frame("0000BEEF"))
-
-      expect(SilkenNet::SentryReport).to have_received(:capture)
-        .with(an_instance_of(TelemetryUnpackerService::MissingLorenzSeedError).and(having_attributes(message: /SNET-0000BEEF/)))
-    end
-  end
-
-  # Спостерігачі біжать ПІСЛЯ запису рядків: їхній збій не сміє повертати батч на повтор — ECB подвоїв би рядки.
   it "does not send a written batch back for a retry because a gauge failed" do
     allow(Telemetry::DeltaTCoverage).to receive(:ratio).and_raise(ZeroDivisionError, "прилад")
 
-    expect(described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))).to have_attributes(committed: 1)
+    expect(described_class.call(build_chunk(did_hex, -70, 3500, 25, 100, 0, 3))).to have_attributes(committed: 1)
   end
 
   describe "edge cases from coverage enhancement" do
@@ -524,64 +284,19 @@ end
     let(:cluster) { create(:cluster, organization: organization) }
     let(:gateway) { create(:gateway, :online, cluster: cluster) }
 
-    # build_chunk_with_params is provided by TelemetryChunkHelper
-    # (spec/support/telemetry_chunk_helper.rb).
-
     before do
       allow(GatewayTelemetryWorker).to receive(:perform_async)
     end
 
     describe "queen_uid branch" do
       it "processes chunks without gateway" do
-        hex_did = tree.did.gsub("SNET-", "")
-
-        chunk = build_chunk_with_params(did_hex: hex_did, voltage: 4200, temp: 22)
-        service = described_class.new(chunk, nil)
-
-        expect { service.perform }.not_to raise_error
+        expect { described_class.call(build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)) }.to change(TelemetryLog, :count).by(1)
       end
 
       it "sets queen_uid from gateway when gateway is present" do
-        tree_r2 = create(:tree, did: format("SNET-%08X", "0000AB01".to_i(16)), cluster: cluster)
-        tree_r2.create_device_calibration! if tree_r2.device_calibration.nil?
-        HardwareKey.create!(device_uid: tree_r2.did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
+        described_class.call(build_chunk(did_hex, -65, 3800, 22, 100, 0, 3), gateway.id)
 
-        did_int = "0000AB01".to_i(16)
-        did_bytes = [ did_int ].pack("N")
-        rssi_byte = [ 65 ].pack("C")
-        pad = [ 0 ].pack("n") + "\x00\x00"
-        payload = [ did_int, 3800, 22, 0, 100, 0x05, 3, pad ].pack("N n c C n C C a4")
-        chunk = did_bytes + rssi_byte + payload
-
-        service = described_class.new(chunk, gateway.id)
-        service.perform
-
-        log = tree_r2.telemetry_logs.last
-        expect(log).not_to be_nil
-        expect(log.queen_uid).to eq(gateway.uid)
-      end
-    end
-
-    describe "interpret_status else branch" do
-      it "handles unrecognized status codes gracefully" do
-        service = described_class.new("", nil)
-        result = service.send(:interpret_status, 0)
-        expect(result).to eq(:homeostasis)
-
-        result1 = service.send(:interpret_status, 1)
-        expect(result1).to eq(:stress)
-
-        result2 = service.send(:interpret_status, 2)
-        expect(result2).to eq(:anomaly)
-
-        result3 = service.send(:interpret_status, 3)
-        expect(result3).to eq(:vm_error)
-      end
-
-      it "returns nil for an undefined status code" do
-        service = described_class.new("", nil)
-        result = service.send(:interpret_status, 99)
-        expect(result).to be_nil
+        expect(tree.telemetry_logs.sole.queen_uid).to eq(gateway.uid)
       end
     end
 
@@ -607,14 +322,7 @@ end
       # [SEC.20] Порівнюється ЛИШЕ нова семантика (semantic-біт): legacy-кадри
       # несуть C-image константу — пряме порівняння з contract-id було
       # яблуками-з-грушами (вічний fw_pending після 1-ї кампанії).
-      it "skips a legacy report (no semantic bit) — C-image id is not a contract id" do
-        service = described_class.new("", nil)
-        service.send(:check_firmware_mismatch!, tree, 0x0001)
-
-        expect(tree.reload.firmware_update_status).not_to eq("fw_pending")
-      end
-
-      it "skips when reported contract matches latest (modulo 14 bits)" do
+      it "skips when reported contract matches latest (modulo 128)" do
         service = described_class.new("", nil)
         report = TelemetryLog::FW_REPORT_SEMANTIC_BIT |
                  (active_firmware.id & TelemetryLog::FW_REPORT_ID_MASK)
@@ -651,8 +359,7 @@ end
         let(:metric) { SilkenNet::Metrics::TELEMETRY_FIRMWARE_MISMATCH_TOTAL }
 
         def frame_reporting(contract_id)
-          report = TelemetryLog::FW_REPORT_SEMANTIC_BIT | (contract_id & TelemetryLog::FW_REPORT_ID_MASK)
-          build_chunk_with_params(did_hex: did_hex, firmware_id: report)
+          build_chunk(did_hex, -70, 3500, 25, 100, 0, 3, fw_report7: contract_id & TelemetryLog::FW_REPORT_ID_MASK)
         end
 
         before { allow(metric).to receive(:increment) }
@@ -678,36 +385,6 @@ end
         end
       end
 
-      # [FW.65] CCM везе contract-id7 — лише залишок за модулем 128. Порівняння за 14 бітами
-      # давало хибний mismatch на КОЖНОМУ CCM-аплінку, щойно `BioContractFirmware.id ≥ 128`.
-      context "when the report came over the CCM wire (id7)" do
-        let(:ccm_mask) { TelemetryLog::FW_REPORT_CCM_ID_MASK }
-        # «Останній» і ≥ 128 за побудовою: послідовність тестової БД давно за сотнями.
-        let!(:latest) do
-          create(:bio_contract_firmware, :active, target_hardware_type: "Tree",
-                                                   id: BioContractFirmware.maximum(:id).to_i + 200)
-        end
-
-        before { allow(Rails.logger).to receive(:info) }
-
-        it "is not a mismatch when id7 ≡ latest (mod 128), even with latest id ≥ 128" do
-          report = TelemetryLog::FW_REPORT_SEMANTIC_BIT | (latest.id & ccm_mask)
-
-          described_class.new("", nil).send(:check_firmware_mismatch!, tree, report, id_mask: ccm_mask)
-
-          expect(Rails.logger).not_to have_received(:info).with(/ARCH\.85 OTA Mismatch/)
-        end
-
-        it "still sees a real mismatch and names the residue as a residue" do
-          residue = (latest.id + 1) & ccm_mask
-          report = TelemetryLog::FW_REPORT_SEMANTIC_BIT | residue
-
-          described_class.new("", nil).send(:check_firmware_mismatch!, tree, report, id_mask: ccm_mask)
-
-          expect(Rails.logger).to have_received(:info).with(/contract #{residue} \(mod 128\) != latest #{latest.id}/)
-        end
-      end
-
       it "does not mark tree as fw_pending when already fw_pending" do
         Tree.where(id: tree.id).update_all(firmware_update_status: :fw_pending)
         service = described_class.new("", nil)
@@ -716,46 +393,6 @@ end
         service.send(:check_firmware_mismatch!, tree, stale)
 
         expect(tree.reload.firmware_update_status).to eq("fw_pending")
-      end
-    end
-
-    describe "firmware_version_id assignment" do
-      it "sets firmware_version_id when firmware_id is positive" do
-        tree_r2 = create(:tree, did: format("SNET-%08X", "0000AB01".to_i(16)), cluster: cluster)
-        tree_r2.create_device_calibration! if tree_r2.device_calibration.nil?
-        HardwareKey.create!(device_uid: tree_r2.did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
-
-        did_int = "0000AB01".to_i(16)
-        did_bytes = [ did_int ].pack("N")
-        rssi_byte = [ 65 ].pack("C")
-        pad = [ 42 ].pack("n") + "\x00\x00"
-        payload = [ did_int, 3800, 22, 0, 100, 0x05, 3, pad ].pack("N n c C n C C a4")
-        chunk = did_bytes + rssi_byte + payload
-
-        service = described_class.new(chunk, gateway.id)
-        service.perform
-
-        log = tree_r2.telemetry_logs.last
-        expect(log.firmware_version_id).to eq(42)
-      end
-
-      it "sets firmware_version_id to nil when firmware_id is zero" do
-        tree_r2 = create(:tree, did: format("SNET-%08X", "0000AB01".to_i(16)), cluster: cluster)
-        tree_r2.create_device_calibration! if tree_r2.device_calibration.nil?
-        HardwareKey.create!(device_uid: tree_r2.did, aes_key_hex: SecureRandom.hex(16).upcase, lorenz_seed_hex: SecureRandom.hex(32).upcase)
-
-        did_int = "0000AB01".to_i(16)
-        did_bytes = [ did_int ].pack("N")
-        rssi_byte = [ 65 ].pack("C")
-        pad = [ 0 ].pack("n") + "\x00\x00"
-        payload = [ did_int, 3800, 22, 0, 100, 0x05, 3, pad ].pack("N n c C n C C a4")
-        chunk = did_bytes + rssi_byte + payload
-
-        service = described_class.new(chunk, gateway.id)
-        service.perform
-
-        log = tree_r2.telemetry_logs.last
-        expect(log.firmware_version_id).to be_nil
       end
     end
 
@@ -771,125 +408,6 @@ end
       end
     end
 
-    describe "valid_sensor_data? range checks" do
-      it "rejects out-of-range voltage" do
-        service = described_class.new("", nil)
-        data = [ 0, 6000, 22, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be false
-      end
-
-      it "rejects out-of-range temperature" do
-        service = described_class.new("", nil)
-        data = [ 0, 4200, -46, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be false
-      end
-
-      it "accepts valid sensor data" do
-        service = described_class.new("", nil)
-        data = [ 0, 4200, 22, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "accepts voltage at lower boundary (0 mV)" do
-        service = described_class.new("", nil)
-        data = [ 0, 0, 22, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "accepts voltage at upper boundary (5000 mV)" do
-        service = described_class.new("", nil)
-        data = [ 0, 5000, 22, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "rejects voltage just above upper boundary (5001 mV)" do
-        service = described_class.new("", nil)
-        data = [ 0, 5001, 22, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be false
-      end
-
-      it "accepts temperature at lower boundary (-45°C)" do
-        service = described_class.new("", nil)
-        data = [ 0, 3500, -45, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "accepts temperature at upper boundary (127°C — the ceiling of the wire itself)" do
-        service = described_class.new("", nil)
-        data = [ 0, 3500, 127, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be true
-      end
-
-      it "rejects temperature just below lower boundary (-46°C)" do
-        service = described_class.new("", nil)
-        data = [ 0, 3500, -46, 5, 120, 0, 5, "\x00\x00\x00\x00" ]
-        expect(service.send(:valid_sensor_data?, data)).to be false
-      end
-    end
-
-    describe "check_metabolic_divergence! [E.63/E.64 — metabolic-channel conformance]" do
-      let(:service) { described_class.new("", nil) }
-      let(:tree)    { create(:tree, did: format("SNET-%08X", "0000AC20".to_i(16))) }
-
-      # FW.29-PACK byte 10: [PanicFlag:1 | status:2 | growth_points:5].
-      def status_byte_for(status_code, growth_points)
-        (status_code << 5) | (growth_points & 0x1F)
-      end
-
-      it "stays silent for a conformant homeostasis packet (GP within 5..31)" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :homeostasis }, status_byte_for(0, 18))
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      end
-
-      it "flags a homeostasis packet whose GP is below the metabolic floor (GP < 5)" do
-        # firmware pack_status_byte clamps homeostasis GP to ≥ 5; GP=3 cannot come
-        # from current firmware → a corrupt/forged StatusByte.
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :homeostasis }, status_byte_for(0, 3))
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to have_received(:increment)
-      end
-
-      # 🔴 [ARCH.102 / SILENCE-1] Пара `status = 0, GP = 0` — ОГОЛОШЕНИЙ регістр «я тут,
-      # але метаболізм не виміряно», який прошивка пакує окремою гілкою. Доти цей гард
-      # читав її як порушення смуги, тобто оголошував чесну відмову ШАХРАЙСТВОМ — а на
-      # незатактованому календарі вона йде щоцикла (FW.49), тож fraud-канал ставав
-      # вічно-червоним, тобто безмовним.
-      #
-      # ⊥ Ліхтар (без нього фікс не відрізнити від «просто розширили смугу»): сусідній
-      # приклад вище лишається ЧЕРВОНИМ на `GP = 3`. Приймається рівно нуль — оголошене
-      # значення, — а не «все, що менше за GP_HOMEO_MIN».
-      it "stays silent for the DECLARED 'metabolism not measured' pulse (status 0, GP 0) [ARCH.102]" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        sentinel = status_byte_for(0, SilkenNet::Attractor::GP_UNMEASURED)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :homeostasis }, sentinel)
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      end
-
-      it "stays silent for a conformant stress packet (GP == 1)" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :stress }, status_byte_for(1, 1))
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      end
-
-      it "flags a stress packet whose GP is not the survival floor (GP ≠ 1)" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :stress }, status_byte_for(1, 7))
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to have_received(:increment)
-      end
-
-      it "does not flag anomaly/vm_error — GP already neutralised by emission_eligible_growth_points" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :anomaly }, status_byte_for(2, 9))
-        service.send(:check_metabolic_divergence!, tree, { bio_status: :vm_error }, status_byte_for(3, 31))
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      end
-    end
-
-    # 🔴 [UI.16] `Summary` — одиниця живої стрічки. Пінимо ДВІ речі, які легко
-    # зламати нарізно: (а) `dropped` ВИВОДИТЬСЯ, а не лічиться на місцях відкидання —
-    # тих шість, вони ростуть, і будь-який перелік старів би лише в бік ЗАНИЖЕННЯ,
-    # тобто зведення тихо казало б «усе гаразд»; (б) пріоритет станів.
     describe "Summary [UI.16 — одиниця броадкасту]" do
       def summary(records:, committed:, statuses: {}, panics: 0)
         described_class::Summary.new(records: records, committed: committed,
@@ -929,7 +447,6 @@ end
           QattEnvelope.record!(envelope: OpenSSL::Random.random_bytes(113), gateway: relay, public_key_hex: "ab" * 32, received_at: Time.current)
         end
 
-        before { ENV["TELEMETRY_CCM_ENABLED"] = "true" } # cleanup: глобальний ENV-snapshot у rails_helper
 
         def frame(counter, status: 0)
           build_ccm_chunk(did_hex: "0000AD01", key: soldier_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
@@ -970,321 +487,6 @@ end
       end
     end
 
-    describe "check_z_divergence!" do
-      let!(:tree_family) { create(:tree_family) }
-      let!(:tree_with_family) do
-        t = create(:tree, did: format("SNET-%08X", "0000AC01".to_i(16)), cluster: cluster, tree_family: tree_family)
-        t.create_device_calibration! if t.device_calibration.nil?
-        t
-      end
-
-      it "skips when the Lorenz state is absent" do
-        service = described_class.new("", nil)
-        attributes = { z_value: nil, lorenz_state_z: nil, bio_status: :homeostasis }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      it "skips when device_bio_status is nil" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 25.0, lorenz_state_z: 25.0, bio_status: nil }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      it "counts a categorical DCI mismatch when device says homeostasis but server Z is out of band" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 50.0, lorenz_state_z: 50.0, bio_status: :homeostasis }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment)
-      end
-
-      # ⚖️ [FW.66 нога 1, founder 2026-10-05] Категорійна розбіжність лічиться ОКРЕМО й P0
-      # `sn-alert-fraud-detected` не будить: той будив лише чесні дерева з розірваним ланцюгом
-      # (`03_04 §7.3`). Мутація: поверни fraud-інкремент у гілку — червоніє цей приклад.
-      it "[FW.66] counts a categorical mismatch on its own counter and does not page fraud" do
-        allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-
-        described_class.new("", nil).send(:check_z_divergence!, tree_with_family,
-                                          { z_value: 50.0, lorenz_state_z: 50.0, bio_status: :homeostasis })
-
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment).once
-        expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      end
-
-      it "does not flag when both device and server agree on healthy" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 25.0, lorenz_state_z: 25.0, bio_status: :homeostasis }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      it "does not flag when both device and server agree on unhealthy" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 50.0, lorenz_state_z: 50.0, bio_status: :stress }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      # 🔴 DCI судить тією смугою, якою рахує ПРИСТРІЙ, — заводською 2.0/45.0. Чесний
-      # пакет біля її підлоги (z = 3.0) і під її ρ-стелею (z = 42 при 0 °C) — не
-      # розбіжність. ⛔ Не судити смугою родини чи кластера: пристрій нею не рахує,
-      # тож сервер оголосив би розбіжність на невинному дереві (`03_04 §5.3`).
-      it "судить заводською смугою пристрою — чесний пакет біля підлоги не є розбіжністю" do
-        # Ліхтар: смуга — саме заводські 2.0/45.0 (`LORENZ_DEFAULT_Z_*_X100`), інакше 3.0 не розрізняє.
-        expect(Tree::DEVICE_DEFAULT_LORENZ_BAND).to eq(min: 2.0, max: 45.0)
-        attributes = { z_value: 3.0, lorenz_state_z: 3.0, bio_status: :homeostasis }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        described_class.new("", nil).send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      it "не виписує розбіжності на теплому Z під ρ-стелею заводської смуги" do
-        # temp = 0 → ρ = 28: стеля заводської смуги рівно 45, Z = 42 під нею.
-        expect(SilkenNet::Attractor.anomaly_ceiling(0.0, Tree::DEVICE_DEFAULT_LORENZ_BAND[:max])).to eq(45.0)
-        attributes = { z_value: 42.0, lorenz_state_z: 42.0, bio_status: :homeostasis, temperature_c: 0.0 }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        described_class.new("", nil).send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      # 🔴 [FW.8] Членство судить СИРИЙ z: ним класифікує прошивка
-      # (`BioContract.pack_status_byte`), а `z_value` округлено до 4 знаків. Сире
-      # 1.99996 — стрес для пристрою, округлене 2.0 — гомеостаз для сервера; судячи
-      # округленим, DCI виписав би фрод чесному пакету на межі.
-      it "[FW.8] судить членство СИРИМ z, не округленим" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 2.0, lorenz_state_z: 1.99996, bio_status: :stress, temperature_c: 0.0 }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-      end
-
-      # Дзеркало попереднього: смуга ПРИСТРОЮ лишається дієвою, тож справжня
-      # розбіжність (device каже homeostasis нижче ЙОГО ЖЕ порога) і далі ловиться.
-      # Без цього приклада фікс не відрізнити від «DCI просто вимкнули».
-      it "[FW.8] і далі ловить розбіжність нижче ПРИСТРОЄВОГО порога" do
-        service = described_class.new("", nil)
-        attributes = { z_value: 1.0, lorenz_state_z: 1.0, bio_status: :homeostasis, cold_start_flag: true }
-
-        allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-        service.send(:check_z_divergence!, tree_with_family, attributes)
-        expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment)
-      end
-
-      # [ARCH.41] Cold-Start Time Paradox — time-sync recovery fallback.
-      # When a warm-start (has history) categorical DCI mismatch is detected,
-      # the service tries to re-derive Z from three epoch_day candidates.
-      # A match means the Soldier's RTC was stale after VBAT loss, not fraud.
-      describe "[ARCH.41] time-sync fallback in check_z_divergence!" do
-        let!(:seed_hex) { SecureRandom.hex(32).upcase }
-        let!(:recovery_tree) do
-          t = create(:tree,
-            did: format("SNET-%08X", "0000AC10".to_i(16)),
-            cluster: cluster,
-            tree_family: tree_family)
-          t.create_device_calibration! if t.device_calibration.nil?
-          HardwareKey.create!(device_uid: t.did,
-            aes_key_hex: SecureRandom.hex(16).upcase,
-            lorenz_seed_hex: seed_hex)
-          t
-        end
-        let(:service) { described_class.new("", nil) }
-
-        it "sets time_unsynced_fallback on candidate match" do
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 25.0, 0.1, 0.2, 25.0 ])
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_return([ 0.5, 0.5, 0.5 ])
-
-          attributes = {
-            z_value: 0.5, lorenz_state_z: 0.5, bio_status: :homeostasis,
-            cold_start_flag: false,
-            temperature_c: 20, acoustic_events: 5, metabolism_s: 60, voltage_mv: 3300
-          }
-
-          allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-          service.send(:check_z_divergence!, recovery_tree, attributes)
-
-          expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-          expect(attributes[:time_unsynced_fallback]).to be(true)
-        end
-
-        it "counts a categorical mismatch when no candidate matches" do
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 0.5, 0.1, 0.2, 0.5 ])
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_return([ 0.1, 0.2, 0.3 ])
-
-          attributes = {
-            z_value: 0.5, lorenz_state_z: 0.5, bio_status: :homeostasis,
-            cold_start_flag: false,
-            temperature_c: 20, acoustic_events: 5, metabolism_s: 60, voltage_mv: 3300
-          }
-
-          allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-          service.send(:check_z_divergence!, recovery_tree, attributes)
-
-          expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment)
-          expect(attributes[:time_unsynced_fallback]).to be_falsey
-        end
-
-        it "skips recovery and counts the mismatch when cold_start_flag is true" do
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 25.0, 0.1, 0.2, 25.0 ])
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_return([ 0.5, 0.5, 0.5 ])
-
-          attributes = {
-            z_value: 0.5, lorenz_state_z: 0.5, bio_status: :homeostasis,
-            cold_start_flag: true,
-            temperature_c: 20, acoustic_events: 5, metabolism_s: 60, voltage_mv: 3300
-          }
-
-          allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-          service.send(:check_z_divergence!, recovery_tree, attributes)
-
-          expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment)
-          expect(attributes[:time_unsynced_fallback]).to be_falsey
-        end
-
-        it "skips recovery when tree has no hardware_key" do
-          no_key_tree = create(:tree,
-            did: format("SNET-%08X", "0000AC11".to_i(16)),
-            cluster: cluster,
-            tree_family: tree_family)
-          no_key_tree.create_device_calibration! if no_key_tree.device_calibration.nil?
-
-          attributes = {
-            z_value: 0.5, lorenz_state_z: 0.5, bio_status: :homeostasis,
-            cold_start_flag: false,
-            temperature_c: 20, acoustic_events: 5, metabolism_s: 60, voltage_mv: 3300
-          }
-
-          allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-          service.send(:check_z_divergence!, no_key_tree, attributes)
-          expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to have_received(:increment)
-        end
-      end
-
-      describe "[ARCH.41] try_time_sync_recovery unit" do
-        let!(:seed_hex) { SecureRandom.hex(32).upcase }
-        let!(:recovery_tree) do
-          t = create(:tree,
-            did: format("SNET-%08X", "0000AC20".to_i(16)),
-            cluster: cluster,
-            tree_family: tree_family)
-          t.create_device_calibration! if t.device_calibration.nil?
-          HardwareKey.create!(device_uid: t.did,
-            aes_key_hex: SecureRandom.hex(16).upcase,
-            lorenz_seed_hex: seed_hex)
-          t
-        end
-        let(:service) { described_class.new("", nil) }
-        let(:band) { Tree::DEVICE_DEFAULT_LORENZ_BAND }
-
-        it "returns false when tree has no hardware_key" do
-          bare_tree = create(:tree, did: format("SNET-%08X", "0000AC21".to_i(16)), cluster: cluster)
-          bare_tree.create_device_calibration! if bare_tree.device_calibration.nil?
-          attributes = { temperature_c: 20, acoustic_events: 0, metabolism_s: 60, voltage_mv: 3300 }
-
-          expect(service.send(:try_time_sync_recovery, bare_tree, attributes, band, true)).to be(false)
-          expect(attributes[:time_unsynced_fallback]).to be_nil
-        end
-
-        it "tries exactly three epoch_day candidates" do
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 0.5, 0.0, 0.0, 0.5 ])
-          attributes = { temperature_c: 20, acoustic_events: 0, metabolism_s: 60, voltage_mv: 3300 }
-
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_return([ 0.1, 0.2, 0.3 ])
-          service.send(:try_time_sync_recovery, recovery_tree, attributes, band, true)
-          expect(SilkenNet::SeedDerivation).to have_received(:initial_state).exactly(3).times
-        end
-
-        it "includes FIRMWARE_RTC_DEFAULT_EPOCH_DAY as one of the candidates" do
-          captured = []
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state) do |_seed, epoch_day|
-            captured << epoch_day
-            [ 0.1, 0.2, 0.3 ]
-          end
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 0.5, 0.0, 0.0, 0.5 ])
-          attributes = { temperature_c: 20, acoustic_events: 0, metabolism_s: 60, voltage_mv: 3300 }
-
-          service.send(:try_time_sync_recovery, recovery_tree, attributes, band, true)
-
-          expect(captured).to include(described_class::FIRMWARE_RTC_DEFAULT_EPOCH_DAY)
-        end
-
-        it "pins FIRMWARE_RTC_DEFAULT_EPOCH_DAY to the real 2000-01-01 epoch day" do
-          # [ARCH.41] Was 10_951 (leap-less firmware approximation
-          # artifact); firmware now uses exact civil-days arithmetic
-          # (wall_time.h Silken_Days_From_Civil → 10_957), and the recovery
-          # candidate must equal Time.utc(2000,1,1).to_i / 86_400.
-          expect(described_class::FIRMWARE_RTC_DEFAULT_EPOCH_DAY)
-            .to eq(Time.utc(2000, 1, 1).to_i / 86_400)
-        end
-
-        it "short-circuits at the first matching candidate" do
-          call_count = 0
-          allow(SilkenNet::SeedDerivation).to receive(:initial_state).and_return([ 0.5, 0.5, 0.5 ])
-          allow(SilkenNet::Attractor).to receive(:calculate_z_from_state) do
-            call_count += 1
-            [ 25.0, 0.0, 0.0, 25.0 ]
-          end
-          attributes = { temperature_c: 20, acoustic_events: 0, metabolism_s: 60, voltage_mv: 3300 }
-
-          service.send(:try_time_sync_recovery, recovery_tree, attributes, band, true)
-
-          expect(call_count).to eq(1)
-        end
-      end
-
-      # [ARCH.41-B] Явний wire-sentinel «час невідомий» (acoustic = 0xFE) —
-      # голос самого Солдата, на відміну від recovery-детектива (ARCH.41-A).
-      # Нейтралізація ДО DCI: пристрій рахував Лоренц з acoustic=0 (дзеркало
-      # Soldier_Acoustic_Wire_Value), сервер мусить так само; alert/stress
-      # ланцюги бачать 0, а не фальшиві 254 «події».
-      describe "[ARCH.41-B] apply_time_uncertain_sentinel!" do
-        let!(:sentinel_tree) do
-          t = create(:tree,
-            did: format("SNET-%08X", "0000AC30".to_i(16)),
-            cluster: cluster,
-            tree_family: tree_family)
-          t.create_device_calibration! if t.device_calibration.nil?
-          t
-        end
-        let(:service) { described_class.new("", nil) }
-
-        it "neutralizes 0xFE to zero and flags time_unsynced_fallback" do
-          attributes = { acoustic_events: 0xFE }
-
-          service.send(:apply_time_uncertain_sentinel!, sentinel_tree, attributes, "0000AC30")
-
-          expect(attributes[:acoustic_events]).to eq(0)
-          expect(attributes[:time_unsynced_fallback]).to be(true)
-        end
-
-        it "leaves real acoustic counts untouched (incl. FW.22 saturation 255 and clamped 253)" do
-          [ 0, 42, 0xFD, 0xFF ].each do |real_count|
-            attributes = { acoustic_events: real_count }
-            service.send(:apply_time_uncertain_sentinel!, sentinel_tree, attributes, "0000AC30")
-
-            expect(attributes[:acoustic_events]).to eq(real_count)
-            expect(attributes[:time_unsynced_fallback]).to be_nil
-          end
-        end
-      end
-    end
-
-
     describe "multiple chunks in batch" do
       let(:did_hex2) { "0000ABCE" }
       let(:extracted_did2) { format("SNET-%08X", did_hex2.to_i(16)) }
@@ -1296,16 +498,16 @@ end
       end
 
       it "processes multiple valid chunks in a single batch" do
-        chunk1 = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-        chunk2 = build_chunk(did_hex2, -80, 4000, 20, 3, 150, 0, 3)
+        chunk1 = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
+        chunk2 = build_chunk(did_hex2, -80, 4000, 20, 150, 0, 3)
         batch = chunk1 + chunk2
 
         expect { described_class.call(batch) }.to change(TelemetryLog, :count).by(2)
       end
 
       it "skips invalid chunks while processing valid ones" do
-        valid_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-        invalid_chunk = build_chunk("FFFFFFFF", -70, 3500, 25, 5, 100, 0, 3) # unknown DID
+        valid_chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
+        invalid_chunk = build_chunk("FFFFFFFF", -70, 3500, 25, 100, 0, 3) # unknown DID
         batch = valid_chunk + invalid_chunk
 
         expect { described_class.call(batch) }.to change(TelemetryLog, :count).by(1)
@@ -1315,7 +517,7 @@ end
         # Обрізана передача: валідний 21-байтний chunk + 2-байтовий хвіст.
         # Хвіст мусить відпасти ще на нарізці: format("SNET-%08X", nil) у
         # preload_trees падає TypeError, а то вже поза ізоляцією чанка.
-        valid_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+        valid_chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
         batch = valid_chunk + "\xAB\xCD".b
 
         expect { described_class.call(batch) }.to change(TelemetryLog, :count).by(1)
@@ -1325,7 +527,7 @@ end
     describe "RSSI inversion" do
       it "correctly inverts RSSI from unsigned to negative" do
         # RSSI -70 → stored as 70 (unsigned) in packet → read back as -70
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+        chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
 
         described_class.call(chunk)
         log = TelemetryLog.last
@@ -1333,389 +535,19 @@ end
       end
 
       it "correctly handles RSSI -128 (worst signal)" do
-        chunk = build_chunk(did_hex, -128, 3500, 25, 5, 100, 0, 3)
+        chunk = build_chunk(did_hex, -128, 3500, 25, 100, 0, 3)
 
         described_class.call(chunk)
         log = TelemetryLog.last
         expect(log.rssi).to eq(-128)
       end
     end
-
-    describe "growth_points extraction from status_byte" do
-      it "extracts growth_points from lower 5 bits with 2x backend upscale" do
-        # [FW.29-PACK] status_byte = 0b000_10101 = 21 → bio_status=homeostasis(0),
-        # wire growth=21 → stored growth_points = 21 * 2 = 42 (preserves tokenomic invariant)
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 21, 3)
-
-        described_class.call(chunk)
-        log = TelemetryLog.last
-        expect(log.growth_points).to eq(42)
-        expect(log.bio_status).to eq("homeostasis")
-      end
-
-      it "extracts max growth_points (62) correctly" do
-        # [FW.29-PACK] status_byte = 0b000_11111 = 31 (max 5-bit) → stored = 62
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 31, 3)
-
-        described_class.call(chunk)
-        log = TelemetryLog.last
-        expect(log.growth_points).to eq(62)
-      end
-
-      it "extracts both status and growth_points from combined byte" do
-        # [FW.29-PACK] status_byte = 0b001_00101 = 37 → bio_status=stress(1),
-        # wire growth=5 → stored = 10
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 37, 3)
-
-        described_class.call(chunk)
-        log = TelemetryLog.last
-        expect(log.growth_points).to eq(10)
-        expect(log.bio_status).to eq("stress")
-      end
-
-      it "anomaly (status=2) survives PANIC_FLAG_BIT mask without being demoted to homeostasis" do
-        # [FW.29-PACK regression]: pre-fix, anomaly was packed as `(2<<6)|gp = 0x80|gp`,
-        # then masked by `& 0x7F` in firmware → bit 7 cleared → backend read homeostasis(0).
-        # After FW.29-PACK: anomaly is `(2<<5)|gp = 0x40|gp`, bit 7 already 0,
-        # mask is a no-op, backend reads anomaly(2) correctly.
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0b010_00000, 3)
-        described_class.call(chunk)
-        log = TelemetryLog.last
-        expect(log.bio_status).to eq("anomaly")
-      end
-
-      it "vm_error (status=3) survives PANIC_FLAG_BIT mask without being demoted to stress" do
-        # [FW.29-PACK regression]: legacy BIO_STATUS_VM_ERROR = 0xFF, masked to 0x7F.
-        # Pre-fix decoding: `0x7F >> 6 = 1` (stress) — silent status-3 demotion.
-        # Post-fix: `(0x7F >> 5) & 0x03 = 3` (vm_error).
-        chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0x7F, 3)
-        described_class.call(chunk)
-        log = TelemetryLog.last
-        expect(log.bio_status).to eq("vm_error")
-        # [FW.29] Emission gate: vm_error не карбує — раніше
-        # legacy VM_ERROR (0xFF→0x7F) приносив (0x7F & 0x1F) * 2 = 62 бали
-        # за КОЖЕН error-пакет. Тепер gp = 0 для anomaly/vm_error.
-        expect(log.growth_points).to eq(0)
-      end
-
-      # [FW.29] Emission eligibility gate — канон 04_01/05_02:
-      # емісія лише для homeostasis/stress; anomaly зупиняє, vm_error'у не віримо.
-      describe "emission eligibility gate (anomaly/vm_error → growth_points 0)" do
-        it "zeroes growth_points for anomaly even when wire gp bits are non-zero (bit-flip defense)" do
-          # status_byte = 0b010_01010 = anomaly(2) + wire gp=10 (зловмисний/бітфліп)
-          chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0b010_01010, 3)
-          described_class.call(chunk)
-          log = TelemetryLog.last
-          expect(log.bio_status).to eq("anomaly")
-          expect(log.growth_points).to eq(0)
-        end
-
-        it "zeroes growth_points for firmware VM_ERROR wire byte 0x60 (vm_error, gp=0)" do
-          # Firmware BIO_STATUS_VM_ERROR = 0x60: [0|11|00000]
-          chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0x60, 3)
-          described_class.call(chunk)
-          log = TelemetryLog.last
-          expect(log.bio_status).to eq("vm_error")
-          expect(log.growth_points).to eq(0)
-        end
-
-        it "keeps stress emission intact (wire gp=1 → stored 2)" do
-          # stress видає мінімальну емісію виживання — гейт її НЕ зрізає
-          chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0b001_00001, 3)
-          described_class.call(chunk)
-          log = TelemetryLog.last
-          expect(log.bio_status).to eq("stress")
-          expect(log.growth_points).to eq(2)
-        end
-      end
-    end
-  end
-
-  # [SEC.11] Per-tree dispatch between legacy DID-as-seed and the
-  # [SEC.11] K_seed-derived initial-state path is the SOLE attractor
-  # entry-point. Every Tree must have a provisioned HardwareKey with
-  # `lorenz_seed_hex`; missing seeds raise MissingLorenzSeedError.
-  describe "Lorenz seed provenance [SEC.11]" do
-    before do
-      # Allow the real attractor for these scenarios so we can observe
-      # the call signature and persisted trajectory tail.
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_call_original
-    end
-
-    it "raises MissingLorenzSeedError when a tree has no HardwareKey" do
-      hardware_key.destroy!
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-      expect { described_class.call(chunk) }
-        .to raise_error(TelemetryUnpackerService::MissingLorenzSeedError, /no provisioned K_seed/)
-    end
-
-    it "persists trajectory tail and marks cold_start_flag on the first packet" do
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-
-      described_class.call(chunk)
-
-      log = TelemetryLog.last
-      expect(log.cold_start_flag).to be(true)
-      expect(log.lorenz_state_x).to be_a(Float).and be_finite
-      expect(log.lorenz_state_y).to be_a(Float).and be_finite
-      expect(log.lorenz_state_z).to be_a(Float).and be_finite
-    end
-
-    it "chains continuation from the previous TelemetryLog tail (cold_start_flag=false)" do
-      # First packet — cold start, persists a tail.
-      described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))
-      first_tail = TelemetryLog.last.slice(:lorenz_state_x, :lorenz_state_y, :lorenz_state_z)
-
-      # Second packet — should chain from first_tail.
-      described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))
-      second = TelemetryLog.last
-      expect(second.cold_start_flag).to be(false)
-
-      # Verify chaining: server Z must equal calculate_z_from_state(first_tail, ...)
-      expected = SilkenNet::Attractor.calculate_z_from_state(
-        first_tail["lorenz_state_x"], first_tail["lorenz_state_y"],
-        first_tail["lorenz_state_z"], 25.0, 5, 100, 3500
-      )
-      expect(second.z_value).to eq(expected.first)
-    end
-
-    # [PERF.1] Двокроковий пошук хвоста: обмежене вікно — це ПРУНІНГ, а не поріг
-    # тиші. Дерево, що мовчало довше за вікно, мусить лишитись ТЕПЛИМ — прошивка
-    # вирішує cold-start за маркером RTC (`DR19 == LORENZ_STATE_MAGIC`), не за
-    # годинником сервера, тож серверна межа розсинхронізувала б їх однобічно
-    # (канон `03_04 §2.1`: cold-derive належить дереву БЕЗ історії).
-    # Мутація: прибери фолбек `|| lorenz_tail_row(scope)` — приклад червоніє
-    # і на `cold_start_flag`, і на z_value (той стає re-derive, не продовженням).
-    it "chains warm from a tail older than the fast window" do
-      described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))
-      first = TelemetryLog.order(:id).last
-      first_tail = first.slice(:lorenz_state_x, :lorenz_state_y, :lorenz_state_z)
-
-      # Відсуваємо хвіст за межу швидкого вікна (update_columns — повз seal-guard
-      # і повз AR-колбеки; PostgreSQL сам переносить рядок між партиціями).
-      stale_at = described_class::LORENZ_TAIL_FAST_WINDOW.ago - 1.day
-      first.update_columns(created_at: stale_at)
-      expect(TelemetryLog.where(created_at: described_class::LORENZ_TAIL_FAST_WINDOW.ago..).count)
-        .to eq(0) # інакше приклад вакуумний: хвіст лишився б у швидкому вікні
-
-      described_class.call(build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3))
-      second = TelemetryLog.where.not(id: first.id).order(:id).last
-
-      expect(second.cold_start_flag).to be(false)
-      expected = SilkenNet::Attractor.calculate_z_from_state(
-        first_tail["lorenz_state_x"], first_tail["lorenz_state_y"],
-        first_tail["lorenz_state_z"], 25.0, 5, 100, 3500
-      )
-      expect(second.z_value).to eq(expected.first)
-    end
-  end
-
-  # [SEC.10] Frame Counter anti-replay для panic packets. Сторожовий пес
-  # панічного каналу — атомарна unique-вставка nonce у Postgres (SEC.39); replay повторює той
-  # самий counter, ми його рубаємо у логах ДО створення TelemetryLog.
-  describe "panic frame counter anti-replay [SEC.10]" do
-    # build_panic_chunk is provided by TelemetryChunkHelper
-    # (spec/support/telemetry_chunk_helper.rb).
-
-    before do
-      Rails.cache.clear
-      allow(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).to receive(:increment)
-    end
-
-    it "accepts a fresh panic packet (counter=42) and creates a log" do
-      chunk = build_panic_chunk(did_hex, 42)
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).not_to have_received(:increment)
-      # [FW.29] PanicFlag персиститься — панічний рядок queryable,
-      # relayed_via_mesh? знає стартовий TTL (PANIC_TTL=5)
-      expect(TelemetryLog.last.panic).to be(true)
-    end
-
-    it "rejects a replayed panic packet (same counter twice)" do
-      chunk = build_panic_chunk(did_hex, 42)
-
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      # Replay — exact same chunk, same counter
-      expect { described_class.call(chunk) }.not_to change(TelemetryLog, :count)
-      expect(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).to have_received(:increment).once
-    end
-
-    it "accepts two panic packets with different counters from same DID" do
-      expect { described_class.call(build_panic_chunk(did_hex, 100)) }
-        .to change(TelemetryLog, :count).by(1)
-      expect { described_class.call(build_panic_chunk(did_hex, 101)) }
-        .to change(TelemetryLog, :count).by(1)
-      expect(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).not_to have_received(:increment)
-    end
-
-    it "accepts same counter from different DIDs (nonce key includes DID)" do
-      other_did_hex = "0000BEEF"
-      other_extracted = format("SNET-%08X", other_did_hex.to_i(16))
-      create(:tree, did: other_extracted)
-      HardwareKey.create!(
-        device_uid: other_extracted,
-        aes_key_hex: SecureRandom.hex(16).upcase,
-        lorenz_seed_hex: SecureRandom.hex(32).upcase
-      )
-
-      expect { described_class.call(build_panic_chunk(did_hex, 42)) }
-        .to change(TelemetryLog, :count).by(1)
-      expect { described_class.call(build_panic_chunk(other_did_hex, 42)) }
-        .to change(TelemetryLog, :count).by(1)
-    end
-
-    it "skips replay check for non-panic packets (PANIC_FLAG_BIT = 0)" do
-      # Normal packet, no panic flag, counter byte position = 0
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      # Same chunk twice — no SEC.10 check on non-panic packets, both pass
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-    end
-
-    it "skips replay check when panic flag set but counter==0 (legacy firmware)" do
-      # Pre-SEC.10 firmware емітить panic-flag без counter → counter=0.
-      # Ми не блокуємо, бо counter=0 == "no anti-replay protection available";
-      # rate-limit на AlertDispatchService рівні все ще працює.
-      chunk1 = build_panic_chunk(did_hex, 0)
-      chunk2 = build_panic_chunk(did_hex, 0)
-      expect { described_class.call(chunk1) }.to change(TelemetryLog, :count).by(1)
-      expect { described_class.call(chunk2) }.to change(TelemetryLog, :count).by(1)
-      expect(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).not_to have_received(:increment)
-    end
-
-    it "preserves firmware_id alongside counter in PAD (FW.22 + SEC.10 coexistence)" do
-      # bytes 12..13 = firmware_id, bytes 14..15 = panic_counter.
-      # Перевіряємо, що обидва правильно розпарсилися.
-      chunk = build_panic_chunk(did_hex, 7, firmware_id: 0x0042)
-      described_class.call(chunk)
-      log = TelemetryLog.last
-      expect(log.firmware_version_id).to eq(0x0042)
-    end
-
-    it "stores the nonce in Postgres with TTL ≈ 25 hours (replay window guard) [SEC.39]" do
-      freeze_time do
-        described_class.call(build_panic_chunk(did_hex, 42))
-
-        nonce = ReplayNonce.find_by!(scope: TelemetryUnpackerService::PANIC_NONCE_SCOPE, digest: "#{extracted_did}:42")
-        expect(nonce.expires_at).to be_within(1.second).of(TelemetryUnpackerService::PANIC_NONCE_TTL.from_now)
-      end
-    end
-
-    # 🔴 [SEC.39, ⚖️ founder 2026-10-24] Збій сховища ≠ повтор: доти failsafe Solid Cache давав
-    # `false`, метод читав це як replay, і алерт кликав на «атаку». Тепер — гучна втрата кадру
-    # в лозі чанка, без лічильника повторів.
-    it "treats a nonce-store failure as a loud chunk loss, not as a replay" do
-      allow(ReplayNonce).to receive(:claim!).and_raise(ActiveRecord::StatementTimeout)
-      allow(Rails.logger).to receive(:error)
-
-      expect { described_class.call(build_panic_chunk(did_hex, 42)) }.not_to change(TelemetryLog, :count)
-      expect(SilkenNet::Metrics::PANIC_REPLAY_REJECTED_TOTAL).not_to have_received(:increment)
-      expect(Rails.logger).to have_received(:error).with(/Telemetry Error/)
-    end
-  end
-
-  # [ARCH.102] Panic-кадр не є рядком виміру: пристрій шле його з Фази 2, ДО кроку
-  # Лоренца Фази 3. Тож сервер (а) пише сенсори NULL, а не legacy-нулі кадру,
-  # (б) не крокує Лоренц і не персистить хвіст, (в) не судить DCI. Обидва приклади
-  # розрізняють стару поведінку: на дефолтному стабі (z = 0.5, поза смугою) старий
-  # шлях інкрементував fraud на cold-start, а різні хвости виказують, з якого стану
-  # стартує кадр ПІСЛЯ паніки.
-  describe "[ARCH.102] panic-рядок не є рядком виміру" do
-    before { Rails.cache.clear }
-
-    # форма реального кадру Trigger_Emergency_LoRa_TX: vcap/temp/dt = 0, acoustic = 0xFF
-    let(:real_panic_chunk) { build_panic_chunk(did_hex, 42, voltage: 0, temp: 0, metabolism: 0) }
-
-    it "пише сенсори NULL, не крокує Лоренц і не судить DCI" do
-      allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-      allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-
-      described_class.call(real_panic_chunk)
-
-      row = TelemetryLog.where(panic: true).sole
-      expect(row.attributes.values_at("voltage_mv", "temperature_c", "metabolism_s", "acoustic_events",
-                                      "z_value", "lorenz_state_x", "lorenz_state_y", "lorenz_state_z")).to all(be_nil)
-      expect(SilkenNet::Attractor).not_to have_received(:calculate_z_from_state)
-      expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-    end
-
-    it "кадр ПІСЛЯ паніки стартує з хвоста ДО неї — ланцюги не розходяться" do
-      tails = [ [ 0.1, 0.2, 0.3 ], [ 7.0, 8.0, 9.0 ], [ 1.0, 2.0, 3.0 ] ]
-      starts = []
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state) do |x0, y0, z0, *|
-        starts << [ x0, y0, z0 ]
-        [ 20.0, *tails[starts.size - 1] ]
-      end
-      normal = build_chunk(did_hex, -70, 3500, 22, 5, 100, 10, 3)
-
-      described_class.call(normal)
-      described_class.call(real_panic_chunk)
-      described_class.call(normal)
-
-      expect(starts.size).to eq(2)
-      # [FW.66] Хвіст ДО паніки — у тій формі, в якій його персистять: float32, як RTC Солдата.
-      expect(starts.last).to eq(SilkenNet::Attractor.as_rtc_state([ 0.1, 0.2, 0.3 ]))
-    end
-  end
-
-  # [FW.66] VM_ERROR-кадр: Фаза 3 на пристрої впала — Лоренц не порахований, RTC не переписано,
-  # статусу з z немає. Тож, як і на паніці, сервер не крокує, не персистить хвіст і не судить DCI.
-  # Доти судив: `vm_error` ≠ homeostasis, а серверний z майже завжди в смузі, тож майже кожен
-  # VM_ERROR ставав P0 «fraud» на софт-збої прошивки (SLASH-1 читає його як firmware_fault).
-  # Стаб — z у смузі (20.0): на дефолтному 0.5 (поза смугою) старий шлях теж мовчав би.
-  describe "[FW.66] VM_ERROR-кадр не крокує Лоренц і не судить DCI" do
-    before { Rails.cache.clear }
-
-    let(:vm_error_chunk) { build_chunk(did_hex, -70, 3500, 22, 5, 100, 0x60, 3) }
-
-    it "не кличе fraud і не пише хвоста" do
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state).and_return([ 20.0, 1.0, 2.0, 20.0 ])
-      allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-      allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
-
-      described_class.call(vm_error_chunk)
-
-      row = TelemetryLog.where(bio_status: :vm_error).sole
-      expect(row.attributes.values_at("z_value", "lorenz_state_x", "lorenz_state_y", "lorenz_state_z")).to all(be_nil)
-      expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
-    end
-
-    it "кадр ПІСЛЯ VM_ERROR стартує з хвоста ДО нього" do
-      tails = [ [ 0.1, 0.2, 0.3 ], [ 7.0, 8.0, 9.0 ], [ 1.0, 2.0, 3.0 ] ]
-      starts = []
-      allow(SilkenNet::Attractor).to receive(:calculate_z_from_state) do |x0, y0, z0, *|
-        starts << [ x0, y0, z0 ]
-        [ 20.0, *tails[starts.size - 1] ]
-      end
-      normal = build_chunk(did_hex, -70, 3500, 22, 5, 100, 10, 3)
-
-      described_class.call(normal)
-      described_class.call(vm_error_chunk)
-      described_class.call(normal)
-
-      expect(starts.size).to eq(2)
-      expect(starts.last).to eq(SilkenNet::Attractor.as_rtc_state([ 0.1, 0.2, 0.3 ]))
-    end
-  end
-
-  describe "#previous_lorenz_state_for [SEC.11]" do
-    it "returns nil when the last Lorenz state row has a non-finite coordinate" do
-      # Build a telemetry log with NaN in z to simulate corruption on disk.
-      log = create(:telemetry_log, tree: tree, lorenz_state_x: 0.1, lorenz_state_y: 0.2,
-                                   lorenz_state_z: Float::NAN, voltage_mv: 3500, temperature_c: 20)
-      service = described_class.new("ignored")
-      expect(service.send(:previous_lorenz_state_for, tree.reload)).to be_nil
-      log.destroy
-    end
   end
 
   describe "OTA firmware mismatch detection" do
     it "is a no-op when the tree is mid-OTA (fw_downloading/verifying/flashing)" do
       tree.update!(firmware_update_status: :fw_downloading)
-      chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
+      chunk = build_chunk(did_hex, -70, 3500, 25, 100, 0, 3)
 
       service = described_class.new(chunk)
       reported = 99_999  # Differs from latest, but tree state blocks the flip.
@@ -1726,14 +558,11 @@ end
     end
   end
 
-  # [FW.2 wire-rev2.1] AES-128-CCM 31-byte chunk path, gated on
-  # TELEMETRY_CCM_ENABLED=true. Wire format produced by Queen after
-  # receiving a 30B CCM packet on LoRa:
+  # [FW.2 wire-rev2.2] Сам кадр: шифр, вікно повтору, поля, утримання балів. Запис Королеви:
   #
   #   [DID:4][RSSI:1][gossip_ts_lsb:1][FrameCounter:3 BE][ciphertext:14][MIC:8]
   #
-  # Defaults stay on the 21B ECB path until firmware ships CCM emission.
-  describe "FW.2 CCM path [TELEMETRY_CCM_ENABLED=true]" do
+  describe "FW.2 CCM path" do
     let(:lora_key_hex) { SecureRandom.hex(16).upcase }
     let(:lora_key_bin) { [ lora_key_hex ].pack("H*") }
 
@@ -1742,7 +571,6 @@ end
       # so binary_key returns exactly 16 bytes (matches firmware HKDF output).
       hardware_key.update!(aes_key_hex: lora_key_hex)
       Rails.cache.clear
-      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
       allow(SilkenNet::Metrics::TELEMETRY_CCM_DECRYPT_OK_TOTAL).to receive(:increment)
       allow(SilkenNet::Metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL).to receive(:increment)
       allow(SilkenNet::Metrics::TELEMETRY_CCM_FC_REPLAY_REJECTED_TOTAL).to receive(:increment)
@@ -1891,8 +719,6 @@ end
       expect([ log.temperature_c, log.metabolism_s ]).to eq([ 25.0, 100 ])
     end
 
-    # [ARCH.102] CCM-паніка несе ті самі legacy-нулі (Pack_CCM_Panic_Payload: vcap/temp/dt = 0;
-    # байт 11 — SEC.20-звіт, wire-rev2.2), тож і тут — NULL, без кроку Лоренца, без DCI.
     # [FW.50 · FW.66 (Б)] Сентинел температури розпізнається ДО межі `SAFE_TEMP_RANGE`: інакше
     # межа відкинула б кадр разом з усіма вимірами й полічила fraud. dt/ema = 0 — pulse, щоб
     # метаболічна звірка мовчала чесно, а предметом лишалась температура.
@@ -1906,7 +732,7 @@ end
       expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
     end
 
-    # CCM-кадр уже пройшов MIC, тож гаряче в ньому не може бути сміттям (дзеркало ECB-прикладів вище).
+    # CCM-кадр уже пройшов MIC, тож гаряче в ньому не може бути сміттям.
     it "raises fire_detected from an authenticated frame at the hot edge, with no fraud count" do
       allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
       allow(EmergencyResponseService).to receive(:call)
@@ -1926,19 +752,15 @@ end
       expect(header[/#define ADC_TEMP_UNMEASURED_C\s+\((-?\d+)\)/, 1]&.to_i).to eq(described_class::CCM_TEMP_UNMEASURED_C)
     end
 
-    it "writes a CCM panic row as NULL sensors with no Lorenz step and no DCI verdict [ARCH.102]" do
+    it "writes a panic row as NULL sensors and does not page fraud [ARCH.102]" do
       allow(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).to receive(:increment)
-      allow(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).to receive(:increment)
 
       described_class.call(build_ccm_chunk(rssi: -70, vcap: 0, temp: 0,
                                            dt: 0, status: 0x80, ttl: 5, fc: 46))
 
       row = TelemetryLog.where(panic: true).sole
-      expect(row.attributes.values_at("voltage_mv", "temperature_c", "metabolism_s", "acoustic_events",
-                                      "z_value", "lorenz_state_x", "lorenz_state_y", "lorenz_state_z")).to all(be_nil)
-      expect(SilkenNet::Attractor).not_to have_received(:calculate_z_from_state)
+      expect(row.attributes.values_at("voltage_mv", "temperature_c", "metabolism_s", "ema_delta_t_s")).to all(be_nil)
       expect(SilkenNet::Metrics::TELEMETRY_FRAUD_DETECTED_TOTAL).not_to have_received(:increment)
-      expect(SilkenNet::Metrics::DCI_CATEGORICAL_MISMATCH_TOTAL).not_to have_received(:increment)
     end
 
     # 🔴 [SILENCE-1] Бекенд-половина pulse'у. Кадр «я тут, але нічого не міряв» —
@@ -2151,12 +973,11 @@ end
       end
     end
 
-    # [FW.65] Ширина contract-id CCM-ери мусить ДОЇХАТИ від чанка до перевірки mismatch і до
-    # алерту відкату — одиничні піни подають її явно й видалення транзієнта не помітили б.
-    it "carries the CCM contract-id width to the mismatch check and to the revert alert" do
+    # [FW.65] Дріт несе лише залишок contract-id за модулем 128: рівний залишок — не розбіжність, хоч id і ≥ 128.
+    it "does not call an equal residue a mismatch once the latest contract id is past 128" do
       latest = create(:bio_contract_firmware, :active, target_hardware_type: "Tree",
                                                         id: BioContractFirmware.maximum(:id).to_i + 200)
-      residue = latest.id & TelemetryLog::FW_REPORT_CCM_ID_MASK
+      residue = latest.id & TelemetryLog::FW_REPORT_ID_MASK
       allow(Rails.logger).to receive(:info)
       chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3,
                               fc: 400, fw_report7: 0x80 | residue)
@@ -2164,10 +985,6 @@ end
       described_class.call(chunk)
 
       expect(Rails.logger).not_to have_received(:info).with(/ARCH\.85 OTA Mismatch/)
-      # Сервіс алертів у цьому файлі застаблено (рядок 28), тож тут пінимо ДОСТАВКУ ширини;
-      # рендер «N (mod 128)» тримає alert_dispatch_service_spec.
-      expect(AlertDispatchService).to have_received(:analyze_and_trigger!)
-        .with(an_instance_of(TelemetryLog), hash_including(fw_report_id_mask: TelemetryLog::FW_REPORT_CCM_ID_MASK))
     end
 
     it "rejects a replayed frame counter for the same DID" do
@@ -2682,7 +1499,7 @@ end
 
     # ⚖️ [FW.59] Причина ребуту — колонка кожного CCM-рядка (стан, не подія); перехід судить
     # AlertDispatchService (тут заглушений — його пінить alert_dispatch_service_spec на рядках БД).
-    it "records the reset cause of every CCM frame, the ECB-free 'not reported' code included" do
+    it "records the reset cause of every CCM frame, the 'not reported' code included" do
       chunk = ->(fc, diag) { build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25, dt: 100, status: 0, ttl: 3, fc: fc, diag: diag) }
 
       described_class.call(chunk.call(53, 4 << 5)) # iwdg
@@ -2742,9 +1559,8 @@ end
       expect(log.firmware_report_contract_id).to eq(42)
     end
 
-    # 🔴 0xFE у байті 11 — звичайний звіт (відкат id 126), НЕ ECB-сентинел часу: цей байт
-    # ARCH.41-B-нейтралізації не проходить, інакше відкат губився б, а час «невідомим» ставав.
-    it "reads 0xFE in byte 11 as a revert of contract 126, never as the ECB time sentinel" do
+    # 🔴 0xFE у байті 11 — звичайний звіт (відкат id 126), не сентинел: інакше відкат губився б.
+    it "reads 0xFE in byte 11 as a revert of contract 126, never as a time sentinel" do
       chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
                               dt: 100, status: 0, ttl: 3, fc: 55, fw_report7: 0xFE)
 
@@ -2798,13 +1614,6 @@ end
                               dt: 100, status: gp, ttl: 3, fc: 200, ema: 3600)
       expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
       expect(TelemetryLog.last.growth_points).to eq(gp * 2)
-    end
-
-    it "falls back to the 21B ECB path when the feature flag is unset" do
-      ENV.delete("TELEMETRY_CCM_ENABLED")
-      ecb_chunk = build_chunk(did_hex, -70, 3500, 25, 5, 100, 0, 3)
-      expect { described_class.call(ecb_chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(SilkenNet::Metrics::TELEMETRY_CCM_DECRYPT_OK_TOTAL).not_to have_received(:increment)
     end
 
     # ------------------------------------------------------------------
@@ -2922,8 +1731,7 @@ end
           .with(a_string_matching(/GP Conformance.*gp=#{bad_gp} ≠ перерахунок\(ema=3600s\)=#{gp}/))
       end
 
-      # 03_05 §2.1 (⚖️ делеговано 2026-10-10): коди 1 і 2 CCM-ери — резерв. Код 1 доти проходив
-      # як ECB-ний `stress` і отримував бали; тепер — порушення. Бали в обох рядках УЗГОДЖЕНІ з
+      # 03_05 §2.1 (⚖️ делеговано 2026-10-10): коди 1 і 2 — резерв, тобто порушення. Бали в обох рядках УЗГОДЖЕНІ з
       # перерахунком, тож червоніє саме гілка коду, а не розбіжність балів.
       it "withholds the points of the reserved status codes 1 and 2 even with a matching gp" do
         stress_row  = ccm_row(status: (1 << 5) | gp, fc: 43)
@@ -2982,20 +1790,6 @@ end
       expect { described_class.call(chunk) }.not_to raise_error
       expect(Rails.logger).to have_received(:error)
         .with(a_string_matching(/\[CCM Telemetry Error\] DID .+: boom in commit/))
-    end
-
-    # ⚖️ [FW.66 (Б)] CCM-ера Лоренца не має, тож `K_seed` цей шлях не читає: дерево без
-    # зерна дістає рядок, а не `MissingLorenzSeedError` (доти тут пінили re-raise).
-    it "lands a CCM row for a tree without a K_seed — the CCM path never reads it" do
-      allow_any_instance_of(HardwareKey).to receive(:binary_lorenz_seed).and_return(nil)
-
-      chunk = build_ccm_chunk(rssi: -70, vcap: 3500, temp: 25,
-                              dt: 100, status: 0, ttl: 3, fc: 19)
-
-      expect { described_class.call(chunk) }.to change(TelemetryLog, :count).by(1)
-      expect(TelemetryLog.last.attributes.values_at("z_value", "lorenz_state_x", "lorenz_state_y", "lorenz_state_z"))
-        .to all(be_nil)
-      expect(SilkenNet::Attractor).not_to have_received(:calculate_z_from_state)
     end
 
     # [SEC.42 (б), друга вісь] Узгодженість EMA з потоком сирих — спостереження на справжньому шляху
@@ -3070,8 +1864,8 @@ end
   # [FW.50 · ARCH.102] 0 мВ VDDA — слід відмови АЦП, не вимір: живий MCU нижче ~1.8 В кадру
   # не шле, тож рядок пише NULL («не виміряно»), а не браунаут.
   describe "ADC-failure zero on the supply field" do
-    it "writes the ECB row with voltage NULL, not 0 mV" do
-      described_class.call(build_chunk(did_hex, -70, 0, 25, 5, 100, 10, 3))
+    it "writes the row with voltage NULL, not 0 mV" do
+      described_class.call(build_chunk(did_hex, -70, 0, 25, 100, 10, 3))
       expect(TelemetryLog.last.voltage_mv).to be_nil
     end
   end
@@ -3080,9 +1874,9 @@ end
 
   # 🔴 СПОВІЩЕННЯ ⊥ РЯДОК. Коли кличеться dispatch, рядок уже закомічено, тож його збій не
   # робить чанк провальним. (⊕ [DOC-T.131 · W1] Друга половина гарда — кредит гаманця ПІСЛЯ dispatch —
-  # знята разом із гаманцем.) `commit_telemetry` спільний для ECB і CCM.
+  # знята разом із гаманцем.)
   describe "notification ⊥ row around the alert dispatch" do
-    let(:gp_frame) { build_chunk(did_hex, -70, 3500, 25, 0, 100, 10, 3) } # wire gp=10 → 20
+    let(:gp_frame) { build_chunk(did_hex, -70, 3500, 25, 100, 10, 3) } # wire gp=10 → 20
 
     it "keeps the committed row when the dispatch raises; the failure is logged and reported" do
       allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_raise(StandardError, "dispatch down")

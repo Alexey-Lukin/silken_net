@@ -41,7 +41,6 @@ RSpec.describe FrameBridge do
   end
 
   before do
-    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     allow(CoapGate).to receive(:puts)
   end
 
@@ -228,12 +227,12 @@ RSpec.describe FrameBridge do
       expect { bridge(heard(frame), keys: []) }.to raise_error(described_class::Refusal, /немає рядка «K=…; KB=…»/)
     end
 
-    it "2.04 без рядка — не успіх: сервер не в CCM-ері, і решті кадрів чекати нема на що" do
-      ENV["TELEMETRY_CCM_ENABLED"] = "false"
+    it "2.04 без рядка — не успіх: Sidekiq не біжить, і решті кадрів чекати нема на що" do
+      allow_any_instance_of(UnpackTelemetryWorker).to receive(:perform)
       allow(described_class).to receive(:sleep)
 
       expect { bridge(heard(frame) + heard(sealed(counter + 1))) }
-        .to raise_error(described_class::Refusal, /FC #{counter}.* чи стоїть .*TELEMETRY_CCM_ENABLED=true/)
+        .to raise_error(described_class::Refusal, /FC #{counter}.* чи біжить .*Sidekiq/)
       expect(CoapGate).to have_received(:puts).once
     end
 

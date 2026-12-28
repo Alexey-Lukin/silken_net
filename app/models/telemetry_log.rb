@@ -14,26 +14,21 @@ class TelemetryLog < ApplicationRecord
   # [E.62-патерн — mis-join trap, асоціація вимкнена]:
   # `firmware_version_id` зберігає WIRE-звіт прошивки, а НЕ чистий
   # `bio_contract_firmwares.id`. Post-SEC.20 семантика (firmware/common/fw_report.h):
-  # semantic-біт → [reverted:1 | contract_id&0x3FFF] (id ПО МОДУЛЮ 14 біт —
-  # звіряй через firmware_report_contract_id, не join); без semantic-біта —
-  # legacy C-image константа (стара прошивка), contract-версії НЕ несе.
+  # semantic-біт → [reverted:1 | contract_id & 0x7F] (id ПО МОДУЛЮ 128 — звіряй через
+  # firmware_report_contract_id, не join).
   # belongs_to по цій колонці повертав би чужий запис — трекінг через
   # хелпери нижче + SemVer-рядки (`Tree.firmware_version`, E.62).
   # belongs_to :bio_contract_firmware, foreign_key: :firmware_version_id, optional: true
 
-  # [SEC.20] Дзеркало fw_report.h — wire-звіт contract-стану (байти 12..13
-  # legacy / байт 11 CCM wire-rev2.2, unpacker складає у спільні 16 біт).
+  # [SEC.20] Дзеркало fw_report.h — wire-звіт contract-стану: байт 11 кадру, який розпакувальник складає у 16 біт.
   FW_REPORT_SEMANTIC_BIT = 0x8000
   FW_REPORT_REVERTED_BIT = 0x4000
-  FW_REPORT_ID_MASK      = 0x3FFF
-  # [FW.65] CCM-ера везе той самий звіт у байті 11 `[reverted:1 | id7]` (Fw_Report_To_Ccm7, wire-rev2.2):
-  # contract-id там — лише залишок за модулем 128, і порівнювати його з повним id не можна.
-  FW_REPORT_CCM_ID_MASK  = 0x7F
+  # [FW.65] Байт 11 — `[reverted:1 | id7]` (`Fw_Report_To_Ccm7`): contract-id там лише залишок за модулем 128, і
+  # порівнювати його з повним id не можна.
+  FW_REPORT_ID_MASK      = 0x7F
 
-  # Contract-id так, як його дозволяє прочитати дріт ери: повний на ECB, залишок на CCM.
-  def self.contract_id_label(id, id_mask)
-    id_mask == FW_REPORT_ID_MASK ? id : "#{id} (mod #{id_mask + 1})"
-  end
+  # Contract-id так, як його дозволяє прочитати дріт.
+  def self.contract_id_label(id) = "#{id} (mod #{FW_REPORT_ID_MASK + 1})"
 
   # Звіт нової семантики? (legacy-прошивки шлють C-image константу без біта)
   def firmware_report_semantic?
@@ -46,7 +41,7 @@ class TelemetryLog < ApplicationRecord
     firmware_report_semantic? && firmware_version_id.to_i.anybits?(FW_REPORT_REVERTED_BIT)
   end
 
-  # Contract-id по модулю 14 біт (nil для legacy-кадрів).
+  # Contract-id за модулем 128 (nil — рядок без звіту).
   def firmware_report_contract_id
     return nil unless firmware_report_semantic?
     firmware_version_id.to_i & FW_REPORT_ID_MASK
@@ -152,7 +147,7 @@ class TelemetryLog < ApplicationRecord
   # `created_at` тут НЕМАЄ і бути не може — питання саме́ звучить «останній, хоч би
   # коли він був», тож будь-яке вікно ЗМІНИЛО Б ВІДПОВІДЬ (дерево, що мовчить довше
   # вікна, віддало б порожньо замість останнього відомого рядка). Це рівно та пастка,
-  # на якій PERF.1 уже спіткнувся з `2.months` у `previous_lorenz_state_for`. Отже
+  # на якій PERF.1 уже спіткнувся з `2.months` у пошуку хвоста Лоренца. Отже
   # виграш тут — у КІЛЬКОСТІ запитів (N → 1), а не в обсязі скану: партиції
   # проходяться всі, як і доти. Дешевший план потребує іншої форми — денормалізованого
   # вказівника на Дереві (дзеркало `latest_stress_index`) — окреме рішення з власною
@@ -182,19 +177,6 @@ class TelemetryLog < ApplicationRecord
   scope :in_timeframe, ->(start_time, end_time) { where(created_at: start_time..end_time) }
 
   # --- МЕТОДИ (Topology Analysis) ---
-
-  # Стартовий TTL пакета на дроті — дзеркало firmware/soldier/main.c
-  # (DEFAULT_TTL / PANIC_TTL); значення правити там, тут лише читати.
-  INITIAL_TTL_NORMAL = 3
-  INITIAL_TTL_PANIC  = 5
-
-  # Чи пройшов пакет через Mesh-ретрансляцію інших дерев: кожен hop
-  # декрементує TTL, тож прибуття з TTL нижче стартового = релей.
-  # Стартовий TTL залежить від типу пакета — звичайний народжується з 3,
-  # панічний з 5 (panic персиститься з PanicFlag StatusByte, FW.29).
-  def relayed_via_mesh?
-    mesh_ttl < (panic? ? INITIAL_TTL_PANIC : INITIAL_TTL_NORMAL)
-  end
 
   def reset_fault? = ResetCause.fault?(reset_cause)
 

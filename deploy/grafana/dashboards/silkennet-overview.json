@@ -108,12 +108,6 @@
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(rate(silkennet_dci_categorical_mismatch_total{slot=~\"$slot\"}[1m]))",
-          "legendFormat": "DCI desync (FW.66 — not fraud)",
-          "refId": "D"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
           "expr": "sum by (status) (rate(silkennet_coap_packets_received_total{slot=~\"$slot\"}[1m]))",
           "legendFormat": "CoAP received ({{status}})",
           "refId": "C"
@@ -124,7 +118,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "description": "Panic replay attacks (SEC.10 Frame Counter nonce collision). Spike = можлива replay-атака.",
+      "description": "Кадри, відкинуті вікном повтору (SEC.40): дубль флашу Королеви або повтор з ефіру.",
       "fieldConfig": {
         "defaults": {
           "color": { "fixedColor": "red", "mode": "fixed" },
@@ -140,12 +134,12 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-          "expr": "sum(increase(silkennet_panic_replay_rejected_total{slot=~\"$slot\"}[5m]))",
-          "legendFormat": "Panic replay (5m)",
+          "expr": "sum(increase(silkennet_telemetry_ccm_fc_replay_rejected_total{slot=~\"$slot\"}[5m]))",
+          "legendFormat": "CCM replay (5m)",
           "refId": "A"
         }
       ],
-      "title": "Panic Replay Attacks (5m)",
+      "title": "CCM Replay Rejections (5m)",
       "type": "stat"
     },
 

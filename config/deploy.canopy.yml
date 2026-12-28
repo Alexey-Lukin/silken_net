@@ -144,9 +144,6 @@ env:
     # ⚖️ 2026-09-07 (`00_07` DEPLOY-1, Фаза 5).
     CSP_ENFORCE: "false"
     POSTGRES_DATABASE: silken_net_canopy
-    # [FW.2] The forest simulator speaks only the CCM frame, as the firmware does; both it (`docker exec`) and the
-    # job role that unpacks its batches read this. Leaves with step (5) of the ECB cut, together with the variable.
-    TELEMETRY_CCM_ENABLED: "true"
     # [OPS.37] One Puma worker on the shared host — the connection budget in the header
     # (production 185 + canopy web 63 + canopy job 18 = 266/400); base pins 2 for production.
     WEB_CONCURRENCY: 1

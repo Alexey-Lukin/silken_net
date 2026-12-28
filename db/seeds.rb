@@ -97,12 +97,9 @@ puts "🌍 Формування нового ландшафту..."
 puts "⚙️  Ініціалізація системних параметрів..."
 
 system_params = [
-  # --- Lorenz Attractor (03_04) ---
-  # [GOV.1] СВІДОМО НЕ сідируються: константи DCI-locked у SilkenNet::Attractor
-  # (FW.7 bit-parity з прошитим firmware; zmin/zmax — per-species у TreeFamily).
-  # SystemParameter-запис, якого жоден споживач не читає, був би пасткою —
+  # ⛔ SystemParameter-запис, якого жоден споживач не читає, був би пасткою.
   # On-chain-синку параметрів після зрізу W4 немає взагалі (DOC-T.131, 01_03 §4 ⊕ «П4 — W4»).
-  # ⚡ [ARCH.104] Це правило тепер ГЕЙТОВАНЕ для всього файлу, не лише для Lorenz:
+  # ⚡ [ARCH.104] Це правило ГЕЙТОВАНЕ для всього файлу:
   # `spec/quality/system_parameter_delivery_spec.rb` червоніє на будь-якому ключі,
   # якого не читає код. Додаєш ручку — додай і того, хто її
   # крутить, інакше вона не «на майбутнє», а просто не існує.
@@ -302,8 +299,6 @@ amazon_sector = Cluster.create!(
   geojson_polygon: { type: "Polygon", coordinates: [ [ [ -60.0, -3.0 ], [ -59.9, -3.0 ], [ -59.9, -2.9 ], [ -60.0, -2.9 ], [ -60.0, -3.0 ] ] ] }
 )
 
-# Смуги Лоренца в породи немає [FW.66]: статус кадру рахує пристрій заводською смугою
-# (`Tree::DEVICE_DEFAULT_LORENZ_BAND`), однаковою для всіх видів.
 pine = TreeFamily.create!(
   name: "Сосна звичайна",
   scientific_name: "Pinus sylvestris"
@@ -334,7 +329,7 @@ firmware = BioContractFirmware.create!(
   version: "v2.1.0-silken",
   bytecode_payload: SecureRandom.hex(256),
   target_hardware_type: "Tree",
-  wire_era: "ecb",
+  wire_era: "ccm",
   is_active: true
 )
 
@@ -542,7 +537,7 @@ PINE_SHARE_IN_MIX = 0.69
     temperature_c: is_anomaly ? 41.0 : 22.0,
     acoustic_events: 0, # [HW.30] пʼєзо з Солдата зрізано — байт на дроті завжди 0
     metabolism_s: packet_metabolism_s,
-    # [E.64] ДЗЕРКАЛО формули, не літерал: stored = wire × 2 (`emission_eligible_growth_points`),
+    # [E.64] ДЗЕРКАЛО формули, не літерал: stored = wire × 2,
     # а wire-GP при гомеостазі = `expected_homeostasis_gp(metabolism_s)` ∈ 5..31 — тобто
     # stored ЗАВЖДИ парне й ∈ 10..62. Колишні `5`/`4` жодна прошивка не спакувала б (той
     # самий клас, що `rand` симулятора й 48.5-«аномалія»). ⚠️ `metabolism_s` демо стоїть на

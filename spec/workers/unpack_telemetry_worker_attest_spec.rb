@@ -209,7 +209,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       let(:health) { ccm_health.merge(uptime_min: 65, csq: 3, coap_fail: 8, flags: GatewayTelemetryLog::HFLAG_CCM_ERA | 0x80) }
 
       before do
-        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         allow(TelemetryUnpackerService).to receive(:call).and_call_original
       end
 
@@ -247,7 +246,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       end
 
       before do
-        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         allow(TelemetryUnpackerService).to receive(:call).and_call_original
         allow(SilkenNet::SentryReport).to receive(:capture)
         create(:actuator, :fire_siren, gateway: gateway)
@@ -615,24 +613,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(gateway.reload.last_attested_at).to be_present
       end
 
-      # Рядки вже лягли, а ECB дедупу не має: повтор заради позначки конверта подвоїв би їх. Nonce однаково стає
-      # "done", тож чужий повтор цей батч не відчинить. На CCM повтор законний — кадри відкине вікно.
-      it "збій бази ПІСЛЯ розпакування ECB-батча не повертає його на повтор" do
-        unpacked = false
-        allow(TelemetryUnpackerService).to receive(:call) { unpacked = true; committed_summary }
-        allow(QattEnvelope).to receive(:where).and_wrap_original do |where, **conditions|
-          raise ActiveRecord::ConnectionFailed, "server closed the connection" if unpacked
-
-          where.call(**conditions)
-        end
-
-        expect { perform_with_jid(worker_jid) }.not_to raise_error
-
-        unpacked = false
-        perform_with_jid(worker_jid)
-        expect(TelemetryUnpackerService).to have_received(:call).once # другий прохід — повтор за "done"
-      end
-
       # Повтор тим самим jid приходить як `:resumed` і пульсу вже не ставить: збій бази МІЖ claim і пульсом губив його.
       it "збій бази до розпакування пульсу батча не губить" do
         refusals = 1
@@ -648,25 +628,19 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(GatewayTelemetryWorker).to have_received(:perform_async).once
       end
 
-      # Хай що впало, не лише база: `LOADING` після рестарту Redis — не обрив зʼєднання, і фолбек його не ловить.
-      it "так само не повертає ECB-батча на повтор через будь-який інший збій хвоста, а CCM — повертає" do
+      # Хай що впало, не лише база: `LOADING` після рестарту Redis — не обрив зʼєднання, і фолбек його не ловить. Рядків
+      # повтор не подвоїть — кадри, що лягли, відкине вікно.
+      it "збій хвоста після розпакування повертає батч на повтор" do
         allow_any_instance_of(described_class).to receive(:finalize_qatt_nonce!)
           .and_raise(Redis::CommandError, "LOADING Redis is loading the dataset in memory")
-        allow(SilkenNet::SentryReport).to receive(:capture)
 
-        expect { perform_with_jid(worker_jid) }.not_to raise_error
-        expect(SilkenNet::SentryReport).to have_received(:capture).with(an_instance_of(Redis::CommandError))
-
-        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
-        ccm = build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: iv_ct, health: ccm_health)
-        expect { perform_with_jid(worker_jid, Base64.strict_encode64(ccm)) }.to raise_error(Redis::CommandError)
+        expect { perform_with_jid(worker_jid) }.to raise_error(Redis::CommandError)
       end
 
       # 🔴 Справжній розпакувальник, не стаб: «crash mid-unpack» вище виймає виняток ЗОВНІ, а збій бази народжується
       # в чанку, де його ловив broad rescue. Джоба рапортувала успіх, nonce ставав "done", і кадр, якого Королева
       # вже не тримає, не ліг би ніколи — ні ретраєм (його немає), ні повторною доставкою (відмова як replay).
       it "збій бази в чанку → ретрай, а не «успіх»: nonce лишається за джобою, і кадр лягає" do
-        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         allow(TelemetryUnpackerService).to receive(:call).and_call_original
         tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
@@ -691,7 +665,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
       # Рядки лягли, а джоба впала ПІСЛЯ них: ретраю лишаються самі дублі. Лічений за проходом, конверт ставав би
       # «нерозпакованим» назавжди, і довговічний блок повтору [S8b] на ньому не діяв би.
       it "ретрай, якому лишились самі дублі, все одно позначає конверт розпакованим" do
-        ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
         tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
         frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                                 dt: 100, status: 0, ttl: 3, fc: 7)
@@ -711,14 +684,13 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         expect(QattEnvelope.sole.unpacked_at).to be_present
       end
 
-      # [ARCH.59] Батч не вклався в `:timeout:`: Sidekiq кладе джобу назад у чергу й убиває тред посеред нього. Дедупу
-      # кадрів на ECB немає, тож повтор із початку подвоював те, що лягло, а відкинутий цілком губив би решту — Королева
-      # батча вже не тримає.
+      # [ARCH.59] Батч не вклався в `:timeout:`: Sidekiq кладе джобу назад у чергу й убиває тред посеред нього. Повтор
+      # мусить дотиснути решту — Королева батча вже не тримає, — а те, що лягло, вдруге не пустить вікно.
       describe "жорстка зупинка Sidekiq посеред батча" do
         let(:health) { golden_health }
         let(:body) do
           [ [ "0000ABCD", 100, 20 ], [ "0000ABCE", 200, 110 ], [ "0000ABCD", 300, 20 ] ]
-            .map { |did, dt, temp| build_chunk(did, -70, 3300, temp, 0, dt, 0, 3) }.join
+            .map { |did, dt, temp| build_chunk(did, -70, 3300, temp, dt, 0, 3) }.join
         end
         let(:keys) { %w[0000ABCD 0000ABCE].index_with { |did| create(:hardware_key, :for_tree, tree: create(:tree, did: "SNET-#{did}")).binary_key } }
         let(:batch) do
@@ -741,13 +713,12 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         end
 
         # Середній кадр — пожежа: тред убито між його рядком і тривогою.
-        it "повтор дотискає лише записи, що не лягли, і тривогу обірваного кадру, а ланцюга Лоренца вдруге не крокує" do
+        it "повтор дотискає лише записи, що не лягли, і тривогу обірваного кадру" do
           killed_after(200)
           perform_with_jid(worker_jid, batch)
 
           rows = TelemetryLog.order(:id)
           expect(rows.pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
-          expect(rows.pluck(:cold_start_flag)).to eq([ true, true, false ])
           expect(EwsAlert.alert_type_fire_detected.sole.tree.did).to eq("SNET-0000ABCE")
           expect(QattEnvelope.sole.unpacked_at).to be_present
         end
@@ -776,8 +747,8 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         # Перший прохід убито ще до трансляції, тож рядок стрічки про цей конверт один — і про все, що лягло, а не про рештки.
         describe "рядок стрічки" do
           let(:body) do
-            build_panic_chunk("0000ABCD", 7) + build_chunk("0000ABCE", -70, 3300, 20, 0, 200, 0b00100001, 3) +
-              build_chunk("0000ABCD", -70, 3300, 20, 0, 300, 0, 3)
+            build_chunk("0000ABCD", -70, 0, 0, 0, 0x80, 5) + build_chunk("0000ABCE", -70, 3300, 20, 200, 0b00100001, 3) +
+              build_chunk("0000ABCD", -70, 3300, 20, 300, 0, 3)
           end
 
           { 200 => "частина батча ще не лягла", 300 => "ліг увесь батч" }.each do |delta_t, landed|
@@ -793,8 +764,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           end
         end
 
-        # 🔴 Тред убито між тривогою і наказом: тривога вже в базі, тож повтор упізнає її сам — і мусить домовити сирену. На ECB
-        # кадр номера не має, і від повтору її ховала тиша типу, поставлена ДО наказу.
+        # 🔴 Тред убито між тривогою і наказом: тривога вже в базі, тож повтор упізнає її сам — і мусить домовити сирену.
         shared_examples "сирена, обірвана між тривогою й наказом" do
           let!(:burning) { keys && Tree.find_by!(did: "SNET-0000ABCE") }
 
@@ -824,15 +794,13 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
         it_behaves_like "сирена, обірвана між тривогою й наказом"
 
         # Рядка вікно повтору вдруге не пустить — але разом із дублем відкинуло б і кадр, чиєї тривоги ніхто не підняв.
-        describe "на CCM" do
+        describe "кадр зі звітом про відкат прошивки" do
           let(:health) { ccm_health }
           let(:body) do
             [ [ "0000ABCD", 100, 20, 1 ], [ "0000ABCE", 200, 110, 1 ], [ "0000ABCD", 300, 20, 2 ] ].map { |did, dt, temp, fc|
               build_ccm_chunk(did_hex: did, key: keys.fetch(did), rssi: -70, vcap: 3300, temp: temp, dt: dt, status: 0, ttl: 3, fc: fc, fw_report7: 0x82)
             }.join
           end
-
-          before { ENV["TELEMETRY_CCM_ENABLED"] = "true" } # cleanup: глобальний ENV-snapshot у rails_helper
 
           def alerts_of(did) = EwsAlert.where(tree: Tree.find_by(did: "SNET-#{did}"))
 
@@ -1013,57 +981,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
   end
 
-  # 🔴 [FW.2] Прапорець ери один на всі кластери, а батчі іншої ери ще лежать у черзі й повторах (фліп, відкат, прапорець,
-  # загублений у деплої). Прочитані чужою розкладкою, вони дають вигадані виміри, а решта кадрів зникає за «успіхом».
-  # Біт ери підписаний разом із батчем, тож розбіжність — це повтор, а не здогад.
-  describe "батч іншої ери, ніж прапорець" do
-    let(:tree_key) { create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase) }
-    let(:ccm_batch) do
-      frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
-                              dt: 100, status: 0, ttl: 3, fc: 7)
-      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: ccm_health,
-                           iv_ct: encrypt_body(frame, key_record.binary_key))
-    end
-    let(:ecb_batch) do
-      build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, iv_ct: encrypt_body("ECB_BATCH", key_record.binary_key))
-    end
-
-    before { allow(TelemetryUnpackerService).to receive(:call).and_call_original }
-
-    def perform_as(jid, payload)
-      worker = described_class.new
-      worker.jid = jid
-      worker.perform(Base64.strict_encode64(payload), "10.0.0.1", gateway.uid)
-    end
-
-    it "лишається в повторах непрочитаним, а коли прапорець наздоганяє — лягає тим самим jid" do
-      allow(GatewayTelemetryWorker).to receive(:perform_async)
-
-      expect { perform_as("a" * 24, ccm_batch) }.to raise_error(described_class::WireEraMismatchError)
-      expect(TelemetryUnpackerService).not_to have_received(:call)
-
-      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
-      expect { perform_as("a" * 24, ccm_batch) }.to change(TelemetryLog, :count).by(1)
-      expect(GatewayTelemetryWorker).to have_received(:perform_async).once
-    end
-
-    # Королева при цьому здорова на вигляд: підпис вона довела, живість і пульс є. А рядків немає ні від кого, разом із
-    # пожежами, і DeadSet скаже про це лише за вікном повторів — тож дзвонить перша ж спроба.
-    it "в обидва боки будить чергового одразу й лишає в лозі рядок, до якого веде порада" do
-      rule = alert_rule("sn-alert-wire-era-mismatch")
-      advised = rule.dig("annotations", "description")[/рядок «([^»]+)»/, 1]
-      allow(Rails.logger).to receive(:error)
-
-      { "false" => ccm_batch, "true" => ecb_batch }.each do |flag, batch|
-        ENV["TELEMETRY_CCM_ENABLED"] = flag # cleanup: глобальний ENV-snapshot у rails_helper
-        expect { expect { perform_as(SecureRandom.hex(12), batch) }.to raise_error(described_class::WireEraMismatchError) }
-          .to change { seen_by("sn-alert-wire-era-mismatch") }.by(1)
-      end
-      expect(rule.dig("labels", "severity")).to eq("critical")
-      expect(Rails.logger).to have_received(:error).with(a_string_including(gateway.uid, advised)).twice
-    end
-  end
-
   # 🔴 [ARCH.109 · S2.4] Порт інтейку відкритий світові, а UID їде відкритим текстом: 48 випадкових байтів під ним
   # розшифровуються в шум. Черговий прокидається лише від того, що сказала сама Королева, — від підписаного батча.
   describe "хто може розбудити чергового" do
@@ -1082,7 +999,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
 
     it "той самий невідомий DID у підписаному батчі — P0, і стрічка його показує" do
-      stranger = build_chunk("FFFFFFFF", -70, 3500, 25, 0, 100, 10, 3)
+      stranger = build_chunk("FFFFFFFF", -70, 3500, 25, 100, 10, 3)
 
       expect { deliver(signed(encrypt_body(stranger, key_record.binary_key))) }
         .to fire("sn-alert-fraud-detected").and spare("sn-alert-unattested-rejects")
@@ -1090,24 +1007,22 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
     end
 
     # Порада правила шле до логу, тож судимо обидва кінці разом: фраза — з yaml, рядок — від справжнього батча. Правило
-    # запалює й той, з якого дещо лягло, і навіть той, що ліг цілком (бали поза смугою прошивки).
+    # запалює й той, з якого дещо лягло.
     it "порада про непідписане веде до рядка з UID Королеви, хоч скільки кадрів лягло" do
       advised = alert_rule("sn-alert-unattested-rejects").dig("annotations", "description")[/· Королева <UID>/]
       create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
-      own, stranger = %w[0000ABCD FFFFFFFF].map { |did| build_chunk(did, -70, 3500, 25, 0, 100, 10, 3) }
-      off_band = build_chunk("0000ABCD", -70, 3500, 25, 0, 100, 2, 3)
+      own, stranger = %w[0000ABCD FFFFFFFF].map { |did| build_chunk(did, -70, 3500, 25, 100, 10, 3) }
       allow(Rails.logger).to receive(:warn)
 
-      [ stranger, own + stranger, off_band ].each do |batch|
+      [ stranger, own + stranger ].each do |batch|
         expect { deliver(encrypt_body(batch, key_record.binary_key)) }.to change { seen_by("sn-alert-unattested-rejects") }.by(1)
       end
-      expect(TelemetryLog.count).to eq(2)
-      expect(Rails.logger).to have_received(:warn).with(a_string_including(advised.sub("<UID>", gateway.uid))).exactly(3).times
+      expect(TelemetryLog.count).to eq(1)
+      expect(Rails.logger).to have_received(:warn).with(a_string_including(advised.sub("<UID>", gateway.uid))).twice
     end
 
-    # CCM: досить одного перехопленого батча. Біт IV перевертає байт gossip першого запису — він в AAD, і MIC не сходиться.
+    # Досить одного перехопленого батча. Біт IV перевертає байт gossip першого запису — він в AAD, і MIC не сходиться.
     it "перехоплений батч без підпису й зі зміненим бітом — не P0; розбитий MIC у підписаному — P0" do
-      ENV["TELEMETRY_CCM_ENABLED"] = "true" # cleanup: глобальний ENV-snapshot у rails_helper
       tree_key = create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD").did, aes_key_hex: SecureRandom.hex(16).upcase)
       frame = build_ccm_chunk(did_hex: "0000ABCD", key: tree_key.binary_key, rssi: -70, vcap: 3300, temp: 20,
                               dt: 100, status: 0, ttl: 3, fc: 7)
@@ -1116,21 +1031,6 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
 
       expect { deliver(tampered) }.to spare("sn-alert-ccm-mic-fail").and fire("sn-alert-unattested-rejects")
       expect { deliver(signed(tampered, health: ccm_health)) }.to fire("sn-alert-ccm-mic-fail")
-    end
-
-    # ECB: байт статусу першого запису — останній у першому блоці, тож біт IV перевертає рівно його, і звичайний кадр стає
-    # «панікою» з лічильником у байтах 14..15. Далі досить повторювати той самий батч. Тут ці байти ненульові навмисно:
-    # Солдат пише в них 0, а паніку з нулем сторож повтору пропускає.
-    it "повтор перехопленого батча, перетвореного на паніку, — не P0; той самий повтор у підписаному — P0" do
-      create(:hardware_key, device_uid: create(:tree, did: "SNET-0000ABCD", cluster: cluster).did, aes_key_hex: SecureRandom.hex(16).upcase)
-      forged = encrypt_body(build_chunk("0000ABCD", -70, 3500, 25, 0, 100, 10, 3, "\x00\x00\x5A\x00".b), key_record.binary_key)
-      forged.setbyte(15, forged.getbyte(15) ^ TelemetryUnpackerService::PANIC_FLAG_BIT)
-      expect { deliver(forged) }.to change { TelemetryLog.where(panic: true).count }.by(1)
-      allow(Rails.logger).to receive(:warn)
-
-      expect { deliver(forged) }.to spare("sn-alert-panic-replay").and fire("sn-alert-unattested-rejects")
-      expect(Rails.logger).to have_received(:warn).with(a_string_including("SNET-0000ABCD", "· Королева #{gateway.uid}"))
-      expect { deliver(signed(forged)) }.to fire("sn-alert-panic-replay").and spare("sn-alert-unattested-rejects")
     end
   end
 

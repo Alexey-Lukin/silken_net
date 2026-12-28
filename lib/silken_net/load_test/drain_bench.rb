@@ -93,8 +93,6 @@ module SilkenNet
         # Джоби з готовими батчами provisioned Королеви. Кадри складає двійник вузла: дерева повторюються між
         # батчами, тож номер у кожного свій, а EMA гріється, як у справжнього.
         def batch_jobs(result, batches, batch_size)
-          raise "TELEMETRY_CCM_ENABLED не увімкнено: сервер різав би батч CCM-кадрів по 21 байту" unless TelemetryUnpackerService.ccm_enabled?
-
           gateway = result.gateway
           key     = gateway.hardware_key.coap_binary_key
           soldier = Hil::SoldierNode.new

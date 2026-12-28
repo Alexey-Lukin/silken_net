@@ -31,9 +31,7 @@ class GatewayTelemetryLog < ApplicationRecord
   # [ARCH.54] health_flags бітфілд (wire-дім: queen_attest.h QATT_HFLAG_*)
   HFLAG_CCM_ERA      = 0x01
   HFLAG_RING         = 0x02
-  # [FW.2 гейт (а)] Wire-видимість atomic-cutover'а: Королева бачила
-  # 16B-легасі-телеметрію (непрошиті Солдати поруч) / DID=0 CCM-спуфи.
-  HFLAG_LEGACY_DROPS = 0x04
+  # [FW.2 гейт (а)] Королева бачила CCM-кадр із DID = 0. Біт 0x04 вільний (доти — 16-Б телеметрія).
   HFLAG_CCM_SPOOF    = 0x08
   # bit4 (0x10) — бронь SEC.21 (canary-trip), НЕ читається тут свідомо.
   # [FW.59] Причина ребута Королеви — старші ТРИ біти того ж байта.
@@ -77,7 +75,7 @@ class GatewayTelemetryLog < ApplicationRecord
   # ⚠️ Часової межі НЕМА свідомо: питання звучить «останній, хоч би коли він був»,
   # тож будь-яке вікно змінило б ВІДПОВІДЬ — довго мовчазна Королева віддала б
   # порожньо замість останнього відомого стану. Це та сама пастка, на якій PERF.1
-  # уже спіткнувся з `2.months` у `previous_lorenz_state_for`.
+  # уже спіткнувся з `2.months` у пошуку хвоста Лоренца.
   #
   # ⚠️ Порожній набір перевірено окремо: `unnest(ARRAY[]::character varying[])`
   # віддає нуль рядків і НЕ кидає, тож ранній `return` тут про вартість, не про
@@ -121,8 +119,6 @@ class GatewayTelemetryLog < ApplicationRecord
   # [ARCH.54] Прапорці ери з пульсу (wire: queen_attest.h)
   def ccm_era?  = health_flags.to_i.anybits?(HFLAG_CCM_ERA)
   def ring_mounted? = health_flags.to_i.anybits?(HFLAG_RING)
-  # [FW.2 гейт (а)] Cutover-вікно: поруч дихають непрошиті Солдати / спуфи
-  def legacy_drops_seen? = health_flags.to_i.anybits?(HFLAG_LEGACY_DROPS)
   def ccm_spoof_seen?    = health_flags.to_i.anybits?(HFLAG_CCM_SPOOF)
 
   # [FW.59] Чому Королева перевтілилась цього аптайму. Причина стала на весь

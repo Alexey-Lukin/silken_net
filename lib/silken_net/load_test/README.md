@@ -32,7 +32,6 @@ structural-детектор** (де lock / serialization / GVL). Абсолют�
 | `coap_flood.rb` | intake UDP-flood (pre-gen + persistent socket + offered/achieved + kernel-drop) |
 | `provisioning.rb` | кластер (M дерев із власними ключами + партиції) |
 | `drain_bench.rb` | drain: **backlog**→μ, **arrival**→sustainable-λ; кінець — останній рядок прогону в базі, не лічильники Sidekiq |
-| `lorenz_microbench.rb` | ізольований pure-compute GVL-knee |
 | `frame_ledger.rb` | не навантаження, а повнота: перелік кадрів `bin/forest_simulator` і звірка `rake bench:ledger` — чи кожен підтверджений кадр є в `telemetry_logs` (подія 5 → 6 сервера, `00_03 §4.1`) |
 | `load_report.rb` | sorted-array перцентилі + Little's Law + CoV-гейт + банер адаптерів |
 
@@ -70,9 +69,7 @@ money-fanout starvation (strict-priority) + DB-pool (3 Postgres-DB).
 ## Використання
 
 ```bash
-bin/coap_load --microbench --iterations 2000            # GVL-knee (pure compute)
 bin/coap_load --flood --host 127.0.0.1 --uid SNET-Q-... --rps 2000 --duration 10 --workers 4
-# --drain і --arrival: TELEMETRY_CCM_ENABLED=true тут і в job-процесі (00_07 FW.2)
 bin/coap_load --drain  --trees 200 --batches 500   # μ (потребує живий Sidekiq)
 bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ check
 ```

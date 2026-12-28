@@ -12,13 +12,10 @@ class AlertDispatchService
   MAX_ALERTS_PER_DID_PER_WINDOW = 5
   DID_RATE_LIMIT_WINDOW = 1.minute
 
-  # `fw_report_id_mask` — ширина contract-id на дроті ери запису (TelemetryUnpackerService): на CCM
-  # це лише залишок за модулем 128, і алерт мусить так його й назвати (FW.65).
   # `received_at` — момент ПРИЙОМУ батча; без нього (bench/HIL) — «зараз».
   # [FW.2 · ARCH.35] `frame` — місце CCM-кадру в порядку пристрою, [епоха ключа, номер]; `overtaken` — новіший кадр дерева
-  # вже прийнято, тож цей каже лише про минуле. ECB-кадр номера не має.
-  def self.analyze_and_trigger!(telemetry_log, fw_report_id_mask: TelemetryLog::FW_REPORT_ID_MASK, received_at: nil,
-                                frame: nil, overtaken: false)
+  # вже прийнято, тож цей каже лише про минуле.
+  def self.analyze_and_trigger!(telemetry_log, received_at: nil, frame: nil, overtaken: false)
     tree = telemetry_log.tree
     cluster = tree.cluster
     family = tree.tree_family
@@ -79,7 +76,7 @@ class AlertDispatchService
       # «re-issue лише вищою» — а вищою за ПОВНИЙ id, який дріт CCM не несе: голий залишок
       # («2» замість 130) штовхав би оператора випустити версію, яку anti-rollback 0x15 відкине.
       report_firmware_state!(tree, :firmware_reverted, did: tree.did,
-                             burned_version: TelemetryLog.contract_id_label(telemetry_log.firmware_report_contract_id, fw_report_id_mask))
+                             burned_version: TelemetryLog.contract_id_label(telemetry_log.firmware_report_contract_id))
     end
 
     # ⛔ [FW.50 · ARCH.99] Вердикту «втрата живлення» з поля напруги тут немає: поле — мВ VDDA,

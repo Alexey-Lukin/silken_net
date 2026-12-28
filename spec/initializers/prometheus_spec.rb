@@ -34,11 +34,6 @@ RSpec.describe SilkenNet::Metrics do
     expect(metric).to be_a(Prometheus::Client::Counter)
   end
 
-  it "registers dci_categorical_mismatch_total counter [FW.66]" do
-    metric = described_class::REGISTRY.get(:silkennet_dci_categorical_mismatch_total)
-    expect(metric).to be_a(Prometheus::Client::Counter)
-  end
-
   it "registers sidekiq_queue_size gauge" do
     metric = described_class::REGISTRY.get(:silkennet_sidekiq_queue_size)
     expect(metric).to be_a(Prometheus::Client::Gauge)
@@ -67,11 +62,6 @@ RSpec.describe SilkenNet::Metrics do
     it "registers coap_packets_received_total counter with status label" do
       metric = described_class::REGISTRY.get(:silkennet_coap_packets_received_total)
       expect(metric).to be_a(Prometheus::Client::Counter)
-    end
-
-    it "registers lorenz_computation_duration_seconds histogram" do
-      metric = described_class::REGISTRY.get(:silkennet_lorenz_computation_duration_seconds)
-      expect(metric).to be_a(Prometheus::Client::Histogram)
     end
   end
 
@@ -125,10 +115,6 @@ RSpec.describe SilkenNet::Metrics do
 
     it "exposes COAP_PACKETS_RECEIVED_TOTAL" do
       expect(described_class::COAP_PACKETS_RECEIVED_TOTAL).to be_a(Prometheus::Client::Counter)
-    end
-
-    it "exposes LORENZ_COMPUTATION_DURATION" do
-      expect(described_class::LORENZ_COMPUTATION_DURATION).to be_a(Prometheus::Client::Histogram)
     end
   end
 

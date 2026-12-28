@@ -12,7 +12,6 @@ RSpec.describe Hil::SoldierNode do
     create(:tree, did: "SNET-0000ABCD").tap { |t| create(:hardware_key, device_uid: t.did, aes_key_hex: SecureRandom.hex(16).upcase) }
   end
 
-  before { ENV["TELEMETRY_CCM_ENABLED"] = "true" }
 
   def land(frame) = TelemetryUnpackerService.call(SilkenNet::LoadTest::TelemetryBatchFactory.record(frame.air, rssi: -61))
   def transmit(node = soldier, **overrides) = node.transmit(tree, **sensors, **overrides)

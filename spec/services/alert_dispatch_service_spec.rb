@@ -12,7 +12,6 @@ RSpec.describe AlertDispatchService, type: :service do
     allow(AlertNotificationWorker).to receive(:perform_async)
     allow(EmergencyResponseService).to receive_messages(call: nil, unfinished?: false)
     silence_broadcasts!(:alert_notify)
-    allow(SilkenNet::Attractor).to receive(:homeostatic?).and_return(true)
   end
 
   describe "defensive nil / defined?-guards" do
@@ -145,11 +144,10 @@ RSpec.describe AlertDispatchService, type: :service do
       I18n.with_locale(:uk) { expect(alert.message).to include("ВІДКАТ ПРОШИВКИ").and include("42") }
     end
 
-    # [FW.65] На CCM дріт несе лише id7: голий залишок («2» замість 130) штовхав би оператора
+    # [FW.65] Дріт несе лише id7: голий залишок («2» замість 130) штовхав би оператора
     # на re-issue, який anti-rollback вузла відкине — тож алерт мусить назвати його залишком.
-    it "names a CCM burned version as a residue mod 128, not as the version itself" do
-      described_class.analyze_and_trigger!(reverted_log(firmware_report_contract_id: 2),
-                                           fw_report_id_mask: TelemetryLog::FW_REPORT_CCM_ID_MASK)
+    it "names the burned version as a residue mod 128, not as the version itself" do
+      described_class.analyze_and_trigger!(reverted_log(firmware_report_contract_id: 2))
 
       I18n.with_locale(:uk) { expect(EwsAlert.last.message).to include("OTA-версія 2 (mod 128) спалена") }
     end
@@ -298,15 +296,10 @@ RSpec.describe AlertDispatchService, type: :service do
 
 # ⊕ [DOC-T.131 · W1] Інвалідацію кешу прогнозу емісії організації знято разом із прогнозом.
 
-# ⛔ [E.64 ⚖️ 2026-09-05, варіант A] Серверна Z-гілка ЗНЯТА, і цей приклад —
-# її НОСІЙ: він доводить, що недосяжність тепер у КОДІ, а не лише в присуді.
-# Доти тут стояв дзеркальний приклад, який вимагав `attractor_destabilised` на
-# `homeostatic? == false` — тобто пінив саме той Z-похідний вердикт про
-# здоровʼя, який заперечує «Z = DCI-only» (`05_05 §8.1`).
-describe "attractor homeostasis check [E.64: Z більше НЕ судить здоровʼя]" do
-  it "не піднімає алерт, навіть коли Z поза родинною смугою" do
-    allow(SilkenNet::Attractor).to receive(:homeostatic?).and_return(false)
-
+# ⛔ [E.64 ⚖️ 2026-09-05] Статус вузла не судить здоровʼя дерева: Z-гілку на сервері знято тоді ж, а з нею й ядро.
+describe "статус вузла [E.64]" do
+  # [FW.66 (Б)] Status-гейта посухи немає. Пін — «жодного алерту», а не «не той тип» (backend #56).
+  it "не піднімає алерт, коли пристрій каже stress" do
     log = instance_double(TelemetryLog,
       tree: tree,
       bio_status_vm_error?: false,
@@ -315,28 +308,7 @@ describe "attractor homeostasis check [E.64: Z більше НЕ судить з
       temperature_c: 25,
       bio_status_anomaly?: false,
       panic?: false,
-      bio_status_stress?: false,
-      z_value: 99.0
-    )
-
-    expect {
-      described_class.analyze_and_trigger!(log)
-    }.not_to change(EwsAlert, :count)
-  end
-
-  # [FW.66 (Б)] І пристрійного status-гейта посухи більше немає: stress — статус із z
-  # нашого `K_seed` (`03_04 §5.3`). Пін — «жодного алерту», а не «не той тип» (backend #56).
-  it "не піднімає алерт і тоді, коли ПРИСТРІЙ каже stress" do
-    log = instance_double(TelemetryLog,
-      tree: tree,
-      bio_status_vm_error?: false,
-      firmware_report_reverted?: false, reset_fault?: false,
-      voltage_mv: 3500,
-      temperature_c: 25,
-      bio_status_anomaly?: false,
-      panic?: false,
-      bio_status_stress?: true,
-      z_value: 1.0
+      bio_status_stress?: true
     )
 
     expect {

@@ -13,7 +13,6 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
   let(:reply)  { CoapClient::Response.new(success?: true, code: 0x44, class_string: "2.04") }
 
   before do
-    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     allow(CoapClient).to receive(:put) do |url, payload, **|
       sent << [ url, payload ]
       reply
@@ -107,14 +106,6 @@ RSpec.describe "bin/forest_simulator" do # rubocop:disable RSpec/DescribeClass
     land_sent_batch
 
     expect(TelemetryLog.sole).to have_attributes("firmware_report_semantic?": true, firmware_report_contract_id: 0)
-  end
-
-  it "без CCM на сервері відмовляється одразу, а не шле батчі, з яких не ляже жоден рядок" do
-    plant
-    ENV.delete("TELEMETRY_CCM_ENABLED")
-
-    expect { one_turn }.to output(/TELEMETRY_CCM_ENABLED/).to_stderr
-    expect(sent).to be_empty
   end
 
   describe "перелік для звірки «надіслано ⊥ лягло»" do

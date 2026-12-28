@@ -231,7 +231,7 @@ it "no expression reads a raw datasource query — only a reduce may" do
   # своїм рядом — свідома зміна популяції, не колапс парсера. ⊕ [2026-12-24] 32 → 36: `sn-alert-qatt-bad-signature` ·
   # `sn-alert-unattested-rejects` · `sn-alert-wire-era-mismatch` · `sn-alert-sidekiq-sample-stale`; того ж дня 36 → 35:
   # `sn-alert-db-pool-saturation`, яке не могло спрацювати. ⊕ [2026-12-25] 35 → 36: `sn-alert-gateway-not-polling`.
-  expect(rules.size).to be >= 36, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
+  expect(rules.size).to be >= 34, "правил #{rules.size} — множина зіщулилась, гейт судив би порожнечу"
 
   offenders = rules.filter_map do |rule|
     data = rule.fetch("data")
@@ -397,8 +397,7 @@ end
   # до правила або до тих, що лише лічаться.
   describe "the uplink status rules [L1 QATT · FW.2, 03_05 §2.2]" do
     let(:alerting) do
-      { "sn-alert-qatt-bad-signature" => %w[attest_bad_signature attest_bad_stored_key device_event_rejected],
-        "sn-alert-wire-era-mismatch" => %w[wire_era_mismatch] }
+      { "sn-alert-qatt-bad-signature" => %w[attest_bad_signature attest_bad_stored_key device_event_rejected] }
     end
     let(:paged) { alerting.values.flatten }
 
@@ -427,8 +426,7 @@ end
     # Те саме для пари «P0 ⊥ warning» над відхиленими кадрами: котрий із рядів котре правило читає, судить
     # `unpack_telemetry_worker_attest_spec` справжнім батчем.
     it "sees the very first rejected frame, whether the batch was signed or not" do
-      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL,
-                   fresh_metrics::PANIC_REPLAY_REJECTED_TOTAL ]
+      counters = [ fresh_metrics::TELEMETRY_FRAUD_DETECTED_TOTAL, fresh_metrics::TELEMETRY_CCM_MIC_FAIL_TOTAL ]
 
       expect(counters.map(&:values)).to all(eq({ attested: "true" } => 0.0, { attested: "false" } => 0.0))
     end

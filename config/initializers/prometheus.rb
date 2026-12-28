@@ -46,7 +46,7 @@ module SilkenNet
     # датаграма шуму. Непідписане читає warning `sn-alert-unattested-rejects`.
     TELEMETRY_FRAUD_DETECTED_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_fraud_detected_total,
-      docstring: "Telemetry packets rejected (sensor noise, unknown or mismatched DID) or flagged (metabolic divergence); " \
+      docstring: "Telemetry packets rejected (sensor noise, unknown DID); " \
                  "attested=true means the batch carried a valid Queen signature",
       labels: [ :attested ]
     )
@@ -62,36 +62,12 @@ module SilkenNet
                  "then decides the two fw_pending legs, and a rollout alone raises it on every not-yet-updated tree]"
     )
 
-    # [SEC.10] Panic packets rejected as replay (Frame Counter nonce collision).
-    # Сторожовий пес панічного каналу: відмова в підписаному батчі — replay в ефірі Королеви або дубль того самого кадру,
-    # і лише її читає P0 (`attested` — біля fraud-лічильника вище): ECB не автентифікований, тож непідписаний
-    # перехоплений батч одним перевернутим бітом стає «панікою», яку сторонній повторює скільки завгодно.
-    PANIC_REPLAY_REJECTED_TOTAL = REGISTRY.counter(
-      :silkennet_panic_replay_rejected_total,
-      docstring: "Panic packets rejected as replay via SEC.10 Frame Counter nonce (Postgres unique-insert, SEC.39); " \
-                 "attested=true means the batch carried a valid Queen signature",
-      labels: [ :attested ]
-    )
-
     # [FW.2] AES-128-CCM packet decrypted and MIC verified successfully.
-    # Should track ~1:1 with TELEMETRY_PROCESSED_TOTAL on the CCM code path
-    # once `TELEMETRY_CCM_ENABLED=true` ships fleet-wide.
+    # Should track ~1:1 with TELEMETRY_PROCESSED_TOTAL.
     TELEMETRY_CCM_DECRYPT_OK_TOTAL = REGISTRY.counter(
       :silkennet_telemetry_ccm_decrypt_ok_total,
       docstring: "FW.2 CCM packets successfully decrypted with valid MIC " \
-                 "[FW.2; diagnostic tier: no alert until TELEMETRY_CCM_ENABLED ships fleet-wide — the consumer is its ~1:1 ratio against telemetry_processed_total]"
-    )
-
-    # [FW.66 нога 1 · ⚖️ founder 2026-10-05] Категорійна DCI-розбіжність: заявлений статус
-    # ⊥ членство серверного сирого z у смугах пристрою. Доти била в
-    # TELEMETRY_FRAUD_DETECTED_TOTAL і будила P0 `sn-alert-fraud-detected`, а виміряно, що
-    # будила лише чесні дерева з розсинхронізованим ланцюгом (≈ 11 % дерев-діб після першої
-    # втрати) і ніколи — фальсифікатора, що заявляє homeostasis (03_04 §7.3). Спостереження,
-    # не тривога: читач — панель «Telemetry Ingest Rate» оглядового дашборда, алерту немає.
-    DCI_CATEGORICAL_MISMATCH_TOTAL = REGISTRY.counter(
-      :silkennet_dci_categorical_mismatch_total,
-      docstring: "FW.66: telemetry packets whose claimed band status disagrees with the server raw z band membership " \
-                 "(an observation, mostly an honest Lorenz-chain desync, not a fraud page)"
+                 "[FW.2; diagnostic tier: the consumer is its ~1:1 ratio against telemetry_processed_total]"
     )
 
     # ⚖️ [FW.66 (Б) · «утримання» GP, founder 2026-10-10] CCM-кадр, чия заява (байт статусу)
@@ -164,7 +140,7 @@ module SilkenNet
     )
     # Мітку читають правила, тож обидві серії кожного лічильника стоять із нуля від старту процесу (чому — біля
     # COAP_PACKETS_RECEIVED_TOTAL).
-    [ TELEMETRY_FRAUD_DETECTED_TOTAL, TELEMETRY_CCM_MIC_FAIL_TOTAL, PANIC_REPLAY_REJECTED_TOTAL ].each do |counter|
+    [ TELEMETRY_FRAUD_DETECTED_TOTAL, TELEMETRY_CCM_MIC_FAIL_TOTAL ].each do |counter|
       [ true, false ].each { |attested| counter.init_label_set({ attested: attested }) }
     end
 
@@ -413,8 +389,7 @@ module SilkenNet
     # CoAP UDP packets received by the daemon. Status values split by owner
     # process and never overlap: daemon-level (coap container — enqueued /
     # malformed / unknown_route / oversized) vs worker-level (job container —
-    # success / decrypt_error / unknown_device / attest_* / device_event_rejected / wire_era_mismatch —
-    # the last one counts attempts, not packets: the batch waits in the retries). The exhaustive
+    # success / decrypt_error / unknown_device / attest_* / device_event_rejected). The exhaustive
     # list lives at the call sites (CoapGate + UnpackTelemetryWorker + DeviceEventWorker);
     # sum by (status) across scrape targets is the honest full picture.
     # 🔴 `oversized` IS A BOUNDARY COUNTER, AND MISREADING IT COSTS AN INVESTIGATION [INF.17]:
@@ -428,20 +403,12 @@ module SilkenNet
       docstring: "Total CoAP UDP packets received by the telemetry daemon",
       labels: [ :status ]
     )
-    # [L1 QATT · SEC.21 · FW.2] Ці серії читають правила (`sn-alert-qatt-bad-signature`, `sn-alert-wire-era-mismatch`), тож
+    # [L1 QATT · SEC.21] Ці серії читає правило `sn-alert-qatt-bad-signature`, тож
     # вони мусять існувати з нуля: мітка народжується першим інкрементом одразу з 1, і `increase()` ПЕРШОЇ відмови не
     # бачив би — а вона зазвичай і єдина.
-    %w[attest_bad_signature attest_bad_stored_key device_event_rejected wire_era_mismatch].each do |status|
+    %w[attest_bad_signature attest_bad_stored_key device_event_rejected].each do |status|
       COAP_PACKETS_RECEIVED_TOTAL.init_label_set({ status: status })
     end
-
-    # Lorenz attractor computation duration (BigDecimal, 250 iterations)
-    LORENZ_COMPUTATION_DURATION = REGISTRY.histogram(
-      :silkennet_lorenz_computation_duration_seconds,
-      docstring: "Lorenz attractor server-side computation time (Float IEEE-754, 250 iterations) " \
-                 "[INF.23; diagnostic tier: no alert until a real load profile exists — dev numbers are not capacity, 06_08 §2.4]",
-      buckets: [ 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5 ]
-    )
 
     # [S6.6] Ґейдж, а не лічильник, і це несуче [ARCH.66, 2026-12-24]: питання алерту —
     # «скількох печаток бракує зараз». Лічильник у тілі тижневої джоби відповідав на інше: шість

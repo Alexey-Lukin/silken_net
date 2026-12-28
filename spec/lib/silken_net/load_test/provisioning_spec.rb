@@ -39,7 +39,6 @@ RSpec.describe SilkenNet::LoadTest::Provisioning do
   # Коли воркер став, гарнес прибирає ліс, а батчі лишаються в черзі. Під сталим UID їх читала б Королева наступного
   # прогону — ключем, якого для них ніколи не було: сплеск «шахрайства» і жодного рядка.
   it "батч, що лишився в черзі від минулого прогону, Королеві нового не дістається" do
-    ENV["TELEMETRY_CCM_ENABLED"] = "true"
     past = described_class.provision(trees: 1)
     payload, _ip, uid = SilkenNet::LoadTest::DrainBench.send(:batch_jobs, past, 1, 1).sole
     described_class.teardown(past)

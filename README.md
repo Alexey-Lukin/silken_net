@@ -99,7 +99,7 @@ cp .env.example .env
 
 ### 2. Environment (`.env`)
 
-The database defaults are `localhost`, `postgres` and `password`; uncomment the `POSTGRES_*` lines if yours differ. For local development and simulated telemetry most other fields can stay empty — `REDIS_URL` and `TELEMETRY_CCM_ENABLED=true` (both already in the template) and `WEB3_STRICT_MODE=false` are enough, since with the latter the chain boot guard stays off outside production and no real keys are needed. Running the Web3 part against a real network (the weekly Ethereum L1 anchor) needs real credentials; the inventory of which, and where each comes from, is [`docs/06_04` — Secrets Checklist](docs/06_04_Secrets_Checklist.md).
+The database defaults are `localhost`, `postgres` and `password`; uncomment the `POSTGRES_*` lines if yours differ. For local development and simulated telemetry most other fields can stay empty — `REDIS_URL` (already in the template) and `WEB3_STRICT_MODE=false` are enough, since with the latter the chain boot guard stays off outside production and no real keys are needed. Running the Web3 part against a real network (the weekly Ethereum L1 anchor) needs real credentials; the inventory of which, and where each comes from, is [`docs/06_04` — Secrets Checklist](docs/06_04_Secrets_Checklist.md).
 
 ### 3. Database and demo forest
 
