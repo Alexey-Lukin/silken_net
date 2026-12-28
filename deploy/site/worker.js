@@ -33,7 +33,7 @@ a:focus-visible{outline:2px solid var(--link);outline-offset:3px}
 <h2>What exists today</h2>
 <p>No instrument yet. Nothing is on a tree, and no node firmware has run on a chip. What runs is software: the server on simulated data, and the firmware tests on a computer.</p>
 <h2>What comes next</h2>
-<p>Planned for spring 2027: one pine, two instruments. My logger, still without a radio, is to stand beside a factory-made TOMST point dendrometer. From May to August 2027 I compare the two by <a href="https://github.com/Alexey-Lukin/silken_net/blob/main/firmware/scripts/bench/11_tomst_rhythm.py">a pass/fail rule written before any data</a>. The pine is not agreed yet.</p>
+<p>Planned for spring 2027: one pine, two instruments. My logger, still without a radio, is to stand beside a factory-made TOMST point dendrometer. From May to August 2027 I compare the two by <a href="https://github.com/Alexey-Lukin/silken_net/blob/main/docs/protocols/hardware/pilot_comparison_en.md">a pass/fail rule written before any data</a>. The pine is not agreed yet.</p>
 <h2>What was cut</h2>
 <p>An earlier design had a fuel cell in the tree, a token economy and several blockchains. I removed them in November and December 2026. There is no token, and nobody is paid for a tree. One piece stays in the plan: a weekly hash of the data on Ethereum, so that a later rewrite would show.</p>
 <h2>Who is behind it</h2>
