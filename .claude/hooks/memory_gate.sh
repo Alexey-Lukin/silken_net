@@ -298,7 +298,9 @@ SELF=${BASH_SOURCE[0]:-$0}
 #   тижневий ліміт за пів години, бо арифметики «агенти × вартість учасника» до запуску не було, а тіло
 #   (`feedback_subagent_discipline`) у мить запуску ніхто не відкрив — подієвий хаб не приходить сам. Гачок англійською.
 #   Облік податку (1).
-IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26459}
+# ⊕ 26459 → 26552 (+93) — рядок нового дому `project_00_osv_fellowship` (заявка на стипендію, 2026-12-28): мить — будь-яка
+#   розмова про заявку чи листи дослідникам до 2.02.2027, а межі «чого не писати» без рядка ніхто не відкриє. Облік податку (1).
+IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26552}
 # The OUTER wall is not ours: Claude Code loads only the first 200 lines / 25 KB of MEMORY.md at session start and drops
 # the rest WITHOUT a sign (docs: code.claude.com/docs/en/memory). Unit measured 2026-10-17: NOT bytes (26 805 B loaded
 # whole, no «over its read limit» error in any transcript); characters and UTF-16 units cannot be told apart here
@@ -538,7 +540,8 @@ rb_dark() {
 # старт-член core стояв над стелею старту `--package`).
 # 2026-12-24: 191 → 192 — `feedback_contact_ladder`: порядок звʼязку з людьми поза проєктом (докази → лист → дзвінок),
 # слово founder-а того ж дня.
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-193}
+# 2026-12-28: 193 → 194 — `project_00_osv_fellowship`: заявка на стипендію, спосіб роботи й межі, рішення founder-а того ж дня.
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-194}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
@@ -688,7 +691,8 @@ index_reach_expected() {
 # 2026-11-18: 40961 → 41009 (+48) — опис нового дому `log_letter_threads` (стан тредів листування), один тригер англійською.
 # 2026-11-29: 41009 → 41148 (+139) — опис нового дому `project_product_funnel_2026_11` (воронка продуктів), англійською
 # (написано ≈ 225 B, стиснуто до 139); чужих тригерів не різали.
-DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41148}
+# 2026-12-28: 41148 → 41237 (+89) — опис нового дому `project_00_osv_fellowship`, один тригер; чужих не різали.
+DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41237}
 
 # Content-overlap between two files. The corpus has ONE structural failure mode
 # no other check can see: a class written into two homes, where every link
