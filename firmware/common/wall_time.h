@@ -307,10 +307,37 @@ static inline uint8_t Silken_Wall_Is_Utc(uint32_t wall_seconds)
     return (uint8_t)(wall_seconds >= SILKEN_WALL_UTC_MIN);
 }
 
+#define SILKEN_EPOCH_SECONDS     86400u
+
+/* Дні від 1970-01-01 для громадянської дати (алгоритм Говарда Гіннанта,
+ * days_from_civil) — точний, з високосними роками; валідний далеко за межі
+ * RTC-діапазону STM32 (2000..2099). 2000-01-01 → 10957. */
+static inline int32_t Silken_Days_From_Civil(int32_t y, uint32_t m, uint32_t d)
+{
+    y -= (m <= 2u) ? 1 : 0;
+    int32_t  era = (y >= 0 ? y : y - 399) / 400;
+    uint32_t yoe = (uint32_t)(y - era * 400);                /* [0, 399] */
+    uint32_t mp  = (m + 9u) % 12u;                           /* Mar=0 .. Feb=11 */
+    uint32_t doy = (153u * mp + 2u) / 5u + d - 1u;           /* [0, 365] */
+    uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy; /* [0, 146096] */
+    return era * 146097 + (int32_t)doe - 719468;
+}
+
+/* [FW.49] Громадянський RTC-календар (BIN-поля) → unix-секунди. RTC STM32 —
+ * 2000-based, тож year = RTC_DateTypeDef.Year + 2000. Дзеркалить
+ * Days_From_Civil; 2000-01-01 00:00:00 → 946684800. Дає free-running
+ * wall-clock (LSE йде у STOP2) для delta_t/drift без замороженого HAL_GetTick. */
+static inline uint32_t Silken_Unix_From_Calendar(int32_t year, uint32_t month, uint32_t day,
+                                                 uint32_t hh, uint32_t mm, uint32_t ss)
+{
+    int32_t days = Silken_Days_From_Civil(year, month, day);
+    if (days < 0) days = 0;
+    return (uint32_t)days * SILKEN_EPOCH_SECONDS + hh * 3600u + mm * 60u + ss;
+}
+
 /*
  * [FW.49 S1] unix-секунди → громадянський календар (інверсія, civil_from_days
- * Говарда Гіннанта). Пряма функція — `lorenz_seed.h` Silken_Days_From_Civil /
- * Silken_Unix_From_Calendar (FW.30, One-Home прямого напрямку); пару тримають
+ * Говарда Гіннанта). Пряма пара — Silken_Unix_From_Calendar вище; обидві тримають
  * roundtrip host-тести — розійтись мовчки не можуть. Споживач: запис
  * beacon-UTC у RTC-календар (HAL_RTC_SetDate/SetTime BIN), після чого
  * календар = абсолютний timebase для delta_t/epoch_day.

@@ -28,10 +28,9 @@
 
 #include <stdint.h>
 #include "silken_sha256.h"
-#include "wall_time.h"          /* Silken_Wall_Is_Utc */
+#include "wall_time.h"          /* Silken_Wall_Is_Utc · SILKEN_EPOCH_SECONDS */
 
 #define SILKEN_LORENZ_SEED_LEN   32u
-#define SILKEN_EPOCH_SECONDS     86400u
 
 /* (2^64 - 1) / 2 — той самий IEEE-754 double, що й у Ruby/OpenSSL-тесті. */
 #define SILKEN_UINT64_HALF       9223372036854775807.5
@@ -46,20 +45,6 @@ static inline double Silken_Signed_Unit_Float(const uint8_t bytes[8])
                  ((uint64_t)bytes[4] << 24) | ((uint64_t)bytes[5] << 16) |
                  ((uint64_t)bytes[6] << 8)  | ((uint64_t)bytes[7]);
     return ((double)n - SILKEN_UINT64_HALF) / SILKEN_UINT64_HALF;
-}
-
-/* Дні від 1970-01-01 для громадянської дати (алгоритм Говарда Гіннанта,
- * days_from_civil) — точний, з високосними роками; валідний далеко за межі
- * RTC-діапазону STM32 (2000..2099). 2000-01-01 → 10957. */
-static inline int32_t Silken_Days_From_Civil(int32_t y, uint32_t m, uint32_t d)
-{
-    y -= (m <= 2u) ? 1 : 0;
-    int32_t  era = (y >= 0 ? y : y - 399) / 400;
-    uint32_t yoe = (uint32_t)(y - era * 400);                /* [0, 399] */
-    uint32_t mp  = (m + 9u) % 12u;                           /* Mar=0 .. Feb=11 */
-    uint32_t doy = (153u * mp + 2u) / 5u + d - 1u;           /* [0, 365] */
-    uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy; /* [0, 146096] */
-    return era * 146097 + (int32_t)doe - 719468;
 }
 
 /* epoch_day з UTC unix-секунд (шлях Queen-маяка). */
@@ -88,18 +73,6 @@ static inline uint32_t Silken_Cold_Start_Epoch_Day(uint32_t wall_now, uint32_t s
     /* Календар нечитабельний і синку не було: RTC-default кандидат —
      * бекенд упізнає його серед epoch_day-кандидатів recovery. */
     return 10957u; /* 2000-01-01 (FIRMWARE_RTC_DEFAULT_EPOCH_DAY) */
-}
-
-/* [FW.49] Громадянський RTC-календар (BIN-поля) → unix-секунди. RTC STM32 —
- * 2000-based, тож year = RTC_DateTypeDef.Year + 2000. Дзеркалить
- * Days_From_Civil; 2000-01-01 00:00:00 → 946684800. Дає free-running
- * wall-clock (LSE йде у STOP2) для delta_t/drift без замороженого HAL_GetTick. */
-static inline uint32_t Silken_Unix_From_Calendar(int32_t year, uint32_t month, uint32_t day,
-                                                 uint32_t hh, uint32_t mm, uint32_t ss)
-{
-    int32_t days = Silken_Days_From_Civil(year, month, day);
-    if (days < 0) days = 0;
-    return (uint32_t)days * SILKEN_EPOCH_SECONDS + hh * 3600u + mm * 60u + ss;
 }
 
 /* Деривація (x₀, y₀, z₀) з K_seed + epoch_day — дзеркало

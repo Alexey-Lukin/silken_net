@@ -3676,8 +3676,8 @@ TEST(test_fw49_civil_from_unix_goldens) {
     ASSERT_EQ(y, 2028); ASSERT_EQ(mo, 2u); ASSERT_EQ(d, 29u); ASSERT_EQ(ss, 59u);
 }
 
-/* [FW.49 S1] Roundtrip-пара: інверсія (wall_time.h) ↔ пряма FW.30-функція
- * (lorenz_seed.h) — мовчки розійтись не можуть. Прості кроки простим числом
+/* [FW.49 S1] Roundtrip-пара: інверсія (Silken_Civil_From_Unix) ↔ пряма
+ * (Silken_Unix_From_Calendar), обидві у wall_time.h — мовчки розійтись не можуть. Прості кроки простим числом
  * покривають межі місяців/років/високосних на всьому RTC-вікні 2000..2099. */
 TEST(test_fw49_civil_unix_roundtrip_sweep) {
     int32_t y; uint32_t mo, d, hh, mm, ss;
