@@ -2,6 +2,19 @@
 
 ## [0.13.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.12.0...v0.13.0) (2026-12-28)
 
+### In short
+
+A release of a project that is still at the design stage: there is no device yet, no node firmware has run on a chip, and production has never been deployed. If you do not run this server, there is nothing to upgrade.
+
+- **Removed: the carbon-service contract.** The contract model, its table, pages and fees are gone, after the token and the money path left in the previous release. The migration drops that data for good; the last code that had it is tagged `pre-naas-cut-2026-12-21`.
+- **The pine comparison planned for 2027.** Tools for a logger without a radio, a rule for judging it against a TOMST dendrometer written before any data, and a virtual board that runs the built firmware images in CI.
+- **Privacy.** A customer sees what was done to a tree and when, but no longer who did it.
+- **Security.** Two-factor recovery codes are now encrypted in the database.
+
+**If you run the server:** run `bin/rails db:migrate`. Old recovery codes are voided, so anyone who uses two-factor login has to issue a new set.
+
+**Known weak spot:** the default radio mode of the node firmware in this release is still AES-128-ECB without authentication. Nothing is deployed, and its removal in favour of AES-128-CCM has started.
+
 
 ### Features
 
