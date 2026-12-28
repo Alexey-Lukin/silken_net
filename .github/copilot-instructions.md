@@ -25,8 +25,7 @@ Not a restatement of facts (those live in `CLAUDE.md`) — just the traps + wher
 - **Sidekiq `:strict: true`** strict queue-drain order → `§5` (don't change a worker's queue without justification).
 - **Partitioned models are TWO** (`TelemetryLog` · `GatewayTelemetryLog`), and since W1 neither has a One-Home helper — a row lookup carries the `created_at` bound itself; take the rule from `§6`. ⚠️ A mirror drifting alone is exactly what this tier is prone to — verify against `grep -rl 'self.primary_key = "id"' app/models/`, not against a sibling mirror.
 - **AES keys never leave the Ruby process** (`HardwareKey#cached_binary_key`, in-process LRU; no Redis-serialize).
-- **`oracle_status`** has a prefix → `oracle_status_fulfilled?` (NOT `fulfilled?`).
-- **`TelemetryLog` has no AR validations** (KENOSIS) — checks only in `TelemetryUnpackerService.valid_sensor_data?`; don't add them back → `§4`.
+- **`TelemetryLog` has no AR validations** (KENOSIS) — the bounds check runs only in `TelemetryUnpackerService`, before the write; don't add them back → `§4`.
 - **Frontend = design-tokens only** (`bg-gaia-surface`…), `tokens(...)`, no DB in Phlex `initialize`, `focus-visible:` — take the boundary where raw palette is still legal from the `frontend` skill (it narrowed 2026-08-07; do not keep a copy here).
 - **`Web3NetworkGuard`** — the anchor's boot guard (`WEB3_STRICT_MODE` belt-and-suspenders + `WEB3_CHAIN_ENV` + process class); Web3 logic only in service namespaces → `§6`.
 - **TRL honesty:** anchor/EBFC = TRL 3 (in-silico ≠ TRL 4); don't overclaim → `§1`. Style: lazy-senior / YAGNI-first → `§4`.

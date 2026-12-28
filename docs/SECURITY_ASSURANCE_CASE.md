@@ -25,10 +25,9 @@
 The argument below justifies these top-level claims:
 
 1. **Without the device's own key, telemetry cannot be forged or replayed into the anchored record without
-   detection** — a claim about the CCM frame, the only telemetry the firmware source sends since 2026-12-28
-   and not yet run on silicon. Until step (5) of the ECB cut the server still parses, by default, the retired ECB
-   record, which carries no integrity tag. A holder of the
-   device key is bounded only by the 5-bit cap (the DCI bullet below says so). A device cannot
+   detection** — a claim about the CCM frame, since 2026-12-28 the only telemetry the firmware source sends
+   and the server parses, and not yet run on silicon. A holder of the
+   device key is bounded only by the 5-bit cap (the last guard of Boundary A below says so). A device cannot
    inflate `growth_points` — carried in the leaf the weekly anchor seals; since the W1 cut (2026-12-04) no
    token is minted from them — by spoofing firmware, replaying old packets, or tampering on the radio link,
    without tripping at least one independent guard.
@@ -58,7 +57,6 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
 | **Telemetry integrity** (sensor → anchored record) | `app/services/telemetry_unpacker_service.rb`, firmware sense path; canon [`03_04`](03_04_mruby_Lorenz_Attractor.md), [`05_02`](05_02_Proof_of_Growth_Pipeline.md) | Forged/replayed telemetry inflates `growth_points` → a false number in the leaf the weekly anchor seals (nothing is minted from it since W1). |
 | ~~**SCC funds & minting authority**~~ | — | Removed by the W1 cut (2026-12-04, founder verdict «П4 — W1», [`01_03 §4`](01_03_Node_Rulings.md)): no mint path and no `MINTER_ROLE` holder in the backend; the testnet SCC deployments are a dated record until the operator revokes their roles at campaign end ([`05_04`](05_04_Ethereum_L1_State_Anchor.md), standing-authority registry) [⊕ 2026-12-21: no revocation is planned — the roles stand (founder verdict «П4 — договір NaaS» Р3, [`01_03 §4`](01_03_Node_Rulings.md))]. |
 | **Cryptographic keys** | LoRa AES (per-device, `firmware/common/`), CoAP AES-256 (Queen Flash), Ed25519 device identity (`HardwareKey`), Rails `master.key`, the weekly anchor's secp256k1 key (ENV); canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) | Key compromise → decrypt history, impersonate device, or write the weekly anchor without authority. |
-| **DCI anti-fraud signal** (Lorenz Z) | backend only — `app/services/silken_net/attractor.rb`, for the retired ECB record, until step (5) of the ECB cut ([`00_07`](00_07_Action_Plan_Tracker.md) FW.2); canon [`05_02`](05_02_Proof_of_Growth_Pipeline.md), [`03_04`](03_04_mruby_Lorenz_Attractor.md) | The device computes no Lorenz, so no current firmware feeds this cross-check. ⚠️ (2026-10-05) Even with such frames it holds only while the warm chain holds — it breaks on a lost, duplicated or frost-deferred frame and on a device cold start, and the categorical check never sees a forger who always claims homeostasis ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor.md), [`00_07`](00_07_Action_Plan_Tracker.md) FW.66). Since the founder verdict of 2026-10-05 (FW.66 leg 1) a categorical mismatch no longer pages: it increments `silkennet_dci_categorical_mismatch_total`, an observation counter; the fraud page keeps its other sources. Since 2026-12-24 that page fires only for frames of a batch that carries a valid Queen signature; the same rejections in an unsigned batch raise a warning, so frames of a gateway with no registered signing key never trigger this page ([`03_05 §2.2`](03_05_Hardware_Symmetric_Crypto_and_Security.md)). Under the ratified branch (Б) the seal is the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor. |
 | **Audit-log integrity** | `app/models/audit_log.rb` (per-org SHA-256 hash chain) | A tamper-evident record for forensic reconstruction and dispute resolution. |
 | **User credentials & session tokens** | `app/models/user.rb` (Argon2id digest), Rails 8 `generates_token_for` | Theft → impersonation; bounded by hashing + token expiry/invalidation. |
 
@@ -71,7 +69,7 @@ Each claim is backed by the trust-boundary guards (§3), the secure-design argum
   here once let the presumption look like a property of that provider rather than of hosting [OPS.37].
 - **Replay attacker** — retransmit recorded packets (telemetry or panic) to re-trigger effects.
 - ~~**Double-spender**~~ — no mint since the W1 cut; the remaining on-chain write is the weekly anchor (double-anchoring guard, [`05_04`](05_04_Ethereum_L1_State_Anchor.md)).
-- **Telemetry forger / DCI fraud** — run hacked firmware or spoof a device to fake growth in the anchored record.
+- **Telemetry forger** — run hacked firmware or spoof a device to fake growth in the anchored record.
 - **Compromised RPC / wrong chain** — point the backend at a testnet or hostile RPC to misdirect the anchor.
 - **Credential thief / insider** — exfiltrate the anchor key or issue fake machine tokens.
 
@@ -94,8 +92,8 @@ the guard that enforces it.
 *Guards:*
 - **AES-128 link encryption** — authenticated AES-128-**CCM** (8-byte MIC + 24-bit monotonic Frame
   Counter) is the only telemetry format in the firmware source since 2026-12-28; it has not run on
-  silicon yet, and the bench attestation gates a radio node going to the field. The server accepts it
-  behind `TELEMETRY_CCM_ENABLED` until step (5) of the ECB cut. Cluster control frames stay AES-128-ECB. Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
+  silicon yet, and the bench attestation gates a radio node going to the field. The server parses no other
+  telemetry. Cluster control frames stay AES-128-ECB. Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
   `firmware/common/lora_ccm.h`.
 - **Two-key model (FW.2 gate (в), 2026-07-03)** — the telemetry/panic CCM uplink rides a
   **per-device session key** (HKDF, so a node compromise cannot forge a neighbour's record), while the
@@ -106,20 +104,17 @@ the guard that enforces it.
   contract (FW.23, since 2026-10-06; the earlier symmetric K_ota HMAC key sat on every node).
   Canon [`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security.md), [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md).
 - **Replay protection** — CCM Frame Counter + a backend sliding replay window per (DID, key epoch) in Postgres with no expiry (SEC.40, since 2026-10-05; before that a 25 h cache window); a panic
-  frame rides the same counter. The server still keeps the panic nonce of the retired ECB frame (an atomic Postgres
-  unique insert, SEC.10 · SEC.39) until step (5). Honest residual: the window
+  frame rides the same counter. Honest residual: the window
   rejects a frame it has already accepted or one older than itself; a recording of a genuine frame that never reached
   the server (wiped in the Queen's cache, lost in an uplink outage) is admitted as backlog, with no alert, so an old
   reading can pass for the current one ([`03_02 §2`](03_02_Queen_Gateway_Firmware.md)). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md),
   [`05_02`](05_02_Proof_of_Growth_Pipeline.md).
-- **Sanity bounds + DCI** — `TelemetryUnpackerService#valid_sensor_data?` rejects out-of-range ADC/temp;
-  on the ECB path `check_z_divergence!` counts a device whose categorical status disagrees with the
-  backend recomputation (DCI, SEC.11 in [`05_02`](05_02_Proof_of_Growth_Pipeline.md)) — an observation with its
-  own counter, not a rejection (FW.66 leg 1); the CCM path carries no Lorenz (FW.66 (Б)) and rests on the
-  CCM MIC and the SEC.40 replay window. ⚠️ Neither stops a forger who holds the device key: that residual is
-  bounded only by the 5-bit GP cap (the E.64 per-tree credit cap left with the wallet in the W1 cut). The server-side GP recompute (FW.66 (Б),
-  `ccm_growth_points`) does NOT bound it: a key-holder picks the EMA field and claims the matching maximum;
-  the recompute ties the claim to that field, so it catches a foreign contract on genuine firmware, not a forger.
+- **Sanity bounds + points recompute** — `TelemetryUnpackerService` rejects a frame whose supply voltage or
+  temperature is out of physical bounds, and computes the frame's points itself from the EMA field (FW.66 (Б),
+  `ccm_growth_points`); a device claim that disagrees withholds them. ⚠️ Neither stops a forger who holds the
+  device key: that residual is bounded only by the 5-bit GP cap. A key-holder picks the EMA field and claims the
+  matching maximum; the recompute ties the claim to that field, so it catches a foreign contract on genuine
+  firmware, not a forger. The status bits say only whether the device's own contract ran, nothing about the tree.
 
 ### Boundary B — Queen → Rails (CoAP)
 *Crosses:* an AES-256-CBC batch of per-device-encrypted records.
@@ -136,7 +131,7 @@ the guard that enforces it.
   Rails never touches a LoRa key here ([`03_05 §2.2а`](03_05_Hardware_Symmetric_Crypto_and_Security.md)). Trust
   L1-observational: the event never moves the money-path.
 - **KENOSIS ingestion boundary** — `TelemetryLog` carries no ActiveRecord validations by design; the single
-  validation home is `valid_sensor_data?` in the unpacker service (`CLAUDE.md`,
+  validation home is the bounds check in the unpacker service (`CLAUDE.md`,
   [`05_02`](05_02_Proof_of_Growth_Pipeline.md)).
 
 ### Boundary C — Telemetry → integrity check and anchored record
@@ -145,10 +140,10 @@ the guard that enforces it.
 ([`05_04`](05_04_Ethereum_L1_State_Anchor.md)). The IoTeX W3bstream verification leg — never activated (no
 endpoint provisioned) — was removed by the W5 cut ([`00_07`](00_07_Action_Plan_Tracker.md) DOC-T.131); no
 third party has attested the telemetry.
-*Guard, for the retired ECB record only:* **Dual-Computation Integrity** — the backend (`SilkenNet::Attractor`, IEEE-754
-double; constants owned in [`03_04`](03_04_mruby_Lorenz_Attractor.md)) recomputes Z and compares the status the record
-claims; the device itself has computed no Lorenz since 2026-12-28. A divergence was meant to flag tampering — ⚠️ measured blind to the homeostasis forger (FW.66 leg 1, 2026-10-05): it woke honest trees with a desynchronised chain and never a forger who always claims homeostasis, so it now feeds its own counter, not the fraud P0; under the ratified branch (Б) Lorenz has left the device, and for a CCM frame this boundary is guarded by the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor — ⚠️ leaf v2 landed 2026-10-11 (FW.66 S8) and commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turned leaf points into an amount sat outside the leaf and left with the wallet in the W1 cut) (DCI, SEC.11 in
-[`05_02`](05_02_Proof_of_Growth_Pipeline.md)). Per-device signing strengthens along the trust-origin ladder
+*Guard:* the CCM MIC + the replay bound SEC.40 + QATT + the E.60 raw-record anchor. The former
+**Dual-Computation Integrity** check (a server recompute of a Lorenz Z) left with the retired ECB record on
+2026-12-28; it was measured blind to a forger who always claims a healthy status, so do not bring it back as an
+anti-fraud guard ([`03_04 §7.3`](03_04_mruby_Lorenz_Attractor.md)). ⚠️ The anchor leaf (version 2, the only one) commits to the IDENTITY of the raw CCM air frame, not to a measurement: the frame is ciphertext under a session key the ratchet destroys, so its MIC and contents are checkable only by the key holder while that key lives. Since FW.66 S8b (ratified 2026-10-11) the v2 leaf also carries what the server DERIVED from the frame — the EMA input of the points formula (the server's statement) and the frame's points before weighting (0 or the v2 formula of that input, frozen with the leaf version; their consistency is checked offline, not the input) — plus the sha256 of the Queen-signed QATT envelope of its batch; the lineage bundle carries those envelopes and the offline verifier checks their Ed25519 signatures (strict, S < L — SEC.43) under a key whose registration is recorded in the org AuditLog chain (the weekly anchor's leaf0 seals the heads of ALL AuditLog chains, and the bundle carries the path from its own organization's head — ARCH.122). The measurement itself stays issuer-asserted (the issuer holds the session keys), and since DOC-T.131 the bundle carries no tx amounts — it is built from anchor windows, not mints (the family coefficient and the E.64 bucket that turned leaf points into an amount sat outside the leaf and left with the wallet in the W1 cut) (leaf formula — [`05_02 §E.60`](05_02_Proof_of_Growth_Pipeline.md)). Per-device signing strengthens along the trust-origin ladder
 (L0 custodial → L1 gateway → L2 secure-element device; since 2026-12-09 the secure-element family is open, SE05x a candidate — [`03_05 §3.7`](03_05_Hardware_Symmetric_Crypto_and_Security.md)).
 
 ### Boundary D — Chainlink callback → minting trigger (removed)
@@ -193,10 +188,9 @@ exact crypto modes and the deployment hardening) in `SECURITY.md` and canon
   anchor's admin is a keyless address from deployment, and the backend holds only the anchor's signing key (the SCC
   contract, its `SilkenTimelock` and the minter key were removed by the W1 cut, 2026-12-04). (The on-chain DAO and its flash-loan defense,
   E.35, were removed by the W4 cut, 2026-12-03.)
-- **Defense in depth** — anomaly/tamper telemetry carries zero growth points in *both* firmware and backend;
+- **Defense in depth** — a frame whose device contract failed carries zero growth points in *both* firmware and backend, and a claim the backend cannot reproduce carries none;
   no MD5, DES or RC4, and SHA-1 only inside HMAC for one-time login codes (TOTP, RFC 6238). The one weak mode is
-  AES-128-ECB without a MAC: the cluster control frames on the radio link, and the retired telemetry record the
-  server still parses by default (§6).
+  AES-128-ECB without a MAC: the cluster control frames on the radio link (§6).
 - **Economy of mechanism** — the project's explicit YAGNI "lazy-senior" ladder and Ruthless Pruning
   (`CLAUDE.md`) keep mechanisms minimal; input is validated at trust boundaries.
 
@@ -227,11 +221,9 @@ with a per-request nonce — **report-only** until `CSP_ENFORCE=true`, so it blo
 An assurance case is credible because it states what is **not** yet fully closed. These are tracked in
 [`00_07`](00_07_Action_Plan_Tracker.md):
 
-- **AES-128-ECB (no MIC), where it remains.** Telemetry left it in the firmware source on 2026-12-28: the only
-  telemetry frame is **AES-128-CCM** (`FW.2`), which has not run on silicon yet; no node with a radio goes to the
-  field before the bench attestation. ECB stays in two places. (1) The server still parses the retired telemetry
-  record by default until step (5) of the cut: it carries no integrity tag and is bounded only by the sanity
-  bounds and a categorical DCI counter. (2) Cluster control frames (`0x9C` time beacon, `0x99`/`0x9B` OTA,
+- **AES-128-ECB (no MIC), where it remains.** Telemetry left it on 2026-12-28, in the firmware source and on the
+  server: the only telemetry frame is **AES-128-CCM** (`FW.2`), which has not run on silicon yet; no node with a
+  radio goes to the field before the bench attestation. ECB stays in the cluster control frames: they (`0x9C` time beacon, `0x99`/`0x9B` OTA,
   `0x55`/`0x56`/`0x57` requests and events) are deterministic and unauthenticated, so a whole-block replay is
   possible at the link layer; an OTA image is bounded by its Ed25519 seal, a replayed beacon by the calendar
   guard (SEC.42). Canon [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md).
@@ -258,8 +250,8 @@ An assurance case is credible because it states what is **not** yet fully closed
   in the process. The *unbounded-fraud* keys are being moved out of process memory — EVM signing → GCP-KMS
   remote-signer (`SEC.17`, key never in-process) [⊕ W1, 2026-12-04: the minter key this was for left with the mint;
   the anchor key stays a runtime secret in process]; `PROVISIONING_MASTER_KEY` (the HKDF root that derives every
-  device key — higher blast-radius than any chain key; on compromise the derived Lorenz seed breaks the DCI
-  anti-fraud invariant for the whole flashed fleet until an SWD re-flash) → GCP-KMS-MAC + an Expand-only KDF
+  device key — higher blast-radius than any chain key; on compromise every device's session key can be derived, so
+  frames of the whole flashed fleet can be forged until an SWD re-flash) → GCP-KMS-MAC + an Expand-only KDF
   (firmware-coordinated; trigger in `SEC.22` — "pre-mainnet" until W1). **`RAILS_MASTER_KEY` belongs in the same sentence:** it unlocks the
   credentials vault and — via the entangled `secret_key_base` ([`06_04 §5.2`](06_04_Secrets_Checklist.md)) —
   forges sessions and every `generates_token_for` token; its *runtime* need was dissolved on 2026-09-02 (Phase-2 shipped: no process carries it; the vault holds only `secret_key_base`, which travels as its own secret — so the irreplaceable key is now `SECRET_KEY_BASE`)
@@ -324,8 +316,8 @@ The claims above are backed by enforced, automated evidence — not by assertion
   `SECURITY.md` ("Verifying release artifacts").
 - **This badge.** The OpenSSF Best Practices criteria (`crypto_*`, `input_validation`, `hardening`,
   `static_analysis_*`, `dynamic_analysis_*`, `signed_releases`, `implement_secure_design`) corroborate
-  individual claims here — except `crypto_working`, which is not met while the server still parses the
-  AES-128-ECB telemetry record by default and the CCM path has not run on silicon (above); since 2026-12-28 the entry is therefore in progress, not silver.
+  individual claims here — except `crypto_working`, which is not met while the CCM path has not run
+  on silicon and the cluster control frames stay AES-128-ECB (above); since 2026-12-28 the entry is therefore in progress, not silver.
 
 ---
 
@@ -334,7 +326,7 @@ The claims above are backed by enforced, automated evidence — not by assertion
 - `SECURITY.md` — vulnerability reporting, scope, known limitations, release-artifact verification.
 - [`03_05`](03_05_Hardware_Symmetric_Crypto_and_Security.md) — AES modes, key management, IV, SE050, PQC roadmap.
 - [`03_06`](03_06_Factory_Flashing_and_Key_Provisioning.md) — per-device key derivation.
-- [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — residual page after the W1 cut (the mint step removed): telemetry → verification, DCI (SEC.11), replay (SEC.10), the anchored leaf formula (§E.60).
+- [`05_02`](05_02_Proof_of_Growth_Pipeline.md) — residual page after the W1 cut (the mint step removed): telemetry → verification, the server's points recompute, the anchored leaf formula (§E.60).
 - [`05_04 §11`](05_04_Ethereum_L1_State_Anchor.md) — the standing-authority registry (the anchor rows; the testnet set as a dated paragraph), the contract audit roadmap and the solc home, moved there from the dissolved `05_03` (2026-12-21).
 - [`05_05`](05_05_Slashing_and_Risk_Policy.md) — residual page after the W2 cut (slashing and its gate removed; insurance — W3): «do not punish the victim», the fabrication taxonomy, Field Audit, ground-truth protocol.
 - [`06_07` — CICD and Runbook Index](06_07_CICD_and_Runbook_Index.md) — supply-chain hardening (IaC policy); CI/CD inventory in [`06_07`](06_07_CICD_and_Runbook_Index.md).

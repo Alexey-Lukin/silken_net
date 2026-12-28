@@ -21,7 +21,7 @@
 | `firmware/test/` | Host-based x86 тести (`make -C firmware/test`) |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Queen: LoRa RX, CIFO, SIM7070G modem |
 | [`03_03` — TinyML Acoustic Inference](03_03_TinyML_Acoustic_Inference) | TinyML класифікатор звуку — паркований з HW.30: актив без call-site на Солдаті |
-| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Формула балів та ABI контракту пристрою; математика Лоренца — серверна |
+| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Формула балів та ABI контракту пристрою |
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Шифрування, ключі, RDP |
 | [`02_03` — BQ25570 MPPT Nano Power](02_03_BQ25570_MPPT_Nano_Power) | Струми сну й радіо, ціна циклу (§9.4 · §9.6), ⚖️ режим сну (§9.8); гейт `VBAT_OK` (§7) спить із гібридом |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | **Відкриті блокери модуля 03** (SSOT): `FW.3` silicon-bench, `FW.17` key-rotation активація, `SEC.2` RDP-2, `SEC.3` factory |
@@ -330,8 +330,6 @@ delta_t_seconds = Silken_Wake_Delta_Seconds(current_time, &last_wakeup_timestamp
 
 > **🟡 tick ≠ wall-time у STOP2 — S1-wiring ✅ (2026-06-12), bench bring-up 👤.** `HAL_GetTick()` (SysTick) **заморожений** у STOP2 — стара tick-різниця міряла лише active-час (~секунди) замість wall-інтервалу заряджання → `m(delta_t)` ≈ максимум у всіх дерев → over-mint Proof-of-Growth. Тепер: `Wall_Seconds_Now()` читає RTC-календар (`Silken_Unix_From_Calendar`, FW.30-арифметика) — він free-running від 2000-01-01 ще ДО першого синку (дельтам цього досить), а beacon-UTC робить його абсолютним (`Wall_Calendar_Set`: `Silken_Civil_From_Unix`-інверсія, roundtrip host-пара з прямою функцією). Guard-и дельти (cold-start / зсув назад / стрибок епохи при першому синку → сентинел «не виміряно» `DELTA_T_UNKNOWN_S`, ARCH.102: «нейтральні» 60 с мінтили максимум) — `wall_time.h`. Wire `dT:2` сатурується @0xFFFF (wall-дельти бувають добами; wrap збрехав би бекенду). Tick-таймери порогів (FW.27-B/FW.20-S2) ще раніше мігрували на лічильники пробуджень. **Wake-source ВИРІШЕНО** — RTC WUT (ADR §1.10, founder 2026-06-07; Vcap-енергогейта за Б3 немає, ⚖️ Б4); 👤 лишається bench bring-up: LSE clock-tree + `MX_RTC_Init` (календар/WUT) + верифікація `Wall_Seconds_Now` на кремнії (RUNBOOK §4). ⊕ 2026-12-06: `Wall_Seconds_Now` читає ТІНЬОВІ регістри, тож перед першим читанням після скиду й після пробудження зі STOP2 — `Silken_Rtc_Resync` (RM0461 §30, RSF; ⚠️ врізка «Аналог АЦП» у §1.10).
 
-> **`BASELINE_DELTA_T_S` = 60 с — лише дефолт-аргумент хаос-частини на сервері** (`app/services/silken_net/attractor.rb`, [`03_04`](03_04_mruby_Lorenz_Attractor)), не фізичне твердження: висновок кінетичної моделі, що мав його обґрунтувати, спростовано 2026-09-27, а саму модель знято разом з EBFC (⚖️ П1, [`01_03 §4`](01_03_Node_Rulings); тіло — тег `pre-reroot-2026-11-22`).
-
 **АЦП (два читання з явним вибором каналу — `Soldier_Adc_Read`):**
 
 ```c
@@ -433,7 +431,7 @@ if (Flash_Contract_Boot_Usable(&g_ota_flash_ops, 0, FLASH_PAGE_SIZE, &silken_fla
 }
 ```
 
-> Формула балів — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor), ABI контракту — [`03_04 §6`](03_04_mruby_Lorenz_Attractor), його файли — §11. Лоренца на пристрої немає — він серверний.
+> Формула балів — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor), ABI контракту — [`03_04 §6`](03_04_mruby_Lorenz_Attractor), його файли — §11.
 
 ---
 
@@ -628,7 +626,7 @@ HAL_RTCEx_BKUPWrite(&hrtc, RTC_BKP_DR7, 0u);   // маркер одноразо�
 
 ARCH.26 (TDMA / CAD; mesh relay — ARCH.43) вимагає рольової диференціації: **Soldier** = TX-only (глухий між вікнами), **Provisioner** = TX + CAD (елітний вузол з надлишком енергії, ловить преамбули). Прошивка компілюється **ідентично** для обох — роль персистується даними, не білдом.
 
-**Зберігання — Protected Flash, не RTC.** `FLASH_ROLE_ADDR = FLASH_KEY_ADDR + 56` (`0x0803E000 + 56 = 0x0803E038`) — у тому ж WRPROT-захищеному 4 KB Protected Flash Sector, що LoRa AES-128 key (`+0`, magic `"KEYL"`, 20-байт блок post-ARCH.42) та K_seed (`+20`, magic `"LSED"` [SEC.11], 36-байт блок; його пише завод, а прошивка не читає), **без створення нового сектора**. Роль живе у Flash, бо при cold-boot / VBAT-loss вона **не повинна змінюватися** — RTC було б помилкою (стирається при повному знеструмленні; див. §2.1).
+**Зберігання — Protected Flash, не RTC.** `FLASH_ROLE_ADDR = FLASH_KEY_ADDR + 56` (`0x0803E000 + 56 = 0x0803E038`) — у тому ж WRPROT-захищеному 4 KB Protected Flash Sector, що LoRa AES-128 key (`+0`, magic `"KEYL"`, 20-байт блок post-ARCH.42; між ним і роллю — дірка, [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)), **без створення нового сектора**. Роль живе у Flash, бо при cold-boot / VBAT-loss вона **не повинна змінюватися** — RTC було б помилкою (стирається при повному знеструмленні; див. §2.1).
 
 **Формат — один `uint32` magic-word:**
 
@@ -644,7 +642,7 @@ Fallback на `ROLE_SOLDIER` безпечний — переважна біль�
 
 **Тести.** Host-тести `test_arch27_*` (`firmware/test/test_soldier_logic.c`, справжній `Flash_Node_Role`): `"SOLD"` / `"PROV"` / unprovisioned `0xFFFFFFFF` / zero / corrupted magic → коректний fallback.
 
-**Cross-ref:** ARCH.26 ([`00_07` — ARCH.26](00_07_Action_Plan_Tracker); §1.9 RX-вікно), [SEC.11] K_seed Flash layout, §2.1 (чому роль у Flash, не RTC).
+**Cross-ref:** ARCH.26 ([`00_07` — ARCH.26](00_07_Action_Plan_Tracker); §1.9 RX-вікно), §2.1 (чому роль у Flash, не RTC).
 
 ---
 
@@ -732,7 +730,7 @@ RTC Backup Domain не скидається при STOP2 та більшості
 >
 > ⚖️ **[SEC.20] Оновлення мусить довести, що записалось** (founder 2026-12-23 — «так» на питання «Робимо так: контрольне слово на сторінці, до трьох спроб запису на місці й версія у звіті зі сторінки?»; подано прозою в чаті, рекомендація машини; повна форма, моделі й два раунди адверсара — корпус естафет, `handoff/2026-12-23_sec20_contract_page_submission_v2.md`). **Подане дослівно:** (1) «**Контрольне слово.** У кінець сторінки з програмою дописуємо 8 байтів: суму всього записаного й номер версії. Після запису й на кожному старті сума має зійтись. Не зійшлась, і дерево працює на вбудованій програмі.» (2) «**Повтор на місці.** Запис не вдався — ще до двох спроб одразу, з власної памʼяті, без радіо. Не вийшло й тоді — версія вважається використаною, як і зараз.» (3) «**Чесний звіт.** Дерево називає версію, яка справді лежить на сторінці, а не ту, що в лічильнику.» «Правило захисту від старих версій не міняється.» **Підстава** — модель, «по 20 000 прогонів; частоту поломок задав я, на чипі цього ніхто не міряв»: за випадкових збоїв 20 % оновлення дійшло 19 386 проти 13 777 сьогодні, запустило сміття 0 проти 256, назвало не ту версію 0 проти 2 042. **Ціна:** «До двох зайвих стирань на невдалий запис.» · «Трохи роботи на старті після оновлення: рахувати суму 2 КБ. Час оцінено, не зміряно.» · «Трохи місця під код, скільки саме, покаже збірка.» · «Завод при прошиванні мусить стирати й цю сторінку, зараз не стирає.» **Чого не лікує:** «Стійко зіпсовану сторінку: повтор там майже не допомагає. Дерево лишиться на вбудованій програмі, і прийде тривога.» · «Якщо відмовить саме стирання, дерево чесно скаже стару версію, але тривоги не буде.» · «Сторінка одна, тож після невдалого запису стара програма теж зникає.» **Найслабше місце:** «обриви запису лише змодельовано. Справжній чип перевірить стенд у день першого оновлення.» **Чому зараз:** «сторінку читає основна прошивка, а оновлення по радіо її не міняє. Після остаточного блокування чипа формат уже не виправити.» 📌 **Машинне, не частина присуду:** сума — CRC32, бо загроза — порвані й зношені комірки, не атакер: справжність тіла довела печатка Ed25519 до запису, а хто може писати в сторінку 126 (WRP на неї не ставлять — її пише прошивка), перерахує й SHA без ключа. Старт підтягує відсталий приплив і дотирає сторінку лише після двох незбігів — повний текст v2, у чаті founder-у не названо. Відкинуто: не палити версію після невдалого запису — після скиду вузол кампанії не перепитує, перше невдале оновлення мовчало б, а версії між старою й новою лишались би прийнятними для повтору. Місце під код зміряно лінком (Arm GNU 13.2.Rel1, локально): +680 Б в образі логера, +720 Б в образі з радіо, RAM без змін.
 >
-> **Розміщення (freeze-contract):** сторінки **122-123** (`0x0803D000`-`0x0803DFFF`) — хвіст зайнятий: 124 = **per-device identity** (KEYL-session/K_seed/роль — `FLASH_KEY_ADDR`), 125 = **cluster membership** (KPUB — публічний ключ печатки OTA, `FLASH_OTA_KEY_ADDR 0x0803E800` + **KEYB `FLASH_BCAST_KEY_ADDR` @+40, dw-align** — FW.2 (в) двоключова модель [`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security); окрема сторінка, бо обидва per-cluster (⚠️ інструмента, що стирав би лише її, немає: заводський конвеєр стирає й переписує 124 і 125 разом — [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)); первісний слот OTA-ключа `0x0803D000` мовчки колідував із цим KV-регіоном — mount стер би ключ), 126(-127) = OTA contract (`MRUBY_CONTRACT_FLASH_ADDR`), 127 = Queen UID. ⊕ **Лише образ логера mini (П3 — `soldier_lora_e5` і його гейтований близнюк; у самотесті журналу немає, [`00_07`](00_07_Action_Plan_Tracker) FW.70): сторінки 104–121** (`0x08034000`–`0x0803CFFF`) — сторінковий журнал логера (`LOGGER_JOURNAL_*` у `soldier/main.c`, формат — `firmware/common/logger_journal.h`); лінкер-карта mini кінчає образ перед сторінкою 104 (`LENGTH` і `ASSERT` у `stm32wle5jc_soldier.ld`), а MPU-розкладка образу логера лишає записуваними рівно 104–127 (`firmware/common/mpu_regions.h`) — діє, коли MPU увімкнено (SEC.21): сьогодні прошиваний образ іде без MPU, а розкладку компілює й лінкує лише gated-близнюк. На платі вузла ці сторінки лежать під кодом, тож розширення page-set Flash-KV «вниз від 122» (wear-бюджет нижче) на mini впирається в журнал. Mount + HAL-глю ✅ у `main.c`, безумовно: журнал монтується на кожному старті (`firmware`-гоча #18; `!mounted` → anti-rollback degraded-allow); верифікація erase/program — bench.
+> **Розміщення (freeze-contract):** сторінки **122-123** (`0x0803D000`-`0x0803DFFF`) — хвіст зайнятий: 124 = **per-device identity** (KEYL-session/роль — `FLASH_KEY_ADDR`), 125 = **cluster membership** (KPUB — публічний ключ печатки OTA, `FLASH_OTA_KEY_ADDR 0x0803E800` + **KEYB `FLASH_BCAST_KEY_ADDR` @+40, dw-align** — FW.2 (в) двоключова модель [`03_05 §3.1`](03_05_Hardware_Symmetric_Crypto_and_Security); окрема сторінка, бо обидва per-cluster (⚠️ інструмента, що стирав би лише її, немає: заводський конвеєр стирає й переписує 124 і 125 разом — [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)); первісний слот OTA-ключа `0x0803D000` мовчки колідував із цим KV-регіоном — mount стер би ключ), 126(-127) = OTA contract (`MRUBY_CONTRACT_FLASH_ADDR`), 127 = Queen UID. ⊕ **Лише образ логера mini (П3 — `soldier_lora_e5` і його гейтований близнюк; у самотесті журналу немає, [`00_07`](00_07_Action_Plan_Tracker) FW.70): сторінки 104–121** (`0x08034000`–`0x0803CFFF`) — сторінковий журнал логера (`LOGGER_JOURNAL_*` у `soldier/main.c`, формат — `firmware/common/logger_journal.h`); лінкер-карта mini кінчає образ перед сторінкою 104 (`LENGTH` і `ASSERT` у `stm32wle5jc_soldier.ld`), а MPU-розкладка образу логера лишає записуваними рівно 104–127 (`firmware/common/mpu_regions.h`) — діє, коли MPU увімкнено (SEC.21): сьогодні прошиваний образ іде без MPU, а розкладку компілює й лінкує лише gated-близнюк. На платі вузла ці сторінки лежать під кодом, тож розширення page-set Flash-KV «вниз від 122» (wear-бюджет нижче) на mini впирається в журнал. Mount + HAL-глю ✅ у `main.c`, безумовно: журнал монтується на кожному старті (`firmware`-гоча #18; `!mounted` → anti-rollback degraded-allow); верифікація erase/program — bench.
 >
 > **Wear-бюджет (зчеплений із каденсом пробуджень — за Б3 період WUT, FW.49):** 2 КБ сторінка = 254 елементи; запис «снапшот циклу» = K елементів/пробудження → erase раз на ⌊254/K⌋ циклів; 10k endurance × 2 сторінки. При K=4 це ⌊254/4⌋ = 63 пробудження на erase × 20 000 erase = 1.26 млн пробуджень: при realistic ≈ 2 год ([`02_03 §9.6`](02_03_BQ25570_MPPT_Nano_Power)) → століття. 🔴 **А оптимістичного кута в цього бюджету НЕМАЄ — і L4 його не дає:** відкинуті тези — «delta_t = 19.9 с → ~0.8 року» і (зведення ціни циклу 2026-09-27) «171.7 с → ~6.9 року»: обидва числа КУПОННІ (2 см²), а шапка `30_kinetics_delta_t.py` (тег `pre-reroot-2026-11-22`) прямо забороняє читати їх як інтервал вузла: на площі анкера (65–123 см²) та сама лаб-стеля дала б ≈ 3–5 с, і тоді 1.26 млн пробуджень минули б за 1.5–2.5 місяці. Швидкий край задає не енергія, а підлога каденсу — період WUT, якого в коді ще немає ([`00_07`](00_07_Action_Plan_Tracker) FW.49). ⚠️ Підсумок свідомо КОНСЕРВАТИВНИЙ — він не бере «compact пропускає erase уже-чистої цілі» з блоку вище, який у steady-state подвоює ресурс. ⛔ Підсумок писати РАЗОМ із множниками: голе число в цьому рядку неперевірне. Якщо польова delta_t впаде під ~5 хв стабільно — розширити page-set (4-8 сторінок, адреси вниз від 122) або лишити SRAM2-retain (≈ +0.18 µA у Standby — §1.10) свідомим trade-off (FW.54).
 >
@@ -786,8 +784,8 @@ RTC Backup Domain не скидається при STOP2 та більшості
 **Вісь 2 — частота запису (інверсія RTC↔Flash).** RTC backup безкоштовний щодо wear; Flash має wear + erase-блокує-шину. Оптимум: **write-ONCE → Flash** (нуль wear, ідеально), **часто-оновлюване → RTC**. До 2026-06-12 було **навпаки**:
 
 - `DR7` `tree_did` — **write-once identity** у дефіцитному wear-free RTC; а часто-оновлюваний FW.54-стан (§2.3) виштовхується у wear-prone Flash. Інверсія.
-- DID уже відомий провіженінгу: K_seed деривується **з DID** (`SilkenNet::SeedDerivation`, `info = "silken-lorenz-seed|<DID>"`) → щоб запекти K_seed у Protected Flash, host **мусить** знати DID на провіженінгу.
-- ⚠️ Firmware до 2026-06-12 **самогенерував** DID з UID **⊕ true_random** і тримав лише в DR7. Наслідки: (1) DID **не VBAT-durable** → повний розряд EDLC (зимовий голод Солдата — [`02_03 §9.8а`](02_03_BQ25570_MPPT_Nano_Power), HW.44 — а cold-start machinery саме й існує, бо VBAT-loss очікуваний) **сиротив identity/гаманець** новим random-DID; (2) DID **не відтворюваний** → провіженінг не міг його передбачити, лише device-first (пристрій репортить → host деривує K_seed 2-м проходом).
+- DID уже відомий провіженінгу: KEYL деривується **з DID** (HKDF, `salt` = DID — [`03_06 §2`](03_06_Factory_Flashing_and_Key_Provisioning)) → щоб запекти ключ у Protected Flash, host **мусить** знати DID на провіженінгу.
+- ⚠️ Firmware до 2026-06-12 **самогенерував** DID з UID **⊕ true_random** і тримав лише в DR7. Наслідки: (1) DID **не VBAT-durable** → повний розряд EDLC (зимовий голод Солдата — [`02_03 §9.8а`](02_03_BQ25570_MPPT_Nano_Power), HW.44 — а cold-start machinery саме й існує, бо VBAT-loss очікуваний) **сиротив identity/гаманець** новим random-DID; (2) DID **не відтворюваний** → провіженінг не міг його передбачити, лише device-first (пристрій репортить → host деривує ключі 2-м проходом).
 - ✅ **ВИРІШЕНО (founder 2026-06-12): детермінований DID = f(UID)** без random — recompute на boot з always-present UID `0x1FFF7590`, зберігати нічого (кеш теж не потрібен) ⇒ **DR7 вільний** (⊕ 2026-10-11 — зайнятий знову маркером пробудження Standby, FW.66 (Б) · S5) + DID VBAT-durable + однопрохідна фабрика. Канон механізму — **§7** (`did_derive.h` + Ruby-дзеркало `SilkenNet::DidDerivation`, golden freeze-contract обабіч). Альтернативу backend-assigned→Protected Flash відхилено (без self-derivation пристрій не має identity поза фабричним транскриптом; Flash-write на провіженінгу зайвий). Колізії ловить фабрична DB-unique-перевірка — деталі §7.
 
 **Підсумок.** Живий набір FW.54 — у RTC (⚖️ нижче), Flash-KV йому не потрібен. Flash-KV (§2.3) виправданий для того, що мусить пережити втрату живлення, і для gated bulk (FW.20-S2 bitmap), якщо він активується, а для OTA-буфера — **ні** (це per-mode SRAM2, §2.3.1). Найбільший одиничний чистий виграш реклемації — **Вісь 2 (DR7/DID)**: заразом закрила latent identity-orphaning. Порядок при наступній витраті регістру (доповнює §2.3): вільний регістр (§2) → Вісь 1 → Вісь 2 → і лише тоді Flash.
@@ -875,7 +873,7 @@ Init → Radio.Init → Radio.SetChannel → Lora_Phy_Apply_Tx/Rx [FW.61] → Ra
 | Опкод | Назва | Напрямок | Лінк | Документ | Статус |
 |-------|-------|----------|------|----------|--------|
 | `0x55` | OTA_REQ_MARKER (Magic Re-Request) | Soldier→Queen | LoRa **uplink** | [`03_02 §5.1.3`](03_02_Queen_Gateway_Firmware) | ✅ FW.27-B (2026-05-02) · ✅ [FW.68] 2026-10-09: `total = 0xFFFF` — перезапит трейлера печатки (маска відсутніх блоків — перший байт bitmap); Королева зойк лише записує й віддає боргом — рефлекс-пострілом на наступні кадри того ж DID; розкладка — `firmware/common/ota_rerequest_wire.h` |
-| `0x56` | SYNC_REQ_MARKER («Королево, час!» / cold-boot hello: DID + secs_since_sync + 'S' + vcap_mv у байтах 11..12) | Soldier→Queen | LoRa **uplink** | [`03_04 §2.1`](03_04_mruby_Lorenz_Attractor) (ARCH.41-C) | ✅ hello + Queen-перемотка маяка; drift-watchdog re-request вшито у ФАЗУ 4 — 0x56 ПОВЕРХ телеметрії за cooldown-гейтом (2026-07-12, [`03_02 §5а.1`](03_02_Queen_Gateway_Firmware) ③) |
+| `0x56` | SYNC_REQ_MARKER («Королево, час!» / cold-boot hello: DID + secs_since_sync + 'S' + vcap_mv у байтах 11..12) | Soldier→Queen | LoRa **uplink** | [`03_02 §5а.2`](03_02_Queen_Gateway_Firmware) (ARCH.41-C) | ✅ hello + Queen-перемотка маяка; drift-watchdog re-request вшито у ФАЗУ 4 — 0x56 ПОВЕРХ телеметрії за cooldown-гейтом (2026-07-12, [`03_02 §5а.1`](03_02_Queen_Gateway_Firmware) ③) |
 | `0x57` | DEVICE_EVT_MARKER (device-event: `[code:1\|arg:4\|'E':1\|TTL:1\|seq:2\|vcap:2]`; code 0x02=canary-trip) | Soldier→Queen→Rails | LoRa **uplink** + CoAP `device/event/<uid>` | `firmware/common/device_event.h` + [`03_05 §2.2а`](03_05_Hardware_Symmetric_Crypto_and_Security) | ✅ SEC.21 L1 (Королева витягує cleartext → підписує EDSK тегом QEVT1 → `DeviceEventWorker` verify gateway-origin; trust L1-observational, ніколи не money-path) |
 | `0x99` | OTA_MARKER (bytecode chunks) | Rails→Queen→Soldier | CoAP (poll-fetch [FW.60])/LoRa | [`03_02 §5`](03_02_Queen_Gateway_Firmware) | ✅ |
 | `0x9A` | ⛔ **RETIRED** — колишній CMD_SET_THRESHOLDS (Lorenz Z per-tree, FW.8) | — | — | [`03_04 §5.3`](03_04_mruby_Lorenz_Attractor) | ⛔ виведено 2026-10-10 гілкою (Б) ([`00_07`](00_07_Action_Plan_Tracker) FW.66) лок-степом: приймача в прошивці й кадру в Rails немає (`downlink_ccm.h` · `Downlink::CommandFrame`); байт **НЕ перевикористовувати** — виведений, але не вільний |
@@ -995,7 +993,7 @@ Queen не має PVD, EXTI чи IWDG ISR. Мінімальний ISR-footprint 
 > write-once у DR7) мала дві системні вади: DID **не VBAT-durable** (повний
 > розряд EDLC — очікувана подія зимового голоду Солдата (HW.44) — сиротив identity/гаманець новим
 > random-DID) і **не відтворюваний** (провіженінг був приречений на
-> device-first два проходи, хоча K_seed деривується саме з DID). Аналіз —
+> device-first два проходи, хоча ключ деривується саме з DID). Аналіз —
 > §2.3.2 Вісь 2.
 
 ```c
@@ -1024,7 +1022,7 @@ golden-вектори заморожені обабіч (`test_soldier_logic.c` 
 **Зшито обабіч (2026-07-03):** фабрика (SEC.3) читає UID по SWD ще **до**
 прошивки → `FactoryFlashing::TreeResolver` (create / re-flash / bind;
 `trees.silicon_uid_hex` відрізняє re-flash того самого чипа від
-birthday-колізії → quarantine) → Tree + HardwareKey + K_seed
+birthday-колізії → quarantine) → Tree + HardwareKey
 **однопрохідно**; live wrong-board guard звіряє паспорт плати до першого
 `-w32`. Польовий `POST /provisioning/register` — той самий
 `wire_did` від 24-hex UID.
@@ -1136,13 +1134,13 @@ end
 
 C-код знає **тільки** про `ccm_state` (через `mrb_intern_lit`): контракт без цієї точки входу падає `NoMethodError`-ом, тобто їде як `VM_ERROR`. Вся логіка всередині `SilkenNet::*` невидима для firmware. Стану між пробудженнями контракт не має — його вхід, EMA `delta_t`, тримає C-код (§13).
 
-### 11.2 Attractor — ⛔ на пристрої немає (сервер — 03_04)
+### 11.2 Лоренца немає
 
-⛔ Математики Лоренца прошивка не несе: константи й алгоритм — серверні, [`03_04 §1.2`](03_04_mruby_Lorenz_Attractor) · [`03_04 §3`](03_04_mruby_Lorenz_Attractor); тіло колишнього пристроєвого дзеркала — тег `pre-ecb-cut-2026-12-28`.
+Ні на пристрої, ні на сервері; тіла — тег `pre-ecb-cut-2026-12-28`.
 
 ### 11.3 Байт статусу — коди та wire-пакування
 
-> **Бали — метаболічна жвавість `m(delta_t)` з EMA; формула — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor) (One-Home). Z-порогів на пристрої немає.**
+> **Бали — метаболічна жвавість `m(delta_t)` з EMA; формула — [`03_04 §4.3`](03_04_mruby_Lorenz_Attractor) (One-Home).**
 
 **Байт статусу** (байт 6 plaintext, байт 14 кадру; FW.29-PACK):
 
@@ -1422,7 +1420,7 @@ EMA_t = α × x_t + (1−α) × EMA_{t-1}
 - реальний raw `delta_t` для діагностики й частки Σ SEC.42 (б);
 - звірку EMA кадру з потоком сирих — друга вісь SEC.42 (б): `Telemetry::EmaRecurrence` дзеркалить теплу гілку `EMA_Update` і судить пари кадрів дерева із суміжним FC; спостереження без алерту й грошової дії (⊕ SEC.42 у [`03_05 §2.4`](03_05_Hardware_Symmetric_Crypto_and_Security)), механізм і стеля — картка `TelemetryUnpackerService` у [`04_02`](04_02_Business_Logic_and_Services).
 
-**Dual Computation Integrity (метаболічний канал):** [E.63] FW.5 B+ β-пертурбацію **реверсовано** — raw `delta_t` більше не входить у Z. Wire несе **raw** `delta_t` (діагностика + server-side EMA), а `growth_points` пакуються з **EMA-згладженого**. **✅ Розрив закрито wire-rev2.1 (30B CCM, founder 2026-07-03, E.63 гейт (г)):** wire ДОДАТКОВО несе `ema_delta_t_s` (bytes 20..21) за контрактом **«wire = вхід GP»** — Soldier сатурує EMA до wire-u16 ПЕРЕД викликом mruby (Фаза 3, до гілкування — VM_ERROR-кадр теж несе чесне поточне значення) і пакує ТЕ САМЕ число → backend `Attractor.expected_homeostasis_gp(ema)` перераховує GP **stateless байт-точно**. Перерахунок вирішує бали сам — `ccm_growth_points` (⚖️ «утримання» GP, FW.66 (Б), застосовано 2026-10-11, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)): заява пристрою, що розійшлась, лишає кадр без балів і лічиться `silkennet_gp_conformance_mismatch_total`; структурний band-check `check_metabolic_divergence!` лишається для ECB-шляху (ema відсутній, observational). Wire-дім + ухвала — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security); трекер — [`00_07` — E.63](00_07_Action_Plan_Tracker).
+**Dual Computation Integrity (метаболічний канал):** wire несе **raw** `delta_t` (діагностика + server-side EMA), а `growth_points` пакуються з **EMA-згладженого**. **✅ Розрив закрито wire-rev2.1 (30B CCM, founder 2026-07-03, E.63 гейт (г)):** wire ДОДАТКОВО несе `ema_delta_t_s` (bytes 20..21) за контрактом **«wire = вхід GP»** — Soldier сатурує EMA до wire-u16 ПЕРЕД викликом mruby (Фаза 3, до гілкування — VM_ERROR-кадр теж несе чесне поточне значення) і пакує ТЕ САМЕ число → backend `GrowthPoints.expected_homeostasis_gp(ema)` перераховує GP **stateless байт-точно**. Перерахунок вирішує бали сам — `ccm_growth_points` (⚖️ «утримання» GP, FW.66 (Б), застосовано 2026-10-11, [`03_04 §7.3`](03_04_mruby_Lorenz_Attractor)): заява пристрою, що розійшлась, лишає кадр без балів і лічиться `silkennet_gp_conformance_mismatch_total`. Wire-дім + ухвала — [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security); трекер — [`00_07` — E.63](00_07_Action_Plan_Tracker).
 
 ### 13.7 Тести (`firmware/test/test_soldier_logic.c` — секція FW.21)
 

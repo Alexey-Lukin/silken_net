@@ -307,32 +307,6 @@ RSpec.describe DocsLinter do
     end
   end
 
-  describe ".lorenz_formula_drift" do
-    it "flags the β literal `8.0 / 3.0` re-stated outside the owner" do
-      hits = described_class.lorenz_formula_drift("05_01_Multichain", "beta  = 8.0 / 3.0\n")
-      expect(hits.size).to eq(1)
-      expect(hits.first).to include("03_04 §1.2")
-    end
-
-    it "exempts only the owner doc (03_04) — the device computes no Lorenz, so 03_01 is not one" do
-      code = "BASE_BETA = 8.0 / 3.0\n"
-      expect(described_class.lorenz_formula_drift("03_04_mruby_Lorenz_Attractor", code)).to be_empty
-      expect(described_class.lorenz_formula_drift("03_01_Firmware_Lifecycle_and_DMA", code).size).to eq(1)
-    end
-
-    it "skips inline mentions and table rows (only β assignments flag), a firmware path is no excuse" do
-      expect(described_class.lorenz_formula_drift(
-        "00_01_Arch", "рахує ідентично firmware mruby (8.0/3.0)\n"
-      )).to be_empty
-      expect(described_class.lorenz_formula_drift(
-        "05_02_Pipeline", "`firmware/bio_contracts/ccm_contract.rb` — BASE_BETA = 8.0 / 3.0\n"
-      ).size).to eq(1)
-      expect(described_class.lorenz_formula_drift(
-        "05_06_Governance", "| `BETA = 8.0/3.0` | `Attractor` | Lorenz |\n"
-      )).to be_empty
-    end
-  end
-
   describe ".bio_potential_as_metric" do
     it "flags the positive claim that routing picks a relay by bio_potential" do
       hits = described_class.bio_potential_as_metric(
@@ -1439,7 +1413,7 @@ RSpec.describe DocsLinter do
     subject(:map) { described_class.number_keyed_exemptions }
 
     it "collects from a Regexp constant (the dominant owner-doc shape)" do
-      expect(map["03_04"]).to include("LORENZ_OWNER_DOC")
+      expect(map["03_04"]).to include("GP_CLAMP_OWNER_DOC")
     end
 
     it "collects from an Array constant" do

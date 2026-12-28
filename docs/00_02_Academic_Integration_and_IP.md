@@ -27,8 +27,8 @@
 | [`01_03` — Node Rulings](01_03_Node_Rulings) | Присуди перекорінення (§4): чому комірки й тризонного анкера у виробі немає |
 | [`01_02` — Ti 6Al 4V Metallurgy and DMLS](01_02_Ti_6Al_4V_Metallurgy_and_DMLS) | Титан: корозія й вихід іонів (тест — [`00_07`](00_07_Action_Plan_Tracker) HW.3) |
 | [`03_03` — TinyML Acoustic Inference](03_03_TinyML_Acoustic_Inference) | §10 Soundscape — ⏸ паркується разом із TinyML на Солдаті (звірка з NDVI Sentinel-2 — задум, адаптера в коді немає): пʼєзо зрізано ([`02_01 §6`](02_01_Hardware_Architecture_and_BOM)) |
-| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Lorenz = status-гейт + DCI-anti-fraud; ground-truth-протокол → [`05_05 §8`](05_05_Slashing_and_Risk_Policy) |
-| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | §8 Ground-Truth протокол (партнерський ростер) — ⚠️ **більше НЕ «Z↔health»**: 2026-09-05 (E.64) Z присуджено печаткою DCI, тож калібрується `stress_index` на ПРЯМИХ сигналах, не Z-пороги |
+| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Формула балів `m(delta_t)` (§4.3); ground-truth-протокол → [`05_05 §8`](05_05_Slashing_and_Risk_Policy) |
+| [`05_05` — Slashing and Risk Policy](05_05_Slashing_and_Risk_Policy) | §8 Ground-Truth протокол (партнерський ростер) — ⚠️ **НЕ «Z↔health»** (E.64, 2026-09-05): калібрується `stress_index` на ПРЯМИХ сигналах, а атрактора Лоренца в системі вже немає |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | Добова аналітика — `InsightGeneratorService`, евристика на прямих сигналах; бекендний ML-шар знято 2026-09-05 |
 | [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | UNI.* / STK.* outreach-трекер |
 | [`SUMMARY.md`](protocols/ebfc/in_silico/SUMMARY.md) | In-silico числа |

@@ -50,7 +50,7 @@ jobs:
               # homoglyph_check — each perimeter lives in its own script, never
               # counted here), and the canonical-pin/model-sync/FIELDS gates read specific
               # files inside them. A gate whose input is outside this filter
-              # is decorative (the bio_contract.rb hole, DOC-T.40 CHECK D).
+              # is decorative (the firmware/bio_contracts hole, DOC-T.40 CHECK D).
               - 'docs/**'
               - '**.md'
               - 'app/**'
@@ -74,7 +74,7 @@ jobs:
               # SPDX-header gate (UNI.3) scopes these two too. Without them a PR that
               # touches ONLY terraform/deploy would skip docs_check entirely —
               # i.e. the gate would sleep on exactly the diffs most able to add an
-              # untagged file there. Same decorative-guard class as the bio_contract.rb hole.
+              # untagged file there. Same decorative-guard class as the firmware/bio_contracts hole.
               - 'terraform/**'
               - 'deploy/**'
               # Vendored third-party bytes we actually redistribute (UNI.3). Neither

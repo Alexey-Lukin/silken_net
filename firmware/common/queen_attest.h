@@ -25,8 +25,8 @@
 //   [4]    lora_rx_drops u8    — сатурований лічильник переповнень RX-рингу
 //   [5]    coap_fail  u8       — лічильник провалених flush-розмов по колу (mod 256)
 //   [6]    csq        u8       — 3GPP 0..31 | 99=no-signal | 0xFF=не читали
-//   [7]    flags      u8       — bit0: CCM-телеметрія (стоїть завжди; бекенд звіряє
-//                                 ним свій розбір), bit1: ring (ARCH.35),
+//   [7]    flags      u8       — bit0: CCM-телеметрія (стоїть завжди; ера одна,
+//                                 тож бекенд його не читає), bit1: ring (ARCH.35),
 //                                 bit2: вільний,
 //                                 bit3: були DID=0 CCM-спуф-дропи,
 //                                 bit4 rsv (бронь ↓),
@@ -90,8 +90,7 @@
 /* Health-flags (byte 7 health-блоку) */
 #define QATT_HFLAG_CCM_ERA      0x01u
 #define QATT_HFLAG_RING         0x02u
-/* 0x04 — вільний: ніс слід 16-Б телеметрії старих Солдатів. Бекенд ще читає його
-   (GatewayTelemetryLog::HFLAG_LEGACY_DROPS), прошивка не ставить.
+/* 0x04 — вільний: ніс слід 16-Б телеметрії старих Солдатів; не ставить і не читає ніхто.
    CCM_SPOOF — чули air-кадр з DID=0; біт, не лічильник (точне число — SWD). */
 #define QATT_HFLAG_CCM_SPOOF    0x08u
 

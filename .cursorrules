@@ -5,7 +5,7 @@
 > Цей файл — лише тонкий pointer + Cursor-specific поведінка + cheat-sheet пасток.
 > **Конфлікт між цим файлом і `CLAUDE.md` → `CLAUDE.md` WINS** (він — єдиний підтримуваний дім; цей файл навмисно тонкий, щоб не дрейфувати).
 
-`CLAUDE.md` короткий (orientation+routing): що-це §1 · **skill-routing таблиця §2** (домен→скіл→doc-дім) · команди §3 · стиль/YAGNI §4 · критичні інваріанти §5 (черги, AES, Lorenz/StatusByte) · gotchas §6 · repo-map §7 · Solidity/Foundry §8. Глибина — у `docs/NN_NN` (скіл маршрутизує) + `docs/00_07` (відкрите/блокери).
+`CLAUDE.md` короткий (orientation+routing): що-це §1 · **skill-routing таблиця §2** (домен→скіл→doc-дім) · команди §3 · стиль/YAGNI §4 · критичні інваріанти §5 (черги, AES, бали/StatusByte) · gotchas §6 · repo-map §7 · Solidity/Foundry §8. Глибина — у `docs/NN_NN` (скіл маршрутизує) + `docs/00_07` (відкрите/блокери).
 
 ---
 
@@ -23,18 +23,16 @@
 
 Це НЕ переказ фактів (вони живуть у `CLAUDE.md`), а перелік пасток + куди дивитись:
 
-- **LoRa-крипто = AES-`128`-ECB** (НЕ 256 — поширене стале припущення), CoAP = AES-256-CBC → `§5`. Після CBC-flush ОБОВ'ЯЗКОВО відновити ECB+128 (Queen) → `firmware`-скіл / `docs/03_05 §7`.
-- **Backend Lorenz = Float (IEEE 754 double)**, НЕ BigDecimal (після FW.7, бітово ≡ firmware mruby) → `§6`.
-- **StatusByte post-FW.29** = `[PanicFlag:1 | status:2 | growth_points:5]` (НЕ припускай 6-bit GP) → `§5`. Wire unpack: `"N n c C n C C a4"`.
+- **LoRa-крипто = AES-`128`** (НЕ 256 — поширене стале припущення): телеметрія CCM, службові кадри ECB; CoAP = AES-256-CBC → `§5`. Після CBC-flush ОБОВ'ЯЗКОВО відновити ECB+128 (Queen) → `firmware`-скіл / `docs/03_05 §7`.
+- **StatusByte post-FW.29** = `[PanicFlag:1 | status:2 | growth_points:5]` (НЕ припускай 6-bit GP) → `§5`; `status` — про контракт пристрою, не про дерево → `§6`. Unpack: `TelemetryUnpackerService::CCM_SENSOR_PAYLOAD_FORMAT`.
 - **`db/structure.sql`**, ніколи `schema.rb` (Postgres-партиції; dump = pg17 `pg_dump`, стрипати нічого не треба — CI на pg17, OPS.27).
 - **Thin controllers** — логіка лише в `app/services/` / `app/workers/`.
 - **Sidekiq `:strict: true`** — порядок черг незмінний (`§5`); не міняти чергу воркера без обґрунтування.
 - **Партиції — хелперів-One-Home після W1 немає**: звертання за рядком несе межу `created_at` саме; правило — у `§6`. ⚠️ Числа тут свідомо немає: цей файл сам забороняє тримати лічильники (звіряй з `grep -rl 'self.primary_key = "id"' app/models/`, не з дзеркалом).
 - **AES-ключі не покидають Ruby-процес** (`HardwareKey#cached_binary_key`, in-process LRU; без Redis-serialize).
-- **`oracle_status`** має prefix → `oracle_status_fulfilled?` (НЕ `fulfilled?`).
-- **`TelemetryLog` без AR-валідацій** (KENOSIS) — перевірка лише в `TelemetryUnpackerService.valid_sensor_data?`; не додавати назад (`§4`).
+- **`TelemetryLog` без AR-валідацій** (KENOSIS) — межі судить лише `TelemetryUnpackerService` до запису; не додавати назад (`§4`).
 - **Frontend = лише дизайн-токени** (`bg-gaia-surface`…), `tokens(...)`, без DB у Phlex `initialize`, `focus-visible:` — межу, де сира палітра ще легальна, бери у `frontend`-скілі (вона звузилась 08-07; не тримай її копію тут).
-- **Мінтинг guard-clauses** + `WEB3_STRICT_MODE`; Web3-логіка лише в service-namespaces (`§6`).
+- **`Web3NetworkGuard`** — бут-гард якоря (`WEB3_STRICT_MODE` · `WEB3_CHAIN_ENV`); Web3-логіка лише в service-namespaces (`§6`).
 - **Стиль:** драбинка «лінивого сеньйора» / YAGNI-first (`§4`) — найкращий код той, що не написано.
 
 ---

@@ -27,8 +27,8 @@
 # Джерела (firmware/bio_contracts/metabolic_core.rb — заморожені placeholder [transitional]):
 #   DELTA_T_FAST_S=600 (m=1.0), DELTA_T_SLOW_S=7200 (m=0.0)
 #   wire = round(GP_HOMEO_MIN + m*(GP_HOMEO_MAX-GP_HOMEO_MIN)), 5..31
-#   stored = 2*wire (backend ×2 upscale, FW.29-PACK; 03_04 (status & 0x1F) * 2 — на CCM-кадрі
-#   2 × серверний перерахунок, що при відповідності заяви дорівнює тому самому, FW.66 (Б))
+#   stored = 2*wire (FW.29-PACK): бали кадру — 2 × серверний перерахунок з EMA кадру; заява пристрою
+#   в байті статусу їх лише підтверджує (FW.66 (Б), 03_04 §4.3)
 # Стеля [E.63 · HW.54]: DELTA_T_* = заморожені placeholder [transitional] (03_04 §4.3) —
 # як свідка росту їх не калібруємо; за первинним елементом калібрувати нема на чому (01_03 §4, ⊕ Б4).
 # Guard тримає self-consistency, НЕ фіксує точну magnitude.
@@ -37,7 +37,7 @@ DELTA_T_FAST_S = 600      # metabolic_core.rb: ≤ → m=1.0 (пік жваво�
 DELTA_T_SLOW_S = 7200     # metabolic_core.rb: ≥ → m=0.0 (мінімум)
 GP_HOMEO_MIN   = 5        # 5-бітний wire-мінімум (FW.29-PACK)
 GP_HOMEO_MAX   = 31       # 5-бітний wire-максимум
-BACKEND_UPSCALE = 2       # backend ×2 (03_04 growth_points = (status_byte & 0x1F) * 2)
+BACKEND_UPSCALE = 2       # backend ×2 (`GROWTH_POINTS_WIRE_SCALE`, telemetry_unpacker_service.rb)
 
 # Робоча точка delta_t: Variant C — ⚖️ founder 2026-09-26: дефолт = енергомодель
 # `tx_cadence_budget.rb` (ECB-ера, обраний радіо-фронтенд: TX `RFO_LP` у SMPS + RX-вікно, яке

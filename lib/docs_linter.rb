@@ -251,38 +251,6 @@ module DocsLinter
     end
   end
 
-  # [SSOT anti-drift] Lorenz constants (σ=10 / ρ=28 / β=8÷3, dt, iterations) are
-  # SSOT-owned by 03_04 §1.2 (server only — the device computes no Lorenz). Re-declaring the formula
-  # values elsewhere drifts — exactly how 05_01 §2 + 00_01 §5 carried a stale
-  # σ/ρ/β code block until the 2026-05-30 05/07 restructure. Other docs must
-  # REFERENCE 03_04 §1.2, never re-state. Heuristic: a β *assignment*
-  # (`beta = 8.0 / 3.0` / `BASE_BETA = …`) is the unique Lorenz re-declaration
-  # signature — an inline mention ("…(8.0/3.0, parity-tested)") inside DCI prose
-  # is NOT a re-declaration and is not flagged. Flag the assignment outside the
-  # owner UNLESS the line is a labelled mirror ("дзеркало"/"SSOT"/"не дублю"/
-  # cites 03_04). Tables (illustrative governance "hardcoded-constants" rows)
-  # are exempt. Owner-only-vocabulary, same shape as RTC drift.
-  # ⚠️ The table skip has lost its subject: the illustrative table that bought it lived in
-  # the governance page's §1, cut with W4 and the page dissolved 2026-12-16 (DOC-T.131), and
-  # the one live table row matching β (00_06 §3, this gate's own registry row) already passes
-  # LORENZ_MIRROR_RE by citing 03_04. Removing the skip is a gate
-  # change, not a tidy-up: count the hits it would add, then mutation-verify both ways first.
-  LORENZ_OWNER_DOC = /\A03_04_/
-  LORENZ_BETA_RE = %r{(?:base_)?beta\s*=\s*\(?\s*8\.0\s*/\s*3\.0}i
-  LORENZ_MIRROR_RE = /дзеркало|SSOT|не дублю|03_04/i
-
-  def lorenz_formula_drift(basename, text)
-    return [] if basename.match?(LORENZ_OWNER_DOC)
-
-    text.each_line.filter_map do |line|
-      next if line.lstrip.start_with?("|") # skip tables (illustrative rows)
-      next unless line.match?(LORENZ_BETA_RE)
-      next if line.match?(LORENZ_MIRROR_RE)
-
-      "Lorenz β `8.0/3.0` re-stated outside owner (03_04 §1.2) → #{line.strip[0, 100]}"
-    end
-  end
-
   # [SSOT anti-drift] telemetry_logs has NO chain_hash column (it lives in audit_logs /
   # ethereum_anchors). The Merkle-anchor (ARCH.12) leaf-formula is per-record (05_02 §E.60: v2 over the raw CCM frame),
   # NOT a tree over TelemetryLog.chain_hash — a plausible-but-false recipe that drifted in
@@ -346,15 +314,14 @@ module DocsLinter
   #       (|OPTIMAL_Z − z|) — proven economically null/inverted (00_07 E.63).
   # [E.63] growth_points in homeostasis is now `Metabolic.homeostasis_gp(delta_t)` (monotonic
   # recharge vigor), owned by 03_04 §4.3 and living in firmware `metabolic_core.rb` (FW.66 S4);
-  # on ECB the backend only DECODES the wire value (`(status_byte & 0x1F) * 2`); on CCM it recomputes
-  # it from the EMA input (`ccm_growth_points`, FW.66 (Б)). It is the
-  # token-MINTING reward, so a stale copy of EITHER dead formula silently misstates
-  # emission — invisible to every other guard (Lorenz knows only β). Signature tokens unique to the dead formulas: `clamp(… 10, 63 …)`,
+  # the server recomputes it from the frame's EMA input (`ccm_growth_points`, FW.66 (Б)), and the points
+  # go into the anchor leaf, so a stale copy of EITHER dead formula silently misstates
+  # them — invisible to every other guard. Signature tokens unique to the dead formulas: `clamp(… 10, 63 …)`,
   # `reward / 2`, `50 - deviation`. The live form (`5 + m * 26` / `homeostasis_gp`)
   # never matches. NOT table-skipped (drift lived in a manifest table cell). Owner
   # 03_04 (may keep history) + standard 00_06 (cites it) + 00_07 (tracker) exempt —
   # 03_01 was DROPPED from the exempt set in E.63 so its stale mirror is forced to a
-  # thin §4.3 reference (One-Home). Same shape as lorenz_formula_drift.
+  # thin §4.3 reference (One-Home).
   GP_CLAMP_OWNER_DOC  = /\A03_04_|\A00_06_|\A00_07_/
   GP_CLAMP_RETIRED_RE = %r{clamp\([^)\n]*\b10\s*,\s*63\b|\breward\s*/\s*2\b|\b50\s*-\s*deviation\b}
 

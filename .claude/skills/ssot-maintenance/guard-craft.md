@@ -102,7 +102,7 @@ SWEEP ANCHORED re-point §X refs anchored on a token (e.g. "00_04") so other doc
                Trap: `(\.\./)*` captures only the LAST repeat — a path rewrite
                pulling it through $N silently shortens ../../ to ../
 AUTOMATE       turn the manual owner-violation hunt into a guard —
-               DocsLinter.lorenz_formula_drift (β assignment outside 03_04)
+               DocsLinter.lorenz_formula_drift (β assignment outside 03_04; removed 2026-12-28 with its subject)
 GATE per-phase THE WHOLE BAND (ruby scripts/docs_band.rb) + zero-loss
                set-diff + wiki dry-run — never the docs_check pair: reading its
                green as a verdict about the lane reddened main 3× (OPS.25)

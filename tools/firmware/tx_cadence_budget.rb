@@ -154,7 +154,7 @@ end
 
 PARAMS = {
   # ── активний цикл на VOUT (02_03 §9.4 / §9.6 Сценарій C) ──────────────────
-  lorenz_mj: 3.96,
+  lorenz_mj: 3.96,          # запис точки: Лоренца пристрій не виконує з 2026-12-28, а рухає член лише присуд (02_03 §9.4)
   i_tx_ma: 23.5,            # STM32WL RFO_LP +14 dBm, SMPS — DS13105 Табл. 29 (⚖️ SMPS 2026-09-26)
   i_rx_ma: 4.82,            # RX LoRa 125 кГц, SMPS — DS13105 Табл. 28
   t_rx_ms: 500.0,           # LORA_RX_TIMEOUT_MS — пост-TX вікно, відкрите ЩОЦИКЛУ (soldier/main.c, Фаза 4.5)
@@ -475,7 +475,7 @@ def levers(p)
   puts "      🔴 А віддавати нема чого: 30 Б = DID 4 (незнімний) + gossip 1 + FC 3 + sensor 14 + MIC 8"
   puts "         (03_05 §2.1), і кожен набір байтів, що переводить кадр у нижчий блок, — несучий:"
   puts "         автентифікація (MIC) ⊥ анти-реплей (FC, та сама вісь, що born-vuln-нога ARCH.8) ⊥"
-  puts "         самі поля свідчення (device_z → DCI, ema_delta_t → вхід GP, temp/vpd → confounder)."
+  puts "         самі поля свідчення (ema_delta_t → вхід GP, temp/vpd → confounder)."
   puts "         Тобто (в) не «зріз payload», а вибір, ЯКУ ногу критерію місії зрізати."
   puts
   levers_sf_and_rx(p, ecb, ccm, floor_s)

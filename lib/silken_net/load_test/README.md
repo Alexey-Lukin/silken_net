@@ -10,7 +10,7 @@
 **Адаптери різні.** На dev — local PG (~30µs), localhost Redis, `async`-cable,
 memory-cache. На prod — Cloud SQL через auth-proxy (~0.5-1ms), **Upstash** Redis
 (мережа), **`solid_cable`** (Postgres INSERT), **`solid_cache`** (Cloud SQL).
-Один пакет = кілька DB-RTT; Redis бачить лише джобу батча — кадр гомеостазу далі по
+Один пакет = кілька DB-RTT; Redis бачить лише джобу батча — спокійний кадр далі по
 чергах нічого не ставить. Тож dev-число **не переноситься множником**.
 
 ⊕ 2026-12-25 — гіпотезу «на prod-адаптерах пайплайн упреться в мережу, і dev завищує
@@ -113,9 +113,6 @@ bin/coap_load --arrival --trees 200 --lambda 5 --batches 300    # sustainable-λ
 
 ## Емпіричні знахідки (dev, structural)
 
-- **GVL-стеля ПЛОСКА**: `--microbench` 1/5/15 тредів → ~42k iter/s однаково.
-  Pure-Ruby Lorenz не масштабується за concurrency → горизонталь = **процеси**,
-  не треди (підтверджує ARCH.52).
-- Performance-борги, підсвічені «діставанням нутрощів» → `00_07 §06` (PERF-*):
-  `previous_lorenz_state_for` cross-partition MergeAppend (per-packet), 3-Postgres-DB
-  pool-tripling.
+- **GVL-стеля ПЛОСКА**: 1/5/15 тредів чистого Ruby → ~42k iter/s однаково, тож
+  горизонталь = **процеси**, не треди (підтверджує ARCH.52). Мікробенч пішов разом із
+  Лоренцом, яким міряв.

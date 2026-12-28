@@ -4,7 +4,7 @@
 >
 > **Лишається — актив без носія на вузлі:** модель (self-owned ESC-50 baseline), рантайм INT8 (`silken_net_audio_model.h`, §4) і контракт log-mel (`Compute_LogMel`, §3.4). Можливий майбутній носій — мікрофон Королеви ([`00_07` HW.52](00_07_Action_Plan_Tracker): 🌿 далекий горизонт із тригером «чи потрібен реальний час узагалі», не план).
 >
-> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Акустики кадр не везе ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)), і контракт пристрою її не приймає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)); серверна математика Лоренца бере `acoustic = 0` ([`03_04 §3`](03_04_mruby_Lorenz_Attractor)).
+> **Історія дизайну, а не чинна поведінка** — матриця вибору DSP-шляху (§3.2: рішення — Path B, решта — порівняння, з якого його вибрано); fauna-вимір носія не має — §10 тримає лише джерело й те, що знадобиться при відродженні. Акустики кадр не везе ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)), і контракт пристрою її не приймає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
 
 ---
 
@@ -28,7 +28,7 @@
 |--------|------|
 | [`03_01` — Firmware Lifecycle and DMA](03_01_Firmware_Lifecycle_and_DMA) | Soldier lifecycle · RAM-леджер і купа mruby — §3 (вхід стелі arena, §4.3) · карта опкодів (`0x9D` — RETIRED) |
 | [`03_02` — Queen Gateway Firmware](03_02_Queen_Gateway_Firmware) | Queen — можливий носій мікрофона ([`00_07` HW.52](00_07_Action_Plan_Tracker)) |
-| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Контракт пристрою (акустики не приймає) · σ-вхід серверного Лоренца (завжди 0) |
+| [`03_04` — mruby Lorenz Attractor](03_04_mruby_Lorenz_Attractor) | Контракт пристрою (акустики не приймає) |
 | [`03_05` — Hardware Symmetric Crypto and Security](03_05_Hardware_Symmetric_Crypto_and_Security) | Wire-ledger: розкладка кадру, акустичного слота в ній немає ([`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security)) |
 | [`04_01` — Data Models and Entities](04_01_Data_Models_and_Entities) | `TelemetryLog.acoustic_events` |
 | [`04_02` — Business Logic and Services](04_02_Business_Logic_and_Services) | `TelemetryUnpackerService` (`acoustic_events` на кадрі прошивки — NULL) · `AlertDispatchService` (panic-кадр з HW.30 — лише лог) |
@@ -520,7 +520,7 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 >
 > 🔴 **Compute Budget Paradox — L1 не «self-evolves»: немає SRAM під навчання і немає нагороди.** (Енергія тут не заборона, а ціна: сорок зайвих циклів на тиждень коштують ≈ 8 % строку — прогін `primary_cell_life.rb` 2026-12-24.) Перелік вище — інвентаризація того, **чого у поточному hardware envelope немає**, а не план запуску на Soldier. Вузол живить первинний елемент (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)), тож кожен зайвий цикл він платить строком: ціну циклу рахує `tools/firmware/tx_cadence_budget.rb`, строк — `tools/firmware/primary_cell_life.rb`, і числа сюди руками не переписуються:
 >
-> - **mini-GA** (4 candidate sets × multi-epoch fitness): кожна fitness-епоха = повний цикл sense+контракт+TX, тож 10 generations/тиждень × 4 candidates = **40 додаткових активних циклів на тиждень** понад каденцію телеметрії. Предмета mini-GA на L1 і так немає — Лоренца на пристрої немає ([`03_04 §8`](03_04_mruby_Lorenz_Attractor)).
+> - **mini-GA** (4 candidate sets × multi-epoch fitness): кожна fitness-епоха = повний цикл sense+контракт+TX, тож 10 generations/тиждень × 4 candidates = **40 додаткових активних циклів на тиждень** понад каденцію телеметрії. Предмета mini-GA на L1 і так немає — Лоренца немає ні на пристрої, ні на сервері.
 > - **Tabular Q-learning:** сам lookup дешевий, але нагороди «days-to-next-VBAT_OK» немає з чого взяти — `VBAT_OK` вийшов із вузла разом із BQ25570, — а **тижневі** епізоди й ε-greedy exploration з 0.1 ймовірністю «sample_extra» платять тим самим елементом.
 > - **On-device backprop:** seconds × 12 mA на Cortex-M4 без AI-акселератора, а повний backprop на 64 KB SRAM не виконується (абзац нижче).
 >
@@ -530,6 +530,6 @@ OtaPackagerService → 512-byte chunks → Queen poll-fetch [FW.60] → LoRa →
 > |--------|----------------|----------|
 > | **L1 Soldier** | Виконання **попередньо скомпільованого** mruby bytecode; інференсу немає з HW.30, а 1-bit stigmergic сигнал — ідея [`03_04 §6.3`](03_04_mruby_Lorenz_Attractor), у прошивці його немає | STM32WLE5CC + первинний елемент без поповнення (⚖️ Б3, [`01_03 §4`](01_03_Node_Rulings)): ціна зайвого циклу — строк |
 > | **L2 Conductor** | Кластерний агрегатор: локальний GA на (σ, ρ, β) для свого кластера → candidate sets до Queen | Solar + LiFePO4 (спека відкрита — [`00_07` ARCH.1](00_07_Action_Plan_Tracker)) |
-> | **L3 Queen** | Distributed parameter estimation (Lorenz); **TF fine-tune / `.tflite`-компіляція / `mrbc` / повний backprop — НІ** (обчислення — рядок над таблицею). Справжній FL — лише як Queen↔Rails обмін оновленнями моделі; сьогодні без предмета: моделі на вузлі немає з HW.30 (пʼєзо зрізано), а за носія-Королеви (мікрофон, [`00_07`](00_07_Action_Plan_Tracker) HW.52) OTA моделі стає питанням її прошивки | 20Ah LiFePO4 + Solar + LTE ([`02_05`](02_05_Queen_Hardware_and_Starlink)); обчислення — як у L1 |
+> | **L3 Queen** | Distributed parameter estimation — без предмета (Лоренца немає); **TF fine-tune / `.tflite`-компіляція / `mrbc` / повний backprop — НІ** (обчислення — рядок над таблицею). Справжній FL — лише як Queen↔Rails обмін оновленнями моделі; сьогодні без предмета: моделі на вузлі немає з HW.30 (пʼєзо зрізано), а за носія-Королеви (мікрофон, [`00_07`](00_07_Action_Plan_Tracker) HW.52) OTA моделі стає питанням її прошивки | 20Ah LiFePO4 + Solar + LTE ([`02_05`](02_05_Queen_Hardware_and_Starlink)); обчислення — як у L1 |
 >
 > До Soldier приходить **готовий compiled bytecode через OTA** (магік `0x45544952 "RITE"`, `MRUBY_CONTRACT_FLASH_ADDR = 0x0803F000` — [`03_01 §2.3`](03_01_Firmware_Lifecycle_and_DMA)). Це усуває парадокс «self-training on edge» і тримає SRL-roadmap чесним.

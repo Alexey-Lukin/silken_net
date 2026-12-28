@@ -65,7 +65,7 @@
 ### 3.3 License-scanning + OpenSSF — 🟢
 
 - **Драбинка скану ліцензій** для нашого масштабу: SPDX (стоїть) → SBOM (стоїть) → точковий прогін **ScanCode** (безкоштовний; у репозиторії слідів прогону немає) → ⚪ **ORT**, лише якщо захочемо повний policy-pipeline. **FOSSA/Black Duck** — комерційні, для нас зайві ([Aikido top-scanners 2025](https://www.aikido.dev/blog/top-open-source-license-scanners), [AppSec Santa 2026](https://appsecsanta.com/sca-tools/open-source-license-compliance)).
-- ✅ **OpenSSF — тримати, не додавати:** **Best Practices Badge** — silver з 2026-06-25 (OPS.10 — §🗄️) знято 2026-12-28 чесністю: заявка in progress, 99 %, лишився `crypto_working` (телеметрія за замовчуванням ще ECB; закриє зріз [`00_07`](../../00_07_Action_Plan_Tracker.md) FW.2) і **Scorecard GitHub Action** — щотижня й на push у `main`, SARIF і публічний бейдж ([`06_07 §1`](../../06_07_CICD_and_Runbook_Index.md)). ⚪ **Gold не цілимо:** вимагає ≥2 maintainers, а проєкт веде одна людина.
+- ✅ **OpenSSF — тримати, не додавати:** **Best Practices Badge** — silver з 2026-06-25 (OPS.10 — §🗄️) знято 2026-12-28 чесністю: заявка in progress, 99 %, лишився `crypto_working` (CCM ще не біг на кремнії, а службові кадри — AES-128-ECB; [`SECURITY_ASSURANCE_CASE`](../../SECURITY_ASSURANCE_CASE.md) §6) і **Scorecard GitHub Action** — щотижня й на push у `main`, SARIF і публічний бейдж ([`06_07 §1`](../../06_07_CICD_and_Runbook_Index.md)). ⚪ **Gold не цілимо:** вимагає ≥2 maintainers, а проєкт веде одна людина.
 
 ---
 

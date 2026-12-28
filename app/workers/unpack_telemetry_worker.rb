@@ -476,7 +476,7 @@ class UnpackTelemetryWorker
     cipher.key     = key
     cipher.iv      = iv
     # Прошивка використовує нульовий padding (не PKCS7).
-    # TelemetryUnpackerService сам ігнорує неповні 21-байтні чанки наприкінці буфера.
+    # TelemetryUnpackerService сам ігнорує неповний запис наприкінці буфера.
     cipher.padding = 0
 
     cipher.update(ciphertext) + cipher.final

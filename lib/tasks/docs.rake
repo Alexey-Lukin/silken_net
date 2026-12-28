@@ -106,7 +106,6 @@ namespace :docs do
     exempt_dead = DocsLinter.number_keyed_exemptions.reject { |num, _| valid_ids.include?(num) }
     rtc_drift   = []  # hard: RTC register availability claimed outside 03_01 owner
     rtc_phantom = []  # hard: phantom RTC register DR>19 (chip has only DR0..DR19)
-    lorenz_drift = [] # hard: Lorenz β formula re-stated outside 03_04 owner
     tl_chain_hash = [] # hard: telemetry_logs has no chain_hash column (Merkle leaf = 05_02 §E.60)
     bio_potential = [] # hard: rejected vocabulary — bio_potential is the measurand, not a routing metric (ARCH.11)
     gp_clamp     = [] # hard: retired growth_points clamp `(…,10,63)` (pre-FW.29-PACK)
@@ -193,7 +192,6 @@ namespace :docs do
       # [RTC phantom register] STM32WLE5JC has only DR0..DR19; any DRn with n>19 is
       # non-existent hardware (caught phantom DR20-DR31 Edge-RL + DR20-DR21 ring + DR24-DR26).
       rtc_phantom.concat(DocsLinter.rtc_register_out_of_range(text).map { |h| "#{base}: #{h}" })
-      lorenz_drift.concat(DocsLinter.lorenz_formula_drift(base, text).map { |h| "#{base}: #{h}" })
       tl_chain_hash.concat(DocsLinter.telemetry_log_chain_hash_drift(text).map { |h| "#{base}: #{h}" })
       bio_potential.concat(DocsLinter.bio_potential_as_metric(text).map { |h| "#{base}: #{h}" })
       gp_clamp.concat(DocsLinter.growth_points_clamp_drift(base, text).map { |h| "#{base}: #{h}" })
@@ -353,7 +351,6 @@ namespace :docs do
       end
       rtc_drift.concat(DocsLinter.rtc_register_allocation_drift(base, text).map { |h| "#{base}: #{h}" })
       rtc_phantom.concat(DocsLinter.rtc_register_out_of_range(text).map { |h| "#{base}: #{h}" })
-      lorenz_drift.concat(DocsLinter.lorenz_formula_drift(base, text).map { |h| "#{base}: #{h}" })
       tl_chain_hash.concat(DocsLinter.telemetry_log_chain_hash_drift(text).map { |h| "#{base}: #{h}" })
       bio_potential.concat(DocsLinter.bio_potential_as_metric(text).map { |h| "#{base}: #{h}" })
       gp_clamp.concat(DocsLinter.growth_points_clamp_drift(base, text).map { |h| "#{base}: #{h}" })
@@ -577,12 +574,6 @@ namespace :docs do
       puts "  RTC PHANTOM REGISTER (#{rtc_phantom.size}) — STM32WLE5JC has only DR0..DR19:"
       rtc_phantom.sort.each { |d| puts "    ✗ #{d}" }
     end
-    if lorenz_drift.empty?
-      puts "  Lorenz formula: no β `8.0/3.0` re-stated outside owner (03_04 §1.2) ✓"
-    else
-      puts "  LORENZ-FORMULA DRIFT (#{lorenz_drift.size}) — σ/ρ/β values are owned by 03_04 §1.2:"
-      lorenz_drift.sort.each { |d| puts "    ✗ #{d}" }
-    end
     if tl_chain_hash.empty?
       puts "  TL chain_hash: no false telemetry_logs.chain_hash claim (Merkle leaf = 05_02 §E.60) ✓"
     else
@@ -659,7 +650,6 @@ namespace :docs do
     failed << "docs missing the standard skeleton" unless conformance.empty?
     failed << "RTC register-map drift (availability claimed outside 03_01)" unless rtc_drift.empty?
     failed << "phantom RTC register DR>19 (STM32WLE5JC has only DR0..DR19)" unless rtc_phantom.empty?
-    failed << "Lorenz-formula drift (β re-stated outside 03_04 §1.2)" unless lorenz_drift.empty?
     failed << "telemetry_logs.chain_hash drift (no such column; Merkle leaf = 05_02 §E.60)" unless tl_chain_hash.empty?
     failed << "rejected vocabulary `bio_potential` used as a routing metric (ARCH.11)" unless bio_potential.empty?
     failed << "retired growth_points clamp `(…,10,63)` (FW.29-PACK → 03_04 §4.3)" unless gp_clamp.empty?

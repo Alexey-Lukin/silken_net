@@ -70,7 +70,7 @@
 5. **Проза ховає недороблене.** `[ ]` + STAGE `⚪`/`🟡`/`🟢`/`🔗` = відкрите (не done). Розрізняй: **done** → канон + тонкий pointer; **відкритий residual** → лишається в 00_07. НЕ архівуй пункт, у якого жива частина (`[ ]`-residual). WHO-тег у residual = хто його закриє.
 6. **cement-trim vs archive.** Частково-done (реальний residual) → **cement-trim**, форма (**Universal-лід, founder 2026-06-14**): тіло ЗАВЖДИ веде з **`- **Стан:**`** = Присуд/вердикт essence + канон-pointer (НЕ зрізати; **НЕ «✅ X»-лід** — однорідність трекера) + **збережені відкриті `[ ]` residual** (вертикально; НЕ verbose `[x] ✅ 🤖` done-блоки — done-impl живе у git+каноні; ≥2 інлайн `· [ ]` ловить HARD guard `inline_residual_runon`, а сам Стан-лід — HARD guard `verdict_lead_violations` [DOC-T.19, обидва guards HARD з 2026-06-14 — трекер однорідний]) (**top-level, flat — БЕЗ «Лишається:»-обгортки чи відступу**; сам `[ ]` = що лишилось; list-форма стандартизована 2026-06-14). Прибери volatile counts. Повністю done (єдиний `[ ]` = optional/deferred, не зобов'язання) **АБО orphan-ID** (resolved+cited у коді/каноні, але без 00_07-рядка) → **archive** (рядок у §🗄️ + для #### видали з §модуля; для orphan просто додай §🗄️-рядок — крос-реф цілісність, OBS.1-патерн).
 7. **Хірургічність — ОДНА правка за раз.** Сміття чистимо точково, не масово. **Роби ОДНУ Edit → ВЕРИФІКУЙ → тоді наступну** — навіть коли non-glue (founder 2026-06-09 спіймав 6-edit BLOCKER-4 батч в одній відповіді: «наголосив багато раз робимо по одному, ти вирішив робити одразу шість»). Glue-механіка (чому ще небезпечно): leading-`\n` removals (`new=''`) склеюють сусідні рядки → елементи зникають з парсера → гейт хибно зелений (non-empty replacements безпечніші, але дисципліна — все одно по одній).
-8. **Без volatile counts.** Не лишати «30 RSpec / 17 host / 264 рядки» — дрейфують щокоміту. Заміни на «RSpec+host покрито» (реф на suite). Wire/spec-константи (21-байт, DR0..DR19, 0.47F) — design-факти, лишаються.
+8. **Без volatile counts.** Не лишати «30 RSpec / 17 host / 264 рядки» — дрейфують щокоміту. Заміни на «RSpec+host покрито» (реф на suite). Wire/spec-константи (30-байт кадр, DR0..DR19, 0.47F) — design-факти, лишаються.
 
 ---
 
@@ -221,7 +221,7 @@
 | Команда | Призначення |
 |---|---|
 | `ruby scripts/docs_band.rb` | **Уся смуга `CI · Docs`** (хвилини) — перелік кроків читається з `docs.yml`, тож не протухає. Це те, що ганяти ПЕРЕД комітом; решта рядків цієї таблиці — швидкі підмножини (OPS.25). |
-| `ruby scripts/docs_check.rb refs` | Омнібус УСЕРЕДИНІ свого кроку (~0.3с): dangling-лінки, §-drift, TRL, blockers→00_07, ToC, RTC reg-map, Lorenz/GP формули, opcode, deprecated-терми, xref-форма, external-paths. ⚠️ «Омнібус» тут про категорії ОДНОГО кроку, не про смугу — ростер кроків друкує `ruby scripts/docs_band.rb --list`. |
+| `ruby scripts/docs_check.rb refs` | Омнібус УСЕРЕДИНІ свого кроку (~0.3с): dangling-лінки, §-drift, TRL, blockers→00_07, ToC, RTC reg-map, GP-формула, opcode, deprecated-терми, xref-форма, external-paths. ⚠️ «Омнібус» тут про категорії ОДНОГО кроку, не про смугу — ростер кроків друкує `ruby scripts/docs_band.rb --list`. |
 | `ruby scripts/docs_check.rb tracker` | 00_07: dup-IDs, #3-conformance, canon-ref + §-section resolution, section-home, inbound-refs, prose-ID-refs. |
 | `ruby scripts/doc_structure_map.rb` | Структурна мапа 00_00→06 (TRL · kB · секції · найважчі підсекції; 🎯/✅/doc-links — `--heads`) — навігація без читання всього. |
 | `ruby scripts/content_dup_audit.rb --near` | Семантичний near-dup (Jaccard) — там, де grep по токену сліпий. |

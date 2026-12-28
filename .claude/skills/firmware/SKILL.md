@@ -13,12 +13,12 @@ points, it does not restate (so it can't drift). Verify a fact at its home befor
 | Document | What it covers |
 |----------|---------------|
 | `CLAUDE.md §1` + `§5` | High-level architecture, AES/key table (post-FW.2 (в)), StatusByte summary — for the exact packet/Status-byte bit-layout trust the canon docs below; OTA wire → gotcha 11 / `03_02 §5` |
-| `docs/03_01_Firmware_Lifecycle_and_DMA.md` | Soldier/Queen lifecycle, STOP2 phases, ISR map, **RTC Backup Register Map §2 (canonical DR0..DR19 + magic markers)**, binary packet format §8, mesh-relay + rendezvous ladder §1.9 (CCM-era star-only; single-Queen scale ceiling §1.9.1) |
+| `docs/03_01_Firmware_Lifecycle_and_DMA.md` | Soldier/Queen lifecycle, STOP2 phases, ISR map, **RTC Backup Register Map §2 (canonical DR0..DR19 + magic markers)**, binary packet format §8, mesh-relay + rendezvous ladder §1.9 (star-only; single-Queen scale ceiling §1.9.1) |
 | `docs/03_02_Queen_Gateway_Firmware.md` | Queen: LoRa RX → CIFO dedup → CoAP flush, OTA broadcast, AES mode transitions |
 | `docs/03_03_TinyML_Acoustic_Inference.md` | **Parked since HW.30 (2026-09-29):** the model, the INT8 forward-pass (NOT CMSIS-NN) and the log-mel contract are an asset with NO Soldier call-site; the design history it still carries (the DSP-path decision matrix §3.2) is marked as such by its header; the Soldier fauna session, the decision logic and the DR13/DR14 thresholds have left the canon for git, and §10 keeps only the fauna source and what a revival on a site carrier would need (§10.5) |
-| `docs/03_04_mruby_Lorenz_Attractor.md` | **What the device computes — §8** (FW.66 (Б)); the Lorenz sections describe the SERVER half until step (5) of the ECB cut |
+| `docs/03_04_mruby_Lorenz_Attractor.md` | **What the device computes — §8** (FW.66 (Б)); the growth-points formula — §4.3 |
 | `docs/03_05_Hardware_Symmetric_Crypto_and_Security.md` | AES modes, key rotation (FW.17), SE05x secure element (baseline SE051C2 — family reopened ⚖️ 2026-12-09, SE05x is a candidate, choice — `00_07` SE050-MIGRATION; SEC.6 + SEC.14 provisioning-only — KEYL stays in Protected Flash; ATECC608B = banner-legacy pattern), IV, QATT wire (§2.2), PQC roadmap |
-| `docs/03_06_Factory_Flashing_and_Key_Provisioning.md` | Factory home: HKDF per-device derivation, K_seed, OTA seal (Ed25519, FW.23 §4), flashing pipeline + ops-security (SEC.3 §5) |
+| `docs/03_06_Factory_Flashing_and_Key_Provisioning.md` | Factory home: HKDF per-device derivation, the master-key witness (§3), OTA seal (Ed25519, FW.23 §4), flashing pipeline + ops-security (SEC.3 §5) |
 | `docs/00_07_Action_Plan_Tracker.md` | FW.*/SEC.* task status, open items (canonical home of blockers) |
 
 ## Gotchas Not Obvious From Docs
@@ -34,7 +34,7 @@ points, it does not restate (so it can't drift). Verify a fact at its home befor
 3. `Load_AES_Key()` runs BEFORE `MX_CRYP_Init()`, and no crypto runs before either — the block takes the key from `Init.pKey` at every operation, so a call made too early flies on a zeroed key, silently
 4. Cold-TX deferral: at low temperature the Soldier skips TX entirely, so never assume every wake cycle emits a packet
 5. StatusByte layout is post-FW.29 — `[PanicFlag:1 | Status:2 | GrowthPoints:5]`, and status 3 means vm_error, never tamper
-6. The device carries no Lorenz state: it reads no `K_seed` and derives nothing at a cold start
+6. Lorenz is gone from the device and from the server, and `K_seed` with it: `0x0803E014`–`0x0803E037` is a hole nobody writes or reads
 7. Telemetry is CCM only, control frames are ECB under KEYB — the WL CCM API is TWO-PHASE, and the node is TWO-KEY
 8. `HAL_GetTick()` is frozen in STOP2 — a tick delta measures active time only, never wall time, so use wall-seconds
 9. `vcap_voltage` is honest mV of VDDA, NOT the EDLC Vcap — the rail says nothing about stored energy, so all three thresholds on it are degenerate

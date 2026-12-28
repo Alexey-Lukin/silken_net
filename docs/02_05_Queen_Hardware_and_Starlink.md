@@ -242,7 +242,7 @@ SIM7070G на CAT-M1/NB-IoT споживає імпульсно до **~0.6 А**
 | Параметр | Значення |
 |---------|---------|
 | Частота | 868.2 МГц (EU ISM, `Radio.SetChannel(868200000)`) — повний PHY-профіль (SF/BW/CR/преамбула, і чому саме 868.2) має один дім: [`03_05 §2.1`](03_05_Hardware_Symmetric_Crypto_and_Security) |
-| Розмір пакету | 16 байт (один AES блок; block size 128 bit фіксований; key size = AES-128 для LoRa post-ARCH.42) |
+| Розмір пакету | Телеметрія — 30 байт (AES-128-CCM, Королева її не розшифровує); службові кадри — 16 байт (один блок AES-128-ECB під KEYB) |
 | Режим RX | Continuous — і його робить **`SetRxConfig(… rxContinuous = true)`**, а не сам по собі `LORA_RX_INFINITE`. Без цього виклику `RadioInit` лишає `SubgRf.RxContinuous = false`, і драйвер програмує RX-**single** за будь-якого таймауту; на кремнії ще не перевірено ([`00_07`](00_07_Action_Plan_Tracker) FW.61) |
 | ISR | `OnRxDone()` — апаратне переривання від SX1262 |
 | Обробка пакету | `Process_And_Cache_Data()` → CIFO cache (50 слотів) |

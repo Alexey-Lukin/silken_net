@@ -1,10 +1,10 @@
 # Defensive Disclosure — SilkenNet self-powered tree-health monitor (prior art)
 
 > **Author / discloser:** Oleksii Lukin (SilkenNet) · **Public repository:** `github.com/Alexey-Lukin/silken_net`
-> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-22
+> **First published in the public repository:** 2026-06-07 (commit `b0546460`) · **This revision:** 2026-12-28
 > **First published on 2026-10-04:** §2.1 and §3.1 as they then stood, and every passage or table entry marked
 > «added 2026-10-04» or «corrected 2026-10-04». Passages marked «added 2026-10-12» (§5), «corrected 2026-10-23» (§2.1), «corrected
-> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)), «corrected 2026-12-03» (§2.1(8), §2.1(9)) and «corrected 2026-12-22» (§2.1, §5) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
+> 2026-10-25» (§1 SYNERGY A, §2, §2.1(9)) «corrected 2026-11-15» (§2), «corrected 2026-11-17» (§2.1(3)), «corrected 2026-12-03» (§2.1(8), §2.1(9)) «corrected 2026-12-22» (§2.1, §5) and «corrected 2026-12-28» (§2.1, §5) post-date the Technical Disclosure Commons print and are not re-issued there: what was disclosed stays disclosed, and the correction
 > serves the next reader of this repository.
 > **Status:** published on Technical Disclosure Commons on 2026-10-06 (submitted 2026-10-04, printed from
 > commit `5bd8636f5` of this file) — https://www.tdcommons.org/dpubs_series/12006, under CC BY-SA 4.0.
@@ -167,6 +167,9 @@ unvalidated hypothesis ([`03_04 §4.2`](../../03_04_mruby_Lorenz_Attractor.md) �
 [`03_04 §5.3`](../../03_04_mruby_Lorenz_Attractor.md)).
 ⚠️ **Corrected 2026-10-25:** «primary physiological indicator» no longer holds in the reference design — `delta_t`
 is a probe of the cell's own state (§1, SYNERGY A); the reward mapping stays, transitional.
+⚠️ **Corrected 2026-12-28:** the reference implementation no longer computes the attractor, on the node or on the server, so the
+status described in the 2026-10-04 correction above is not practised any more. The disclosure stands as prior art; the page that
+enabled it is kept at the tag [`pre-ecb-cut-2026-12-28`](https://github.com/Alexey-Lukin/silken_net/blob/pre-ecb-cut-2026-12-28/docs/03_04_mruby_Lorenz_Attractor.md).
 
 **Extensions.** A LoRa network of such nodes — in the reference design a star per cluster, in which every
 sensing node is powered **solely by its own EBFC** while the cluster gateway runs on a solar panel and a
@@ -394,7 +397,8 @@ frame. Without the guard the band would be a silent reward lever — a wider ban
 reward — invisible to the integrity seal, because the node genuinely computes with it. A band wider than
 the factory band cannot be sent at all; it requires a change of the node's firmware default. *Practised*
 (the verifier side is implemented; issuing bands stays disabled until the node-side band receiver, already
-built, is enabled on hardware; [`03_04 §5.3`](../../03_04_mruby_Lorenz_Attractor.md)).
+built, is enabled on hardware; [`03_04 §5.3`](../../03_04_mruby_Lorenz_Attractor.md)). ⚠️ **Corrected 2026-12-28:** not
+practised — both sides were removed; the enabling text is at the tag [`pre-ecb-cut-2026-12-28`](https://github.com/Alexey-Lukin/silken_net/blob/pre-ecb-cut-2026-12-28/docs/03_04_mruby_Lorenz_Attractor.md).
 
 ---
 
@@ -450,7 +454,8 @@ repository, on and since the dates above**, and is incorporated here by referenc
 |---|---|
 | [`01_03`](../../01_03_Node_Rulings.md) | EBFC chemistry: enzyme, mediator, matrix, membrane, cathode; added 2026-10-04: connection of several anchors (§6.1) |
 | [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) | Gyroid geometry, porosity, zonal architecture; added 2026-10-04: central bus, interference fit and barbs (§1.4, §3, §4) |
-| [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal: parameters, perturbation, dual recomputation and status bands (§5); the `delta_t` → reward mapping (§4.3) — corrected 2026-10-04 |
+| [`03_04` at the tag](https://github.com/Alexey-Lukin/silken_net/blob/pre-ecb-cut-2026-12-28/docs/03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal: parameters, perturbation, dual recomputation and status bands (§5) — corrected 2026-12-28 |
+| [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | the `delta_t` → reward mapping (§4.3) — corrected 2026-10-04 |
 | [`02_03`](../../02_03_BQ25570_MPPT_Nano_Power.md) | Energy-store charging path and voltage window; added 2026-10-04: open-circuit voltage through the MPPT window (§12.4.2) |
 | [`01_02`](../../01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md) | Dual-scale surface and its activation (§1); zonal coating map (§3.6) — added 2026-10-04 |
 | [`01_04`](../../01_04_CODIT_and_Xylemointegration.md) | Implantation (§3); biomimetic coating (§4) — added 2026-10-04 |
@@ -499,6 +504,7 @@ defensively, an irrevocable non-assertion pledge applies to all good-faith users
 | [`01_03`](../../01_03_Node_Rulings.md) · [`01_01`](../../01_01_Coaxial_Gyroid_Topology_and_PEEK.md) | EBFC / gyroid technical canon |
 | [`01_02`](../../01_02_Ti_6Al_4V_Metallurgy_and_DMLS.md) · [`01_04`](../../01_04_CODIT_and_Xylemointegration.md) | anchor surface, coatings and implantation canon |
 | [`02_01`](../../02_01_Hardware_Architecture_and_BOM.md) · [`02_02`](../../02_02_Blind_Mate_Pogo_Pin_Interface.md) · [`02_03`](../../02_03_BQ25570_MPPT_Nano_Power.md) · [`02_05`](../../02_05_Queen_Hardware_and_Starlink.md) | node, interface, power and gateway canon |
-| [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal and its status bands; the `delta_t` → reward mapping — corrected 2026-10-04 |
+| [`03_04` at the tag](https://github.com/Alexey-Lukin/silken_net/blob/pre-ecb-cut-2026-12-28/docs/03_04_mruby_Lorenz_Attractor.md) | Lorenz integrity seal and its status bands — corrected 2026-12-28 |
+| [`03_04`](../../03_04_mruby_Lorenz_Attractor.md) | the `delta_t` → reward mapping — corrected 2026-10-04 |
 | [`L1_protein_architecture.md`](https://github.com/Alexey-Lukin/silken_net/blob/933112c3f0817a6c0e10f9af2312893366f790e4/docs/protocols/ebfc/in_silico/L1_protein_architecture.md) | the deglycosylated enzyme sequence |
 | [`00_07`](../../00_07_Action_Plan_Tracker.md) | state: disclosure execution, trademark timing |

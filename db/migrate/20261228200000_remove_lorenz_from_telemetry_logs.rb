@@ -19,7 +19,7 @@
 # job прибирають ДО міграції (крок 2 того ж рецепта); production не деплоївся. ⚠️ З живим старим процесом того кроку не
 # минати: він називає `cold_start_flag` в INSERT і падає на кожному кадрі.
 #
-# Відкат образу за цей коміт вимагає спершу `db:rollback` НОВИМ образом: старий код читає `z_value` і після перезапуску.
+# Відкат образу за цей коміт вимагає спершу відкату бази НОВИМ образом (`db:rollback:primary`, кроки — `06_01`): старий код читає `z_value` і після перезапуску.
 # `down` повертає схему, а не дані: видалених рядків і значень у колонках немає де взяти.
 class RemoveLorenzFromTelemetryLogs < ActiveRecord::Migration[8.1]
   CCM_ROW = "leaf_version = 2 AND raw_record IS NOT NULL AND octet_length(raw_record) = 30 " \
