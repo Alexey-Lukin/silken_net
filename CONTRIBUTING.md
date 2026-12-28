@@ -11,8 +11,7 @@ one domain at a time; you do **not** need the whole stack set up to help.
 
 ## Getting the code
 
-See the **Quick Start** in the [README](README.md) — in short: `git clone`,
-`bundle install`, `bin/rails db:prepare`, `bin/dev`. The README covers the
+See the **Quick start** at the end of the [README](README.md#-quick-start). It covers the
 contracts too. The firmware's host tests (`make -C firmware/test`) need a C compiler,
 OpenSSL, Python 3.10+ and three submodules:
 
