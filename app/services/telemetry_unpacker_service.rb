@@ -112,11 +112,6 @@ class TelemetryUnpackerService < ApplicationService
 
     # ⚡ [ОПТИМІЗАЦІЯ N+1]: Спершу витягуємо всі DID з батчу
     preload_trees(chunks)
-    # [FW.2] Кадри одного дерева їдуть у батчі в порядку слотів кешу Королеви, а не пристрою. Розбираємо в порядку
-    # пристрою — ключ, далі номер (байти 6..8 запису): чи вогонь новий, судять кадри між двома гарячими, а перший кадр
-    # новим ключем закриває grace решті. Самого номера мало: після re-provision нова епоха лічить спочатку. MIC номера тут
-    # ще не звірив, та підробка міняє лише чергу.
-    chunks.sort_by! { |chunk| [ sealed_by_previous_key?(chunk) ? 0 : 1, chunk.byteslice(6, 3) ] }
     # [SEC.42 (б)] Попередній прийом — ДО обробки: `mark_seen!` нижче рухає його на кожному кадрі.
     @seen_before = @trees_cache.transform_values(&:last_seen_at)
     @frame_delta_ts = Hash.new { |h, did| h[did] = [] }
@@ -132,7 +127,18 @@ class TelemetryUnpackerService < ApplicationService
     @panics     = 0
     @duplicates = 0
 
-    chunks.each { |chunk| process_ccm_chunk(chunk) }
+    # [FW.2] По деревах, а кадри дерева — у порядку пристрою, не слотів кешу Королеви: ключ, далі номер (байти 6..8
+    # запису). Чи вогонь новий, судять кадри між двома гарячими, а перший кадр новим ключем закриває grace решті. Самого
+    # номера мало: після re-provision нова епоха лічить спочатку. MIC номера тут ще не звірив, та підробка міняє лише чергу.
+    # 🔴 Тривоги — коли лягли ВСІ кадри дерева: гарячий кадр бэклогу інакше кликав сирену, хоч холодний новіший лежав у
+    # тому самому конверті. ⛔ Не відкладати суд на кінець батча: обірваний непідписаний батч губив би тривоги всіх дерев,
+    # а так — щонайбільше одного.
+    chunks.group_by { |chunk| did_of(chunk) }.each_value do |frames|
+      @unjudged = []
+      frames.sort_by { |chunk| [ sealed_by_previous_key?(chunk) ? 0 : 1, chunk.byteslice(6, 3) ] }
+            .each { |chunk| process_ccm_chunk(chunk) }
+      @unjudged.each { |log, place| dispatch_alerts(log, place) }
+    end
 
     # Спостерігачі — після запису рядків, тож збій одного не сміє ні з'їсти слідів сусіда, ні повернути батч на повтор.
     observing { observe_coma_traces }
@@ -650,29 +656,21 @@ class TelemetryUnpackerService < ApplicationService
       @ccm_ema_frames[tree.id] << { did: tree.did, fc: frame[:frame_counter], raw: log.metabolism_s, ema: log.ema_delta_t_s }
     end
 
-    # [BUG FIX: Phantom Sidekiq Jobs via EmergencyResponseService]:
-    # AlertDispatchService.analyze_and_trigger! виноситься ЗА межі транзакції.
-    # Всередині транзакції EmergencyResponseService.call → ActuatorCommand.insert_all
-    # — джоби, поставлені звідти, потрапляли в Redis ДО commit.
-    # При rollback TelemetryLog актуаторні команди вже в черзі, але записів немає.
-    # EwsAlert не має FK до TelemetryLog, тому його створення поза транзакцією безпечне:
-    # найгірший випадок — пропущений алерт (acceptable), а не phantom job (небезпечно).
-    #
-    # Ловимо ЛИШЕ довкола dispatch: рядок уже закомічено, і збій сповіщення не робить його
-    # провальним чанком. (Доти гард ще й не давав винятку винести зарахування балів у гаманець —
-    # гаманець знято зрізом W1, DOC-T.131.)
-    begin
-      AlertDispatchService.analyze_and_trigger!(log, received_at: @received_at, overtaken: overtaken,
-                                                     frame: frame.values_at(:key_epoch, :frame_counter))
-    rescue StandardError => e
-      Rails.logger.error "🛑 [Alert Dispatch] DID #{tree.did}: #{e.class}: #{e.message} — " \
-                         "рядок закомічено; сповіщення кадру втрачено.\n" \
-                         "#{Array(e.backtrace).first(5).join("\n")}"
-      SilkenNet::SentryReport.capture(e, extra: { did: tree.did })
-    end
-    # ⊕ [DOC-T.131 · W1] Зарахування балів кадру в гаманець дерева (зважене породою, обрізане
-    # відром E.64) знято разом із гаманцем: бали лишаються в `telemetry_logs.growth_points`,
-    # у листі якоря v2 і в добових інсайтах.
+    @unjudged << [ log, { frame: frame.values_at(:key_epoch, :frame_counter), overtaken: overtaken } ]
+  end
+
+  # Поза транзакцією рядка: джоби, які ставить аварійний протокол, інакше пішли б у Redis до коміту. Ловимо ЛИШЕ довкола
+  # тривоги: рядок уже закомічено, і збій сповіщення не робить його провальним чанком. Збій БАЗИ — інша річ: батч
+  # повертається на повтор, і той судить рядки, що вже лягли (`UnpackTelemetryWorker#judge_again`), — інакше тривога
+  # останнього дерева зникала б за «успіхом».
+  def dispatch_alerts(log, place)
+    AlertDispatchService.analyze_and_trigger!(log, received_at: @received_at, **place)
+  rescue StandardError => e
+    @retry_cause ||= e if e.is_a?(ActiveRecord::AdapterError)
+    Rails.logger.error "🛑 [Alert Dispatch] DID #{log.tree.did}: #{e.class}: #{e.message} — " \
+                       "рядок закомічено; сповіщення кадру втрачено.\n" \
+                       "#{Array(e.backtrace).first(5).join("\n")}"
+    SilkenNet::SentryReport.capture(e, extra: { did: log.tree.did })
   end
 
   # [OTA MISMATCH DETECTION]: Перевіряємо, чи прошивка дерева актуальна.

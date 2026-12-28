@@ -170,10 +170,9 @@ class UnpackTelemetryWorker
     end
 
     # [ARCH.59 · ARCH.45] Повтор власного батча застає рядки, що вже лягли: Sidekiq убив тред на `:timeout:` або впала база.
-    # Останній із них міг лишитись без тривоги, тож судимо його ще раз — і ДО решти: далі останнім стане вже інший.
+    # Котрі з них лишились без тривоги, не каже ніщо, тож судимо всі — сказане сервіс упізнає сам — і ДО решти.
     # ⚠️ Стеля: рядки непідписаного батча свого конверта не називають, тож їх повтор не судить.
-    landed = @resumed && qatt_envelope_sha256 ? landed_rows(qatt_envelope_sha256, decrypted_data) : []
-    judge_again(landed.last) if landed.any?
+    landed_rows(qatt_envelope_sha256, decrypted_data).each { |row| judge_again(row) } if @resumed && qatt_envelope_sha256
 
     # 4. ПЕРЕДАЧА В СЕРВІС РОЗПАКОВКИ
     # [L1 QATT] gateway_attested протягується до кожного TelemetryLog-рядка.
@@ -228,13 +227,13 @@ class UnpackTelemetryWorker
                                        created_at: ((@received_at || Time.current) - 1.day)..).order(:id).to_a
   end
 
-  # Тривогу, що вже є, сервіс упізнає сам. Збій тут решти кадрів не спиняє — як і в розпакувальнику.
-  # [FW.2 · ARCH.35] Місце CCM-кадру в порядку пристрою суд дістає й тут: обігнаний каже лише про минуле. Епоху ключа, якої
-  # рядок не несе, знає вікно повтору.
+  # Збій тут решти кадрів не спиняє — як і в розпакувальнику. Епоху ключа, якої рядок не несе, знає вікно повтору, а
+  # «обігнали» — лише кадри інших конвертів, як і в першому проході.
   def judge_again(row)
     epoch = CcmReplayWindow.where(device_uid: row.tree.did, created_at: ..row.created_at).order(created_at: :desc).pick(:key_epoch)
-    AlertDispatchService.analyze_and_trigger!(row, received_at: @received_at, overtaken: row.newer_frames.exists?,
-                                                   frame: [ epoch, row.frame_counter ])
+    newer = row.newer_frames
+    overtaken = newer.where.not(qatt_envelope_sha256: row.qatt_envelope_sha256).or(newer.where(qatt_envelope_sha256: nil)).exists?
+    AlertDispatchService.analyze_and_trigger!(row, received_at: @received_at, frame: [ epoch, row.frame_counter ], overtaken:)
   rescue StandardError => e
     Rails.logger.error "🛑 [Uplink] #{row.tree.did}: тривог рядка ##{row.id} повтор не судив (#{e.class}: #{e.message})."
     SilkenNet::SentryReport.capture(e, extra: { did: row.tree.did })

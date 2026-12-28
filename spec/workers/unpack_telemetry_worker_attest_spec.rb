@@ -712,24 +712,39 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
           expect { perform_with_jid(worker_jid, body) }.to raise_error(Sidekiq::Shutdown)
         end
 
-        # Середній кадр — пожежа: тред убито між його рядком і тривогою.
-        it "повтор дотискає лише записи, що не лягли, і тривогу обірваного кадру" do
-          killed_after(200)
+        # Перше дерево лягло цілим і саме судиться, друге — те, що горить, — ще не лягало.
+        it "повтор дотискає лише записи, що не лягли" do
+          killed_after(100)
+          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 300 ])
           perform_with_jid(worker_jid, batch)
 
-          rows = TelemetryLog.order(:id)
-          expect(rows.pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 300, 200 ])
           expect(EwsAlert.alert_type_fire_detected.sole.tree.did).to eq("SNET-0000ABCE")
           expect(QattEnvelope.sole.unpacked_at).to be_present
         end
 
-        # Нема чого дотискати — але конверт мусить стати розпакованим: інакше його повтор після строку nonce ліг би ще раз.
-        it "ліг увесь — повтор не пише нічого, а конверт позначає розпакованим" do
-          killed_after(300)
+        # Тред убито між рядком пожежі й тривогою: дотискати нема чого, а сказати про вогонь — є. І конверт мусить стати
+        # розпакованим: інакше його повтор після строку nonce ліг би ще раз.
+        it "ліг увесь — повтор рядків не пише, тривогу обірваного кадру піднімає, а конверт позначає розпакованим" do
+          killed_after(200)
+          expect(EwsAlert.alert_type_fire_detected).to be_empty
           perform_with_jid(worker_jid, batch)
 
-          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+          expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 300, 200 ])
+          expect(EwsAlert.alert_type_fire_detected.sole.tree.did).to eq("SNET-0000ABCE")
           expect(QattEnvelope.sole.unpacked_at).to be_present
+        end
+
+        # Збій плати кличе на ПЕРЕХОДІ, а перехід несе лише перший із двох кадрів: сусід із того ж конверта його не заглушує.
+        it "перехід «плату скинув пес», якого не встигли судити, повтор каже раз" do
+          keys
+          bitten = [ 100, 300 ].map { |dt| build_chunk("0000ABCD", -70, 3300, 20, dt, 0, 3, diag: ResetCause::CAUSES.index(:iwdg) << 5) }.join
+          payload = Base64.strict_encode64(build_signed_payload(seed_hex: keypair[:seed_hex], uid: gateway.uid, health: health,
+                                                                iv_ct: encrypt_body(bitten, key_record.binary_key)))
+          killed_after(100, payload)
+          perform_with_jid(worker_jid, payload)
+
+          expect(EwsAlert.sole).to have_attributes(alert_type: "firmware_fault", message_key: "soldier_reset_fault")
         end
 
         # Індексу за хешем конверта немає, тож запит без дерев читає телеметрію всього місяця — найпершою чергою й саме тоді,
@@ -751,7 +766,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
               build_chunk("0000ABCD", -70, 3300, 20, 300, 0, 3)
           end
 
-          { 200 => "частина батча ще не лягла", 300 => "ліг увесь батч" }.each do |delta_t, landed|
+          { 300 => "частина батча ще не лягла", 200 => "ліг увесь батч" }.each do |delta_t, landed|
             it "каже про конверт цілком — #{landed}" do
               lines = []
               allow(Telemetry::BatchSummary).to receive(:new).and_wrap_original { |line, **parts| lines << parts[:summary]; line.call(**parts) }
@@ -810,7 +825,7 @@ RSpec.describe UnpackTelemetryWorker, type: :worker do
             killed_after(200)
             perform_with_jid(worker_jid, batch)
 
-            expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 200, 300 ])
+            expect(TelemetryLog.order(:id).pluck(:metabolism_s)).to eq([ 100, 300, 200 ])
             expect(alerts_of("0000ABCE").pluck(:alert_type)).to contain_exactly("fire_detected", "firmware_reverted")
             expect(alerts_of("0000ABCE").find_by(alert_type: :firmware_reverted).message_params["burned_version"]).to eq("2 (mod 128)")
           end

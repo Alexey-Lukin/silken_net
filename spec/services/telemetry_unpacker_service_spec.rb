@@ -1122,6 +1122,15 @@ RSpec.describe TelemetryUnpackerService, type: :service do
       end
 
       # Холодний, виміряний ДО вогню, лягав після гарячого — і читався перервою: другий лист, виконавця знято, протокол удруге.
+      it "says a watchdog reset once, though the next frame of the same batch carries it too" do
+        allow(AlertDispatchService).to receive(:analyze_and_trigger!).and_call_original
+        bitten = ResetCause::CAUSES.index(:iwdg) << 5
+        batch(air(40), after: 0.minutes)
+        batch(air(42, diag: bitten), air(41, diag: bitten), after: 1.hour)
+
+        expect(EwsAlert.where(tree: tree).sole.message_key).to eq("soldier_reset_fault")
+      end
+
       it "does not end a fire that is still burning" do
         batch(air(120, temp: 80), after: 0.minutes)
         batch(air(110, temp: 12), after: 10.minutes)
@@ -1301,13 +1310,29 @@ RSpec.describe TelemetryUnpackerService, type: :service do
           expect { batch(air(101, temp: 81), after: 9.minutes, processed: 11.minutes) }.to change(fires, :count).by(1)
         end
 
-        # Новіше за все, що сервер знав до конверта, — живе, хоч сусід по конверту вже холодний і лежить у ранішому слоті.
-        it "is live when only its own batch is newer, whatever slot it took" do
+        # Сервер судить, коли лягли всі кадри дерева: холодний новіший у тому самому конверті каже, що вже не горить.
+        it "orders no siren when a newer record of its own batch is cold, whatever slot it took" do
           batch(air(42, temp: 12), air(41, temp: 80), after: 0.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_reported_late")
+          expect(orders).to be_empty
+          expect(Tree.find(tree.id).latest_telemetry_log.temperature_c).to eq(12)
+        end
+
+        it "is live when it is the newest of its own batch, and one fire of two frames calls once" do
+          batch(air(42, temp: 81), air(41, temp: 80), air(40, temp: 12), after: 0.minutes)
 
           expect(fires.sole.message_key).to eq("fire_detected")
           expect(orders).to eq("ACTIVATE_SIREN" => 1, "OPEN_VALVE" => 4)
-          expect(Tree.find(tree.id).latest_telemetry_log.temperature_c).to eq(12)
+        end
+
+        # Холодний сусід іншого дерева про це дерево не каже нічого.
+        it "is not cooled by another tree of the same batch" do
+          other = create(:tree, did: "SNET-0000ABCF", cluster: tree.cluster)
+          create(:hardware_key, device_uid: other.did, aes_key_hex: SecureRandom.hex(16).upcase)
+          batch(air(41, temp: 80), build_chunk("0000ABCF", -70, 3300, 12, 3600, 0, 3), after: 0.minutes)
+
+          expect(fires.sole.message_key).to eq("fire_detected")
         end
 
         # Перерву між двома вогнями видно лише з холодного кадру, а він лежить у пізнішому слоті того ж батча.

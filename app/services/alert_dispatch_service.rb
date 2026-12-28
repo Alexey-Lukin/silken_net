@@ -13,8 +13,9 @@ class AlertDispatchService
   DID_RATE_LIMIT_WINDOW = 1.minute
 
   # `received_at` — момент ПРИЙОМУ батча; без нього (bench/HIL) — «зараз».
-  # [FW.2 · ARCH.35] `frame` — місце CCM-кадру в порядку пристрою, [епоха ключа, номер]; `overtaken` — новіший кадр дерева
-  # вже прийнято, тож цей каже лише про минуле.
+  # [FW.2 · ARCH.35] `frame` — місце кадру в порядку пристрою, [епоха ключа, номер]; `overtaken` — новіший кадр дерева
+  # прийнято ще до цього конверта, тож цей каже лише про минуле. Сусіда з того ж конверта знає лише пожежна гілка: решта
+  # питає «чи про це вже сказано», а сусіда ще не судили.
   def self.analyze_and_trigger!(telemetry_log, received_at: nil, frame: nil, overtaken: false)
     tree = telemetry_log.tree
     cluster = tree.cluster
@@ -95,11 +96,12 @@ class AlertDispatchService
       # протокол лічив би від тієї мітки свої вікна (`EwsAlert#occurred_at`).
       crossed_at = received_at || Time.current
       cooled = false
-      # 🔴 [FW.2 · ARCH.35] Обігнаний гарячий кадр — вогонь часу обриву: людина мусить про нього дізнатись, а сирени він не
+      behind = overtaken || (frame.present? && telemetry_log.newer_frames.exists?)
+      # 🔴 [FW.2 · ARCH.35] Обігнаний гарячий кадр — хоч сусідом із того ж конверта — вогонь часу обриву: людина мусить про нього дізнатись, а сирени він не
       # вмикає, якщо останній ВИМІР серед новіших уже холодний (кадр без температури вогню не гасить). Часу виміру кадр не
       # несе, та горіло не пізніше, ніж ліг НАЙРАНІШИЙ із новіших: за вершиною тривога, закрита між ними, оживала б, а
       # холодний кадр між двома вогнями випадав би. Після відмови бази власний прийом буває й раніший.
-      if overtaken
+      if behind
         newer = telemetry_log.newer_frames
         last_measured = newer.where.not(temperature_c: nil)
                              .reorder(Arel.sql("#{TelemetryLog::FRAME_COUNTER_SQL} DESC")).pick(:temperature_c)
@@ -113,8 +115,8 @@ class AlertDispatchService
       # вогонь, що їде тим самим бэклогом слідом, лишався б без листа й сирени. Обігнаний кадр не повторює і сказаного в
       # закритій тривозі; живий після закритої кличе нову.
       told = tree.ews_alerts.alert_type_fire_detected.latest_first.first if frame
-      if told && (overtaken || told.status_active?) && !new_fire?(telemetry_log, told, heat)
-        finish_fire_response!(told, heat) unless overtaken
+      if told && (behind || told.status_active?) && !new_fire?(telemetry_log, told, heat)
+        finish_fire_response!(told, heat) unless behind
         return
       end
 
