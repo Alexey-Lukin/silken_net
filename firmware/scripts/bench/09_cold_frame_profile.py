@@ -90,7 +90,7 @@ def off():
 def hold(level, seconds=60):
     """Калібрування: тримати рівень level ("rx" · "tx43" · "tx53") seconds секунд, потім off.
 
-    Сторожа тут немає — лише без елемента (Korad на місці тракту, аркуш §3 крок 1).
+    Сторожа тут немає — лише без елемента (Korad на місці тракту чи елемента, аркуш §3 кроки 1–2).
     """
     if level not in LEVELS:
         raise ValueError("level: rx · tx43 · tx53")
