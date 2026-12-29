@@ -13,7 +13,7 @@ Eight files. One folder per date; a stamp fits only the version in the commit na
 
 | Folder | Commit with the stamped versions | State |
 |---|---|---|
-| [`2026-12-29`](2026-12-29/) | [`6a5f63972`](https://github.com/Alexey-Lukin/silken_net/commit/6a5f63972) | sent on 29 December 2026 to four calendar servers; pending |
+| [`2026-12-29`](2026-12-29/) | [`6a5f63972`](https://github.com/Alexey-Lukin/silken_net/commit/6a5f63972) | in Bitcoin blocks 982158, 982160, 982168 and 982183; the first is dated 29 December 2026, 11:31 UTC. All eight proofs were checked that evening against block headers from a public explorer (blockstream.info), not our own node |
 
 ## How to check one
 
@@ -21,7 +21,7 @@ Eight files. One folder per date; a stamp fits only the version in the commit na
 2. Get the stamped file exactly as it was. On GitHub, open the commit from the table, choose "Browse files", open the file and press "Download raw file". Or, with git: `git show <commit>:docs/protocols/hardware/pilot_comparison_en.md > pilot_comparison_en.md`. For another file, change the path and the name; the paths are in the links above. Do not use this command in Windows PowerShell older than 7.4: it changes the bytes, and the check will fail.
 3. On [opentimestamps.org](https://opentimestamps.org), drop the `.ots` file first, then the file from step 2. A good answer names a Bitcoin block and a date: the file existed, exactly as it is, by that date. Or use the official client, which needs your own Bitcoin node: put both files in one folder and run `ots verify pilot_comparison_en.md.ots`.
 
-A fresh stamp is "pending" for some hours, until a block takes it. Until then it rests on the word of the calendar servers.
+A fresh stamp is "pending" for some hours, until a block takes it. Until then it rests on the word of the calendar servers. A block's date is set by its miner and can be off by an hour or two, so read it as the day, not the minute.
 
 ## What it does not prove
 
