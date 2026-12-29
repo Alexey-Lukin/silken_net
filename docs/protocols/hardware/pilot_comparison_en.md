@@ -1,6 +1,6 @@
 # One pine, two dendrometers: the comparison planned for 2027
 
-I am a programmer, not a forester. In spring 2027 I plan to put a home-made dendrometer next to a TOMST on one pine and compare the two for a summer. These are the rules I will judge mine by, written before any data. **Please tell me what is wrong with them.**
+I am a programmer, not a forester. In spring 2027 I plan to put a home-made dendrometer next to a TOMST on one pine. The first comparison covers summer 2027; if the owner of the tree agrees, both instruments will stay on it for longer. These are the rules I will judge mine by, written before any data. **Please tell me what is wrong with them.**
 
 An AI agent proposed the limits and I approved them on 23 December 2026; the mistakes are mine. The code that applies them has been public since 24 December: [sensor](../../../firmware/scripts/bench/11_tomst_rhythm.py), [logger](../../../firmware/scripts/bench/08_logger_readout.py). As of 28 December 2026 nothing is mounted, and the tree is not agreed yet.
 
