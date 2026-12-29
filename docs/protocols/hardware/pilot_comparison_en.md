@@ -2,7 +2,7 @@
 
 I am a programmer, not a forester. In spring 2027 I plan to put a home-made dendrometer next to a TOMST on one pine. The first comparison covers summer 2027; if the owner of the tree agrees, both instruments will stay on it for longer. These are the rules I will judge mine by, written before any data. **Please tell me what is wrong with them.**
 
-An AI agent proposed the limits and I approved them on 23 December 2026; the mistakes are mine. The code that applies them has been public since 24 December: [sensor](../../../firmware/scripts/bench/11_tomst_rhythm.py), [logger](../../../firmware/scripts/bench/08_logger_readout.py). As of 28 December 2026 nothing is mounted, and the tree is not agreed yet.
+An AI agent proposed the limits and I approved them on 23 December 2026; the mistakes are mine. The code that applies them has been public since 24 December: [sensor](../../../firmware/scripts/bench/11_tomst_rhythm.py), [logger](../../../firmware/scripts/bench/08_logger_readout.py). A commit date is set by its author, so the versions of this page and of that code from the end of December 2026 also carry [independent timestamps](timestamps/README.md); the earlier dates rest on git alone. As of 28 December 2026 nothing is mounted, and the tree is not agreed yet.
 
 ## What stands on the tree
 
@@ -24,11 +24,11 @@ I judge how the stem moves, not how much it grows. Season: 1 May – 31 August 2
 | **Within the day:** correlation of the half-hourly values, day by day, median day | 0.8 or more, no month below 0.5 | below 0.5 |
 | **Median daily range** in both instruments | 40 µm or more | never fails by itself |
 
-Below 40 µm the sensor cannot pass; it can still fail day to day. Everything else is "undecided", and I will say why.
+Below 40 µm the sensor cannot pass; it can still fail day to day. One exception to "fail": if my sensor runs opposite to the TOMST (day to day −0.6 or lower, or below 0.2 with −0.5 or lower within the day), the code gives no verdict, because that looks like swapped wires or a wrong sign, and I will say so. Everything else is "undecided", and I will say why.
 
 My logger's clock is first shifted, week by week, to match the TOMST by the temperature both record, never by stem movement. If its quartz clock works, I also compute the result without the shift; if the two verdicts differ, the answer is "undecided".
 
-The logger is judged separately, from mounting to 31 August. It passes with at least 90 % of readings, no gap over 7 days, the same battery and a clock within 1 hour. It fails under 75 %, with a gap over 21 days, a dead battery, or a clock more than 3 hours off.
+The logger is judged separately, from mounting to 31 August. It passes with at least 90 % of readings, no gap over 7 days and the same battery. It fails under 75 %, with a gap over 21 days or a dead battery. Its clock is judged only if the quartz works: it must then stay within 1 hour to pass, and more than 3 hours off is a fail.
 
 ## Where the rule is weak
 
@@ -57,4 +57,4 @@ Oleksii Lukin, hello@silkennet.com
 [3] github.com/SCBI-ForestGEO/AutoDendrometers, May–August 2022–2026; my calculation.
 [4] Sellier & Ségura 2020, *Annals of Forest Science* 77:85, doi:10.1007/s13595-020-00991-9.
 
-This page mirrors two rulings of 23 December 2026 in [`01_03 §4`](../../01_03_Node_Rulings.md), in Ukrainian; if they differ, the rulings count. The result will fill [this page](pilot_september_page.md), also in Ukrainian.
+This page mirrors two rulings of 23 December 2026 in [`01_03 §4`](../../01_03_Node_Rulings.md), in Ukrainian; if they differ, the rulings count, in the version [stamped](timestamps/README.md) together with this page, not a later one. The result will fill [this page](pilot_september_page.md), also in Ukrainian.
