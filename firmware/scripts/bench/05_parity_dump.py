@@ -9,7 +9,7 @@ PARITY-COMPLETE → heap/stack звіт) — скрипт чіпляється �
 після прошивки (сама вона плати не запускає) можна натиснути й до нього, і під час.
 
     05_parity_dump.py --plan                       # кроки
-    05_parity_dump.py --port /dev/cu.usbserial-XXX # дамп + вердикт (FT232RL на J1-13 mini)
+    05_parity_dump.py --port /dev/cu.usbserial-XXX # дамп + вердикт (FT232BL на J1-13 mini)
     05_parity_dump.py --self-check                 # збирач раунду й вердикт на фейковому порті
 
 Код виходу: 0 = кремній ≡ host (або явний --plan) · 1 = КРЕМНІЙ ≠ host — два раунди однакові між
@@ -47,9 +47,9 @@ PLAN = """\
    parity_wle5.elf; працює і без локального qemu.
 2. firmware/scripts/bench/00_flash.sh --elf firmware/build-sim/parity_wle5.elf --execute,
    тоді RST на платі: прошивка її не запускає.
-3. 05_parity_dump.py --port /dev/cu.usbserial-XXX  (FT232RL: RX ← J1-13 = PA2 LoRa-E5 mini,
+3. 05_parity_dump.py --port /dev/cu.usbserial-XXX  (FT232BL: RX ← J1-13 = PA2 LoRa-E5 mini,
    115200 8N1; на NUCLEO-WL55JC — ST-LINK VCP /dev/tty.usbmodemXXX). Імʼя — з `ls /dev/cu.*` до й
-   після підключення FT232RL: глоб у --port при двох USB-UART розкривається у два аргументи.
+   після підключення FT232BL: глоб у --port при двох USB-UART розкривається у два аргументи.
 4. byte-exact → ✅ silicon-confirm у 00_07 FW.55 (FW.7/FW.19 остаточно);
    плату перешити бойовим образом (00_flash.sh) — parity-runner займає flash.
 """

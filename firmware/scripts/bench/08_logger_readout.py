@@ -158,7 +158,7 @@ PLAN = """\
 Файли дерева, від install.txt, — у теці пілота, не в репозиторії (він публічний): mkdir -p ~/pilot_2027; cd ~/pilot_2027.
 У кожному новому вікні спершу: export PATH="$HOME/miniforge3/bin:$PATH" — інакше capture не знайде pyserial.
 Команди пп. 2–5 — звідти, скрипти — повним шляхом: python3 ~/silken_net/firmware/scripts/bench/08_logger_readout.py …
-1. FT232RL на TX2/RX2 (J1-13/14) і GND, 115200 8N1; образ із циклом запису (до фліпу —
+1. FT232BL на TX2/RX2 (J1-13/14) і GND, 115200 8N1; образ із циклом запису (до фліпу —
    soldier_lora_e5_cycle, після — soldier_lora_e5; 00_07 FW.70); журнал стенду стерти ДО останньої
    прошивки (сторінки 104–121, команда — RUNBOOK §6), інакше стендові епохи займуть кільце. Того ж дня записати
    SHA теки збірки, git rev-parse --short=12 HEAD: плата його не каже.

@@ -162,7 +162,7 @@ static void MX_I2C_Sense_Init(void)
 
 #if FW70_LOGGER_ENABLED
 /* [FW.70] Консоль логера — USART2 на PA2 (TX2, J1-13) · PA3 (RX2, J1-14), 115200 8N1 — той самий
- * канал FT232RL, що в docs/03_01 («Канал 2»). Вікно — на старті (Logger_Boot, main.c). */
+ * канал FT232BL, що в docs/03_01 («Канал 2»). Вікно — на старті (Logger_Boot, main.c). */
 static int MX_Console_Uart_Init(void)
 {
     huart_console.Instance                    = USART2;
