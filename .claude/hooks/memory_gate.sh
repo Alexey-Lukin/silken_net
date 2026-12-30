@@ -300,7 +300,10 @@ SELF=${BASH_SOURCE[0]:-$0}
 #   Облік податку (1).
 # ⊕ 26459 → 26552 (+93) — рядок нового дому `project_00_osv_fellowship` (заявка на стипендію, 2026-12-28): мить — будь-яка
 #   розмова про заявку чи листи дослідникам до 2.02.2027, а межі «чого не писати» без рядка ніхто не відкриє. Облік податку (1).
-IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26552}
+# ⊕ 26552 → 26665 (+113) — два нові доми, вписані в наявні рядки (2026-12-31): `project_sad_desiat_sotok` у рядок «User» і
+#   `reference_artifact_pages` у рядок приладів. Мить першого — founder заговорив про сад, другого — оновлення сторінки.
+#   Облік податку (1), гачки англійською.
+IDX_BASELINE=${MEMORY_GATE_IDX_BASELINE:-26665}
 # The OUTER wall is not ours: Claude Code loads only the first 200 lines / 25 KB of MEMORY.md at session start and drops
 # the rest WITHOUT a sign (docs: code.claude.com/docs/en/memory). Unit measured 2026-10-17: NOT bytes (26 805 B loaded
 # whole, no «over its read limit» error in any transcript); characters and UTF-16 units cannot be told apart here
@@ -541,7 +544,9 @@ rb_dark() {
 # 2026-12-24: 191 → 192 — `feedback_contact_ladder`: порядок звʼязку з людьми поза проєктом (докази → лист → дзвінок),
 # слово founder-а того ж дня.
 # 2026-12-28: 193 → 194 — `project_00_osv_fellowship`: заявка на стипендію, спосіб роботи й межі, рішення founder-а того ж дня.
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-194}
+# 2026-12-31: 194 → 196 — `project_sad_desiat_sotok` (намір founder-а поза продуктом: рішення, сторінки, відкладене) і
+# `reference_artifact_pages` (ремесло приватних сторінок).
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-196}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
@@ -692,7 +697,9 @@ index_reach_expected() {
 # 2026-11-29: 41009 → 41148 (+139) — опис нового дому `project_product_funnel_2026_11` (воронка продуктів), англійською
 # (написано ≈ 225 B, стиснуто до 139); чужих тригерів не різали.
 # 2026-12-28: 41148 → 41237 (+89) — опис нового дому `project_00_osv_fellowship`, один тригер; чужих не різали.
-DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41237}
+# 2026-12-31: 41237 → 41405 (+168) — описи двох нових домів (`project_sad_desiat_sotok` · `reference_artifact_pages`), по одному
+# тригеру (написано 396 B, стиснуто до 168); чужих не різали.
+DESC_BASELINE=${MEMORY_GATE_DESC_BASELINE:-41405}
 
 # Content-overlap between two files. The corpus has ONE structural failure mode
 # no other check can see: a class written into two homes, where every link

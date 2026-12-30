@@ -139,6 +139,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 60. Cutting a script is a campaign of its own — list its readers, pins, orphan artefacts and every comment that names it as living BEFORE the delete
 61. Before a FULL re-run of the live caches the numpy/scipy bump of `00_07` OPS.22 goes first (⚖️ founder 2026-09-21) — one baseline, not two
 62. The stem models stand on one host, Scots pine of DBH 38–60 cm — another species is a set of readings you bring and run BESIDE the cache, never a new value in `lib` and never a re-run of the script
+63. A foreign measured series: test its clock, its zero and its dead sensors on the FILES before reading it
 
 <!-- /INSILICO-MODIFYING-INDEX -->
 
