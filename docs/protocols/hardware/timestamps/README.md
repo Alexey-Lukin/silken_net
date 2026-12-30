@@ -14,7 +14,7 @@ Eight files. One folder per date; a stamp fits only the version in the commit na
 | Folder | Commit with the stamped versions | State |
 |---|---|---|
 | [`2026-12-29`](2026-12-29/) | [`6a5f63972`](https://github.com/Alexey-Lukin/silken_net/commit/6a5f63972) | in Bitcoin blocks 982158, 982160, 982168 and 982183; the first is dated 29 December 2026, 11:31 UTC. All eight proofs were checked that evening against block headers from a public explorer (blockstream.info), not our own node |
-| [`2026-12-30`](2026-12-30/) | [`08ce5e3cc`](https://github.com/Alexey-Lukin/silken_net/commit/08ce5e3cc) | sent on 30 December 2026 to four calendar servers; pending. Five of the eight files had changed since the first folder: the rulings, both pages, the logger and the TOMST script |
+| [`2026-12-30`](2026-12-30/) | [`08ce5e3cc`](https://github.com/Alexey-Lukin/silken_net/commit/08ce5e3cc) | in Bitcoin blocks 982218, 982224 and 982233; the first is dated 29 December 2026, 22:41 UTC, already 30 December in Ukraine. All eight proofs were checked on 30 December the same way. Five of the eight files had changed since the first folder: the rulings, both pages, the logger and the TOMST script |
 
 ## How to check one
 
