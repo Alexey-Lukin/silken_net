@@ -120,7 +120,7 @@ MONTHS = (12, 1, 2)
 SEASONS = (2002, 2020)                      # the seasons both skies hold (`124`)
 LOGGER_HEIGHT_M = 1.3                       # the sheet's §1 («Висота»)
 EYE_HEIGHT_M = 1.6                          # a person standing at the trunk — the hours printed for a check by eye
-# the founder's yard, 2026-11-14 — the sheet's §1 ⊕: read by eye off his satellite image of the court (north up; pixels
+# the yard, 2026-11-14 — the sheet's §1 ⊕: read by eye off the founder's satellite image of the court (north up; pixels
 # scaled by his «about 7 m» taken as the mean of the three wall distances), the roof edge by his word
 BACK_WALL_BEARING_DEG = 35.0                # the back wall lies this way from the tree (it faces about 215°)
 WALLS_M = {"back": 5.2, "east": 8.5, "west": 7.3}      # perpendicular distances from the tree

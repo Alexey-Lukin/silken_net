@@ -2,7 +2,7 @@
 
 I am a programmer, not a forester. In spring 2027 I plan to put a home-made dendrometer next to a TOMST on one pine. The first comparison covers summer 2027; if the owner of the tree agrees, both instruments will stay on it for longer. These are the rules I will judge mine by, written before any data. **Please tell me what is wrong with them.**
 
-An AI agent proposed the limits and I approved them on 23 December 2026. On 29 December I approved keeping the one exception to "fail" below; its exact numbers are the agent's choice. The mistakes are mine. The code that applies them has been public since 24 December: [sensor](../../../firmware/scripts/bench/11_tomst_rhythm.py), [logger](../../../firmware/scripts/bench/08_logger_readout.py). A commit date is set by its author, so the versions of this page and of that code from the end of December 2026 also carry [independent timestamps](timestamps/README.md); the earlier dates rest on git alone. As of 28 December 2026 nothing is mounted, and the tree is not agreed yet.
+An AI agent proposed the limits and I approved them on 23 December 2026. On 29 December I approved keeping the one exception to "fail" below; its exact numbers are the agent's choice. On 31 December I approved what counts as a visit and what happens if people steal or break the instrument; the photo condition is the agent's. The mistakes are mine. The code that applies them has been public since 24 December: [sensor](../../../firmware/scripts/bench/11_tomst_rhythm.py), [logger](../../../firmware/scripts/bench/08_logger_readout.py). A commit date is set by its author, so the versions of this page and of that code from the end of December 2026 also carry [independent timestamps](timestamps/README.md); the earlier dates rest on git alone. As of 31 December 2026 nothing is mounted, and the tree is not agreed yet.
 
 ## What stands on the tree
 
@@ -28,7 +28,7 @@ Below 40 µm the sensor cannot pass; it can still fail day to day. One exception
 
 My logger's clock is first shifted, week by week, to match the TOMST by the temperature both record, never by stem movement. If its quartz clock works, I also compute the result without the shift; if the two verdicts differ, the answer is "undecided".
 
-The logger is judged separately, from mounting to 31 August. It passes with at least 90 % of readings, no gap over 7 days and the same battery. It fails under 75 %, with a gap over 21 days or a dead battery. Its clock is judged only if the quartz works: it must then stay within 1 hour to pass, and more than 3 hours off is a fail.
+The logger is judged separately, from mounting to 31 August. It passes with at least 90 % of readings, no gap over 7 days and the same battery. It fails under 75 %, with a gap over 21 days or a dead battery. Its clock is judged only if the quartz works: it must then stay within 1 hour to pass, and more than 3 hours off is a fail. Every read-out restarts the logger, and a restart could revive one that hung, so the result page will say how many there were. If people steal or break the instrument, the answer is "no answer", not a fail, but only if a photo taken before I touch anything shows it; a fail that came earlier stays a fail.
 
 ## Where the rule is weak
 
@@ -36,7 +36,7 @@ The logger is judged separately, from mounting to 31 August. It passes with at l
 2. **0.6 is also a low bar.** *Different* pines in one Swiss forest score about 0.85 [2]. I found no open data from two instruments on one Scots pine.
 3. **40 µm may be out of reach.** In open TOMST data from the SCBI plot in the USA [3], mostly broadleaved trees, the median daily range was 9 µm; three white pines gave 2–27 µm over five seasons. I may change this limit before 1 May 2027, in a public commit that says why.
 4. **Heat can look like a daily wave.** My code does not correct either series for temperature. Before mounting, the frame will spend some nights outdoors with its tip on a titanium block, to show how far it moves by itself; my limit is 0.3 µm per °C.
-5. **The rod or frame may creep.** I will check this with a caliper at every visit. One reading is good to about ±0.3 mm, so I would see only a large slip.
+5. **The rod or frame may creep.** I will check this with a caliper on four full visits: the day the frame goes up, 3–4 weeks later, 22–30 June and 1–10 September. One reading is good to about ±0.3 mm, so I would see only a large slip. Between them I may read the logger by cable twice; otherwise I only look and touch nothing.
 
 ## What it cannot show
 
@@ -57,4 +57,4 @@ Oleksii Lukin, hello@silkennet.com
 [3] github.com/SCBI-ForestGEO/AutoDendrometers, May–August 2022–2026; my calculation.
 [4] Sellier & Ségura 2020, *Annals of Forest Science* 77:85, doi:10.1007/s13595-020-00991-9.
 
-This page mirrors two rulings of 23 December 2026 and one of 29 December in [`01_03 §4`](../../01_03_Node_Rulings.md), in Ukrainian; if they differ, the rulings count, in the last version [stamped](timestamps/README.md) before 1 May 2027, not a later one. The result will fill [this page](pilot_september_page.md), also in Ukrainian.
+This page mirrors two rulings of 23 December 2026, one of 29 December and one of 31 December in [`01_03 §4`](../../01_03_Node_Rulings.md), in Ukrainian; if they differ, the rulings count, in the last version [stamped](timestamps/README.md) before 1 May 2027, not a later one. The result will fill [this page](pilot_september_page.md), also in Ukrainian.
