@@ -162,7 +162,7 @@ head, compressed, and what the rule forbids is in the body (instance — head of
 Place a script here BEFORE you re-run, extend or quote it (rulings — `01_03 §4` ⊕ «Б2 — застосування», П2; state — `00_07`):
 
 - **Live:** `114` · `130` (the dendrometer; `114`'s support half still stands on the anchor and waits for its rewrite for the rod) · `71` · `81` · `121` · `122` (the capsule's envelope) · `120` with the night-sky half of `79` · `107` (radio shadow) · `74` (install season) · `67` (sap).
-- **Hybrid branch only** (element + PV — the 🌿 legs of `00_07` HW.54): `110` · `111` · `115` · `117` · `118` · `124` · `125`.
+- **Hybrid branch only** (element + PV — `00_07` HW.60, asleep): `110` · `111` · `115` · `117` · `118` · `124` · `125`.
 - **Kept only until `114` is rewritten for the rod, then cut** (П2): `55` · `68` · `77` · `82` · `86` · `87` · `90` · `102` · `103`. Do not extend them and do not add a reader; the cut itself — §When Modifying #60.
 - **Frozen or a record — do not re-run for the product:** `52` (its header names the live readers) · `58` (a retired procedure) · `73` · `88` (collar, O-ring) · `78`, the flange half of `79`, `119` (they stand on the removed flange, until the capsule's mounting is submitted) · `57` (above) · `63` and the EDLC half of `51` (no EDLC in the node; `51`'s Arrhenius kernel is live, `01_02 §2`) · `62` · `98` · `123` (wind; HW.43 archived 2026-12-19, returns with a named consumer of stem strain).
 - **Not here at all:** how deep a stem freezes — `79` steps a conduction column with no heat of fusion (Scots pine, DBH 38, 100 mm of sapwood) and

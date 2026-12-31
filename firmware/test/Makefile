@@ -394,7 +394,7 @@ ktr_stand: $(BINDIR)/test_logger_journal
 cold_frame:
 	@$(PYTHON) cold_frame_profile_check.py ../scripts/bench/09_cold_frame_profile.py
 
-# [HW.54] обробка сеансу калібрування TMAG3001A1 (scripts/bench/10_dendro_cal.py): на моделі шкали —
+# [HW.59] обробка сеансу калібрування TMAG3001A1 (scripts/bench/10_dendro_cal.py): на моделі шкали —
 # скільки з правила Б з'їдає сама методика, і чи критерії А · Б · В червоніють на підсаджених вадах.
 dendro_cal:
 	@$(PYTHON) ../scripts/bench/10_dendro_cal.py --selftest

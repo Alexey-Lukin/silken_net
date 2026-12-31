@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""10_dendro_cal.py — [bench:dendro-cal] обробка сеансу калібрування TMAG3001A1 (HW.54).
+"""10_dendro_cal.py — [bench:dendro-cal] обробка сеансу калібрування TMAG3001A1 (HW.59).
 
 Читає CSV сеансу й рахує те, що просить аркуш docs/protocols/hardware/dendrometer_sensor_calibration_sheet.md: зміщення
 каналів, розбіжність чутливостей ε і різницю фаз Δφ на кожній температурі, обидві форми прямої, залишки й критерії А · Б · В

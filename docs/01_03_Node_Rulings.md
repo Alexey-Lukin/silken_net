@@ -21,7 +21,7 @@
 | [`01_01` — Coaxial Gyroid Topology and PEEK](01_01_Coaxial_Gyroid_Topology_and_PEEK) | Анкер як опора точкового дендрометра (§4 (в) цієї сторінки) |
 | [`01_02` — Ti 6Al 4V Metallurgy and DMLS](01_02_Ti_6Al_4V_Metallurgy_and_DMLS) | Корозія й вихід іонів Ti у соку — §2 (лишається за П1) |
 | [`01_04` — CODIT and Xylemointegration](01_04_CODIT_and_Xylemointegration) | Шар 5 PSBMA як антисмольне покриття — §3.4; PTFE-мембрана — §5.3 |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Застосування присудів — кампанія DOC-T.131; пілот «перший польовий свідок» — HW.54 |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Застосування присудів — кампанія DOC-T.131; пілот «перший польовий свідок» — HW.54; дендрометр продукту й хід кори — HW.59; гібрид із PV — HW.60 (до 2026-12-31 — ноги HW.54 Р3(в) і Р3(б), так їх звуть записи §4) |
 
 ## 📑 Зміст
 

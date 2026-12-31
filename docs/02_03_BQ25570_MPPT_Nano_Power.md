@@ -41,7 +41,7 @@
 | [`02_02` — Blind Mate Pogo Pin Interface](02_02_Blind_Mate_Pogo_Pin_Interface) | §2.1 — огинаюча капсули −40…+85 °C, присуд на числах §12.1 |
 | `tools/firmware/tx_cadence_budget.rb` · `lora_airtime.rb` · `primary_cell_life.rb` | Ціна кадру й точка C · ефір кадру · строк елемента |
 | `tools/firmware/bq25570_dividers.rb` · `tools/pcb/soldier_schematic/` · `tools/in_silico/scripts/110_winter_pv_autonomy.py` | Читачі сплячих входів гібрида |
-| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Відкрите: каденс — ARCH.8, сон — FW.54, буфер — HW.57, гібрид — HW.54; кампанія зрізу — DOC-T.131 |
+| [`00_07` — Action Plan Tracker](00_07_Action_Plan_Tracker) | Відкрите: каденс — ARCH.8, сон — FW.54, буфер — HW.57, гібрид — HW.60; кампанія зрізу — DOC-T.131 |
 
 ## 📑 Зміст
 
@@ -68,7 +68,7 @@
 
 ### 1.1. Проблема Холодного Старту
 
-🌿 Спить із гібридом: пороги старту BQ25570 читають присуд про холодний старт ([`01_03 §4`](01_03_Node_Rulings)) і нога цього виміру ([`00_07`](00_07_Action_Plan_Tracker) HW.54).
+🌿 Спить із гібридом: пороги старту BQ25570 читають присуд про холодний старт ([`01_03 §4`](01_03_Node_Rulings)) і нога цього виміру ([`00_07`](00_07_Action_Plan_Tracker) HW.60).
 
 | Параметр | TYP | MAX | Що це |
 |---|---|---|---|

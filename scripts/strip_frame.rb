@@ -34,7 +34,7 @@
 #   · a HEIC on a machine whose libvips lacks libheif fails to load — the error names the fallback: convert first
 #     with macOS `sips -s format jpeg IN.HEIC --out IN.jpg` (sips keeps the metadata; this script still strips it),
 #     or shoot JPEG (iPhone: Settings → Camera → Formats → Most Compatible);
-#   · where the originals live outside the repo is not decided here (00_07 HW.54).
+#   · where the originals live outside the repo is not decided here (the sheet's §4).
 
 require "vips"
 require "tmpdir"
