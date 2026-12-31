@@ -7,8 +7,10 @@
 консолі, поруч із яким хост ставить власний UTC. Три режими:
 
   capture  RST біля плати → банер `#S` → скрипт одразу шле `D` (вікно чекає першого байта 5 с),
-           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` шле `Q`. Код: 0 дамп
-           цілий · 1 аргументи чи порт · 2 плата відповіла помилкою · 3 банера чи кінця дампа немає · 4 дамп неповний.
+           пише кожен рядок у файл, а після кожного `#S` — `#H,<UTC хоста>`; на `#E` просить дамп удруге й звіряє
+           рядок у рядок (контрольної суми консоль не друкує), тоді шле `Q`. `#E` лягає у файл лише після звірки. Код:
+           0 дамп цілий · 1 аргументи чи порт · 2 плата відповіла помилкою · 3 банера чи кінця дампа немає · 4 дамп
+           неповний або два дампи різняться. «⚠️» (логер мовчить, календар скинувся) коду не міняє: дамп дійшов.
   map      УСІ файли захоплень у порядку часу → один CSV вимірів з UTC: кільце тримає ≈ 180 діб
            на каденсі 30 хв, тож старіші виміри зшивають із попередніх візитів за спільною парою.
 
@@ -108,6 +110,7 @@ import contextlib
 import csv
 import datetime as dt
 import io
+import itertools
 import re
 import resource
 import subprocess
@@ -123,13 +126,17 @@ REASON_TIME_SET = 1
 RESET_POWER_ON, RESET_PIN = 1, 2   # firmware/common/reset_cause.h — SILKEN_RESET_…; PIN — кнопка на шнурі
 RESET_NAMES = {1: "живлення", 2: "кнопка чи порт", 3: "програмний", 4: "ПЕС", 6: "HardFault"}   # там само
 TRACK_EDGE = (100, 65420)    # показ (0…65520) на упорі доріжки: обрив землі датчика чи шток поза ходом
-# «Показ стрибає»: межа кроку між СУСІДНІМИ показами (каденс 30 хв), ≈ 100 мкм за масштабом продавця. `[вибір]` машини 2026-12-24;
+# «Показ стрибає»: межа кроку між сусідніми показами (каденс 30 хв; через NA чи пропуск — до GAP_CADS каденсів), ≈ 100 мкм за
+# масштабом продавця. `[вибір]` машини 2026-12-24;
 # нашої сосни в підставі немає — після перших діб на дереві звузити (--jump). Шум: на межі проходу стенда (2σ = 5 мкм) σ ≈ 16
 # відліків, 3σ різниці двох показів ≈ 70. Стовбур: сосни Pfynwald (TreeNet, 142 дерево-сезони, ряди чищені) — раз на 996 тис.
 # кроків, а звичайний крок (медіана за 25 діб) — 7–38 відліків, більший за шумнішого датчика. Сирі TOMST інших порід (SCBI, із
 # зимою) — від трьох разів в 1 % відтинків по 25 діб, 3 % по 77 і 8 % по 170 (сезон `judge`): довгий ряд сам набирає випадкових
 # кроків, тож рядок називає перший і останній день. Менше за JUMP_FEW кроків (доба) — судити рано.
 JUMP, JUMP_MANY, JUMP_FEW = 650, 3, 48
+GAP_CADS = 4                 # `[вибір]` машини: довша перерва — уже не крок показу, а давніший останній вимір — логер, що мовчить
+                             # (зайва кнопка в живого логера дає ≈ 91 хв, тож трьох каденсів замало)
+QUIET_S = 1.5                # `D` послано, `#E` ще немає, а порт мовчить довше — плату скинули й `D` загубилось
 MIN_LINEAR_SPAN_S = 6 * 3600
 CAL0 = 946684800             # 2000-01-01 — звідси календар RTC іде після втрати живлення
 DEFAULT_CAD_MIN = 30
@@ -162,7 +169,7 @@ PLAN = """\
    нього (RUNBOOK §6, «День плати mini»); образ із циклом запису (до фліпу —
    soldier_lora_e5_cycle, після — soldier_lora_e5; 00_07 FW.70); журнал стенду стерти ДО останньої
    прошивки (сторінки 104–121, команда — RUNBOOK §6), інакше стендові епохи займуть кільце. Того ж дня записати
-   SHA теки збірки, git rev-parse --short=12 HEAD: плата його не каже.
+   коміт прошивки й SHA-256 того самого .elf (RUNBOOK §6, «Встановлення», п. 1): плата їх не каже.
 2. Встановлення — удома, ПІСЛЯ останньої прошивки (з тим джерелом RTC, з яким логер іде на
    дерево): увімкнути елементом, дочекатись першої ПАРИ вимірів із показом (≥ 2 каденси: перший
    вимір живе в RAM до другого; датчик під'єднано — пара `NA,NA` якорем не годиться), тоді
@@ -176,10 +183,11 @@ PLAN = """\
       «Show micrometres» у Lolly — щоразу однаково: файл одиниці не називає, а плутанина — множник 3.7.
    в. Спершу USB у ноутбук, тоді шнур у порт (знімати навпаки): хвости — на шнурі.
       Напруга елемента — лише зміряти, ДО кнопки (після неї плата бере міліампери, і на морозі справний показав би ≈ 3.2 В):
-      мультиметр на постійній напрузі, червоний щуп — на хвіст «+» шнура, чорний — на хвіст GND. 3.4–3.7 В — добре; 3.0–3.4 — на
-      спаді, крок е цим візитом або найближчим; нижче 3.0 — цим ([вибір] машини за кривими Saft, док. 31064-2-0923). Рівна
-      напруга — не запас: LS 14500 тримає її ≈ 90 % ємності.
+      мультиметр на постійній напрузі, червоний щуп — на хвіст «+» шнура, чорний — на хвіст GND. 3.5–3.7 В — добре; нижче
+      3.5 — крок е цим візитом: далі лишаються тижні, а не місяці; мороз опускає й справний — однаково крок е ([вибір] машини за
+      кривими Saft, док. 31064-2-0923). Рівна напруга — не запас: LS 14500 тримає її ≈ 90 % ємності.
    г. 08_logger_readout.py capture --port <порт> --out readout_<дата>.txt   + кнопка на сервісному шнурі, кришки не відкривати.
+      Натиснути раз і чекати «— дамп: #E,…» (до ≈ 40 с: дамп іде двічі).
       Чи стрибає показ від попередньої кнопки, каже сам; якщо її тоді ніхто не тиснув, намок порт, і весь ряд судить judge (п. 4).
    ґ. Рама й стрижень (docs/protocols/hardware/pilot_frame_sheet.md §6), спершу поміряти, тоді поправляти: виліт стрижня, смола на
       стику з корою, кільце калюсу, фото гирла збоку крізь щілину під рамою. Сповзання (⚖️ founder 2026-12-23; там само й у
@@ -193,9 +201,13 @@ PLAN = """\
       Перші 10 с не чіпати, тоді по 20 с легко ворушити кабель біля датчика, затиску й коробки. ⚠️ — що робити, каже сам рядок.
       Зовсім тихий обрив видно лише вдома (п. 5).
    е. Елемент міняти лише ПІСЛЯ г: заміна скидає календар, і без файла, знятого перед нею, ряд від минулого візиту втрачає
-      точний час (на LSI кожен 1 % ходу — 6 год за 25 діб). Годину записати, і не раніше ніж за 45 хв — ще один capture, з першою
-      парою нової епохи: інакше на LSI без часу лишиться й вона. Елемент сів, і г не йде, — міняти одразу. Запасний — у
-      пластиковому футлярі, ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
+      точний час (на LSI кожен 1 % ходу — 6 год за 25 діб). На LSI (останнє поле `#S` — 0 чи 2) спершу judge (п. 4): остання епоха
+      `none-lsi`, а напруга в нормі — міняти наступним візитом: епосі треба два зчитування, рознесені на ≥ 6 год, а заміна лишила
+      б одне, і її час пропав би. Щовересня — новий елемент, хоч би що показав мультиметр (на `none-lsi` —
+      щойно є друге зчитування).
+      Годину заміни записати, і не раніше ніж за 45 хв — ще один capture, --out readout_<дата>v2.txt, з першою парою нової епохи:
+      інакше на LSI без часу лишиться й вона. Елемент сів, і г не йде, — міняти одразу. Запасний — у пластиковому футлярі,
+      ⛔ не разом із ключами й свердлами; кришку відкривати лише всуху.
    є. Плату міняти запасною — теж лише ПІСЛЯ г: тишу старої доводить тільки її цілий файл (мовчить — дати свіжий елемент і ще раз). З
       нової — capture не раніше ніж за 45 хв. День записати; домашніх файлів — нової до заміни, старої після — до списку п. 4 не давати.
       Зняту на дерево не повертати: котра з двох коли стояла, файли не кажуть. Повернули — judge і map окремо на кожен відрізок, лише з
@@ -213,7 +225,11 @@ PLAN = """\
    (--mounted — день, коли став ДАТЧИК, другий виїзд, і година після останньої кнопки: бланк «Монтаж»; день отворів додав би тижні
    «перерви»; пояс — +02:00 до 28 березня, +03:00 після; кварц це чи LSI, каже сам файл).
    Добре: «запис … пройшов», «живлення не зникало» (міняв елемент — «скидались: 1»), «без показу 0», «показ не стрибає»,
-   слів «на упорі» немає; «ЛОГЕР: проміжно» — норма до осені.
+   слів «на упорі» немає; «ЛОГЕР: проміжно» — норма до осені. «Звичайний» крок близько нуля, а не 7–38, — показ завмер: обрив,
+   упор чи щуп без контакту.
+   «РЯД ПОРВАНО», а плати не міняли (візит спізнився, і кільце затерло спільне) — живлення не чіпати й зняти ще один capture через
+   ≥ 6 год, найкраще наступного дня: доти на LSI увесь новий дамп без часу. Останній візит: зняту плату не вимикати, вдома через
+   ≥ 6 год — ще один capture (на LSI це другий якір останньої епохи), а judge — з --until: мить, коли зняли.
 5. Того ж вечора — дві копії: файли захоплень, visit_….csv, файл TOMST і фото бланка — у теку пілота й листом собі. Логера й TOMST
    не стирати, доки не прочитано обидві. Тоді мапа, з тими самими файлами:
      08_logger_readout.py map install.txt mount_1.txt mount_2.txt readout_<дата1>.txt … readout_<датаN>.txt --out pilot.csv
@@ -296,6 +312,11 @@ def parse_capture(text: str) -> dict:
     full = [d for d in dumps if d["records"] or d["end"] is not None]
     return {"anchors": anchors, "clock": next((c for c in clocks if c), None),
             "dump": full[-1] if full else {"records": [], "end": None, "bad": 0, "pg": None}}
+
+
+def anchors_clash(a: list[tuple[int, float]]) -> bool:
+    """Два перші якорі одного захоплення розходяться: цифру `#S` загублено — такий файл `map` лишає без якоря."""
+    return len(a) >= 2 and abs((a[1][0] - a[0][0]) - (a[1][1] - a[0][1])) > ANCHOR_AGREE_S
 
 
 def dump_whole(d: dict) -> bool:
@@ -571,8 +592,7 @@ def build(texts: list[str], clock: str | None, guess: float | None = None) -> di
     parsed = [parse_capture(t) for t in texts]
     report: list[str] = []
     for n, t in enumerate(parsed):
-        a = t["anchors"]
-        if len(a) >= 2 and abs((a[1][0] - a[0][0]) - (a[1][1] - a[0][1])) > ANCHOR_AGREE_S:
+        if anchors_clash(t["anchors"]):
             report.append(f"файл {n + 1}: якорі одного захоплення розходяться понад {ANCHOR_AGREE_S:.0f} с — "
                           f"файл без якоря")
             t["anchors"] = []
@@ -676,6 +696,17 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
             per_epoch[hits[0]].append(a)
             said[hits[0]] |= {t["clock"]} - {None}
 
+    met: dict[tuple, set] = {}                 # (сторінка, секунда) → що там уже бачили; дві епохи на одній сторінці мітку ділять законно
+    for i, t in enumerate(caps):
+        own: dict[tuple, set] = {}
+        for r in (r for r in t["dump"]["records"] if r["kind"] == "meas"):
+            own.setdefault((r["pg"], r["s"]), set()).add((r["reading"], r["temp"]))
+        if odd := sorted(at[1] for at, v in own.items() if at in met and met[at] - v and v - met[at]):
+            report.append(f"⚠️ файл {names[i] + 1}: на тій самій секунді не той вимір, що в попередніх файлах, міток — {len(odd)}, перша "
+                          f"{odd[0]}: в одному з них перекручено цифру — знайти його, давши файли без одного, і до списку більше не давати")
+        for at, v in own.items():
+            met[at] = met.get(at, set()) | v
+
     for k, ep in enumerate(epochs):
         anc = per_epoch[k]
         if {"lsi", "lse"} <= said[k]:           # джерело міняє лише скид календаря, тобто нова епоха
@@ -691,6 +722,10 @@ def _map_group(caps: list[dict], names: list[int], epochs: list[list[dict]], clo
         f, kind, note, bounds = make_map(anc, ck, guess)
         meas = [r for r in ep if r["kind"] == "meas"]
         report.append(f"епоха {base + k}: вимірів {len(meas)}, якорів {len(anc)}, мапа {kind}{mark}{note}")
+        # цифра, загублена у шнурі, рядка не псує: показ видає інший файл (вище), а секунду — крок назад без якоря
+        if k and next((r["kind"] for r in ep if r["kind"] not in ("page", "corrupt")), "") == "meas":
+            report.append(f"⚠️ епоха {base + k}: почалась без рядка `#R` — у файлі загублено цифру секунди (тоді епоха вигадана: зняти ще "
+                          f"раз, а цього файла не давати) або якір старту не читається")
         infos.append({"n": len(meas), "anchors": [u for _, u in anc], "kind": kind, "seam": False, "reborn": None, "clock": ck})
         cad, press = next((r["cad"] for r in ep if r.get("cad")), DEFAULT_CAD_MIN), 0
         for r in ep:
@@ -729,12 +764,17 @@ def write_csv(fh, rows: list[dict]) -> None:
 def leaps(seq: list[tuple], limit: int, when) -> tuple[str, str]:
     """«Показ (не) стрибає» → (що видно; що робити — або порожньо). seq — (відтинок, секунда пристрою, показ, каденс у секундах) у
     порядку журналу; відтинок — від кнопки до кнопки в одній епосі. when(n) — коли стався вимір n. Крок через кнопку й перший
-    після неї не лічаться: там рами торкаються руки. NA й пропущена мітка кроку не дають."""
-    size = {}
-    for n in range(2, len(seq)):
-        (k0, *_), (k1, s0, a, _), (k2, s1, b, cad) = seq[n - 2:n + 1]
-        if k0 == k1 == k2 and "NA" not in (a, b) and s1 - s0 <= 1.5 * cad:
-            size[n] = abs(int(b) - int(a))
+    після неї не лічаться: там рами торкаються руки. Крок — від останнього показу відтинку, хай між ними NA чи пропущена мітка, але
+    не далі за GAP_CADS каденсів: довше стовбур міг пройти й сам."""
+    size, last = {}, None                      # last — показ, від якого лічити крок; перший вимір відтинку ним не буває
+    for n in range(1, len(seq)):
+        leg, s, v, cad = seq[n]
+        if leg != seq[n - 1][0]:
+            last = None
+        elif v != "NA":
+            if last is not None and s - seq[last][1] <= (GAP_CADS + 0.5) * cad:
+                size[n] = abs(int(v) - int(seq[last][2]))
+            last = n
     far = [n for n, d in size.items() if d > limit]
     if not far and len(size) < JUMP_FEW:
         return f"чи стрибає показ, судити рано: кроків {len(size)}, а треба від {JUMP_FEW}", ""
@@ -749,18 +789,24 @@ def leaps(seq: list[tuple], limit: int, when) -> tuple[str, str]:
             "нього не вірити")
 
 
-def since_button(records: list[dict], limit: int) -> str:
-    """Той самий рядок для `capture` — лише від попередньої кнопки: до неї датчик рухали руками. Її давність видає мокрий порт."""
-    def ago(s: float) -> str:
-        return f"{s / 86400:.1f} доби тому" if s >= 86400 else f"{s / 3600:.1f} год тому"
+def ago(s: float) -> str:
+    return f"{s / 86400:.1f} доби тому" if s >= 86400 else f"{s / 3600:.1f} год тому"
 
+
+def since_button(records: list[dict], limit: int, now: int) -> str:
+    """Той самий рядок для `capture` — лише від попередньої кнопки: до неї датчик рухали руками. Її давність видає мокрий порт.
+    now — секунда `#S`; менша за останній запис (календар скинувся) — тоді від нього."""
     own = split_epochs(records)[-1]
+    now = max([now, *(r["s"] for r in own if "s" in r)])
     k = max((n for n, r in enumerate(own) if r["kind"] == "anchor" and (r["reason"], r["code"]) == (REASON_BOOT, RESET_PIN)), default=-1)
     seq = [(0, r["s"], r["reading"], cad_s(own)) for r in own[max(k, 0):] if r["kind"] == "meas"]
-    said, do = leaps(seq, limit, lambda n: f"≈ {ago(seq[-1][1] - seq[n][1])}")
+    said, do = leaps(seq, limit, lambda n: f"≈ {ago(now - seq[n][1])}")
+    if na := [s for _, s, v, _ in seq if v == "NA"]:
+        said = (f"без показу {len(na)} із {len(seq)}, уперше ≈ {ago(now - na[0])}, востаннє ≈ {ago(now - na[-1])} (чому — журнал не "
+                f"каже: код датчика — команда M, --plan, п. 3 д); {said}")
     since, more = "від початку запису", f". Датчик ще не на дереві — це норма, далі не читати. На дереві — {do}" if do else ""
     if k >= 0:
-        since = f"від попередньої кнопки, {ago(max(r['s'] for r in own[k:] if 's' in r) - own[k]['s'])},"
+        since = f"від попередньої кнопки, {ago(now - own[k]['s'])},"
         more = more or ("; якщо тоді її ніхто не тиснув, намок порт, і весь ряд судить judge" if len(seq) < JUMP_FEW + 2 else "")
     return f"{since} {said}{more}"
 
@@ -1009,9 +1055,10 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
         out.append("елемент: живлення не зникало " + ("до кінця вікна — дожив" if final else
                    f"— живий на {day(r['end'])}") + " (звір із записами візитів, чи не міняли)")
     out.append(f"годинник: {clock_line}")
-    na = sum(1 for x in inside if x["reading"] == "NA")
+    na = [day(int(x["utc_unix"])) for x in inside if x["reading"] == "NA"]
     edge = sum(1 for x in inside if x["reading"] != "NA" and not TRACK_EDGE[0] <= int(x["reading"]) <= TRACK_EDGE[1])
-    out.append(f"окремо, логера не валить — датчик і дріт: без показу {na} із {len(inside)}"
+    out.append(f"окремо, логера не валить — датчик і дріт: без показу {len(na)} із {len(inside)}"
+               + (f" (уперше {na[0]}, востаннє {na[-1]})" if na else "")
                + (f", на упорі доріжки {edge} (обрив землі датчика чи шток поза ходом)" if edge else "")
                + " · рама й стрижень: лише огляд візиту")
     said, do = leaps([(x["leg"], x["board_s"], x["reading"], x["cad_s"]) for x in inside], jump,
@@ -1044,13 +1091,22 @@ def judge(texts: list[str], mounted: float, until: float, clock: str | None, jum
 # ── захоплення ────────────────────────────────────────────────────────────────
 
 def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
-    """Читає консоль від банера до `#E`, пише файл захоплення."""
+    """Читає консоль від банера до `#E`, просить дамп удруге й пише файл захоплення. Другий дамп у файл не йде: лише звірка —
+    журналу у вікні консолі ніхто не пише, тож два дампи поспіль однакові. Рядки `#S` судять одне одного й годинник хоста,
+    як у `map`."""
     print("на візиті TOMST зчитують ПЕРШИМ: без його ряду датчик судити ні з чим\n"
           "натисни RST (на дереві — кнопку на сервісному шнурі) — консоль слухає 5 с після банера")
     deadline = time.time() + wait_s
-    buf, sent_d, lines = b"", False, []
+    buf, sent_d, lines, heard = b"", False, [], 0.0
+    now, rows, first, clash = 0, [], None, False             # секунда останнього `#S` · рядки після нього · перший цілий дамп
     while time.time() < deadline:
-        buf += ser.read(256)
+        got = ser.read(256)
+        if got:
+            heard = time.time()
+        elif sent_d and time.time() - heard > QUIET_S:   # на кожен `#S` не слати: ним починається й відповідь на `D`
+            ser.write(b"D\n")
+            heard = time.time()
+        buf += got
         while b"\n" in buf:
             raw, buf = buf.split(b"\n", 1)
             line = raw.decode("ascii", "replace").strip()
@@ -1058,26 +1114,55 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
                 line = line[line.find("#S,"):]
             if not line:
                 continue
-            fh.write(line + "\n")
-            lines.append(line)
+            if first is None:
+                lines.append(line)
+                if not line.startswith("#E,"):        # `#E` — після звірки: перерваний на півдорозі файл для `map` обрізаний
+                    fh.write(line + "\n")
+            rows.append(line)
             if line.startswith("#S,"):
-                fh.write(f"#H,{time.time():.3f}\n")   # UTC хоста — у мить прийому рядка стану
-                fh.flush()
-                print(f"— якір: {line}")
+                now, rows = (_ints(line.split(",")[1:2]) or [now])[0], []
+                if first is None:
+                    lines.append(f"#H,{time.time():.3f}")     # UTC хоста — у мить прийому рядка стану
+                    fh.write(lines[-1] + "\n")
+                    fh.flush()
+                    print(f"— якір: {line}")
                 if not sent_d:
                     if line.split(",")[9:] == ["2"]:
                         print("⚠️  кварц не став — годинник іде від LSI, його похибка — відсотки; знову кварц пробують "
-                              "лише після зняття живлення")
+                              "лише після зняття живлення: на стенді — зняти, НА ДЕРЕВІ НЕ знімати — епоха лишилась би з одним "
+                              "якорем, без UTC")
+                    print("— дамп іде двічі, разом до ≈ 40 с: кнопки більше не тиснути, шнура не чіпати")
                     ser.write(b"D\n")
                     sent_d = True
                     deadline = time.time() + wait_s
             elif line.startswith("#E,"):
+                if first is None:
+                    file = parse_capture("\n".join(lines))
+                    d, clash = file["dump"], anchors_clash(file["anchors"])
+                    if dump_whole(d) and not clash:
+                        first, rows = rows, []
+                        print("— перший дамп дійшов, звіряю другим")
+                        ser.write(b"D\n")
+                        deadline = time.time() + wait_s
+                        continue
                 ser.write(b"Q\n")
                 ser.flush()
+                same = first is None or first == rows
+                if same and not clash:
+                    fh.write(line + "\n")
                 fh.flush()                            # «файл цілий» — лише про те, що диск прийняв
+                if not same:
+                    a, b = next(x for x in zip(first, rows) if x[0] != x[1])   # noqa: B905 — довжини бувають різні
+                    print(f"❌ два дампи поспіль різняться (перше — «{a}» і «{b}»): у шнурі губляться цифри — повтори захоплення під "
+                          f"новим іменем, а цей файл перейменуй на bad_…: ні в map, ні в judge його не давати. Різниться те саме місце "
+                          f"й удруге — це вже комірка Flash, не шнур: обидва файли — машині, елемента доти не міняти")
+                    return 4
+                if clash:
+                    print("❌ секунди в рядках `#S` суперечать годиннику ноутбука: у шнурі загублено цифру — повтори захоплення під новим "
+                          "іменем, а цей файл перейменуй на bad_…: якоря часу в ньому немає")
+                    return 4
                 print(f"— дамп: {line}")
-                d = parse_capture("\n".join(lines))["dump"]
-                if not dump_whole(d):
+                if first is None:
                     print("❌ дамп неповний (`#E` ≠ рядків або битий рядок) — повтори захоплення")
                     return 4
                 key, why = install_key(d)
@@ -1086,15 +1171,25 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
                 elif temp_missing(key):
                     print("⚠️  температури в останній парі немає — BME280 мовчить (живлення, адреса 0x76/0x77, дріт): "
                           "до монтажу полагодь, без неї не судяться ні мороз, ні годинник")
+                own = (split_epochs(d["records"]) or [[]])[-1]
+                old = now - max((r["s"] for r in own if r["kind"] == "meas"), default=now)     # давність останнього виміру
+                fresh = -(cad_s(own) // 4) <= old <= GAP_CADS * cad_s(own)       # знизу — межа, за якою `map` якоря не призначає
+                if not fresh and old < 0:
+                    print("⚠️  календар скинувся вже після останнього виміру (живлення зникало) — зачекай 45 хв без кнопки й "
+                          "повтори під новим іменем: доти нова епоха без якоря")
+                elif not fresh:
+                    print(f"⚠️  останній вимір {ago(old)}, логер не пише — датчика на нього не ставити: зачекай 45 хв без кнопки й "
+                          f"повтори під новим іменем; нового виміру немає й тоді — плата чи елемент (--plan, п. 3 е, є)")
                 meas = [r for r in d["records"] if r["kind"] == "meas"]
                 if meas:
-                    print(f"— файл цілий: вимірів {len(meas)}, останній показ {meas[-1]['reading']}, температура {meas[-1]['temp']} °C")
+                    print(f"— {'файл цілий: ' if fresh else ''}вимірів {len(meas)}, останній показ {meas[-1]['reading']}, "
+                          f"температура {meas[-1]['temp']} °C")
                 # без «⚠️»: вільний шток теж стоїть на упорі, а за «⚠️» у mount_1.txt аркуш рами велить датчика не вішати
                 if meas and meas[-1]["reading"] != "NA" and not TRACK_EDGE[0] <= int(meas[-1]["reading"]) <= TRACK_EDGE[1]:
                     print("— показ на упорі: датчик уже на дереві — щуп відійшов від кори або обірвано дріт, оглянути, не їхати; "
                           "шток ще ні на що не спирається — норма")
                 if meas:
-                    print(f"— {since_button(d['records'], jump)}")
+                    print(f"— {since_button(d['records'], jump, now)}")
                 print("— сьогодні ж дві копії цього файла й файла TOMST: у теку пілота (не в репозиторій) і листом собі; логера й "
                       "TOMST не стирати, доки не прочитано обидві")
                 return 0
@@ -1104,6 +1199,9 @@ def capture(ser, fh, wait_s: float, jump: int = JUMP) -> int:
     print("❌ банера чи кінця дампа не дочекались — натисни RST і повтори. Двічі не допомогло: НА ДЕРЕВІ живлення "
           "не знімати — зникне календар епохи; перевір дроти, порт і напругу елемента. НА СТЕНДІ, якщо щойно "
           "стирали сторінки через SWD, — зняти живлення повністю")
+    if first is not None:
+        print(f"— перший дамп у файлі цілий, лише не звірений: файла не стирати. Плата більше не відповідає — допиши в нього останнім "
+              f"рядком «{first[-1]}», і map його візьме")
     return 3
 
 
@@ -1232,9 +1330,12 @@ def selftest() -> int:
         files[-1] = "".join(",".join([*c[:2], f(int(c[2])), *c[3:]] if c[0][0] == "9" and int(c[0]) >= o + 1800 * k0 else c) for c in cells)
         return files
 
-    verdict("pass", rewire(2400, lambda v: "NA"), M, E, "без показу 2401 із 4753", "показ не стрибає: кроків 2350, звичайний 1 (у сосен 7–38), найбільший 1, межа 650")
+    def day_of(k: int) -> str:
+        return dt.datetime.fromtimestamp(at(k), dt.timezone.utc).strftime("%Y-%m-%d")
+
+    verdict("pass", rewire(2400, lambda v: "NA"), M, E, f"без показу 2401 із 4753 (уперше {day_of(2400)}, востаннє {day_of(4800)}) ·", "показ не стрибає: кроків 2350, звичайний 1 (у сосен 7–38), найбільший 1, межа 650")
     # дріт хибить від мітки 2500 до кінця — вирок логера той самий, а рядок датчика каже, від якого дня
-    since = dt.datetime.fromtimestamp(at(2500), dt.timezone.utc).strftime("%Y-%m-%d")
+    since = day_of(2500)
     verdict("pass", rewire(2500, lambda v: str(v * 7919 % 65521)), M, E, f"показ СТРИБАЄ: 2301 із 4751 кроків, уперше {since}, востаннє 2026-03-04; звичайний")
     verdict("pass", rewire(2500, lambda v: str(v + 5000 * (v < 33500))), M, E,
             f"показ стрибнув, разів — 2, уперше {since}: кроків 4751, звичайний 1 (у сосен 7–38), найбільший 5001, межа 650 відліків — дотик, мороз")
@@ -1247,15 +1348,18 @@ def selftest() -> int:
             out.append((leg if n >= quiet else 0, 1800 * n + late * (n >= quiet), str(v), 1800))
         return out
 
-    # межі: крок 650 ⊥ 651 · два рази ⊥ три · доба кроків ⊥ менше (але стрибок видно й тоді) · запізнілий тік ⊥ пропущена мітка
+    # межі: крок 650 ⊥ 651 · два рази ⊥ три · доба кроків ⊥ менше (але стрибок видно й тоді) · пропущено мітку чи три ⊥ чотири
     for seq, says in ((walk(-JUMP), "показ не стрибає: кроків 59,"), (walk(-JUMP - 1), "стрибнув, разів — 1"), (walk(900, -900), "стрибнув, разів — 2"),
                       (walk(900, -900, 900), "СТРИБАЄ: 3 із 61"), (walk(quiet=JUMP_FEW + 2), f"показ не стрибає: кроків {JUMP_FEW},"),
                       (walk(quiet=JUMP_FEW + 1), f"судити рано: кроків {JUMP_FEW - 1},"), (walk(900, quiet=3), "стрибнув, разів — 1"),
-                      (walk(900, late=25), "стрибнув, разів — 1"), (walk(900, late=1800), "показ не стрибає: кроків 58,"),
+                      (walk(900, late=25), "стрибнув, разів — 1"), (walk(900, late=1800), "стрибнув, разів — 1"),
+                      (walk(900, late=3 * 1800 + 25), "стрибнув, разів — 1"), (walk(900, late=4 * 1800), "показ не стрибає: кроків 58,"),
                       (walk(900, -900, leg=1), "показ не стрибає: кроків 58,"), (walk(900, 0, -900, leg=1), "стрибнув, разів — 1")):
         assert says in leaps(seq, JUMP, str)[0], (says, leaps(seq, JUMP, str))
-    gaps = [(0, 0, "1", 1800), (0, 1800, "NA", 1800), (0, 3600, "60000", 1800), (0, 5400, "NA", 1800)]
-    assert leaps(gaps, JUMP, str) == leaps([], JUMP, str) == (f"чи стрибає показ, судити рано: кроків 0, а треба від {JUMP_FEW}", "")
+    # показ зсунувся, доки датчик мовчав: NA між двома показами кроку не ховає; перший вимір відтинку — і тут не точка відліку
+    gaps = [(0, 1800 * n, v, 1800) for n, v in enumerate(["21000"] * 60 + ["NA"] + ["25000"] * 60 + ["NA"])]
+    assert leaps(gaps, JUMP, str)[0].startswith("показ стрибнув, разів — 1, уперше 61: кроків 118, звичайний 0"), leaps(gaps, JUMP, str)
+    assert leaps(gaps[59:62], JUMP, str) == leaps([], JUMP, str) == (f"чи стрибає показ, судити рано: кроків 0, а треба від {JUMP_FEW}", "")
     third = [k for k in full if k < 41 or k % 3]                      # кожної третьої мітки немає: 67 %
     verdict("fail", story(third, 0.0, vis), M, E)
     verdict("interim", story(third, 0.0, vis), M, at(9000))           # до кінця вікна частка — ще не вирок
@@ -1595,27 +1699,68 @@ def selftest() -> int:
     fine, four = "\n".join(verdict("interim", cut[:2], M, E)), PLAN[PLAN.index("\n4. "):PLAN.index("\n5. ")]
     assert all(x in four and x in fine for x in ("пройшов", "живлення не зникало", "без показу 0", "показ не стрибає", "ЛОГЕР: проміжно")), fine
     assert "на упорі" in four and "на упорі" not in fine, fine
+    # перекручена у шнурі цифра рядка не псує: `map` називає її за сусідами, а на справних файлах про це мовчить
+    whole_file, bent = cap(o + 1800 * 20 + 100, ru(o + 1800 * 20 + 100), p0), p0.replace(f"{o + 18000},0,31010,", f"{o + 18000},0,1010,")
+    for early, want in ((p0, ()), (bent, ("файл 2: на тій самій секунді не той вимір, що в попередніх файлах, міток — 1",)),
+                        (p0.replace(f"{o + 18000},0,31010,", f"{(o + 18000) // 10},0,31010,"), ("епоха 1: почалась без рядка `#R`",))):
+        for files in ([whole_file.replace(p0, early), v[1]], [whole_file.replace(p0, early)]):       # є наступний візит — немає його
+            _, rep, _ = map_captures(files)
+            got = [m for m in rep if m.startswith("⚠️")]
+            if early is bent and len(files) == 1:      # самого файла замало: другого свідка немає
+                assert not got, rep
+            else:
+                assert len(got) == len(want) and all(w in g for w, g in zip(want, got)), (want, rep)   # noqa: B905 — довжини звірено
+    first_s = [cap(o + 3700, u0, pair.replace(",31000,", ",3100,")), cap(o + 93700, ru(o + 93700), after)]       # поруч із якорем старту
+    assert any("на тій самій секунді" in m for m in map_captures(first_s)[1])
+    halves = f"{o + 1800 * 99},0,31099,7.0\n#R,2,0,{o + 1800 * 99},0,30\n{o + 1800 * 99},0,31100,7.0\n"      # логер мовчав місяць
+    assert not any(m.startswith("⚠️") for m in map_captures([cap(o + 1800 * 99 + 100, ru(o + 1800 * 99 + 100), p0 + halves)])[1])
+    again = after + f"#R,0,1,{o + 1800},0,30\n{o + 1800},0,30500,-1.5\n{o + 3600},0,30504,-1.5\n"      # нова епоха на тій самій сторінці
+    assert not any(m.startswith("⚠️") for m in map_captures([install, cap(o + 3700, u0 + 9 * day, again)])[1])
     # що друкує `capture`, коли файл цілий: останній вимір; упор — без «⚠️», бо вільний шток теж на упорі
     class Port:
-        def __init__(self, text: str):
-            self.left = text.encode()
+        """Плата на дроті: банер, а на кожне `D` — черговий дамп (останній — скільки просять). Мовчить порт — іде годинник."""
+        def __init__(self, text: str, *dumps: str):
+            self.left, self.dumps, self.sent, self.now = text.encode(), list(dumps), [], 0.0
+
+        def time(self) -> float:
+            return self.now
 
         def read(self, n: int) -> bytes:
             got, self.left = self.left[:n], self.left[n:]
+            self.now += 0.0 if got else 0.2
             return got
 
         def write(self, data: bytes) -> None:
-            pass
+            self.sent.append(data)
+            if data == b"D\n" and self.dumps:
+                self.left += (self.dumps.pop(0) if len(self.dumps) > 1 else self.dumps[0]).encode()
 
         def flush(self) -> None:
             pass
-    def visit(body: str, want: int = 0) -> str:
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            rc = capture(Port(f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{body}#E,{len(body.splitlines()) if want == 0 else 99}\n"), io.StringIO(), 5.0)
-        text = said.getvalue()
+
+    def status(dev: int) -> str:
+        return f"#S,{dev},0,1,1,0,9,0,0,1\n"
+
+    def dump(body: str, dev: int, n: int | None = None) -> str:
+        return f"{status(dev)}{body}#E,{len(body.splitlines()) if n is None else n}\n"
+
+    def talk(port: Port) -> tuple[int, str, str]:
+        """Розмова `capture` з підставною платою → (код, надруковане, файл)."""
+        said, file = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(said), mock.patch.object(time, "time", port.time):
+            rc = capture(port, file, 60.0)
+        return rc, said.getvalue(), file.getvalue()
+
+    def last_s(body: str) -> int:
+        return int([x for x in body.splitlines() if x[0] != "#"][-1].split(",")[0])
+
+    def visit(body: str, want: int = 0, age: int = 100, warn: str = "") -> str:
+        """Візит через age секунд після останнього виміру; warn — яке «⚠️» мусить бути (типово жодного)."""
+        dev = last_s(body) + age
+        rc, text, file = talk(Port(status(dev), dump(body, dev, 99 if want else None)))
         assert rc == want and text.startswith("на візиті TOMST зчитують ПЕРШИМ") and ("дві копії" in text) is (rc == 0), (rc, text)
-        assert "⚠️" not in text, text
+        assert text.count("⚠️") == bool(warn) and warn in text and ("файл цілий" in text) is (rc == 0 and not warn), text
+        assert dump_whole(parse_capture(file)["dump"]) is (rc == 0) and file.count("#S,") == file.count("#H,") == 2, file
         return text
 
     visit(pair, 4)                                 # неповний дамп копіювати рано: спершу повторити
@@ -1647,6 +1792,49 @@ def selftest() -> int:
     for code, says in ((2, "показ не стрибає"), (4, "показ стрибнув, разів — 2")):
         files = [cap(o + 1800 * q + 100, at(q + 100 / 1800), diary(q, code)) for q in (40, 900)]
         assert says in visit(diary(900, code)) and any(says in x for x in judge(files, M, E, None)[0]), says
+    # логер, що мовчить, і плата зі скинутим календарем «файл цілий» не дістають; живий — дістає, і по зайвій кнопці (≈ 91 хв) теж
+    for age in (600, 5460, 4 * 1800, -400):
+        visit(still, age=age)
+    for age, warn in ((4 * 1800 + 1, "останній вимір 2.0 год тому, логер не пише"), (20 * day, "останній вимір 20.0 доби тому, логер не пише"),
+                      (-451, "календар скинувся"), (o + 1200 - last_s(still), "календар скинувся")):
+        text = visit(still, age=age, warn=warn)
+        assert "вимірів 68, останній показ 31068" in text, text
+    assert "від попередньої кнопки, 21.2 доби тому, показ не стрибає" in visit(still, age=20 * day, warn="логер не пише")
+    # масові NA: остання пара ціла, а рядок каже скільки, відколи й доки — від кнопки, не від початку запису
+    mute = "".join(f"{o + 1800 * k},0,{'NA' if 100 <= k < 300 else 31000 + k},-1.5\n" for k in range(1, 401))
+    assert "без показу 200 із 400, уперше ≈ 6.3 доби тому, востаннє ≈ 2.1 доби тому (" in visit(mute), visit(mute)
+    assert "без показу" not in visit(mute + button(401) + "".join(row(k, 31000 + k) for k in range(401, 404)))
+    # цифра, загублена у шнурі, кількості рядків не міняє: показ, секунда й температура однаково дають код 4, а файл — без `#E`
+    dev = last_s(still) + 100
+    good = dump(still, dev)
+    for a, b in ((",31011,", ",3111,"), (f"{o + 1800 * 11},", f"{(o + 1800 * 11) // 10},"), (",31011,-1.5", ",31011,-1.0")):
+        for pair_of in ((good.replace(a, b), good), (good, good.replace(a, b))):
+            assert pair_of[0] != pair_of[1] and all(dump_whole(parse_capture(x)["dump"]) for x in pair_of), (a, b)
+            port = Port(status(dev), *pair_of)
+            rc, text, file = talk(port)
+            assert rc == 4 and "два дампи поспіль різняться" in text and "файл цілий" not in text and "— дамп: " not in text, (rc, text)
+            assert "#E" not in file and port.sent == [b"D\n", b"D\n", b"Q\n"], (port.sent, file[-80:])
+    # другий дамп без одного рядка: `#E` у ньому каже більше, ніж дійшло
+    assert talk(Port(status(dev), good, good.replace(row(12, 31012), "")))[0] == 4
+    # цифра, загублена в самому якорі (банер чи `#S` перед дампом), — теж код 4: `map` лишив би файл без якоря
+    for hail, first_dump in ((status(dev // 10), good), (status(dev), dump(still, dev // 10))):
+        rc, text, file = talk(Port(hail, first_dump, good))
+        assert rc == 4 and "суперечать годиннику" in text and "файл цілий" not in text and "#E" not in file, (rc, text)
+    # плата вмерла між дампами: дописаний рукою `#E` робить із файла цілий
+    rc, text, file = talk(Port(status(dev), good, ""))
+    assert rc == 3 and f"рядком «#E,{len(still.splitlines())}»" in text and not dump_whole(parse_capture(file)["dump"]), (rc, text)
+    assert dump_whole(parse_capture(file + f"#E,{len(still.splitlines())}\n")["dump"]), file
+    # другу кнопку натиснуто посеред першого дампа чи другого: `D` пішло в скид, банер без відповіді — `D` ще раз, а не дві хвилини тиші
+    cut_off = good[:len(good) // 2] + status(dev + 9)
+    for dumps in ((cut_off, good), (good, cut_off, good)):
+        port = Port(status(dev), *dumps)
+        rc, text, file = talk(port)
+        assert rc == 0 and port.sent == [b"D\n"] * 3 + [b"Q\n"] and port.now < 5 and "кнопки більше не тиснути" in text, (rc, port.sent, text)
+        assert parse_capture(file)["dump"]["records"] == parse_capture(good)["dump"]["records"], file
+    # глуха плата: `D` повторюється, та кінець настає
+    port = Port(status(dev))
+    assert talk(port)[0] == 3 and port.now < 70 and b"Q\n" not in port.sent, port.now
+    assert "НА ДЕРЕВІ НЕ знімати" in talk(Port(status(dev).replace(",1\n", ",2\n"), good))[1]
     # порт не відкрився чи кабель вискочив посеред дампа — рядок і код 1, не трейсбек; файл не записався — теж, але порт тут ні до чого,
     # і «файл цілий» про нього не сказано
     class Lost(OSError):
@@ -1665,20 +1853,36 @@ def selftest() -> int:
             return super().read(n)
 
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
-    dump = f"#S,{o + 3700},0,1,1,0,9,0,0,1\n{pair}"
-    for port, out, disk, why in ((Lost(2, "could not open port x"), "a.txt", soft, "термінал"), (Unplugged(dump), "a.txt", soft, "термінал"),
-                                 (Unplugged(dump + "#E,4\n"), "теки немає/a.txt", soft, "No such file"), (Unplugged(dump + "#E,4\n"), "a.txt", 150, "File too large")):
+    hello, twice = status(o + 3700), dump(pair, o + 3700)
+    for port, out, disk, why in ((Lost(2, "could not open port x"), "a.txt", soft, "термінал"), (Unplugged(hello + pair), "a.txt", soft, "термінал"),
+                                 (Unplugged(hello, twice, twice[:90]), "a.txt", soft, "термінал"),       # вискочив посеред звірки
+                                 (Unplugged(hello, twice), "теки немає/a.txt", soft, "No such file"), (Unplugged(hello, twice), "a.txt", 150, "File too large")):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as told, \
                 mock.patch.dict(sys.modules, serial=mock.Mock(Serial=mock.Mock(side_effect=[port]), SerialException=Lost)), \
                 mock.patch.object(sys, "argv", ["08", "capture", "--port", "x", "--out", str(Path(tmp) / out)]):
             resource.setrlimit(resource.RLIMIT_FSIZE, (disk, hard))      # далі ОС у файл не пише, як на повному диску
             try:
                 rc = main()
+                assert "#E" not in (Path(tmp) / out).read_text() if (Path(tmp) / out).exists() else True, out
             finally:
                 resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
         text = told.getvalue()
         assert rc == 1 and why in text and "зніми ще раз" in text and "файл цілий" not in text, (rc, why, text)
         assert ("термінал" in text) is (why == "термінал"), text
+    # наявного захоплення `capture` не затирає й із --force: у ньому може бути єдиний якір старої епохи; `map` свій CSV — може
+    with tempfile.TemporaryDirectory() as tmp:
+        kept, other = Path(tmp) / "readout_1.txt", Path(tmp) / "readout_1v2.txt"
+        for force in ((), ("--force",)):
+            for busy, free in (((kept,), "readout_1v2.txt"), ((kept, other), "readout_1v3.txt")):
+                for f in busy:
+                    f.write_text(install)
+                with contextlib.redirect_stdout(io.StringIO()) as told, mock.patch.object(
+                        sys, "argv", ["08", "capture", "--port", "x", "--out", str(kept), *force]):
+                    assert main() == 1 and told.getvalue().rstrip().endswith(free), told.getvalue()
+                assert kept.read_text() == install
+                other.unlink(missing_ok=True)
+        with contextlib.redirect_stderr(io.StringIO()), mock.patch.object(sys, "argv", ["08", "map", str(kept), "--out", str(kept), "--force"]):
+            assert main() == 0 and kept.read_text().startswith("utc_unix")
     # прапорець «час виставлено»: UTC календаря — лише без якоря
     rows, _, _ = map_captures(["#S,1,0,1,1,0,2,0,0\n" + f"{u0},1,5,NA\n#E,1\n"])
     assert rows[0]["map"] == "device-utc" and rows[0]["utc_unix"] == str(u0), rows
@@ -1687,11 +1891,14 @@ def selftest() -> int:
                                      "виліт стрижня, смола", "--compare tree_set_2.csv", "Елемент міняти лише ПІСЛЯ г", " judge install.txt", "дві копії",
                                      "не прочитано обидві")]
     assert order == sorted(order) and "мінят" not in PLAN[order[1]:order[4]], order
+    # елемент, що сідає, відкладати нікуди: візити — раз на кілька місяців
+    assert not any(x in PLAN for x in ("найближчим", "наступного разу")) and "нижче\n      3.5 — крок е цим візитом" in PLAN and "Щовересня" in PLAN
     for wrong in ("--prot", "--wait=2хв"):               # описка в ключі чи не число — «аргументи», а не «плата відповіла помилкою»
         got = subprocess.run([sys.executable, "-B", __file__, "capture", wrong], capture_output=True, text=True)
         assert got.returncode == 1 and got.stderr.startswith("❌ "), (wrong, got)
     print("✅ selftest: мапа й extrap, шов візитів і розрив, межі присуду, доказ якоря парою, межі епох, гейт швидкості, візит із двох "
-          "захоплень, обрізаний дамп, джерело годинника з `#S`, «показ стрибає», нагадування візиту й описка в ключі")
+          "захоплень, обрізаний дамп, джерело годинника з `#S`, «показ стрибає», нагадування візиту, логер, що мовчить, два дампи поспіль, друга кнопка, наявний файл і "
+          "описка в ключі")
     return 0
 
 
@@ -1712,7 +1919,7 @@ def main() -> int:
     p.add_argument("--jump", type=int, default=JUMP,
                    help="capture · judge: межа кроку між сусідніми показами, відліків (підстава й застереження — у коді)")
     p.add_argument("--out")
-    p.add_argument("--force", action="store_true", help="перезаписати наявний --out")
+    p.add_argument("--force", action="store_true", help="map: перезаписати наявний --out (файла захоплення capture не затирає)")
     p.add_argument("--plan", action="store_true")
     p.add_argument("--selftest", action="store_true")
     args = p.parse_args()
@@ -1722,6 +1929,12 @@ def main() -> int:
     if args.plan or args.mode is None:
         print(PLAN)
         return 0
+    if args.mode == "capture" and args.out and Path(args.out).exists():     # у ньому може бути єдиний якір старої епохи
+        old = Path(args.out)
+        # «v2», не «_2»: глоб readout_*.txt (сторінка вересня) у zsh з нашою локаллю ставить «_2» ПЕРЕД першим файлом того ж дня
+        free = next(p for n in itertools.count(2) if not (p := old.with_name(f"{old.stem}v{n}{old.suffix}")).exists())
+        print(f"❌ {old} уже є, а захоплення не перезаписують, і з --force теж — дай інше імʼя: --out {free}")
+        return 1
     if args.out and Path(args.out).exists() and not args.force:
         print(f"❌ {args.out} уже є — інше --out або --force")
         return 1

@@ -76,9 +76,11 @@ footer { margin-top: auto; padding-top: 1mm }
 <div class="f k s12">Увечері: <label>рядок у <code>trips.csv</code></label><label>фото й сторінка — листом собі</label><label>і в теку <code>~/pilot_2027</code>, не в репозиторій</label><small>немає — <code>mkdir ~/pilot_2027</code></small></div>
 </div>
 <h2>Удома, перед виїздом із датчиком <small>· обидва виїзди одним днем — заповнити напередодні</small></h2>
-<div class="g" style="--h:14.4mm">
+<div class="g" style="--h:11.6mm">
 <div class="f">Плата логера, №</div><div class="f">Образ, дописати хвіст<br><code>soldier_lora_e5</code></div>
-<div class="f s6">SHA прошивки — з дня, коли шив, не сьогоднішній<br><small>тоді: <code>git rev-parse --short=12 HEAD</code> у теці збірки</small></div>
+<div class="f s6">Коміт прошивки — з дня, коли шив, без «-dirty»<br><small><code>git describe …</code> — RUNBOOK §6, «Встановлення», п. 1</small></div>
+<div class="f s6">Після ОСТАННЬОЇ прошивки <code>-ob displ</code>: IWDG_STOP = 1<br><label>ця плата</label><label>запасна, № ____</label><label>виводи — в теці</label></div>
+<div class="f">SHA-256 того .elf<br><small>перші 12; сам файл — у теці</small></div><div class="f">«Земля» датчика, Ом<br><small>омметром, коли паяв</small></div>
 <div class="f">Годинник, кінець рядка #S<br><small>1 — кварц · 0 чи 2 — LSI</small></div><div class="f">Елемент: код дати на корпусі<br><small>записати, коли вставляєш</small></div>
 <div class="f">Елемент, В</div><div class="f">install.txt знято, коли<br><small>≥ 6 год до mount_1.txt</small></div>
 <div class="f">Магніт на шток, голе місце<br><label>тягне</label><label>ледь</label><label>ні</label></div>
@@ -172,7 +174,7 @@ footer { margin-top: auto; padding-top: 1mm }
 </div>
 <h2>4. Напруга, тоді логер <small>· <code>08_logger_readout.py capture</code>, кнопка; елемента поки не міняти</small></h2>
 <div class="g" style="--h:15mm">
-<div class="f">Напруга ДО кнопки, В<br><small>добре 3,4–3,7; менше — крок 8</small></div><div class="f">Кнопка о</div>
+<div class="f">Напруга ДО кнопки, В<br><small>добре 3,5–3,7; менше — крок 8</small></div><div class="f">Кнопка о</div>
 <div class="f">Скільки тому попередня<br><small>не минулий візит — намок порт</small></div><div class="f">Вимірів</div>
 <div class="f s6">Показ відтоді<br><label>не стрибає</label><label>стрибнув, разів ____</label><label>СТРИБАЄ, від:</label></div>
 <div class="f">Звичайний крок<br><small>у сосен 7–38</small></div><div class="f">Найбільший крок<br><small>межа 650</small></div>
@@ -206,10 +208,10 @@ footer { margin-top: auto; padding-top: 1mm }
 </table>
 <h2>7. Дріт — остання кнопка <small>· <code>07_ktr_stand.py … --compare</code>; рами вже не чіпати; 10 с тихо, тоді по 20 с на місце</small></h2>
 <div class="g">
-<div class="f">Збудження, % від монтажу<br><small>межа ± 2</small></div><div class="f">Найбільший крок<br><small>межа 130</small></div>
+<div class="f">Збудження, % від монтажу<br><small>межа −2…+1</small></div><div class="f">Найбільший крок<br><small>межа 130</small></div>
 <div class="f">Поворушив біля<br><label>датчика</label><label>затиску</label><label>коробки</label></div><div class="f"><label>усі рядки ✅</label><br>Ні — котрий:</div>
 </div>
-<h2>8. Елемент — міняти лише тепер <small>· нижче 3,0 В — сьогодні, 3,0–3,4 — сьогодні чи наступного разу; сів зовсім — одразу</small></h2>
+<h2>8. Елемент — міняти лише тепер <small>· нижче 3,5 В — сьогодні; щовересня — новий за будь-якої напруги; сів — одразу</small></h2>
 <div class="g">
 <div class="f"><label>не міняв</label><br><label>міняв о</label></div><div class="f">Новий: В · код дати</div>
 <div class="f s6">Ще один capture о<br><small>≥ 45 хв потому, інакше ряд без часу</small></div>

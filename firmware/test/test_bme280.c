@@ -429,6 +429,27 @@ static void test_calib_h4_h5_sign_extension(void)
     ASSERT_EQ(c.dig_H5, -198);
 }
 
+static void test_calib_burst_tail_ff_is_a_bus_failure(void)
+{
+    /* SDA відпущено посеред burst: NACK немає, решта байтів — 0xFF. З байтів 0…3 температура
+     * стала б ≈ 0 °C; далі — стеля перевірки: OK, але зсув T менший за 0.1 °C. */
+    for (int k = 0; k < 26; k++) {
+        FakeBme f;
+        Bme280_Calib c;
+        int32_t tf;
+        fake_init(&f);
+        memset(&f.reg[BME280_REG_CALIB_TP + k], 0xFF, (size_t)(26 - k));
+        int rc = Bme280_Read_Calib(&FAKE_OPS, &f, &c);
+        if (rc != (k < 4 ? BME280_ERR_I2C : BME280_OK)) FAILF("0xFF з байта %d → rc %d", k, rc);
+        if (rc == BME280_OK) ASSERT_NEAR(Bme280_Compensate_T(&c, 519888, &tf), 2508, 10);
+    }
+    FakeBme z;   /* нульовий нахил — теж не калібрування */
+    Bme280_Calib c;
+    fake_init(&z);
+    memset(&z.reg[BME280_REG_CALIB_TP], 0, 26);
+    ASSERT_EQ(Bme280_Read_Calib(&FAKE_OPS, &z, &c), BME280_ERR_I2C);
+}
+
 static void test_calib_waits_for_im_update(void)
 {
     FakeBme f;
@@ -730,6 +751,7 @@ int main(void)
     RUN(test_forced_burst_unpacks_20_20_16);
     RUN(test_calib_unpack_table16);
     RUN(test_calib_h4_h5_sign_extension);
+    RUN(test_calib_burst_tail_ff_is_a_bus_failure);
     RUN(test_calib_waits_for_im_update);
     RUN(test_slow_conversion_within_budget);
     RUN(test_stuck_status_times_out_bounded);

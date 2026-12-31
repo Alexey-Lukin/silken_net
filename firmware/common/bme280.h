@@ -272,6 +272,13 @@ static inline int Bme280_Read_Calib(const Bme280_Ops *ops, void *io, Bme280_Cali
     }
     c->dig_T1 = Bme280_Le16(&a[0]);
     c->dig_T2 = (int16_t)Bme280_Le16(&a[2]);
+    /* Нахил температури додатний. Датчик, що відпустив SDA посеред burst, NACK не дає: при читанні
+     * підтверджує майстер, і решта байтів — 0xFF. Обрив на байтах 0…3 дав би ≈ 0 °C із кодом OK, а
+     * так — збій шини з повтором. Обрив далі не ловиться: T зсуне менш ніж на 0.1 °C, а P і H — як
+     * вийде. */
+    if (c->dig_T2 <= 0) {
+        return BME280_ERR_I2C;
+    }
     c->dig_T3 = (int16_t)Bme280_Le16(&a[4]);
     c->dig_P1 = Bme280_Le16(&a[6]);
     c->dig_P2 = (int16_t)Bme280_Le16(&a[8]);

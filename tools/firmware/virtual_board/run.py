@@ -262,10 +262,12 @@ def scene_stand(d: Path, build: Path) -> list[str]:
 
 
 def scene_torn(d: Path, build: Path) -> list[str]:
-    """Порваний dw — `#X`, а не вимір: і після давньої виправленої помилки (RM0461 §3.3.3), і коли NMI запізнився."""
+    """Порваний dw — `#X`, а не вимір: і після давньої виправленої помилки (RM0461 §3.3.3), і коли NMI запізнився, і коли ECCR мовчить."""
     path, bad = build / f"{CYCLE}.elf", []
-    for late in (0, 100):                        # тактів; без витримки вікна такий NMI зациклив би старт
-        b = Board(d / "vboard", path)
+    # NMI із запізненням, тактів: без витримки вікна він зациклив би старт. Сліпий ECCR (ES0506 §2.2.5): NMI є, біта ECCD немає —
+    # обробник, що спершу питав би біт, крутив би старт вічно
+    for late, how in ((0, ()), (100, ()), (0, ("--eccr-blind",))):
+        b = Board(d / "vboard", path, *how)
         b.run(86400)
         b.cmd(f"ecc1 {ElfImage(path).sym['main'][0] & ~1:x}")
         b.cmd("ecc2 08034050")                   # десятий dw першої сторінки журналу
@@ -274,7 +276,7 @@ def scene_torn(d: Path, build: Path) -> list[str]:
         claims = judge_rows(rc, lines, said, 46)
         if sum(x.startswith("#X,") for x in lines) != 1:
             claims.append("порваний dw не названо `#X`")
-        bad += [f"NMI + {late} тактів: {x}" for x in claims + done(b)]
+        bad += [f"NMI + {late} тактів{', ECCR сліпий' if how else ''}: {x}" for x in claims + done(b)]
     return bad
 
 

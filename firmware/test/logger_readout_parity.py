@@ -111,6 +111,8 @@ def check_seasons(binary: str, readout) -> str | None:
         missing = [p for p in says if not re.search(p, text, re.S)]
         if missing:
             return f"сезон «{story}»: у звіті немає {missing}\n{text}"
+        if re.search("⚠️ (епоха|файл)", text):                 # шнура тут немає: перекрученій цифрі взятись нізвідки
+            return f"сезон «{story}»: справний дамп названо перекрученим\n{text}"
     return None
 
 

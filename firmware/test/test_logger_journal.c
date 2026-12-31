@@ -674,6 +674,17 @@ TEST(test_program_failure_pauses_then_resumes_by_itself)
     for (int i = 0; i < n; i++) { ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S); ASSERT_EQ(D.r[i], i); }
     ASSERT_EQ(D.r[n], n + 3); ASSERT_EQ(D.t[n + 1], T0 + (uint32_t)(n + 4) * CAD_S);
     ASSERT_EQ(M.reprogram_errors, 0);
+    /* між відмовами сторінка відкрилась — друга коштує знову найкоротшої паузи, а не подвоєної */
+    for (int i = n + 5; j.cur == 1 && !LogJ_Holding(&j); i++) {
+        LogJ before = j; Mock flash = M;
+        LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
+        if (j.cur == 1) continue;                             /* сторінка 1 ще не повна */
+        j = before; M = flash;                                /* той самий вимір, але сторінки 2 відкрити нічим */
+        M.fail_program_at = M.programs; M.fail_program_n = NOTHING_TAKES;
+        LogJ_Record(&j, T0 + (uint32_t)i * CAD_S, (uint16_t)i, 0);
+    }
+    ASSERT_TRUE(LogJ_Holding(&j));
+    ASSERT_EQ(j.hold_len, 1);
 }
 
 TEST(test_resume_program_failure_keeps_timestamps_true)
@@ -2119,6 +2130,12 @@ TEST(test_run_stopped_calendar_starves_the_dog)
     LogRun r; LogRun_Init(&r);
     for (int i = 0; i < 3; i++) LogRun_Tick(&r, &j, &RX, &f);
     ASSERT_TRUE(rx_hunger(&f) > DOG_MAX_S);
+    /* календар перестав читатись назавжди: нуль — теж не рух, скільки б тіків їх не прийшло */
+    LogJ k = run_journal();
+    RunFx g = { .t = T0, .meas_s = 1u, .dead_from = T0 + TICK, .dead_to = UINT32_MAX };
+    LogRun q; LogRun_Init(&q);
+    for (int i = 0; i < 6; i++) LogRun_Tick(&q, &k, &RX, &g);
+    ASSERT_TRUE(rx_hunger(&g) > DOG_MAX_S);
 }
 
 TEST(test_run_refused_arming_starves_the_dog_within_a_day_and_keeps_the_series)

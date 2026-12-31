@@ -56,7 +56,10 @@ ForestGEO/AutoDendrometers, 2022–2026; ibot-geoecology/myClim) і звірен
 
 `[вибір]` машини, не присуд: доба — за UTC+3; день іде в рахунок, коли обидва ряди мають ≥ 43 із 48 комірок; вікно — коли в
 ньому ≥ 20 пар сусідніх днів; тиждень зведено, коли кореляція температур ≥ 0.8 і зсув не на краю ±11.5 год; добу звірено, коли
-найкращий зсув — нуль і ρ ≥ 0.6. Вікна бракує — вирок лише за founder-ом. ⚠️ Мʼякше за букву присуду: дзеркальний ряд
+найкращий зсув — нуль і ρ ≥ 0.6. Термометр логера замовк (за тиждень менш як 3 доби температури, а показів більше) — звести нічим:
+на кварці такий тиждень після --mounted бере зсув 0, і звіт це каже, — якщо жоден інший тиждень кварцу після --mounted не
+розійшовся з TOMST понад 1 год чи на добу і `map` не писав «@lsi»; рядок «годинник» його однаково не доводить. Температура, що є,
+але не сходиться, — не цей випадок. Вікна бракує — вирок лише за founder-ом. ⚠️ Мʼякше за букву присуду: дзеркальний ряд
 («від доби до доби» ≤ −0.6, або нижче 0.2 при «усередині доби» ≤ −0.5) — це знак масштабу чи переплутані кінці доріжки, тож він
 «не обчислено», а не «провал» (⚖️ founder 2026-12-29 — лишити; самі пороги — вибір машини).
 
@@ -666,6 +669,16 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     clock, drifting = logger_clock(logger_text, clock, since)
     out += clock_row(lags, bad, clock, since, over)
     lags = {w: None if w in bad else v for w, v in lags.items()}
+    week = 7 * PER_DAY
+    seen, warm = ({w: len(list(g)) for w, g in itertools.groupby(sorted(cells((t, v[i]) for t, v in logger.items())), lambda c: c // week)}
+                  for i in (0, 1))
+    inside = {w for w in lags if first < (w + 1) * week and w * week < first + days * PER_DAY}
+    if mute := {w for w in inside if warm.get(w, 0) < 3 * PER_DAY <= seen.get(w, 0)}:       # термометр замовк, а датчик пише: звести нічим
+        quartz = {w for w in lags if stood is not None and w * week >= (stood + 1) * PER_DAY} - drifting      # удома температура чужа
+        astray = clock == "lsi" or "@lsi" in logger_text or any(bad.get(w) or abs(lags[w] or 0) * BIN / 3600 > CLOCK_PASS_H for w in quartz)
+        trusted = set() if astray else mute & quartz
+        lags |= dict.fromkeys(trusted, 0)
+        out.append(f"термометр логера мовчав, тижнів: {len(mute)}; зсув годинника взято 0, за кварцом, — у {len(trusted)}, решта у вирок не йде")
     stop = sum(1 for t, v in tomst.items() if not 0 < v[0] < TOMST_TOP_UM and first <= (t + TZ) // BIN < first + days * PER_DAY)
     if stop:
         out.append(f"⚠️ TOMST на упорі у {stop} рядках вікна — там референс не міряв, у рахунок не йде")
@@ -679,6 +692,7 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     early = (today or dt.date.today().isoformat()) <= end                 # сезон іще йде — запис лічимо до останнього зчитування
     out.append(kept(tomst, a.timestamp() if since is None else since, min(over, max(tomst) + 1) if early else over))
     if scale:
+        out.append(f"масштаб: {scale:+g} мкм на відлік — звірити з бланком «Монтаж», с. 1")
         settled = first if stood is None else (stood + 2) * PER_DAY       # раніше — дім, дорога і перша доба щупа на корі
         start_cell = max(first, settled)
         span = (start_cell, first // PER_DAY + days - start_cell // PER_DAY)
@@ -805,6 +819,8 @@ def selftest() -> int:
     a, b, gap = grown(lines)
     truth = median(tops[-5:]) - median(tops[:5])
     check("ріст за обома приладами — той, що закладено в модель", abs(a - truth) <= 5 and abs(b - truth) <= 12 and gap == b - a, (truth, lines))
+    check("звіт називає масштаб, яким пораховано", [pick(run(sound, sc=s)[0], "масштаб: ").split(" — ")[0] for s in (k, -0.135, None)]
+          == ["масштаб: +0.153 мкм на відлік", "масштаб: -0.135 мкм на відлік", ""], lines)
     got = [re.findall(r"водою, (\S+)", "".join(run(sound, mounted=m)[0]))[0] for m in (None, "2027-04-24", "2027-04-29", "2027-04-30", "2027-05-17")]
     check("ріст — від 1 травня, а став датчик пізніше — від другої доби після нього", got == ["2027-05-01"] * 3 + ["2027-05-02", "2027-05-19"], got)
     a, b, _ = grown(run(sound, sc=1.1 * k)[0])
@@ -1120,6 +1136,27 @@ def selftest() -> int:
     except BadFile as e:
         clash = str(e)
     check("--clock суперечить стовпчику CSV — відмова", "прибери --clock" in str(clash), clash)
+    # термометр замовк, датчик пише: зсув 0 — лише на кварці, після монтажу й доки решта тижнів кварцу не сперечається
+    def silent(csv_text: str, since: float) -> str:
+        return "\n".join(re.sub(r"(,linear,\d+,)[-\d.]+", r"\1NA", x) if x[0].isdigit() and int(x.split(",")[0]) >= since else x
+                         for x in csv_text.splitlines())
+    dead = silent(sound, july)
+    stand = dt.datetime.fromisoformat("2027-05-19T00:00:00+03:00").timestamp()       # доти — удома: хвиля та сама, слабша й на 4 год пізніша
+    room = [(t, 18 + 0.4 * (temp[max(0, i - 16)][1] - 18) if t < stand else c) for i, (t, c) in enumerate(temp)]
+    for name, csv_text, kw, want, whole, zero in (
+            ("на кварці вирок є", dead, {}, "pass", 123, 9), ("на LSI — як доти, founder", dead, {"clock": "lsi"}, "founder", 61, 0),
+            ("увесь сезон на кварці", silent(sound, 0), {}, "pass", 123, 18), ("без --mounted зсуву не вигадуємо", dead, {"mounted": None}, "founder", 61, 0),
+            ("змонтовано 17 червня — домашні тижні не в рахунку", silent(sound, 0), {"mounted": "2027-06-17"}, "founder", 69, 10),
+            ("удома до 19 травня температура запізнювалась — кварцу це не свідок", silent(as_logger(stem, room, k, 2.5), july),
+             {"mounted": "2027-05-19"}, "pass", 115, 9),
+            ("кварц, що до того відстав на 3.5 год", silent(slid(3.5), july), {}, "founder", 61, 0),
+            ("кварц, що до того збився на добу", silent(slid(24), july), {}, "founder", 0, 0),
+            ("кварц, що часом стояв («@lsi»)", dead.replace(",linear,", ",linear@lsi,"), {}, "founder", 61, 0),
+            ("з липня LSI — нуль не для нього", silent(sourced(lambda t: t < july), july), {"clock": None}, "founder", 61, 0)):
+        lines, v = run(csv_text, **{"clock": "lse", **kw})
+        check(f"термометр замовк: {name}", v == want and pick(lines, "днів у рахунку").startswith(f"днів у рахунку {whole} із 123" if whole else "")
+              and f"за кварцом, — у {zero}, решта" in pick(lines, "термометр логера мовчав") and "пройшов" not in clock_line(lines), lines)
+    check("термометр живий — рядка про тишу немає", not pick(run(sound, clock="lse")[0], "термометр логера мовчав"))
     other = season(random.Random(99), "2027-04-24", 130)[1]
     alien = as_logger(stem, [(t, c if t < july else 18 + (o - 18) * math.sin(t)) for (t, c), (_, o) in zip(temp, other, strict=True)], k, 2.5)
     lines, v = run(alien, clock="lse")

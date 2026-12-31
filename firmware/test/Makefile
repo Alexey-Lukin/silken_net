@@ -712,12 +712,15 @@ standby_wake: $(BINDIR)/test_standby_wake
 	        if (nrun != 1) { print "FAIL [FW.70]: Logger_Run() не стоїть одразу за Logger_Boot під гейтом циклу"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 # [гоча firmware #30] Чужий прапорець FLASH->SR валить НАСТУПНУ операцію: одразу за кожним Unlock — гасіння. А пише у Flash
-# лише Silken_Flash_Program_Dw (flash_eccd.h): він один скидає кеш даних, без чого перечитування записаного сліпе.
+# лише Silken_Flash_Program_Dw (flash_eccd.h): він один скидає кеш даних, без чого перечитування записаного сліпе — тож
+# одразу за записом стоять Lock і скид кешу, саме в цьому порядку (host кешу не має, модель чипа теж).
 	@awk '{ c = $$0; sub("//.*", "", c); gsub(/[ \t]+/, "", c) } c == "" { next } \
 	  u && c != "__HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_SR_ERRORS);" { print "FAIL [FW.70]: після HAL_FLASH_Unlock() немає гасіння FLASH_FLAG_SR_ERRORS, " FILENAME ":" FNR; bad = 1 } \
 	  { u = (c == "HAL_FLASH_Unlock();"); n += u } \
 	  c ~ /HAL_FLASH_Program\(/ && FILENAME !~ /flash_eccd/ { print "FAIL [FW.70]: запис у Flash повз Silken_Flash_Program_Dw, " FILENAME ":" FNR; bad = 1 } \
-	  c ~ /HAL_FLASH_Program\(/ { w++ } \
+	  p == 2 && c != "HAL_FLASH_Lock();" || p == 1 && c != "Silken_Flash_Dcache_Reset();" { print "FAIL [FW.70]: за HAL_FLASH_Program мають стояти HAL_FLASH_Lock() і Silken_Flash_Dcache_Reset(), " FILENAME ":" FNR; bad = 1 } \
+	  p { p-- } \
+	  c ~ /HAL_FLASH_Program\(/ { w++; p = 2 } \
 	  END { if (n != 5 || w != 1) { print "FAIL [FW.70]: HAL_FLASH_Unlock — " n + 0 " (чотири стирання й один запис), HAL_FLASH_Program — " w + 0 " (один): пін осліп"; bad = 1 } exit bad }' ../soldier/main.c ../queen/main.c ../common/flash_eccd.h
 
 $(BINDIR)/test_queen: test_queen_logic.c ../common/silken_crc.h ../common/flash_keys.h ../queen/cmd_token.h ../queen/cmd_dedup.h ../queen/queen_uid.h ../queen/queen_time.h ../common/ota_seal_wire.h \
