@@ -99,4 +99,11 @@ Rails.application.configure do
          Безпечна форма: ActiveRecord::Base.transaction { …; raise ActiveRecord::Rollback }
     MSG
   end
+
+  # [OPS.22] rspec-rails 8.1.1 почав слухати цей прапор (`load_defaults` вмикає його з 7.0) і
+  # обгортає КОЖЕН приклад у Rails executor, а той вмикає кеш запитів на весь приклад. Гейт
+  # N+1 (Prosopite) закешованого не бачить: другий такий самий GET у прикладі показував йому
+  # 2 читання з 8 (2026-12-31). А спеки, що чекають на чужий рядок чи замок, читали власну
+  # застиглу відповідь. Запит свій executor дістає й так — вимкнено лише обгортку прикладу.
+  config.active_support.executor_around_test_case = false
 end
