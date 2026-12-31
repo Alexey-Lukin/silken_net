@@ -15,7 +15,7 @@ Eight files. One folder per date; a stamp fits only the version in the commit na
 |---|---|---|
 | [`2026-12-29`](2026-12-29/) | [`6a5f63972`](https://github.com/Alexey-Lukin/silken_net/commit/6a5f63972) | in Bitcoin blocks 982158, 982160, 982168 and 982183; the first is dated 29 December 2026, 11:31 UTC. All eight proofs were checked that evening against block headers from a public explorer (blockstream.info), not our own node |
 | [`2026-12-30`](2026-12-30/) | [`08ce5e3cc`](https://github.com/Alexey-Lukin/silken_net/commit/08ce5e3cc) | in Bitcoin blocks 982218, 982224 and 982233; the first is dated 29 December 2026, 22:41 UTC, already 30 December in Ukraine. All eight proofs were checked on 30 December the same way. Five of the eight files had changed since the first folder: the rulings, both pages, the logger and the TOMST script |
-| [`2026-12-31`](2026-12-31/) | [`923b8dfa6`](https://github.com/Alexey-Lukin/silken_net/commit/923b8dfa6) | stamped on 31 December 2026, about 18:49 UTC; pending until a Bitcoin block takes it. Six of the eight files had changed since the second folder: the rulings, both pages, the logger, the sensor scale and the TOMST script |
+| [`2026-12-31`](2026-12-31/) | [`923b8dfa6`](https://github.com/Alexey-Lukin/silken_net/commit/923b8dfa6) | in Bitcoin blocks 982504 and 982512; the first is dated 31 December 2026, 19:16 UTC. All eight proofs were checked that evening the same way. Six of the eight files had changed since the second folder: the rulings, both pages, the logger, the sensor scale and the TOMST script |
 
 ## How to check one
 
