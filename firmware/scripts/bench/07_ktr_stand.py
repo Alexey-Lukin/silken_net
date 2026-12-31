@@ -162,7 +162,7 @@ def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
     base, fine = [r["exc_sum"] for r in ref if good(r)], [r for r in now if good(r)]
     cut = sum(r["rc"] == OPEN for r in now)
     if cut:
-        return [f"⚠️  обрив дроту датчика (код −4) — рядків {cut} із {len(now)}: чорний, коричневий, синій чи «A4» — оглянути пайку й "
+        return [f"⚠️  обрив дроту датчика (код −4) — рядків {cut} із {len(now)}: чорний, коричневий, синій чи дріт на «A3» або «A4» — оглянути пайку й "
                 "кабель, повторити; решту не судити"], 4
     if not base or len(fine) < 2:
         return ["❌ порівняти нема чим: у файлі дня монтажу чи в цьому прогоні бракує рядків із кодом 0"], 3
