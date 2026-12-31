@@ -150,7 +150,6 @@ GEM
       addressable
       base64
       ssrf_filter (~> 1.5)
-    csv (3.3.7)
     cuprite (1.0)
       capybara (~> 3.0)
       ferrum (~> 1.0)
@@ -720,7 +719,6 @@ DEPENDENCIES
   brakeman
   bundler-audit
   capybara
-  csv
   cuprite
   debug
   dotenv-rails

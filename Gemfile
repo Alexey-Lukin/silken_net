@@ -9,7 +9,6 @@ gem "argon2id"
 gem "aws-sdk-s3", require: false
 gem "blueprinter"
 gem "bootsnap", require: false
-gem "csv"
 gem "ed25519"
 gem "eth"
 gem "google-cloud-storage", require: false   # Active Storage: Google Cloud Storage (mirror / disaster recovery)
