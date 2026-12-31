@@ -9,6 +9,41 @@ STM32WLE5: інтерпретатор Cortex-M4 і периферія, якої 
 принцип (1)). Червоне — привід відкрити довідник; зелене не скасовує жодного кроку
 [RUNBOOK](../../../firmware/scripts/bench/RUNBOOK.md).
 
+## From a clean clone
+
+Everything below starts from built images. To build them you need the Arm GNU toolchain with newlib, CMake, Ninja, Ruby
+with `rake`, a C compiler and Python 3.10+.
+
+```bash
+git clone --depth 1 https://github.com/Alexey-Lukin/silken_net && cd silken_net
+git submodule update --init --depth 1 firmware/extern        # ≈ 400 MB with the clone
+
+# Ubuntu or Debian: the packages CI installs
+sudo apt-get update
+sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
+  cmake ninja-build ruby rake build-essential
+
+(cd firmware/extern/mruby && SILKEN_ARM_BUILD=1 MRUBY_CONFIG="$PWD/../../mruby/build_config.rb" rake)
+
+cmake -B firmware/build -S firmware -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/firmware/cmake/arm-none-eabi.cmake" \
+  -DCMSISCORE="$PWD/firmware/extern/CMSIS_6/CMSIS/Core" -DSILKEN_WITH_HAL=ON
+```
+
+Then run the first two commands of the next section; exit code 0 means every scene passed.
+
+**macOS:** put the `bin` folder of the
+[Arm GNU Toolchain 13.2.Rel1](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) on `PATH`. It ships no
+`libssp`, so give the linker two empty archives (our `main.c` defines the stack guard itself) and add one more option to
+the `cmake -B` command above:
+
+```bash
+mkdir -p firmware/build/ssp
+arm-none-eabi-ar rcs firmware/build/ssp/libssp.a
+arm-none-eabi-ar rcs firmware/build/ssp/libssp_nonshared.a
+# -DCMAKE_EXE_LINKER_FLAGS="-mcpu=cortex-m4 -mfloat-abi=soft -mthumb -Wl,--gc-sections -L$PWD/firmware/build/ssp"
+```
+
 ## Вирок (так кличе CI)
 
 ```bash

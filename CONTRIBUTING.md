@@ -19,9 +19,9 @@ OpenSSL, Python 3.10+ and three submodules:
 git submodule update --init firmware/extern/monocypher firmware/extern/stm32-mw-lorawan firmware/extern/subghz-phy
 ```
 
-Cross-building the images for the STM32 is described in
-[`docs/03_01`](docs/03_01_Firmware_Lifecycle_and_DMA.md) §12.4. The Python and CAD
-tooling is set up per directory: [`tools/ml`](tools/ml/README.md),
+Cross-building the images for the STM32, from a clean clone, is described in
+[`tools/firmware/virtual_board`](tools/firmware/virtual_board/README.md#from-a-clean-clone).
+The Python and CAD tooling is set up per directory: [`tools/ml`](tools/ml/README.md),
 [`tools/in_silico`](tools/in_silico/README.md), [`tools/cad`](tools/cad/README.md).
 
 ## Reporting bugs & requesting features
