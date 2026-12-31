@@ -89,14 +89,14 @@ jobs:
 # найгустіший: цей вхід стоїть у двох джобах (`foundry-tests` · slither), тобто на
 # всьому контрактному шляху (halmos · hevm · medusa — символьні докази й фазинг SCC —
 # знято разом із SCC зрізом W1, DOC-T.131).
-# Ряд 1.8.x: дефолт isolate (з 1.8.0) вимкнено в `foundry.toml`, тож `.gas-snapshot` міряє те, на чому відкалібровано
+# Дефолт isolate (з 1.8.0) вимкнено в `foundry.toml`, тож `.gas-snapshot` міряє те, на чому відкалібровано
 # толеранс. ⚠️ Дев-середовище паритет НЕ отримує саме: локальний forge
-# піднімається `foundryup -i v1.8.6` (pre-push forge не ганяє, тож розходження
+# піднімається `foundryup -i v1.11.0` (pre-push forge не ганяє, тож розходження
 # бачать лише ручні прогони). ⊕ Пін морозить кодоген, від якого дрейфить μ-газ.
 # ⚠️ Бампера НЕМА: Dependabot читає `uses:`, але не `version:` — підняття є
 # ручним кроком рецепту скіла `dependency-update`, і це названо, щоб пін не
 # старів мовчки.
-          version: v1.8.6
+          version: v1.11.0
 
       - name: Install contract dependencies
         run: npm ci
@@ -289,7 +289,7 @@ jobs:
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           # 🔒 [OPS.21] пін, не `stable` — підстава при першому вжитку в цьому файлі; бамп ручний
-          version: v1.8.6
+          version: v1.11.0
 
       - name: Install contract dependencies
         run: npm ci
