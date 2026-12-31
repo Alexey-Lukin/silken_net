@@ -675,11 +675,12 @@ standby_wake: $(BINDIR)/test_standby_wake
 	    Q[3] = "static uint8_t Logger_Cycle_Arm(void *io, uint32_t period_s) { (void)io; return Soldier_Wut_Arm(period_s); }"; \
 	    Q[4] = "static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }"; \
 	    Q[5] = ".dog = Logger_Cycle_Dog, .now = Logger_Con_Now, .measure = Logger_Measure,"; \
-	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait };"; \
+	    Q[6] = ".arm = Logger_Cycle_Arm, .sleep = Logger_Cycle_Sleep, .wait = Logger_Cycle_Wait,"; \
 	    Q[7] = "static void Standby_Enter_Hw(void) { HAL_SuspendTick(); HAL_PWR_EnterSTANDBYMode(); HAL_ResumeTick(); }"; \
 	    Q[8] = "static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay, Bme280_Hal_Recover };"; \
 	    Q[9] = "static void Bme280_Hal_Recover(void *io) { (void)io; g_bme280_bus_errors++; HAL_Delay(1u); MX_I2C_Sense_Init(); }"; \
-	    Q[10] = "#define SOLDIER_LDORDY_POLLS 1000u"; nq = 10 } \
+	    Q[10] = "#define SOLDIER_LDORDY_POLLS 1000u"; \
+	    Q[11] = ".blink = Logger_Cycle_Blink };"; nq = 11 } \
 	  { c = $$0; gsub("/[*][^*]*[*]+([^/*][^*]*[*]+)*/", "", c); sub("//.*", "", c); gsub(/[ \t]+/, " ", c); gsub(/^ | $$/, "", c) } \
 	  c == "" { next } \
 	  c ~ /WakeUpTimer(_IT)?\(|WAKEUPTIMER_(ENABLE|DISABLE)|RTC->WUTR|RTC_CR_WUTE/ && c != Q[1] { nw++ } \

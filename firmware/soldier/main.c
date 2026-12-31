@@ -971,10 +971,23 @@ static void Logger_Cycle_Sleep(void *io)
     Soldier_Stop2_Enter();
 }
 static void Logger_Cycle_Wait(void *io, uint32_t s) { (void)io; HAL_Delay(s * 1000u); }
+// Вогник на TX консолі (⚖️ founder 2026-12-31; пін — glue плати). Рівень — до виходу, а назад — одразу в аналог: низького
+// ніжка не дає ані миті, бо для адаптера в порту то був би стартовий біт. Лишити її високою — елемент сяде за ≈ 70 діб.
+static void Logger_Cycle_Blink(void *io)
+{
+    (void)io;
+    GPIO_InitTypeDef g = { .Pin = LOGGER_LED_Pin, .Mode = GPIO_MODE_OUTPUT_PP,
+                           .Pull = GPIO_NOPULL, .Speed = GPIO_SPEED_FREQ_LOW };
+    HAL_GPIO_WritePin(LOGGER_LED_GPIO_Port, LOGGER_LED_Pin, GPIO_PIN_SET);
+    HAL_GPIO_Init(LOGGER_LED_GPIO_Port, &g);
+    HAL_Delay(10u);
+    HAL_GPIO_DeInit(LOGGER_LED_GPIO_Port, LOGGER_LED_Pin);
+}
 // Поля — іменами: dog і sleep мають один тип, і переставлену пару компілятор пропустив би.
 static const LogRunOps logger_run_ops = {
     .dog = Logger_Cycle_Dog,     .now = Logger_Con_Now,         .measure = Logger_Measure,
-    .arm = Logger_Cycle_Arm,     .sleep = Logger_Cycle_Sleep,   .wait = Logger_Cycle_Wait };
+    .arm = Logger_Cycle_Arm,     .sleep = Logger_Cycle_Sleep,   .wait = Logger_Cycle_Wait,
+    .blink = Logger_Cycle_Blink };
 
 // Не повертається: ключів, грошового циклу й рефлексу PVD образ логера не бачить (⚖️ 03_01 §12.4).
 __attribute__((noreturn)) static void Logger_Run(void)

@@ -2038,7 +2038,7 @@ static int console_visit_fixture(void)
 #define DOG_MAX_S 36u   /* 4096 × 256 тактів LSI на нижньому краю паспорта, 29.5 кГц (DS13105 Table 64) */
 typedef struct {
     uint32_t t, dog_at, dog_gap, armed_at, period, meas_s, dead_from, dead_to, stop_at;
-    int      arms, arm_fails, slept, slept_unarmed, waited, measured;
+    int      arms, arm_fails, slept, slept_unarmed, waited, measured, blinks, mute;
     char     log[32];
 } RunFx;
 static void rx_log(RunFx *f, char c) { size_t n = strlen(f->log); if (n + 1u < sizeof f->log) { f->log[n] = c; f->log[n + 1u] = 0; } }
@@ -2060,6 +2060,7 @@ static void rx_measure(void *io, LogCMeas *m)
 {
     RunFx *f = io;
     *m = (LogCMeas){ .reading = (uint16_t)(f->measured++ & 0x3FFF), .t_centi = 500 };
+    if (f->mute) *m = (LogCMeas){ .reading = POT_DENDRO_NONE, .t_centi = LOGC_T_NONE };
     f->t += f->meas_s;
     rx_log(f, 'M');
 }
@@ -2084,8 +2085,9 @@ static void rx_sleep(void *io)
     f->t += f->period - (f->t - f->armed_at) % f->period;
 }
 static void rx_wait(void *io, uint32_t s) { RunFx *f = io; rx_log(f, 'W'); f->waited++; f->t += s; }
+static void rx_blink(void *io) { RunFx *f = io; rx_log(f, 'L'); f->blinks++; }
 static const LogRunOps RX = { .dog = rx_dog, .now = rx_now, .measure = rx_measure,
-                              .arm = rx_arm, .sleep = rx_sleep, .wait = rx_wait };
+                              .arm = rx_arm, .sleep = rx_sleep, .wait = rx_wait, .blink = rx_blink };
 
 static LogJ run_journal(void)
 {
@@ -2147,6 +2149,7 @@ TEST(test_run_refused_arming_starves_the_dog_within_a_day_and_keeps_the_series)
     ASSERT_TRUE(f.t >= T0 + 86400u && f.t < T0 + 86400u + CAD_S);
     dump(&j);
     ASSERT_EQ(D.n, 48);                                       /* доба наяву — у Flash; 49-й вимір — половина в RAM */
+    ASSERT_TRUE(f.blinks > 3000);                             /* не спить, але пише — вогник блимає */
     for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
 }
 
@@ -2176,6 +2179,61 @@ TEST(test_run_season_keeps_the_grid_and_feeds_the_dog)
     dump(&j);
     ASSERT_EQ(D.n, 180 * 48);
     for (int i = 0; i < D.n; i++) ASSERT_EQ(D.t[i], T0 + (uint32_t)i * CAD_S);
+}
+
+/* Спалахів за `s` секунд цього прогону */
+static int rx_lit(LogRun *r, LogJ *j, RunFx *f, uint32_t s)
+{
+    const int was = f->blinks;
+    for (const uint32_t end = f->t + s; f->t < end; ) LogRun_Tick(r, j, &RX, f);
+    return f->blinks - was;
+}
+
+TEST(test_run_light_needs_a_pair_in_flash_so_a_reset_loop_never_blinks)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u };
+    for (int i = 0; i < 20; i++) {                            /* скид що 29 хв: у Flash не лягло нічого */
+        LogRun q; LogRun_Init(&q);
+        (void)LogJ_Mount(&j, &OPS, NULL, PG_DWS, MAX_PG, CAD);
+        LogJ_Arm_Boot(&j, 4, 0);
+        ASSERT_EQ(rx_lit(&q, &j, &f, CAD_S - 60u), 0);
+    }
+    ASSERT_EQ(M.programs, 0);
+    f = (RunFx){ .t = T0, .meas_s = 1u };
+    j = run_journal();
+    LogRun r; LogRun_Init(&r);
+    ASSERT_EQ(rx_lit(&r, &j, &f, CAD_S), 0);                  /* половина в RAM — ще не запис */
+    f.log[0] = 0;
+    ASSERT_EQ(rx_lit(&r, &j, &f, 86400u), (int)(86400u / TICK));   /* далі — кожен тік, раз */
+    f.log[8] = 0;
+    ASSERT_STR(f.log, "DMLSDLSD");
+}
+
+TEST(test_run_light_dies_with_flash_and_returns_with_it)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u };
+    LogRun r; LogRun_Init(&r);
+    (void)rx_lit(&r, &j, &f, 5u * CAD_S + 100u);              /* три пари лягли, черга за A четвертої */
+    M.fail_program_at = M.programs; M.fail_program_n = 1 << 30;
+    const int late = rx_lit(&r, &j, &f, 2u * CAD_S);
+    ASSERT_TRUE(late > 0 && late < (int)(2u * CAD_S / TICK));     /* A — в RAM, B — перша відмова */
+    ASSERT_EQ(rx_lit(&r, &j, &f, 3u * 86400u), 0);            /* і жодна «прийнята» половина не запалює знову */
+    M.fail_program_at = -1;
+    (void)rx_lit(&r, &j, &f, 2u * 86400u);                    /* пауза журналу — до доби (LOGJ_HOLD_MAX) */
+    ASSERT_EQ(rx_lit(&r, &j, &f, 86400u), (int)(86400u / TICK));
+}
+
+TEST(test_run_light_shines_through_a_mute_sensor_not_through_an_unreadable_calendar)
+{
+    LogJ j = run_journal();
+    RunFx f = { .t = T0, .meas_s = 1u, .mute = 1 };           /* NA — теж запис */
+    LogRun r; LogRun_Init(&r);
+    (void)rx_lit(&r, &j, &f, CAD_S + TICK);
+    ASSERT_EQ(rx_lit(&r, &j, &f, 86400u), (int)(86400u / TICK));
+    f.dead_from = f.t; f.dead_to = UINT32_MAX;                /* вимір не настане: секунд немає */
+    ASSERT_EQ(rx_lit(&r, &j, &f, 3u * CAD_S), 0);
 }
 
 TEST(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold)
@@ -2435,6 +2493,9 @@ int main(int argc, char **argv)
     RUN(test_run_refused_arming_starves_the_dog_within_a_day_and_keeps_the_series);
     RUN(test_run_unreadable_calendar_is_not_a_time);
     RUN(test_run_season_keeps_the_grid_and_feeds_the_dog);
+    RUN(test_run_light_needs_a_pair_in_flash_so_a_reset_loop_never_blinks);
+    RUN(test_run_light_dies_with_flash_and_returns_with_it);
+    RUN(test_run_light_shines_through_a_mute_sensor_not_through_an_unreadable_calendar);
     RUN(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold);
     printf("\n  %d passed, %d failed\n\n", tests_passed, tests_failed);
     return tests_failed ? 1 : 0;

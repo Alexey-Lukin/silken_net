@@ -17,7 +17,9 @@
 //   ecc1|ecc2 <адреса> — помилка в dw ram <адреса> <байтів> · poke <адреса>
 //   <слово> · w32 <адреса> <слово> · r32 <адреса> — як `-w32` і `-r32` зонда,
 //   і в регістри ·
-//   dumpflash <файл> · stat
+//   pa2 — спалахів, найдовший (мс), притискань у нуль, входів у Stop 2 не в
+//   аналозі, вікон TX консолі (там ніжка теж світить) і секунд у них, крім ще
+//   відкритого · dumpflash <файл> · stat
 #include "soc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -272,6 +274,11 @@ int main(int argc, char **argv) {
       unsigned ad;
       sscanf(arg, "%x", &ad);
       printf("R32 %08x\n", soc_read(&S.cpu, ad, 4, 0));
+    } else if (!strcmp(w, "pa2")) {
+      printf("PA2 %llu %.3f %llu %llu %llu %.3f\n",
+             (unsigned long long)S.pa2_n, (double)S.pa2_max / MS(1),
+             (unsigned long long)S.pa2_low, (unsigned long long)S.pa2_sleep,
+             (unsigned long long)S.pa2_tx_n, (double)S.pa2_tx_sum / MS(1000));
     } else if (!strcmp(w, "dead")) {
       unsigned x, lies = 0;
       sscanf(arg, "%x %u", &x, &lies);

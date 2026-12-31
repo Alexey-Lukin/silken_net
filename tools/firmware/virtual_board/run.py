@@ -713,6 +713,47 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     return bad + done(b)
 
 
+def scene_light(d: Path, build: Path) -> list[str]:
+    """Вогник логера на PA2: спалах ≈ 10 мс на тік, доки пари лягають у Flash; суцільно — лише вікно консолі на старті."""
+    tick, bad = 25, []
+
+    def expect(where: str, b: Board, seconds: float, lit: float, starts: int = 0) -> None:
+        """Прогнати seconds: спалахи — на lit секунд із них, а ніжка віддана TX консолі ≈ 5 с на старт і більше ніколи."""
+        was = [float(x) for x in b.cmd("pa2").split()[1:]]
+        b.run(seconds)
+        got = [float(x) - y for x, y in zip(b.cmd("pa2").split()[1:], was, strict=True)]
+        if abs(got[0] - lit / tick) > (1 if lit else 0):
+            bad.append(f"{where}: спалахів {got[0]:.0f}, а не {lit / tick:.0f}")
+        if got[4] != starts or not 4.9 * starts <= got[5] <= 5.5 * starts:
+            bad.append(f"{where}: вікон консолі {got[4]:.0f} на {got[5]:.1f} с світла, а стартів {starts}, по ≈ 5 с")
+
+    for image in (CYCLE, QUARTZ):
+        path = build / f"{image}.elf"
+        elf, b = ElfImage(path), Board(d / "vboard", path)
+        # Пара лягає на другу мітку: вікно консолі (5 с), старт кварцу (≈ 2 с) і каденс
+        expect(f"{image}: до першої пари", b, CADENCE_S, 0, starts=1)
+        b.run(2 * tick)
+        expect(f"{image}: доба", b, 86400, 86400)
+        b.cmd("potdis 1")
+        b.cmd("bme 0")
+        expect(f"{image}: датчики мовчать, у журнал іде NA", b, 3 * CADENCE_S, 3 * CADENCE_S)
+        at = elf.sym["Logger_ProgramDw"][0] & ~1               # запис у Flash відмовляє: movs r0, #0 · bx lr
+        b.cmd(f"poke {at:x} 47702000")
+        b.run(2 * CADENCE_S)
+        expect(f"{image}: Flash не пише", b, 6 * 3600, 0)
+        b.cmd(f"poke {at:x} {struct.unpack_from('<I', elf.raw, elf.offset(at))[0]:x}")
+        b.run(86400)                                           # пауза журналу — до доби (LOGJ_HOLD_MAX)
+        expect(f"{image}: Flash знову пише", b, 3600, 3600)
+        for _ in range(6):                                     # скид що 20 хв: у журнал не лягає нічого
+            b.cmd("nrst")
+            expect(f"{image}: петля скидів", b, 1200, 0, starts=1)
+        longest, low, asleep = b.cmd("pa2").split()[2:5]
+        if not 9.5 <= float(longest) <= 11.5 or int(low) or int(asleep):
+            bad.append(f"{image}: найдовший спалах {float(longest):.1f} мс, PA2 притиснуто в нуль {int(low)} раз, у Stop 2 не в аналозі {int(asleep)}")
+        bad += done(b)
+    return bad
+
+
 def scene_control(d: Path, build: Path) -> list[str]:
     """Контроль самих сцен: зіпсований образ МУСИТЬ бути видно — WUTF, якого не гасять, і сон, що не глибокий."""
     bad = []

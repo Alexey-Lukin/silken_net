@@ -130,6 +130,12 @@ typedef struct {
   // GPIO: A B C (D–G) H
   uint32_t gpio[8][11];
   uint32_t exti[0x100 / 4];
+  // PA2 як ВИХІД (вогник логера): спалахів, найдовший, скільки разів притиснуто
+  // в нуль, входів у Stop 2 не в аналозі. І як TX консолі — вікон і їхній час:
+  // спокій TX високий, тож світлодіод на ніжці світить і тоді
+  int pa2_hi, pa2_tx;
+  uint64_t pa2_from, pa2_max, pa2_n, pa2_low, pa2_sleep;
+  uint64_t pa2_tx_from, pa2_tx_sum, pa2_tx_n;
   // AES
   uint32_t aes[32];
   int aes_in, aes_out;

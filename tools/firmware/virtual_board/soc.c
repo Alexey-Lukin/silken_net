@@ -325,6 +325,23 @@ static void aes_reset(void) {
 
 static uint64_t soc_mut_bump(void);
 static void bme_power(int on);
+static void pa2_watch(void) {
+  int m = (S.gpio[0][0] >> 4) & 3, out = m == 1;
+  int hi = out && (S.gpio[0][5] & 4), tx = m == 2;
+  if (tx && !S.pa2_tx) {
+    S.pa2_tx_n++;
+    S.pa2_tx_from = S.t;
+  } else if (!tx && S.pa2_tx)
+    S.pa2_tx_sum += S.t - S.pa2_tx_from;
+  S.pa2_tx = tx;
+  if (hi && !S.pa2_hi) {
+    S.pa2_n++;
+    S.pa2_from = S.t;
+  } else if (!hi && S.pa2_hi && S.t - S.pa2_from > S.pa2_max)
+    S.pa2_max = S.t - S.pa2_from;
+  S.pa2_low += out && !hi;
+  S.pa2_hi = hi;
+}
 void soc_reset(int cause) {
   soc_mut_bump();
   S.n_resets++;
@@ -373,6 +390,7 @@ void soc_reset(int cause) {
   S.gpio[7][0] = 0x000000C0;
   S.gpio[0][3] = 0x64000000;
   S.gpio[1][3] = 0x00000100;
+  pa2_watch();
   memset(S.reg, 0, sizeof S.reg);
   adc_reset();
   usart_reset();
@@ -2153,6 +2171,7 @@ static void scl_watch(void) { // програмні такти SCL (PB15) від
 }
 static void gpio_side(void) {
   scl_watch();
+  pa2_watch();
   static int was;
   int now = pin_out(0, 0);
   if (now && !was) {
@@ -2696,6 +2715,7 @@ static void sleep_step(uint64_t lim) {
   S.stop_in = 1;
   if (fresh) {
     S.n_stop2++;
+    S.pa2_sleep += ((S.gpio[0][0] >> 4) & 3) != 3;
     S.stop_fw = soc_force_wake > 0 ? S.t + SEC(soc_force_wake) : NEVER;
   }
   if (S.a_cr & (ADC_CR_ADEN | ADC_CR_ADVREGEN) ||
