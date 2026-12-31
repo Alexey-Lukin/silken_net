@@ -645,12 +645,16 @@ static void Bme280_Hal_Delay(void *io, uint32_t ms) { (void)io; HAL_Delay(ms); }
 static void Bme280_Hal_Power(void *io, int on)
 {
   (void)io;
+#if BME280_ALWAYS_ON
+  (void)on;   // ключа немає
+#else
   HAL_GPIO_WritePin(BME280_PWR_GPIO_Port, BME280_PWR_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+#endif
 }
 // Після збою шини: пауза дає майстрові дотягти байт до розтягування такту — лише там PE = 0 (його
 // ставить HAL_I2C_Init) відпускає датчик, а не лишає його тримати SDA (RM0461 §32.4.7).
-// ⚠️ Датчик, якого на постійному живленні застав посеред байта СКИД плати, цим не відпустити: без
-// зняття живлення треба 9 тактів SCL (00_07 FW.70, подання про живлення BME280 на дереві).
+// ⚠️ Датчик, якого на постійному живленні застав посеред байта СКИД плати, цим не відпустити: треба
+// до 9 тактів SCL, і дає їх лише збірка BME280_ALWAYS_ON (Bme280_Free_Sda у MX_I2C_Sense_Init плати).
 volatile uint32_t g_bme280_bus_errors;   // повтор ховає збій шини — стенд (RUNBOOK 2.2б) вимагає тут 0
 static void Bme280_Hal_Recover(void *io) { (void)io; g_bme280_bus_errors++; HAL_Delay(1u); MX_I2C_Sense_Init(); }
 static const Bme280_Ops g_bme280_ops = { Bme280_Hal_Read, Bme280_Hal_Write, Bme280_Hal_Delay, Bme280_Hal_Recover };

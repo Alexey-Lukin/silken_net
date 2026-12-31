@@ -19,6 +19,7 @@
 CC      ?= gcc
 CFLAGS  += -Wall -Wextra -Wpedantic -std=c11 -I. -O2
 BINDIR   = .
+BME280_BINS = $(BINDIR)/test_bme280 $(BINDIR)/test_bme280_key $(BINDIR)/test_bme280_always_on
 
 # [FW.2] OpenSSL flags via pkg-config (portable across macOS/Homebrew + Linux).
 # Used by tests that link libcrypto (AES mock, HMAC parity). Empty fallback if pkg-config absent.
@@ -440,8 +441,8 @@ pull_mac: $(BINDIR)/test_pull_mac
 attest: $(BINDIR)/test_queen_attest
 	@./$(BINDIR)/test_queen_attest
 
-bme280: $(BINDIR)/test_bme280
-	@./$(BINDIR)/test_bme280
+bme280: $(BME280_BINS)
+	@for t in $(BME280_BINS); do ./$$t || exit 1; done
 
 ds18b20: $(BINDIR)/test_ds18b20
 	@./$(BINDIR)/test_ds18b20
@@ -803,8 +804,14 @@ $(BINDIR)/test_cifo_ring: test_cifo_ring.c ../common/flash_ring.c ../common/flas
 	$(CC) $(CFLAGS) -I../common -o $@ test_cifo_ring.c ../common/flash_ring.c
 
 # [HW.32] BME280 компенсація (int datasheet §8.2 ↔ float-референс §8.1) + VPD-confounder.
-$(BINDIR)/test_bme280: test_bme280.c ../common/bme280.h ../common/lora_ccm.h
-	$(CC) $(CFLAGS) -I../common -o $@ test_bme280.c -lm
+# Три збірки: типова і дві для дерева (00_07 FW.70); руки шини вирізаємо зі справжнього main.c.
+$(BINDIR)/test_bme280:           BME280_VARIANT = -DBME280_TYPICAL
+$(BINDIR)/test_bme280_key:       BME280_VARIANT = -DBME280_I2C_ADDR_7BIT=0x77u -DBME280_SETTLE_MS=50u
+$(BINDIR)/test_bme280_always_on: BME280_VARIANT = -DBME280_I2C_ADDR_7BIT=0x77u -DBME280_ALWAYS_ON=1
+$(BME280_BINS): test_bme280.c bme280_hands.inc ../common/bme280.h ../common/lora_ccm.h
+	$(CC) $(CFLAGS) $(BME280_VARIANT) -I../common -o $@ test_bme280.c -lm
+bme280_hands.inc: ../soldier/main.c
+	sed -n '/^#include "..\/common\/bme280.h"/,/^static const Bme280_Ops g_bme280_ops/p' $< > $@
 
 # [HW.16] DS18B20 scratchpad → °C×100 — CRC-8/MAXIM, таблиця даташита, пастка power-on +85 °C.
 $(BINDIR)/test_ds18b20: test_ds18b20.c ../common/ds18b20.h
@@ -922,7 +929,7 @@ clean:
 	      $(BINDIR)/test_flash_kv $(BINDIR)/test_flash_kv_model $(BINDIR)/test_flash_ring $(BINDIR)/test_cifo_ring $(BINDIR)/test_flash_ota $(BINDIR)/test_logger_journal $(BINDIR)/test_torn_bench $(BINDIR)/test_pot_dendro \
 	      $(BINDIR)/test_pull_mac \
 	      $(BINDIR)/test_key_ratchet $(BINDIR)/test_soldier_cmd_queue \
-	      $(BINDIR)/test_bme280 $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \
+	      $(BME280_BINS) bme280_hands.inc $(BINDIR)/test_ds18b20 $(BINDIR)/test_audio_model \
 	      $(BINDIR)/test_tdma_schedule $(BINDIR)/test_cad_sniff \
 	      $(BINDIR)/test_lora_phy $(BINDIR)/test_tx_duty $(BINDIR)/test_standby_wake $(BINDIR)/test_rtc_source \
 	      *.gcno *.gcda *.gcov coverage_raw.txt

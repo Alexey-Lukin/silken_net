@@ -296,6 +296,9 @@ if(CMAKE_CROSSCOMPILING)
     #  · soldier_lora_e5_torn — сьомий: стенд обривів запису Flash (common/torn_bench.h), RUNBOOK §6, крок (6). ⛔ Не на
     #    плату дерева: затирає журнал і Flash-KV і зношує їхні сторінки.
     # Лінкер-карта одна на всі сім (FLASH 208 КБ під журналом), тож переповнення будь-якого валить лінк.
+    # [FW.70] Термометр BME280 на дереві: дефайни понад типові, однакові для всіх семи; порожньо — образи типові.
+    # Котрі й коли — firmware/scripts/bench/RUNBOOK.md §6, «Встановлення».
+    set(SILKEN_BME280_DEFS "" CACHE STRING "BME280 на mini: BME280_I2C_ADDR_7BIT · BME280_ALWAYS_ON · BME280_SETTLE_MS")
     foreach(_img soldier_lora_e5 soldier_lora_e5_selftest soldier_lora_e5_gated soldier_lora_e5_radio soldier_lora_e5_cycle soldier_lora_e5_cycle_lse soldier_lora_e5_torn)
       add_executable(${_img} ${SOLDIER_LORA_E5_SRC})
       target_include_directories(${_img} PRIVATE
@@ -310,7 +313,8 @@ if(CMAKE_CROSSCOMPILING)
         ${SILKEN_EXTERN}/monocypher/src/optional)
       target_compile_definitions(${_img} PRIVATE
         STM32WLE5xx USE_HAL_DRIVER
-        MRB_NO_STDIO MRB_CONSTRAINED_BASELINE_PROFILE MRB_NO_BOXING)
+        MRB_NO_STDIO MRB_CONSTRAINED_BASELINE_PROFILE MRB_NO_BOXING
+        ${SILKEN_BME280_DEFS})
       target_compile_options(${_img} PRIVATE -Os
         $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra>)
       target_link_libraries(${_img} PRIVATE silken_attest ${SILKEN_MRUBY_ARM_LIB} m)

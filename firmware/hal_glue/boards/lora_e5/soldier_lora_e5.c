@@ -138,18 +138,44 @@ static void MX_ADC_Init(void)
     if (HAL_ADC_Init(&hadc) != HAL_OK) Error_Handler();
 }
 
+#if BME280_ALWAYS_ON
+static int Sense_Sda(void *io) { (void)io; return HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_15) == GPIO_PIN_SET; }
+static void Sense_Scl(void *io, int level)
+{
+    (void)io;
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_15, level ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_Delay(1u);
+}
+#endif
+
 /* [HW.32] I2C2 стенда (PB15 SCL · PA15 SDA, підтяжки R15/R16 на платі mini) і ключ BME280 у нулі:
- * рівень спершу, вихід потім, щоб сенсор ані миті не отримав живлення без запиту. */
+ * рівень спершу, вихід потім, щоб сенсор ані миті не отримав живлення без запиту.
+ * BME280_ALWAYS_ON: PB10 не чіпаємо, натомість звільняємо SDA, доки піни ще не віддано шині. */
 static void MX_I2C_Sense_Init(void)
 {
     GPIO_InitTypeDef g = {0};
     __HAL_RCC_GPIOB_CLK_ENABLE();
+#if BME280_ALWAYS_ON
+    if (hi2c_sense.Instance != NULL) __HAL_I2C_DISABLE(&hi2c_sense);   // спершу майстер відпускає лінії сам
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_15, GPIO_PIN_SET);
+    g.Pin   = GPIO_PIN_15;
+    g.Mode  = GPIO_MODE_OUTPUT_OD;
+    g.Pull  = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOB, &g);        // PB15 — SCL
+    g.Mode  = GPIO_MODE_INPUT;
+    HAL_GPIO_Init(GPIOA, &g);        // PA15 — SDA
+    Bme280_Free_Sda(NULL, Sense_Sda, Sense_Scl);
+    hi2c_sense.State = HAL_I2C_STATE_RESET;   // інакше HAL_I2C_Init не верне піни шині (MspInit)
+#else
     HAL_GPIO_WritePin(BME280_PWR_GPIO_Port, BME280_PWR_Pin, GPIO_PIN_RESET);
     g.Pin   = BME280_PWR_Pin;
     g.Mode  = GPIO_MODE_OUTPUT_PP;
     g.Pull  = GPIO_NOPULL;           // pull-down 1 МΩ — на макетці (02_04 §3.4)
     g.Speed = GPIO_SPEED_FREQ_LOW;
     HAL_GPIO_Init(BME280_PWR_GPIO_Port, &g);
+#endif
 
     hi2c_sense.Instance              = I2C2;
     // 100 кГц від PCLK1 48 МГц: PRESC 11 (крок 250 нс) · SCLL 19 → 5.0 мкс · SCLH 15 → 4.0 мкс ·

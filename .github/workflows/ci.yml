@@ -428,6 +428,18 @@ jobs:
         # векторами ST, `control` псує образ і вимагає червоного. Межі — README поруч, docs/03_01 §12.8.
         run: python3 tools/firmware/virtual_board/run.py --build firmware/build
 
+      - name: '[FW.70] Термометр на постійному живленні — збірка для дерева (RUNBOOK §6, «Встановлення»)'
+        # Типові образи гілки BME280_ALWAYS_ON у файлі плати не компілюють, а host-тест бере з неї лише лічбу
+        # тактів. Піни, такти й повернення пінів шині судить тут сцена `sda`.
+        run: |
+          cmake -B firmware/build-tree -S firmware -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/firmware/cmake/arm-none-eabi.cmake" \
+            -DCMSISCORE="$PWD/firmware/extern/CMSIS_6/CMSIS/Core" \
+            -DSILKEN_WITH_HAL=ON \
+            -DSILKEN_BME280_DEFS="BME280_I2C_ADDR_7BIT=0x77u;BME280_ALWAYS_ON=1"
+          cmake --build firmware/build-tree --target soldier_lora_e5 soldier_lora_e5_selftest
+          python3 tools/firmware/virtual_board/run.py --build firmware/build-tree --only sda --only selftest
+
       - name: '[SEC.21] Stack-canary flag gate — -fstack-protector-strong у команді кожного нашого .c'
         # Прапор мусить бути реально переданий крос-компілятору (attacker-reachable
         # LoRa-RX / AT-парсери інструментуються canary-prologue). Судимо команди

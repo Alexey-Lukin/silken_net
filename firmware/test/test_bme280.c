@@ -16,6 +16,9 @@
  * по завершенні конверсії, ctrl_hum застібається записом ctrl_meas, POR-скид
  * у регістрах даних); наскрізний golden — розібраний приклад Bosch.
  *
+ * Три збірки з цього файлу (Makefile): типова · ключ на дереві (0x77, інша пауза) · постійне живлення
+ * (0x77, BME280_ALWAYS_ON). Руки шини — справжні: Makefile вирізає їх із soldier/main.c у bme280_hands.inc.
+ *
  * Build: make -C firmware/test bme280
  */
 #include <stdio.h>
@@ -264,10 +267,25 @@ typedef struct {
     /* Ключ TPS22860 (HW.32): з require_power знеструмлений сенсор не відповідає на шині. */
     int      require_power, powered, n_power, power_seq[4], io_seen;
     uint32_t first_io_ms;
+    uint32_t ready_ms;          /* після скиду командою датчик мовчить t_startup (§1.1 Table 1) */
+    uint16_t addr;              /* 7-бітна адреса за ніжкою SDO */
+    int      sda_left, clocks;  /* скільки тактів SCL датчик ще триматиме SDA; скільки дістав */
 } FakeBme;
+
+/* Скид — ввімкненням чи командою 0xB6: регістри як після POR, SDA вільна. */
+static void fake_por(FakeBme *f)
+{
+    memset(&f->reg[BME280_REG_DATA], 0, 8);
+    f->reg[0xF7] = f->reg[0xFA] = f->reg[0xFD] = 0x80; /* press/temp/hum_msb (Table 18) */
+    f->reg[BME280_REG_CTRL_HUM] = f->reg[BME280_REG_CTRL_MEAS] = 0;
+    f->has_pending = 0;
+    f->busy_until_ms = f->now_ms;
+    f->sda_left = 0;
+}
 
 static int fake_bus_dead(FakeBme *f)
 {
+    if (f->sda_left > 0 || f->now_ms < f->ready_ms) return 1;
     if (!f->io_seen) {
         f->io_seen = 1;
         f->first_io_ms = f->now_ms;
@@ -308,6 +326,13 @@ static int fake_write(void *io, uint8_t reg, uint8_t val)
         f->wr_val[f->n_wr] = val;
         f->n_wr++;
     }
+    if (reg == 0xE0) { /* §5.4.2: скид — лише від 0xB6, решту датчик не помічає */
+        if (val == 0xB6) {
+            fake_por(f);
+            f->ready_ms = f->now_ms + 2u;
+        }
+        return 1;
+    }
     f->reg[reg] = val;
     uint8_t mode = val & 0x03u;
     if (reg == BME280_REG_CTRL_MEAS && (mode == 1u || mode == 2u) && !f->ignore_forced) {
@@ -338,6 +363,7 @@ static void fake_power(void *io, int on)
         f->power_seq[f->n_power] = on;
     }
     f->n_power++;
+    if (on && !f->powered) fake_por(f);
     f->powered = on;
 }
 
@@ -354,9 +380,7 @@ static void fake_init(FakeBme *f)
     f->reg[BME280_REG_ID] = BME280_CHIP_ID;
     memcpy(&f->reg[BME280_REG_CALIB_TP], CALIB_TP_IMG, sizeof CALIB_TP_IMG);
     memcpy(&f->reg[BME280_REG_CALIB_H], CALIB_H_IMG, sizeof CALIB_H_IMG);
-    f->reg[0xF7] = 0x80; /* POR-скид press/temp/hum_msb (Table 18) */
-    f->reg[0xFA] = 0x80;
-    f->reg[0xFD] = 0x80;
+    fake_por(f);
     memcpy(f->result, DATA_IMG, sizeof f->result);
     f->conv_ms = 9; /* < t_measure,max 9.3 мс */
 }
@@ -603,8 +627,11 @@ static void test_sense_powers_settles_then_measures(void)
     ASSERT_EQ(f.power_seq[0], 1);
     ASSERT_EQ(f.power_seq[1], 0);
     ASSERT_EQ(f.powered, 0);
-    /* перше звертання до шини — не раніше t_startup 2 мс після ON (§1.1 Table 1) */
+#if !BME280_ALWAYS_ON
+    /* перше звертання до шини — рівно за паузу після ON, і вона не менша за t_startup 2 мс (§1.1 Table 1) */
+    ASSERT_EQ(f.first_io_ms, BME280_SETTLE_MS);
     if (f.first_io_ms < 2u) FAILF("first I2C access at %u ms after power-on", (unsigned)f.first_io_ms);
+#endif
 }
 
 static void test_sense_every_bus_failure_is_sentinel_and_powers_off(void)
@@ -725,6 +752,114 @@ static void test_sense_reading_carries_values_and_first_failure(void)
     ASSERT_EQ(f.powered, 0);
 }
 
+/* ── Руки шини з main.c на підставному HAL ─────────────────────────────── */
+typedef FakeBme I2C_HandleTypeDef;
+enum { HAL_OK, HAL_ERROR };
+#define I2C_MEMADD_SIZE_8BIT 1u
+#define GPIO_PIN_RESET 0
+#define GPIO_PIN_SET   1
+#define BME280_PWR_GPIO_Port 0
+#define BME280_PWR_Pin       0
+static int  HAL_I2C_Mem_Read(I2C_HandleTypeDef *h, uint16_t dev, uint16_t reg, uint16_t sz, uint8_t *buf, uint16_t len, uint32_t to)
+{ (void)sz; (void)to; return dev == h->addr << 1 && fake_read(h, (uint8_t)reg, buf, len) ? HAL_OK : HAL_ERROR; }
+static int  HAL_I2C_Mem_Write(I2C_HandleTypeDef *h, uint16_t dev, uint16_t reg, uint16_t sz, uint8_t *buf, uint16_t len, uint32_t to)
+{ (void)sz; (void)to; (void)len; return dev == h->addr << 1 && fake_write(h, (uint8_t)reg, buf[0]) ? HAL_OK : HAL_ERROR; }
+static void HAL_Delay(uint32_t ms);
+void HAL_GPIO_WritePin(int port, int pin, int level);
+#include "bme280_hands.inc"
+static void HAL_Delay(uint32_t ms) { fake_delay(&hi2c_sense, ms); }
+void HAL_GPIO_WritePin(int port, int pin, int level) { (void)port; (void)pin; fake_power(&hi2c_sense, level); }
+
+#if BME280_ALWAYS_ON
+static int  fake_sda(void *io) { return ((FakeBme *)io)->sda_left == 0; }
+static void fake_scl(void *io, int level)
+{
+    FakeBme *f = io;
+    if (!level) return;
+    f->clocks++;
+    if (f->sda_left > 0) f->sda_left--;
+}
+#endif
+static void MX_I2C_Sense_Init(void)   /* місце виклику — як у glue плати: до ініції шини */
+{
+#if BME280_ALWAYS_ON
+    Bme280_Free_Sda(&hi2c_sense, fake_sda, fake_scl);
+#endif
+}
+
+static void hands_measure(Bme280_Reading *r)   /* як Logger_Measure */
+{
+    MX_I2C_Sense_Init();
+    Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, r);
+}
+
+static void hands_init(void)
+{
+    fake_init(&hi2c_sense);
+    hi2c_sense.addr = BME280_I2C_ADDR_7BIT;
+}
+
+static void test_hands_answer_only_the_built_address(void)
+{
+#ifdef BME280_TYPICAL   /* збірка без прапорців — як на стенді */
+    ASSERT_EQ(BME280_I2C_ADDR_7BIT, 0x76);
+    ASSERT_EQ(BME280_SETTLE_MS, 5);
+    ASSERT_EQ(BME280_ALWAYS_ON, 0);
+#endif
+    for (uint16_t addr = 0x76; addr <= 0x77; addr++) {
+        Bme280_Reading r;
+        hands_init();
+        hi2c_sense.addr = addr;
+        hands_measure(&r);
+        ASSERT_EQ(r.rc, addr == BME280_I2C_ADDR_7BIT ? BME280_OK : BME280_ERR_I2C);
+        ASSERT_EQ(r.t_centi, addr == BME280_I2C_ADDR_7BIT ? 2508 : 0);
+    }
+}
+
+/* Скид плати посеред байта: датчик тримає SDA ще k тактів. Ключ лікує це зняттям живлення, збірка
+ * без ключа — тактами, рівно скільки треба; лінію, замкнену намертво, не дотактувати — 9 і досить. */
+static void test_hands_sensor_holds_sda_after_board_reset(void)
+{
+    for (int k = 0; k <= 9; k++) {
+        Bme280_Reading r;
+        hands_init();
+        hi2c_sense.sda_left = k;
+        hands_measure(&r);
+        if (r.rc != BME280_OK || r.t_centi != 2508) FAILF("SDA на %d тактів → rc %d", k, r.rc);
+        ASSERT_EQ(hi2c_sense.clocks, BME280_ALWAYS_ON ? k : 0);
+    }
+#if BME280_ALWAYS_ON
+    hands_init();
+    hi2c_sense.sda_left = 1000;
+    MX_I2C_Sense_Init();
+    ASSERT_EQ(hi2c_sense.clocks, 9);
+    Bme280_Reading r;
+    Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, &r);
+    ASSERT_EQ(r.rc, BME280_ERR_I2C);
+#endif
+}
+
+/* Конверсії не було: минулий замір не сміє вийти як свіжий — у жодній збірці. */
+static void test_hands_missed_conversion_is_not_the_previous_reading(void)
+{
+    Bme280_Reading r;
+    hands_init();
+    hands_measure(&r);
+    ASSERT_EQ(r.t_centi, 2508);
+    hi2c_sense.ignore_forced = 1;
+    Bme280_Raw raw;   /* саме читання без скиду між замірами минуле віддає — від цього й боронимось */
+    ASSERT_EQ(Bme280_Forced_Read(&g_bme280_ops, &hi2c_sense, &raw), BME280_OK);
+    ASSERT_EQ(raw.adc_T, 519888);
+    hands_measure(&r);
+    ASSERT_EQ(r.rc, BME280_ERR_NO_DATA);
+    ASSERT_EQ(r.t_centi, 0);
+    ASSERT_EQ(r.vpd_index, BME280_VPD_INDEX_NONE);
+    hi2c_sense.ignore_forced = 0;
+    hands_measure(&r);
+    ASSERT_EQ(r.t_centi, 2508);
+    ASSERT_EQ(hi2c_sense.n_power, BME280_ALWAYS_ON ? 0 : 6);   /* без ключа ніжки не торкаємось */
+}
+
 int main(void)
 {
     printf("════════════════════════════════════════════════════════════════════\n");
@@ -767,6 +902,12 @@ int main(void)
     RUN(test_sense_retries_one_bus_failure_once);
     RUN(test_sense_dead_switch_foreign_chip_and_stuck_status);
     RUN(test_sense_reading_carries_values_and_first_failure);
+
+    printf("\n— Руки main.c: адреса 0x%02X · пауза %u мс · %s —\n", (unsigned)BME280_I2C_ADDR_7BIT,
+           (unsigned)BME280_SETTLE_MS, BME280_ALWAYS_ON ? "постійне живлення" : "ключ");
+    RUN(test_hands_answer_only_the_built_address);
+    RUN(test_hands_sensor_holds_sda_after_board_reset);
+    RUN(test_hands_missed_conversion_is_not_the_previous_reading);
 
     printf("\n════════════════════════════════════════════════════════════════════\n");
     printf("Passed: %d, Failed: %d\n", tests_passed, tests_failed);

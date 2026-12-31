@@ -25,6 +25,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Датчик на дроті — такий, на який зібрано образ: run.py передає сюди дефайни
+// теки збірки.
+#ifndef BME280_I2C_ADDR_7BIT
+#define BME280_I2C_ADDR_7BIT 0x76u
+#endif
+#ifndef BME280_ALWAYS_ON
+#define BME280_ALWAYS_ON 0
+#endif
+
 typedef struct {
   uint8_t id[16];
   uint16_t type, mach;
@@ -109,8 +118,8 @@ int main(int argc, char **argv) {
                 .pot_r_track = 1000,
                 .pot_r_series = 330,
                 .bme_present = 1,
-                .bme_addr = 0x76,
-                .bme_powered_by_pin = 1,
+                .bme_addr = BME280_I2C_ADDR_7BIT,
+                .bme_powered_by_pin = !BME280_ALWAYS_ON,
                 .sram_random_on_por = 1,
                 .seed = 1,
                 .noise_lsb = 1.0,

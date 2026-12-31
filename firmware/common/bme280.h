@@ -168,8 +168,15 @@ static inline uint8_t Bme280_Vpd_Index_From_Compensated(int32_t temp_centi_c,
  *     попереднє чи «нейтральне» значення;
  *   · delay_ms у робочій фазі може бути HAL_Delay; у STOP2 SysTick стоїть
  *     (firmware #8), тож енергоощадніша STOP2+LPTIM міняє лише реалізацію опса.
- * Soft-reset (0xE0) і config (0xF5) не чіпаємо: гейт дає POR на кожне
- * читання, а скид config = 0x00 = IIR off (Table 18/28) — рівно §3.5.1. */
+ * config (0xF5) не чіпаємо: скид дає 0x00 = IIR off (Table 18/28) — рівно §3.5.1.
+ * Скид на кожен замір дає ключ живлення, а без ключа (BME280_ALWAYS_ON) — команда в 0xE0. */
+
+/* Датчик на постійному живленні, без ключа (00_07 FW.70, подання про дерево). 1 вмикає три речі: ключ
+ * мовчить, перед ініцією шини звільняємо SDA (Bme280_Free_Sda), перед кожним заміром скидаємо датчик. */
+#ifndef BME280_ALWAYS_ON
+#define BME280_ALWAYS_ON 0
+#endif
+
 #define BME280_OK            0
 #define BME280_ERR_I2C     (-1) /* NACK / збій шини */
 #define BME280_ERR_CHIP_ID (-2) /* id ≠ 0x60 — не той чіп */
@@ -178,6 +185,7 @@ static inline uint8_t Bme280_Vpd_Index_From_Compensated(int32_t temp_centi_c,
 
 #define BME280_REG_CALIB_TP  0x88u /* 0x88..0xA1: T1..P9, 0xA0 резерв, H1 (Table 16) */
 #define BME280_REG_ID        0xD0u
+#define BME280_REG_RESET     0xE0u
 #define BME280_REG_CALIB_H   0xE1u /* 0xE1..0xE7: H2..H6 */
 #define BME280_REG_CTRL_HUM  0xF2u
 #define BME280_REG_STATUS    0xF3u
@@ -185,6 +193,7 @@ static inline uint8_t Bme280_Vpd_Index_From_Compensated(int32_t temp_centi_c,
 #define BME280_REG_DATA      0xF7u /* 0xF7..0xFE: press[3] temp[3] hum[2] (§5.3) */
 
 #define BME280_CHIP_ID          0x60u /* §5.4.1 */
+#define BME280_RESET_CMD        0xB6u /* §5.4.2: повний скид, як після ввімкнення */
 #define BME280_STATUS_MEASURING 0x08u /* §5.4.4 Table 21, біт 3 */
 #define BME280_STATUS_IM_UPDATE 0x01u /* біт 0 */
 
@@ -347,9 +356,27 @@ static inline int Bme280_Forced_Read(const Bme280_Ops *ops, void *io, Bme280_Raw
  * Калібрування читається щоразу: гейт дає сенсору POR, а статичного кешу Standby не переживе
  * (гоча firmware #22). Будь-який збій → сентинель «немає BME280», ніколи попереднє значення;
  * ключ вимикається на КОЖНІЙ гілці. Settle = t_startup 2 мс (§1.1 Table 1) + t_ON ключа, якого
- * ніхто не міряв — 3 мс узято запасом, суддя — стенд (00_07 HW.32). */
+ * ніхто не міряв — 3 мс узято запасом, суддя — стенд (00_07 HW.32); інше число задають при збиранні. */
 #define BME280_VPD_INDEX_NONE (BME280_VPD_INDEX_MIN - 1u) /* = FW2_VPD_INDEX_NONE, пін — test_bme280.c */
+#ifndef BME280_SETTLE_MS
 #define BME280_SETTLE_MS      5u
+#endif
+#if BME280_SETTLE_MS < 2
+#error "[HW.32] BME280_SETTLE_MS: датчик готовий не раніше ніж за 2 мс після ввімкнення чи скиду (DS001 §1.1 Table 1)"
+#endif
+
+#if BME280_ALWAYS_ON
+/* Скид плати посеред байта лишає датчик тримати SDA, і шина глуха, доки його не дотактувати: щонайбільше
+ * 9 тактів — решта байта й біт підтвердження, на який ніхто не відповів. Кличе glue плати перед ініцією
+ * шини: sda читає лінію, scl ставить рівень і сам витримує паузу. SDA вільна — жодного такту. */
+static inline void Bme280_Free_Sda(void *io, int (*sda)(void *io), void (*scl)(void *io, int level))
+{
+    for (int n = 0; n < 9 && !sda(io); n++) {
+        scl(io, 0);
+        scl(io, 1);
+    }
+}
+#endif
 
 /* Одне читання циклу. Кадр бере з нього лише vpd_index; решту полів читає бенч-POST
  * (BME280_SELFTEST, main.c) — тим самим кодом, тож стенд перевіряє замір кадру, а не копію. */
@@ -372,6 +399,15 @@ static inline void Bme280_Sense_Once(const Bme280_Ops *ops, void *io,
     r->vpd_index = (uint8_t)BME280_VPD_INDEX_NONE;
 
     power(io, 1);
+#if BME280_ALWAYS_ON
+    /* Без скиду в регістрах лежав би минулий замір, і пропущена конверсія віддала б його як свіжий.
+     * Скид не пройшов — заміру немає. Пауза після нього — та сама, що після ввімкнення. */
+    if (!ops->write(io, BME280_REG_RESET, BME280_RESET_CMD)) {
+        r->rc = BME280_ERR_I2C;
+        power(io, 0);
+        return;
+    }
+#endif
     ops->delay_ms(io, BME280_SETTLE_MS);
     /* rc — локальна, не поле: так компілятор бачить, що c і raw заповнені рівно тоді,
      * коли rc == OK (через поле структури він цей зв'язок губить → -Wmaybe-uninitialized). */

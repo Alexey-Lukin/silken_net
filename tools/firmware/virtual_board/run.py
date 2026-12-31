@@ -236,6 +236,26 @@ def scene_bus(d: Path, build: Path) -> list[str]:
     return bad
 
 
+def scene_sda(d: Path, build: Path) -> list[str]:
+    """Скид плати посеред читання датчика: наступний вимір мусить мати температуру — і на постійному живленні."""
+    bad, held = [], 0
+    for ms in range(100):                        # вимір консолі (M) довший за 60 мс: скид — на кожній мілісекунді
+        b = Board(d / "vboard", build / f"{LOGGER}.elf")
+        b.run(0.8)
+        b.cmd("send M")
+        b.run(ms / 1000)
+        b.cmd("nrst")
+        b.run(1.0)
+        b.rx = b.cmd("send M")
+        b.run(1.5)
+        if not re.search(rb"#M,[^\r\n]*,%d\r?\n" % TEMP_CENTI, b.rx):
+            bad.append(f"скид на {ms} мс виміру: після нього {b.rx[-60:]!r}")
+        held += "SDA тримають" in b.close()
+    if "BME280_ALWAYS_ON=1" in bme_defs(build) and not held:
+        bad.append("жоден скид не застав датчика посеред байта — сцена нічого не судить")
+    return bad[:4]
+
+
 def scene_stand(d: Path, build: Path) -> list[str]:
     """Година шуму датчика: справжній 07_ktr_stand.py крізь скиди вікон консолі; без датчика — не ✅."""
     stand, bad = bench("07_ktr_stand"), []
@@ -845,13 +865,19 @@ SCENES = {n[6:]: f for n, f in list(globals().items()) if n.startswith("scene_")
 
 # ── збірка моделі ────────────────────────────────────────────────────────────────────────────────
 
+def bme_defs(build: Path) -> list[str]:
+    """Дефайни термометра, з якими зібрано образи (SILKEN_BME280_DEFS); порожньо — типові."""
+    return sorted(set(re.findall(r"BME280_(?:I2C_ADDR_7BIT|ALWAYS_ON)=\w+", (build / "compile_commands.json").read_text())))
+
+
 def compile_board(out: Path) -> None:
     """bits.h — константи регістрів із вендорного CMSIS-заголовка (сам він на хості не компілюється)."""
     out.mkdir(parents=True, exist_ok=True)
     name = re.compile(rf"#define\s+((?:{PERIPH})_\w+)\s+(.*?)\s*(?:/\*.*)?$")
     found = [m.groups() for m in map(name.match, CMSIS.read_text(encoding="utf-8", errors="replace").splitlines()) if m]
     (out / "bits.h").write_text("".join(f"#define {a} {v}\n" for a, v in found if v))
-    cc = [os.environ.get("CC", "cc"), "-O2", "-std=gnu11", "-Wall", f"-I{out}", f"-I{HERE}"]
+    cc = [os.environ.get("CC", "cc"), "-O2", "-std=gnu11", "-Wall", f"-I{out}", f"-I{HERE}",
+          *(f"-D{x}" for x in bme_defs(out.parent))]
     for exe, sources in (("vboard", ("vboard.c", "soc.c", "cpu.c")), ("aes_vectors", ("aes_vectors.c", "cpu.c"))):
         subprocess.run([*cc, "-o", str(out / exe), *(str(HERE / s) for s in sources), "-lm"], check=True)
 
