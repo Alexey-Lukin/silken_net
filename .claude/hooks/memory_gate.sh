@@ -546,7 +546,8 @@ rb_dark() {
 # 2026-12-28: 193 → 194 — `project_00_osv_fellowship`: заявка на стипендію, спосіб роботи й межі, рішення founder-а того ж дня.
 # 2026-12-31: 194 → 196 — `project_sad_desiat_sotok` (намір founder-а поза продуктом: рішення, сторінки, відкладене) і
 # `reference_artifact_pages` (ремесло приватних сторінок).
-CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-196}
+# 2026-12-31: 196 → 197 — журнал-близнюк першого з них: сам файл переріс робочу межу.
+CORPUS_FLOOR=${MEMORY_GATE_CORPUS_FLOOR:-197}
 
 # Index reach — DERIVED, never a constant, and the reason is a correction to an
 # earlier draft of this very block. Reach and corpus size count different
