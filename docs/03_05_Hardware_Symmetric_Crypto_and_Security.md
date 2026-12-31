@@ -753,7 +753,7 @@ uint32_t coap_key[8] = {0};   // 32 bytes — CoAP AES-256 (тільки Queen)
 
 // У main() перед MX_CRYP_Init():
 Load_AES_Key();  // слот KEYL → aes_key[4]; порожній — Error_Handler (читач — common/flash_keys.h)
-// Queen додатково: Load_CoAP_Key() ("KEYC" → coap_key[8]; м'який fallback — нулі)
+// Queen додатково: Load_CoAP_Key() ("KEYC" → coap_key[8]; порожній слот — нулі, і тоді ні батч, ні запит не йде)
 // та Load_Ed25519_Seed() ("EDSK" → сім'я голосу L1 QATT, §2.2; відсутня → legacy-батчі).
 // Сім'ю розгортає в байти Flash_Key_Read_Bytes — старший уперед (FW.30): наївний
 // memcpy на LE Cortex-M4 перевернув би слова, і pubkey не зійшовся б із зареєстрованим.

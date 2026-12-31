@@ -197,7 +197,7 @@ uint32_t aes_key[4] = {0};   // 16 bytes = AES-128 LoRa (SE = SE050 — 03_05 §
 // [ARCH.42] CoAP AES-256 key — для batch flush Queen↔Rails (AES-256-CBC).
 // Завантажується з FLASH_COAP_KEY_ADDR при boot (Load_CoAP_Key; HKDF info
 // "silken-aes-256-device-key", пише CommandBuilder при Factory Flashing).
-// Не прошито → лишається нулями (м'який fallback, не цеглить dev/sim-плати).
+// Не прошито → лишається нулями: плата живе, але під ними нічого не йде (FW.60).
 uint32_t coap_key[8] __attribute__((unused)) = {0};  // 32 bytes = AES-256 CoAP magistral
 
 // [L1 QATT] Голос Королеви (рунг L1 драбини довіри — канон 05_02): секрет і
@@ -639,7 +639,7 @@ static void Queen_Reflex_Shots(uint32_t heard_did, uint32_t heard_ms);
 static void Queen_Ota_Campaign_Dawn(uint32_t fw_id);
 // [FW.1] Завантаження LoRa AES-128 ключа з Protected Flash Sector (post-ARCH.42).
 static void Load_AES_Key(void);
-// [ARCH.42] Завантаження CoAP AES-256 ключа (KEYC; м'який fallback — нулі).
+// [ARCH.42] Завантаження CoAP AES-256 ключа (KEYC; порожній слот плати не спиняє — FW.60).
 static void Load_CoAP_Key(void);
 // [L1 QATT] Ed25519-сім'я голосу Королеви (EDSK; відсутня → legacy-батчі).
 static void Load_Ed25519_Seed(void);
@@ -793,7 +793,7 @@ int main(void)
   // [FW.46] Увесь наш старт — тут, а не між MX_*: регенерація .ioc зберігає лише мітки.
   MX_USART1_RX_DMA_Init(); // [FW.3] кільце слухає модем з першої секунди
   Load_AES_Key();        // [FW.1] Завантажити per-device ключ з Flash ПЕРЕД ініціалізацією CRYP
-  Load_CoAP_Key();       // [ARCH.42] CoAP AES-256 магістраль (KEYC; м'який fallback — нулі)
+  Load_CoAP_Key();       // [ARCH.42] CoAP AES-256 магістраль (KEYC; порожній слот — батчів немає)
   Load_Ed25519_Seed();   // [L1 QATT] Голос Королеви (EDSK; відсутній → legacy-батчі)
   MX_CRYP_Init();        // Вмикаємо апаратний модуль AES (використовує aes_key, вже завантажений)
   MX_IWDG_Init();        // [PLAN 2.6] Watchdog: auto-reset ~26 sec after hang
@@ -1371,6 +1371,10 @@ static uint8_t Queen_Send_Batch(uint8_t *attempts)
     //    Сервер (TelemetryUnpackerService) ігнорує неповні чанки.
     uint16_t padded_size = ((offset + 15) / 16) * 16;
     memset(binary_batch_buffer + offset, 0, padded_size - offset);
+
+    // [FW.60] Без прошитого KEYC ключ — самі нулі, тобто відомий кожному: під ним не йде ніщо, слоти живі.
+    // Порожній пульс теж: із ним Королева здавалась би живою, хоч жодного показу віддати не може.
+    if (Pull_Mac_Key_Is_Zero(coap_key)) return 0u;
 
     // 2. Генеруємо криптографічно безпечний IV через апаратний RNG (HRNG).
     //    "Wu-Wei" підхід: ініціалізація RNG безпосередньо перед генерацією IV,
@@ -2213,8 +2217,9 @@ static void Load_AES_Key(void)
     if (!Flash_Key_Read((const uint32_t *)FLASH_KEY_ADDR, FLASH_KEY_MAGIC, aes_key, FLASH_KEY_WORDS)) Error_Handler();
 }
 
-// [ARCH.42] CoAP AES-256 (KEYC). М'який fallback (НЕ Error_Handler, на відміну від LoRa-ключа): порожній
-// слот лишає нулі, dev/sim-плати без KEYC живуть як раніше; виявлення — бекендова decrypt-метрика.
+// [ARCH.42] CoAP AES-256 (KEYC). Порожній слот лишає нулі й плати не спиняє (НЕ Error_Handler, на відміну від
+// LoRa-ключа): dev-плата живе й слухає ліс, але під нулями не йде ні батч (Queen_Send_Batch), ні запит
+// (Pull_Mac_Query). Видно це з тиші шлюзу.
 static void Load_CoAP_Key(void)
 {
     (void)Flash_Key_Read((const uint32_t *)FLASH_COAP_KEY_ADDR, FLASH_COAP_KEY_MAGIC, coap_key, FLASH_COAP_KEY_WORDS);
