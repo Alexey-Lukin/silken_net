@@ -260,7 +260,7 @@ def parse_logger(text: str, scale: float, tree: tuple[float, float] = (-math.inf
             out[t] = (um, deg)
     return out, [f"логер: {n} вимірів {why}" for n, why in
                  ((lost, "без UTC — не враховано"), (torn, "там, де дві епохи накривають той самий час, — не враховано (звіт `map`)"),
-                  (sum(tree[0] <= t < tree[1] for t in stops), "на упорі доріжки — обрив проводу кінця доріжки чи шток поза ходом"),
+                  (sum(tree[0] <= t < tree[1] for t in stops), "на упорі доріжки — шток поза ходом чи мокрий обрив землі датчика"),
                   (forced, "дістали UTC у межах LSI («@lsi», map --clock lsi) — кварц, імовірно, часом стояв")) if n], stops
 
 

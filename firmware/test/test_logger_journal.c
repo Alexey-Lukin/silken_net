@@ -2263,7 +2263,8 @@ static int fx_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
     *sum = n * (ch == POT_CH_WIPER ? p->wiper : 3079u);        /* 1 кОм + 330 Ом: ≈ 75 % шкали */
     return p->ok;
 }
-static const PotDendroOps FX_POT = { fx_pwr, fx_ms, fx_sum };
+static int fx_whole(void *io) { (void)io; return 0; }          /* дроти цілі */
+static const PotDendroOps FX_POT = { fx_pwr, fx_ms, fx_sum, fx_whole };
 static int fx_no_rd(void *io, uint8_t reg, uint8_t *buf, uint16_t len) { (void)io; (void)reg; (void)buf; (void)len; return 0; }
 static int fx_no_wr(void *io, uint8_t reg, uint8_t val) { (void)io; (void)reg; (void)val; return 0; }
 static const Bme280_Ops FX_DEAD_BUS = { fx_no_rd, fx_no_wr, fx_ms, NULL };
@@ -2337,7 +2338,7 @@ static int pilot_season_fixture(const char *story)
                 continue;
             }
             if (!LogCy_Due(&c, t - off)) continue;
-            /* gnd: низ доріжки обірвано — повзунок стоїть на напрузі верху */
+            /* gnd: повзунок стоїть на напрузі верху — так писав обірваний синій до проби обриву, і так пише шток поза ходом */
             const LogCMeas m = fx_sense(gnd && day >= 60u ? 3079u : 1000u + n % 900u, !(pot_na && n % 10u == 9u), !no_bme, (int32_t)(day * 18u) - 900);
             (void)LogM_Record(&j, t - off, &m);
             n++;

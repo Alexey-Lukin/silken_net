@@ -183,7 +183,7 @@ def blind(since: str, rows: dict, r: dict[int, float], air: dict[int, float], st
     if not rows:
         return f"від {since} у файлі немає виміру з часом: або --from не той, або бракує ще одного зчитування (08 capture, тоді `map`)"
     if not r:
-        return "показу немає: " + ("увесь — на упорі доріжки, обрив дроту чи шток поза ходом" if stuck else "датчик чи дріт")
+        return "показу немає: " + ("увесь — на упорі доріжки, шток поза ходом чи мокрий обрив дроту" if stuck else "датчик чи дріт")
     if not air:
         return "температури немає: термометр біля рами мовчить"
     if len(air) >= DAY and max(air.values()) - min(air.values()) < 1:
@@ -193,7 +193,7 @@ def blind(since: str, rows: dict, r: dict[int, float], air: dict[int, float], st
 
 def still(text: str, scale: float, start: float) -> bool:
     """За весь файл, і вдома, показ не пройшов і STIR: мертвий датчик це чи нерухома рама, файл не розрізнить. Удома вільний шток стоїть
-    на упорі, і це теж його місце; а упор уже на рамі — обрив дроту."""
+    на упорі, і це теж його місце; а упор уже на рамі — шток поза ходом чи мокрий обрив."""
     at = [int(x["reading"]) for x in csv.DictReader(text.splitlines()) if x["reading"] != "NA" and (
         tomst.TRACK[0] <= int(x["reading"]) <= tomst.TRACK[1] or (x["utc_unix"] != "NA" and float(x["utc_unix"]) < start))]
     return (max(at) - min(at)) * abs(scale) < STIR
@@ -483,7 +483,7 @@ def selftest() -> int:
 
     # прилад не міряв
     for name, text, word in (("показу немає (NA)", paper(lambda i, v: "NA"), "датчик чи дріт"),
-                             ("показ на упорі доріжки", paper(lambda i, v: 65520), "на упорі доріжки, обрив"),
+                             ("показ на упорі доріжки", paper(lambda i, v: 65520), "на упорі доріжки, шток поза ходом"),
                              ("температури немає", paper(air=lambda i, c: "NA"), "термометр біля рами мовчить"),
                              ("температура стоїть", paper(air=lambda i, c: 21.0), "температура весь час 21.0 °C"),
                              ("UTC немає", re.sub(r"(?m)^\d+,", "NA,", paper()), "немає виміру з часом")):

@@ -4,7 +4,8 @@
  *
  * Мок PotDendroOps пише журнал подій (ключ · затримка · блок каналу) і віддає суми, які задав
  * тест (дві половини збудження — окремо). Доводить: порядок «ключ → затримка → половина
- * збудження → повзунок → половина збудження → ключ вимкнено»; ключ вимикається на КОЖНІЙ гілці
+ * збудження → повзунок → половина збудження → ключ вимкнено → проба обриву»; обірваний дріт — збій,
+ * хоч би якими добрими були суми; ключ вимикається на КОЖНІЙ гілці
  * збою; частка скорочує падіння на ключі (той самий повзунок за різного збудження — той самий
  * показ) і лінійне просідання живлення за час виміру; показ ніколи не стає сентинелом журналу.
  *
@@ -48,6 +49,7 @@ static uint32_t EXC_FIRST, EXC_SECOND, WIPER;   /* відлік на вибір�
 static int      FAIL_CALL;                      /* -1 — ніколи; інакше номер виклику adc_sum (0…2) */
 static int      CALLS, EXC_CALLS;
 static int      POWER;
+static int      OPEN;                           /* що каже проба обриву: 1 — дріт обірвано */
 static char     LOG[256];
 
 static void logc(const char *s) { strncat(LOG, s, sizeof LOG - strlen(LOG) - 1); }
@@ -64,12 +66,13 @@ static int  m_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
     *sum = per * n;
     return 1;
 }
-static const PotDendroOps OPS = { m_power, m_delay, m_sum };
+static int  m_open(void *io) { (void)io; logc(POWER ? "O! " : "O "); return OPEN; }
+static const PotDendroOps OPS = { m_power, m_delay, m_sum, m_open };
 
 static void mock2(uint32_t exc_first, uint32_t exc_second, uint32_t wiper, int fail_call)
 {
     EXC_FIRST = exc_first; EXC_SECOND = exc_second; WIPER = wiper;
-    FAIL_CALL = fail_call; CALLS = 0; EXC_CALLS = 0; POWER = 0; LOG[0] = '\0';
+    FAIL_CALL = fail_call; CALLS = 0; EXC_CALLS = 0; POWER = 0; OPEN = 0; LOG[0] = '\0';
 }
 static void mock(uint32_t exc, uint32_t wiper, int fail_call) { mock2(exc, exc, wiper, fail_call); }
 
@@ -85,7 +88,7 @@ TEST(test_sequence_brackets_the_wiper_with_two_halves_of_excitation)
     PotDendroReading r;
     mock(4000, 1000, -1);
     PotDendro_Sense(&OPS, NULL, &r);
-    ASSERT_STR(LOG, "P1 D2 E128 W256 E128 P0 ");   /* усі блоки — під увімкненим ключем */
+    ASSERT_STR(LOG, "P1 D2 E128 W256 E128 P0 O ");   /* усі блоки — під увімкненим ключем, проба — без нього */
     ASSERT_EQ(POWER, 0);
     ASSERT_EQ(r.rc, POT_OK);
     ASSERT_EQ(r.exc_sum, 4000u * 256u);
@@ -172,6 +175,29 @@ TEST(test_adc_failure_on_second_half_keeps_wiper_drops_excitation)
     ASSERT_EQ(r.wiper_sum, 1000u * 256u);          /* прочитаний канал лишається для стенда */
 }
 
+TEST(test_open_wire_is_a_fault_whatever_the_sums_say)
+{
+    /* Суми, які дає обрив: чорний — вхід висить посеред шкали; синій — обидва входи нагорі; коричневий —
+     * верх нагорі, повзунок у нулі. Без проби всі три — показ із кодом 0. Далі — дріт A4: суми самі
+     * дали б −2 чи −3, а названо має бути обрив. */
+    static const struct { uint32_t exc, wiper; int without; } CUT[] = {
+        { 3079, 1640, POT_OK }, { 4095, 4095, POT_OK }, { 4095, 0, POT_OK },
+        { 1000, 900, POT_ERR_EXCITE }, { 2500, 3000, POT_ERR_RANGE } };
+    PotDendroReading r;
+    for (unsigned i = 0; i < sizeof CUT / sizeof CUT[0]; i++) {
+        mock(CUT[i].exc, CUT[i].wiper, -1);
+        PotDendro_Sense(&OPS, NULL, &r);
+        ASSERT_EQ(r.rc, CUT[i].without);
+        mock(CUT[i].exc, CUT[i].wiper, -1);
+        OPEN = 1;
+        PotDendro_Sense(&OPS, NULL, &r);
+        ASSERT_EQ(r.rc, POT_ERR_OPEN);
+        ASSERT_EQ(r.reading, POT_DENDRO_NONE);
+        ASSERT_EQ(r.exc_sum, CUT[i].exc * 256u);       /* сирі суми лишаються — за ними стенд бачить, котрий дріт */
+        ASSERT_EQ(r.wiper_sum, CUT[i].wiper * 256u);
+    }
+}
+
 TEST(test_low_excitation_is_a_fault_not_a_reading)
 {
     PotDendroReading r;
@@ -247,6 +273,7 @@ int main(void)
     RUN(test_adc_failure_on_first_half_skips_the_rest_and_powers_off);
     RUN(test_adc_failure_on_wiper_powers_off_and_reads_none);
     RUN(test_adc_failure_on_second_half_keeps_wiper_drops_excitation);
+    RUN(test_open_wire_is_a_fault_whatever_the_sums_say);
     RUN(test_low_excitation_is_a_fault_not_a_reading);
     RUN(test_one_kohm_track_behind_the_stand_resistor_is_a_reading);
     RUN(test_swapped_sense_and_wiper_inputs_fault_below_the_very_top);

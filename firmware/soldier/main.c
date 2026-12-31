@@ -846,7 +846,7 @@ static void Logger_Con_Emit(void *io, const char *s, size_t n)
     (void)HAL_UART_Transmit(&huart_console, (const uint8_t *)s, (uint16_t)n, LOGGER_UART_TX_TIMEOUT_MS);
 }
 // Датчик дендрометра пілота (pot_dendro.h): пін збудження й два канали АЦП дає glue плати —
-// POT_EXC_* · POT_WIPER_ADC_CHANNEL · POT_EXC_ADC_CHANNEL, ДО #include цього файлу; init — MX_Pot_Init.
+// POT_EXC_* · POT_ADC_* · POT_WIPER_ADC_CHANNEL · POT_EXC_ADC_CHANNEL, ДО #include цього файлу; init — MX_Pot_Init.
 static void MX_Pot_Init(void);
 
 // Сума n вибірок одного каналу: канал — на ранг 1 явно (як Soldier_Adc_Read нижче), АЦП лишається
@@ -881,7 +881,23 @@ static int Pot_Hal_Sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
     (void)io;
     return Logger_Adc_Sum(ch == POT_CH_WIPER ? POT_WIPER_ADC_CHANNEL : POT_EXC_ADC_CHANNEL, n, sum);
 }
-static const PotDendroOps logger_pot_ops = { Pot_Hal_Power, Pot_Hal_Delay, Pot_Hal_Sum };
+// Проба обриву (навіщо й межі — pot_dendro.h): ключ — вільний, обидва входи — з підтяжкою вгору, цілий датчик кладе їх у 0.
+// 1 мс — із запасом: 55 кОм × ≈ 200 пФ кабелю й входу ≈ 11 мкс. АЦП не заважає: HAL_ADC_Stop після кожної суми його вимкнув.
+// Далі входи — знову аналог (цифровий вхід посередині шкали тягне струм), а ключ — у нуль, як після MX_Pot_Init.
+static int Pot_Hal_Open(void *io)
+{
+    (void)io;
+    GPIO_InitTypeDef in  = { .Pin = POT_ADC_Pins, .Mode = GPIO_MODE_INPUT, .Pull = GPIO_PULLUP };
+    GPIO_InitTypeDef key = { .Pin = POT_EXC_Pin, .Mode = GPIO_MODE_OUTPUT_PP, .Pull = GPIO_NOPULL, .Speed = GPIO_SPEED_FREQ_LOW };
+    HAL_GPIO_DeInit(POT_EXC_GPIO_Port, POT_EXC_Pin);
+    HAL_GPIO_Init(POT_ADC_GPIO_Port, &in);
+    HAL_Delay(1u);
+    int open = (POT_ADC_GPIO_Port->IDR & POT_ADC_Pins) != 0u;
+    HAL_GPIO_DeInit(POT_ADC_GPIO_Port, POT_ADC_Pins);
+    HAL_GPIO_Init(POT_EXC_GPIO_Port, &key);
+    return open;
+}
+static const PotDendroOps logger_pot_ops = { Pot_Hal_Power, Pot_Hal_Delay, Pot_Hal_Sum, Pot_Hal_Open };
 
 // Один вимір логера: датчик дендрометра й температура біля рами. Кличуть його консоль (M — рядок
 // для домашнього стенда, журналу не торкається) і, за гейтом, цикл на період WUT — той кладе його в

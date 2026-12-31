@@ -242,7 +242,7 @@ def scene_stand(d: Path, build: Path) -> list[str]:
     for what, minutes, want in (("датчик", 25, 0), ("датчика немає", 2, 3)):
         b, got, said = Board(d / "vboard", build / f"{LOGGER}.elf"), [], io.StringIO()
         b.run(3.0)                                               # скрипт запускають, коли плата вже жива
-        b.cmd(f"potdis {want and 1}")
+        b.cmd(f"potcut {7 if want else 0}")
         stand.time = Clock(b)
         args = argparse.Namespace(interval=10.0, minutes=minutes, count=None)
         with contextlib.redirect_stdout(said):
@@ -713,6 +713,23 @@ def scene_quartz(d: Path, build: Path) -> list[str]:
     return bad + done(b)
 
 
+def scene_wire(d: Path, build: Path) -> list[str]:
+    """Обірваний дріт датчика — код −4 і NA, котрий би не обірвався; полагоджений — знову показ."""
+    b, bad = Board(d / "vboard", build / f"{LOGGER}.elf"), []
+    b.run(1.0)
+    for frac in (0, 0.42, 1):                                    # цілий датчик — не обрив, де б не стояв шток
+        for cut, name in ((0, "дроти цілі"), (1, "чорний"), (2, "коричневий"), (4, "синій"), (7, "датчика немає"), (0, "полагоджено")):
+            b.cmd(f"pot {frac}")
+            b.cmd(f"potcut {cut}")
+            b.rx = b.cmd("send M")
+            b.run(0.4)
+            said = b.rx.decode("ascii", "replace")
+            row = said[said.find("#M,"):].split(",")
+            if len(row) < 4 or (row[3], row[2] == "NA") != (("-4", True) if cut else ("0", False)):
+                bad.append(f"{name}, шток на {frac}: {said.strip()[-80:]!r}")
+    return bad + done(b)
+
+
 def scene_light(d: Path, build: Path) -> list[str]:
     """Вогник логера на PA2: спалах ≈ 10 мс на тік, доки пари лягають у Flash; суцільно — лише вікно консолі на старті."""
     tick, bad = 25, []
@@ -734,7 +751,7 @@ def scene_light(d: Path, build: Path) -> list[str]:
         expect(f"{image}: до першої пари", b, CADENCE_S, 0, starts=1)
         b.run(2 * tick)
         expect(f"{image}: доба", b, 86400, 86400)
-        b.cmd("potdis 1")
+        b.cmd("potcut 7")
         b.cmd("bme 0")
         expect(f"{image}: датчики мовчать, у журнал іде NA", b, 3 * CADENCE_S, 3 * CADENCE_S)
         at = elf.sym["Logger_ProgramDw"][0] & ~1               # запис у Flash відмовляє: movs r0, #0 · bx lr

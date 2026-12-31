@@ -911,9 +911,11 @@ static int pin_out(int port, int pin) {
 static uint32_t adc_volt(int ch) {
   double v = 0, vd = S.env.vdda;
   int exc = pin_out(0, 0); // PA0 — ключ збудження
-  double top = exc ? vd * S.env.pot_r_track /
-                         (S.env.pot_r_track + S.env.pot_r_series + 35.0)
-                   : 0;
+  int cut = S.env.pot_cut;
+  double top = !exc      ? 0
+               : cut & 6 ? vd // струму немає — і падіння на резисторі теж
+                         : vd * S.env.pot_r_track /
+                               (S.env.pot_r_track + S.env.pot_r_series + 35.0);
   if (ch == 13)
     v = (S.a_ccr & ADC_CCR_VREFEN) ? 1.212 : 0;
   else if (ch == 12)
@@ -924,7 +926,11 @@ static uint32_t adc_volt(int ch) {
     int pin = ch == 2 ? 3 : 4;
     if (((S.gpio[1][0] >> 2 * pin) & 3) != 3)
       violation("АЦП читає PB%d не в аналоговому режимі", pin);
-    v = !S.env.pot_connected ? 0.4 * vd : ch == 2 ? top * S.env.pot_frac : top;
+    v = ch == 3                          ? top
+        : (cut & 1) || (cut & 6) == 6    ? 0.4 * vd // висить: рівень умовний
+        : cut & 2                        ? 0
+        : cut & 4                        ? top
+                                         : top * S.env.pot_frac;
   } else
     violation("АЦП: канал %d без джерела", ch);
   double q = v / vd * 4096.0 + S.a_offset + (uni() * 2 - 1) * S.env.noise_lsb;
@@ -2142,6 +2148,15 @@ static int clocked(uint32_t a) {
   return 1;
 }
 
+// Чи є від входу датчика (PB3 — повзунок, PB4 — верх доріжки) шлях до GND:
+// крізь доріжку або крізь ключ PA0, що стоїть у нулі. Проти нього внутрішня
+// підтяжка (DS13105: 25–55 кОм) програє.
+static int pot_grounded(int pin) {
+  int cut = S.env.pot_cut, low = (S.gpio[0][0] & 3) == 1 && !pin_out(0, 0);
+  if (pin == 4)
+    return low || !(cut & 6);
+  return !(cut & 1) && (!(cut & 4) || (!(cut & 2) && low));
+}
 static uint32_t gpio_idr(int p) {
   uint32_t v = 0;
   for (int i = 0; i < 16; i++) {
@@ -2154,7 +2169,7 @@ static uint32_t gpio_idr(int p) {
     else if (m == 3)
       b = 0;
     else
-      b = pu == 1;
+      b = pu == 1 && !(p == 1 && (i == 3 || i == 4) && pot_grounded(i));
     v |= (uint32_t)b << i;
   }
   return v;

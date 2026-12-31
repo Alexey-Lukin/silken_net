@@ -27,7 +27,7 @@
 --compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу, крок показу за прогін,
 скид плати, календар і температуру; код 4 — не ті самі. Чи ворушив хтось кабель, скрипт не знає. Стелі: зайвий опір у «землі»
 датчика малює ріст, а збудження піднімає мало: до ≈ 40 Ом (≈ 0.2 мм за штока посередині, доріжка 1 кОм) межа мовчить, і видно їх
-лише кроком; дріт, обірваний зовсім і тихий, може не показати нічого.
+лише кроком. Обірваний зовсім плата називає сама (код −4), а мокрий обрив, до десятків кОм, може не показати нічого.
 
 Залежність: pyserial — RUNBOOK §0, рядок «Python» (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
@@ -59,6 +59,7 @@ CAL0 = 946684800              # 2000-01-01: звідси йде календар
 # на 1 Н уздовж штока (аркуш рами §3), а вниз за кабель біля датчика — 70–95 відліків на кожні 100 г (та сама формула, плече більше),
 # тож напевно «дріт» — лише понад 1000.
 EXC_TOL, EXC_RISE, STEP_MAX = 0.02, 0.01, 130
+OPEN = -4          # firmware/common/pot_dendro.h — POT_ERR_OPEN: обірвано дріт датчика
 
 PLAN = """\
 — план домашнього стенда KTR (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md) —
@@ -73,9 +74,10 @@ PLAN = """\
 4. Нуль ланцюга: --interval 1 --minutes 5 --out zero.csv, тоді RST — код 0, показ біжить за штоком на всьому ході (аркуш §3 крок 1).
 5. Година шуму:   caffeinate -i python3 firmware/scripts/bench/07_ktr_stand.py --port <порт> --interval 10 --minutes 60 --out noise.csv
    (кришки Mac не закривати; показ індикатора — на початку й наприкінці)
-   Проба обриву — раз; якщо після години кроку нуль її не було, то тут, доки ніщо не зрушено. Дроти чіпати лише без USB:
-   вийняти чорний — open_A3.csv; чорний назад, дріт на A4 — у порожній ряд макетки — open_A4.csv; назад і його — back.csv;
-   щоразу --interval 1 --count 20 (аркуш §3, «Проба обриву»)
+   Проба обриву — раз; якщо після години кроку нуль її не було, то тут, доки ніщо не зрушено. Дроти чіпати лише без USB,
+   по одному, попередній — назад: чорний датчика — open_A3.csv; дріт на A4, у порожній ряд макетки, — open_A4.csv; синій датчика —
+   open_GND.csv; коричневий датчика — open_top.csv; усі на місці — back.csv. Щоразу --interval 1 --count 20; в усіх open_…
+   кожен рядок — код −4, у back — 0 (аркуш §3, «Проба обриву»)
 6. Прохід під індикатором, на кожній точці: --interval 2 --count 5 --out step_<точка>_<туди|назад>.csv
    (сходинки — stair_<n>_<туди|назад>.csv, замикання — close.csv: імена — аркуш §3 крок 3)
    (показ індикатора — у журнал сеансу поруч з іменем CSV; перевірки петлі — аркуш §3 крок 3 (г))
@@ -132,6 +134,8 @@ def summary(rows: list[dict]) -> str:
     vals = [r["reading"] for r in rows if good(r)]
     temps = [r["t_centi"] for r in rows if r["t_centi"] is not None]
     out = [f"рядків {len(rows)}, із кодом ≠ 0: {len(rows) - len(vals)}, вікон {len({r['segment'] for r in rows})}"]
+    if cut := sum(r["rc"] == OPEN for r in rows):
+        out.append(f"обрив дроту датчика (код −4) — рядків {cut}")
     if vals:
         out.append(f"середнє показу {statistics.fmean(vals):.1f}")
     s = detrended_sigma(rows)
@@ -155,6 +159,10 @@ def load(path: str) -> list[dict]:
 def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
     """Прогін на візиті проти файла дня монтажу → (рядки, код: 0 — дроти ті самі · 3 — порівняти нема чим · 4 — ні)."""
     base, fine = [r["exc_sum"] for r in ref if good(r)], [r for r in now if good(r)]
+    cut = sum(r["rc"] == OPEN for r in now)
+    if cut:
+        return [f"⚠️  обрив дроту датчика (код −4) — рядків {cut} із {len(now)}: чорний, коричневий, синій чи «A4» — оглянути пайку й "
+                "кабель, повторити; решту не судити"], 4
     if not base or len(fine) < 2:
         return ["❌ порівняти нема чим: у файлі дня монтажу чи в цьому прогоні бракує рядків із кодом 0"], 3
     usual = statistics.median(base)
@@ -260,6 +268,11 @@ def selftest() -> int:
                              ([(None, 0)], 4, "⚠️  рядків із кодом ≠ 0: 1")):
         out, got = compare(ref, rows(*calm, *more))
         assert got == code and any(says in x for x in out) and sum("⚠️" in x for x in out) == (code == 4), (more, code, says, out)
+    torn = rows(*calm, (None, 0))
+    torn[-1]["rc"] = -4                            # і один рядок з обривом — уже вирок: дріт відходить, коли його ворушать
+    for now in (torn, torn[-1:]):
+        out, got = compare(ref, now)
+        assert got == 4 and len(out) == 1 and f"рядків 1 із {len(now)}" in out[0] and "обрив дроту датчика (код −4) — рядків 1" in summary(now), out
     assert compare(rows((None, 0)), rows(*calm))[1] == compare(ref, rows((31000, 781000)))[1] == 3
     # модель: доріжка 1 кОм, 330 Ом і ключ 30 Ом; шток на чверті ходу: 47 Ом у «землі» зсувають показ на 337 мкм з 10 мм, зайве у «D0» — ні на що
     def stand(ground: float, wire: float) -> list[dict]:
@@ -268,7 +281,7 @@ def selftest() -> int:
     for ground, wire, code, says in ((47, 0, 4, "≈ 337 мкм"), (30, 0, 0, "+0.8 %"), (0, 30, 4, "«D0»")):
         out, got = compare(stand(0, 0), stand(ground, wire))
         assert got == code and any(says in x for x in out), (ground, wire, says, out)
-    for exc in (256 * 4095, 256 * 4095 - 20):      # обрив «землі»: показ на стелі, а мкм рахувати нема з чого
+    for exc in (256 * 4095, 256 * 4095 - 20):      # «земля» майже обірвана, а проба плати мовчить: показ на стелі, а мкм рахувати нема з чого
         out, got = compare(ref, rows(*[(65_520, exc)] * 5))
         assert got == 4 and "обрив у «землі»" in out[0] and "мкм" not in out[0], out
     # від ворушіння відпало живлення, кнопка чи термометр: показ і збудження при цьому ті самі

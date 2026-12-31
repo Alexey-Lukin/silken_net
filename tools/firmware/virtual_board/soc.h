@@ -24,7 +24,7 @@ typedef struct {
   double temp_c;                    // °C біля рами
   double pot_frac;                  // частка повзунка 0..1
   double pot_r_track, pot_r_series; // доріжка й послідовний резистор, Ом
-  int pot_connected;
+  int pot_cut; // обірвані дроти датчика: 1 чорний · 2 коричневий · 4 синій
   int bme_present, bme_addr;
   int bme_powered_by_pin; // 1 — живлення з PB10, 0 — постійне 3V3
   int sram_random_on_por;

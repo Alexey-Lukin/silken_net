@@ -7,7 +7,8 @@
 //          [--eccr-blind] [-t правда]
 // Сценарій (час — секунди від старту; «+» — від поточної миті):
 //   run <с> · send <текст> · raw <hex> · nrst · por <с> · bor <с> (резервний
-//   домен живий) temp <°C> · pot <0..1> · potdis 0|1 · vdda <В> · bme 0|1 · lsi
+//   домен живий) temp <°C> · pot <0..1> · potcut <які дроти обірвано: 1 чорний +
+//   2 коричневий + 4 синій; 7 — датчика немає> · vdda <В> · bme 0|1 · lsi
 //   <Гц> · lse <Гц> [1] — 0: кварц став, 1 — а LSERDY лишився стояти ·
 //   cal <unix> — календар рукою · flash <elf> — перешити без зняття живлення ·
 //   cut <n> <частка> — обірвати n-ту від цієї миті операцію Flash ·
@@ -107,7 +108,6 @@ int main(int argc, char **argv) {
                 .pot_frac = 0.42,
                 .pot_r_track = 1000,
                 .pot_r_series = 330,
-                .pot_connected = 1,
                 .bme_present = 1,
                 .bme_addr = 0x76,
                 .bme_powered_by_pin = 1,
@@ -233,8 +233,8 @@ int main(int argc, char **argv) {
       if (load_elf(arg))
         return 2;
       soc_reset(2);
-    } else if (!strcmp(w, "potdis"))
-      S.env.pot_connected = !(int)a;
+    } else if (!strcmp(w, "potcut"))
+      S.env.pot_cut = (int)a;
     else if (!strcmp(w, "raw")) {
       char t[256];
       int n = 0;

@@ -648,7 +648,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	        if (n_r != 1) { print "FAIL [FW.66 S5]: читань DR7 очікувано 1, знайдено " n_r + 0; bad = 1 } \
 	        if (n_op != 1) { print "FAIL [FW.66 S5]: маркер не стоїть іменованим полем g_standby_ops"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
-# [FW.70 · SEC.15] Руки власного циклу логера (гейт FW70_LOGGER_CYCLE_ENABLED), яких host не компілює:
+# [FW.70 · SEC.15] Руки власного циклу логера (гейт FW70_LOGGER_CYCLE_ENABLED) й проби обриву датчика, яких host не компілює:
 # тіла — рівно ці оператори в цьому порядку (E[тіло, крок]), однорядкові руки й таблиця ops — дослівно (Q);
 # дефолт гейта — 0; WUTR і WUTE чіпає одна функція; цикл стоїть одразу за Logger_Boot і до ключів.
 # Стеля: текст, не кремній — пробудження судить стенд. ⚠️ У рядках awk — голий «#», не «\#»: mawk (Ubuntu)
@@ -665,6 +665,11 @@ standby_wake: $(BINDIR)/test_standby_wake
 	    E["meas",5] = "Bme280_Reading br;"; E["meas",6] = "MX_I2C_Sense_Init();"; \
 	    E["meas",7] = "Bme280_Sense(&g_bme280_ops, &hi2c_sense, Bme280_Hal_Power, &br);"; \
 	    E["meas",8] = "__HAL_I2C_DISABLE(&hi2c_sense);"; E["meas",9] = "LogM_From_Sensors(m, &pr, &br);"; N["meas"] = 10; \
+	    E["open",0] = "(void)io;"; E["open",1] = "GPIO_InitTypeDef in = { .Pin = POT_ADC_Pins, .Mode = GPIO_MODE_INPUT, .Pull = GPIO_PULLUP };"; \
+	    E["open",2] = "GPIO_InitTypeDef key = { .Pin = POT_EXC_Pin, .Mode = GPIO_MODE_OUTPUT_PP, .Pull = GPIO_NOPULL, .Speed = GPIO_SPEED_FREQ_LOW };"; \
+	    E["open",3] = "HAL_GPIO_DeInit(POT_EXC_GPIO_Port, POT_EXC_Pin);"; E["open",4] = "HAL_GPIO_Init(POT_ADC_GPIO_Port, &in);"; E["open",5] = "HAL_Delay(1u);"; \
+	    E["open",6] = "int open = (POT_ADC_GPIO_Port->IDR & POT_ADC_Pins) != 0u;"; E["open",7] = "HAL_GPIO_DeInit(POT_ADC_GPIO_Port, POT_ADC_Pins);"; \
+	    E["open",8] = "HAL_GPIO_Init(POT_EXC_GPIO_Port, &key);"; E["open",9] = "return open;"; N["open"] = 10; \
 	    E["arm",0] = "uint32_t counter;"; E["arm",1] = "if (!Silken_Wut_Counter(period_s, &counter)) return 0u;"; \
 	    E["arm",2] = "HAL_PWR_EnableBkUpAccess();"; E["arm",3] = "HAL_NVIC_SetPriority(RTC_WKUP_IRQn, 1, 0);"; E["arm",4] = "HAL_NVIC_EnableIRQ(RTC_WKUP_IRQn);"; \
 	    E["arm",5] = "return (HAL_RTCEx_SetWakeUpTimer_IT(&hrtc, counter, RTC_WAKEUPCLOCK_CK_SPRE_16BITS, 0u) == HAL_OK) ? 1u : 0u;"; N["arm"] = 6; \
@@ -690,6 +695,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	  c == "static void Soldier_Stop2_Enter(void)" { b = "enter"; k = 0; seen[b]++; next } \
 	  c == "static void Soldier_Stop2_Prepare(void)" { b = "prep"; k = 0; seen[b]++; next } \
 	  c == "static void Logger_Measure(void *io, LogCMeas *m)" { b = "meas"; k = 0; seen[b]++; next } \
+	  c == "static int Pot_Hal_Open(void *io)" { b = "open"; k = 0; seen[b]++; next } \
 	  c == "void HAL_PWR_PVDCallback(void)" { cb = 1; asleep = 0 } \
 	  cb && $$0 ~ /^}/ { cb = 0 } \
 	  cb && c == "Radio.Sleep();" { asleep = 1 } \
@@ -710,6 +716,7 @@ standby_wake: $(BINDIR)/test_standby_wake
 	        if (seen["sleep"] != 1 || seen["enter"] != 1 || seen["prep"] != 1 || seen["arm"] != 1 || seen["run"] != 1) { print "FAIL [FW.70]: тіл сну · входу в Stop 2 · підготовки · армінгу · Logger_Run — " seen["sleep"] + 0 " · " seen["enter"] + 0 " · " seen["prep"] + 0 " · " seen["arm"] + 0 " · " seen["run"] + 0 ", має бути по одному"; bad = 1 } \
 	        if (npr != 2) { print "FAIL [FW.54]: Soldier_Stop2_Prepare — викликів " npr + 0 ", має бути два (Soldier_Stop2_Enter і кома PVD)"; bad = 1 } \
 	        if (npvd != 1 || nph != 1 || seen["meas"] != 1) { print "FAIL [FW.54]: підготовка сну в комі PVD після Radio.Sleep() · вхід Фази 5 · тіло Logger_Measure — " npvd + 0 " · " nph + 0 " · " seen["meas"] + 0 ", має бути по одному"; bad = 1 } \
+	        if (seen["open"] != 1) { print "FAIL [FW.70]: тіл проби обриву Pot_Hal_Open — " seen["open"] + 0 ", має бути одне"; bad = 1 } \
 	        if (nrun != 1) { print "FAIL [FW.70]: Logger_Run() не стоїть одразу за Logger_Boot під гейтом циклу"; bad = 1 } \
 	        exit bad }' ../soldier/main.c
 # [гоча firmware #30] Чужий прапорець FLASH->SR валить НАСТУПНУ операцію: одразу за кожним Unlock — гасіння. А пише у Flash
