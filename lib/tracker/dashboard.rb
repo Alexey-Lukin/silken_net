@@ -837,7 +837,15 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
         # ⛔ Це НЕ підстава звужувати `any?` — вимір 2026-08-27 лишається чинним. Це
         # підстава для ЧИТАЧА: закривши останню ногу якогось гліфа, перечитай meta
         # РУКАМИ, бо якщо в пункті є `🔗` чи `🌿`, жоден гейт тобі про це не скаже.
-        next if it[:open].any? { |b| b.lstrip.start_with?("🔗") || !b.match?(WHO_GLYPH) }
+        #
+        # ⊕ 2026-12-31 [HW.60]: `🌿` стоїть у цьому рядку поіменно. Підстава вище завжди
+        # називала обидва теги, а код звільняв `🌿` лише тоді, коли в тілі ноги не було
+        # ЖОДНОГО гліфа — тож сплячий пункт, чиї ноги чесно пишуть «пускач → 👤 дія»,
+        # червонів саме за те, що назвав майбутнього виконавця. Доти не стріляло: такий
+        # пункт глушила сусідня нога (`🔗` або `🌿` без гліфа). 💰 Ціна: BIZ.24, чий `👤`
+        # підперто відкритими ногами, теж вийшов з-під перевірки — закриються вони, а гліф
+        # на meta лишиться, гейт промовчить (та сама item-wide стеля, що вище).
+        next if it[:open].any? { |b| b.lstrip.start_with?("🔗", "🌿") || !b.match?(WHO_GLYPH) }
 
         # LEADING token, never `include?` over the line: a 👤 residual that CITES closed
         # machine work ("§5.3 вже 🤖-verified") would otherwise read as an open 🤖 and
@@ -864,8 +872,8 @@ DOC_SECTION_REF   = %r{(\d\d_\d\d)(?:_[A-Za-z][A-Za-z0-9_]*)?(?:\.md)?`?\s*((?:�
     # critical-path item — hid SIX open 🤖 residuals this way; 17 items corpus-wide, 7 of them
     # in §01a — measured with THIS version against the pre-fix tracker, since the first cut's
     # own tally was suppressed by its own two bugs).
-    # Same two exemptions as the sibling: 🔗-led (delegated — eventual WHO lives in the
-    # gating item) and glyph-less (🌿-led — WHO simply undeclared).
+    # Same two exemptions as the sibling: 🔗-/🌿-led (delegated or far-horizon — the
+    # eventual WHO is a forward claim) and glyph-less (WHO simply undeclared).
     # ⚖️ ⊂ 👤 (00_07 §розмітка), so a meta 👤 legitimately covers an open ⚖️ residual;
     # the reverse is not true — 👤 work is not covered by a meta ⚖️. That subset relation
     # is also why an item spanning all THREE executors needs NO exemption: {🤖,👤,⚖️}

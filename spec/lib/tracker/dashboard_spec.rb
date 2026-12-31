@@ -1257,6 +1257,29 @@ RSpec.describe Tracker::Dashboard do
       expect(ids(described_class.stale_who(md))).not_to include("BIZ.4")
     end
 
+    it "exempts a 🌿-led residual that NAMES its future executor after the trigger [HW.60]" do
+      asleep = <<~MD
+        ## §01 · Дерево
+        #### HW.90 — every leg sleeps, each says who acts once it wakes
+        - **P3** · 🤖+👤 · 🌿 · → `01_03 §4`
+        - **Стан:** спить.
+        - [ ] 🌿 гілка гібрида → 👤 вимір на стенді
+        - [ ] 🌿 дані логера → 🤖 порахувати
+      MD
+      expect(described_class.stale_who(asleep)).to be_empty
+    end
+
+    it "still flags a meta glyph when 🌿 only appears in the PROSE of a WHO-led residual" do
+      awake = <<~MD
+        ## §01 · Дерево
+        #### HW.91 — the leg is open now; 🌿 is a mention, not its tag
+        - **P3** · 🤖+👤 · 🟡 · → `01_03 §4`
+        - **Стан:** x.
+        - [ ] 🤖 порахувати вхід для 🌿-гілки
+      MD
+      expect(described_class.stale_who(awake)).to include(a_string_matching(/HW\.91.*claims 👤/))
+    end
+
     it "ignores an item with a closed 🤖 residual only, since [x] is not open work" do
       done_only = <<~MD
         ## §07 · Бізнес
