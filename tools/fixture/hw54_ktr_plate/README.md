@@ -15,9 +15,9 @@ The design outputs are hardware design under **CERN-OHL-S-2.0** by the zone map 
 
 ```bash
 python3 build_plate.py --check                                # must exit 0 before anything is cut
-python3 build_plate.py --set axis_h=7.5 pitch=25.5            # measured numbers in, assembly recipe out
+python3 build_plate.py --set axis_h=7.0 pitch=25.5            # measured numbers in, assembly recipe out
 python3 build_frame.py --check                                # the tree frame: the same rule
-python3 build_frame.py --set reach=58 axis_h=7.5              # where its brackets go
+python3 build_frame.py --set reach=58 axis_h=7.0              # where its brackets go
 ```
 
 ⚠️ Run without arguments, either script REWRITES its files in `fab/`. The shop already has both, so a changed DXF is a new file to send, not only a commit.
@@ -31,13 +31,14 @@ Slots, the body sliding in its brackets and stacks of shims absorb what is left 
 | sensor body | 18.0 × 18.0 mm, 50 mm long | the founder's caliper; photos give 49–53.5 for the length, hence the range |
 | tip → far end of the body, rod fully out, the small tip from the bag screwed in | 108 mm, so `reach` ≈ 58 | caliper; with the roller it came with, ≈ 11 mm more, and the **frame does not take it** |
 | brackets | in the box; hole pitch ≈ 25.5 mm; four M4 × 16 screws, too short for this plate | by eye and photo |
-| rod axis above the bracket plane, `axis_h` | 7.5 ± 1 mm — the rod does **not** leave the body at its middle but ≈ 3 mm nearer the brackets | photo of the end face, corrected for perspective |
+| rod axis above the bracket plane, `axis_h` | 7.0 mm (6.75–7.2) — the rod does **not** leave the body at its middle but ≈ 3.5 mm nearer the brackets | 2027-01-02, the founder's caliper, sensor standing in its brackets: top of the Ø8 neck at 10.75–11, top of the Ø10 end at 11.95–12.2; each minus half its own diameter |
+| bracket, from its flat face to the seat of the screw head | 6.05 mm, so `screw_top` ≈ 8.3 with the M4 × 35 button head (2.2 by ISO 7380, not yet measured on the screw) | 2027-01-02, depth rod; the photo had suggested 6.9 |
 | micrometer head | stem Ø9.5 × 9.5 mm, of which ≈ 4.9 smooth, then thread; the nut comes off by hand | caliper; the split from a photo |
 
 Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's friction, isolation from the wires, diameter, and whether it turns (step 0 branches on that); the cable; the thread of the small tip, which on the tree gives way to a wide flat foot, Ø9–10 (the machine's proposal; the frame takes a `reach` of 52–60 mm).
 
 - **On the stand a longer screw replaces that tip:** under the 4 mm flag barely 1.6 of its ≈ 5.6 mm of thread would hold. Give `--set` the screw's numbers — `reach`: nose → bare end of the rod plus the screw's head, `flag_back`: the head's height. The cheek moves ≈ 4 mm; without that the head cannot press the whole pass.
-- **Before the visit to the drill** — `screw_top` (below), `axis_h`, `spindle_out`.
+- **Before the visit to the drill** — `spindle_out`; `screw_top` and `axis_h` are measured (table above).
 
 ## What to tell the shop
 
@@ -49,7 +50,7 @@ Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's frict
 
 ## What else to buy
 
-⏳ The support, the nuts and the washers were ordered on 2026-12-25 — do not buy them twice (state — `00_07` HW.58); the brackets, the screws, the spanners and the hex keys (a 1.5–10 mm set: 2.5 mm for the M4 × 35, perhaps 3 mm for the support) are in hand since 2026-12-29; the strip and the screw for the small tip still wait for the measurements below. One shaft support SK8 (ours comes from RCS, whose card gives the holes in its base for M4, not M5: then two of the M4 × 35 with large washers do the same job — the slots are 6 mm wide); four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner — ours are 40 × 40 × 15 × 2.0, two Ø4.5 holes per leg (the founder's caliper, 2026-12-29), the near one 15 mm from the outer corner (read from a photo on a tape, one leg of one bracket); screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the shaft support), plus eight **M4** for the angle brackets — M5 does not pass Ø4.5: the four M4 × 16 that came with the sensor and four M4 × 25; the eight M5 × 20 ordered for this stay spare; all with nuts, large washers and 1 mm washers for the stacks; a screw in the small tip's thread, 4–5 mm longer, once that thread is measured; steel strip 30 × 4 mm, ≈ 100 mm, for the flag: 49 mm of it is the part, the rest is what the clamps hold. **Measure `screw_top` first** — the bracket plus the head of the M4 you buy: above 11.3 mm, with `axis_h` under 7.5, the recipe wants a flag 32 mm wide, and that strip is too narrow. Tools: spanners 7 mm (M4) and 8 (M5), hex keys for the support.
+⏳ The support, the nuts and the washers were ordered on 2026-12-25 — do not buy them twice (state — `00_07` HW.58); the brackets, the screws, the spanners and the hex keys (a 1.5–10 mm set: 2.5 mm for the M4 × 35, perhaps 3 mm for the support) are in hand since 2026-12-29; the strip and the screw for the small tip still wait for the measurements below. One shaft support SK8 (ours comes from RCS, whose card gives the holes in its base for M4, not M5: then two of the M4 × 35 with large washers do the same job — the slots are 6 mm wide); four steel angle brackets, legs up to 40 mm, up to 20 wide and 3 thick, with a hole 13–22 mm from the corner — ours are 40 × 40 × 15 × 2.0, two Ø4.5 holes per leg (the founder's caliper, 2026-12-29), the near one 15 mm from the outer corner (read from a photo on a tape, one leg of one bracket); screws of the lengths the recipe prints (M4 for the sensor's brackets, M5 for the shaft support), plus eight **M4** for the angle brackets — M5 does not pass Ø4.5: the four M4 × 16 that came with the sensor and four M4 × 25; the eight M5 × 20 ordered for this stay spare; all with nuts, large washers and 1 mm washers for the stacks; a screw in the small tip's thread, 4–5 mm longer, once that thread is measured; steel strip 30 × 4 mm, ≈ 100 mm, for the flag: 49 mm of it is the part, the rest is what the clamps hold. The 30 mm strip is wide enough (settled 2027-01-02): a 32 mm flag is wanted only with `screw_top` above 11.3 mm, and ours is ≈ 8.3. Tools: spanners 7 mm (M4) and 8 (M5), hex keys for the support.
 
 The strip is drilled, not lasered, in one visit to the drill — `pilot_frame_sheet` §4, step 0, with the safety rule for small steel under a bit.
 
