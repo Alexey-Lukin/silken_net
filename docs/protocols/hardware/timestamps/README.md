@@ -6,9 +6,9 @@ We say the rules of the [one-pine comparison](../pilot_comparison_en.md) were wr
 
 ## What is stamped
 
-Eight files. One folder per date; a stamp fits only the version in the commit named here, not a later one.
+Nine files since 2 January 2027, eight before. One folder per date; a stamp fits only the version in the commit named here, not a later one.
 
-- The rule: the [comparison page](../pilot_comparison_en.md), the [rulings it mirrors](../../../01_03_Node_Rulings.md) (Ukrainian, section 4) and the [empty result page](../pilot_september_page.md) (Ukrainian).
+- The rule: the [comparison page](../pilot_comparison_en.md), the [rulings it mirrors](../../../01_03_Node_Rulings.md) (Ukrainian, section 4) and the [empty result page](../pilot_september_page.md) (Ukrainian). Since 2 January 2027 also the [frame sheet](../pilot_frame_sheet.md) (Ukrainian): its section 4 holds the rule for one watering of the pine in September.
 - The code: [logger](../../../../firmware/scripts/bench/08_logger_readout.py), [sensor scale](../../../../firmware/scripts/bench/10_dendro_cal.py), [sensor against TOMST](../../../../firmware/scripts/bench/11_tomst_rhythm.py), [outdoor test of the frame](../../../../firmware/scripts/bench/12_frame_zero.py), [chart](../../../../firmware/scripts/bench/13_september_chart.py).
 
 | Folder | Commit with the stamped versions | State |
@@ -16,6 +16,7 @@ Eight files. One folder per date; a stamp fits only the version in the commit na
 | [`2026-12-29`](2026-12-29/) | [`6a5f63972`](https://github.com/Alexey-Lukin/silken_net/commit/6a5f63972) | in Bitcoin blocks 982158, 982160, 982168 and 982183; the first is dated 29 December 2026, 11:31 UTC. All eight proofs were checked that evening against block headers from a public explorer (blockstream.info), not our own node |
 | [`2026-12-30`](2026-12-30/) | [`08ce5e3cc`](https://github.com/Alexey-Lukin/silken_net/commit/08ce5e3cc) | in Bitcoin blocks 982218, 982224 and 982233; the first is dated 29 December 2026, 22:41 UTC, already 30 December in Ukraine. All eight proofs were checked on 30 December the same way. Five of the eight files had changed since the first folder: the rulings, both pages, the logger and the TOMST script |
 | [`2026-12-31`](2026-12-31/) | [`923b8dfa6`](https://github.com/Alexey-Lukin/silken_net/commit/923b8dfa6) | in Bitcoin blocks 982504 and 982512; the first is dated 31 December 2026, 19:16 UTC. All eight proofs were checked that evening the same way. Six of the eight files had changed since the second folder: the rulings, both pages, the logger, the sensor scale and the TOMST script |
+| [`2027-01-02`](2027-01-02/) | [`075d1cc91`](https://github.com/Alexey-Lukin/silken_net/commit/075d1cc91) | pending: four calendar servers took it on 2 January 2027; the Bitcoin block will be added here. All but one of the eight earlier files had changed since the third folder; only the sensor scale had not |
 
 ## How to check one
 
