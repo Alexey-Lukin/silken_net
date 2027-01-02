@@ -5,8 +5,8 @@
  * Мок PotDendroOps пише журнал подій (ключ · затримка · блок каналу) і віддає суми, які задав
  * тест (дві половини збудження — окремо). Доводить: порядок «ключ → затримка → половина
  * збудження → повзунок → половина збудження → ключ вимкнено → проба обриву»; обірваний дріт — збій,
- * хоч би якими добрими були суми; ключ вимикається на КОЖНІЙ гілці
- * збою; частка скорочує падіння на ключі (той самий повзунок за різного збудження — той самий
+ * хоч би якими добрими були суми; одна вибірка, що стрибнула, — теж збій, а не зсунутий показ; ключ вимикається на
+ * КОЖНІЙ гілці збою; частка скорочує падіння на ключі (той самий повзунок за різного збудження — той самий
  * показ) і лінійне просідання живлення за час виміру; показ ніколи не стає сентинелом журналу.
  *
  * Build: make -C firmware/test pot_dendro
@@ -50,20 +50,25 @@ static int      FAIL_CALL;                      /* -1 — ніколи; інак
 static int      CALLS, EXC_CALLS;
 static int      POWER;
 static int      OPEN;                           /* що каже проба обриву: 1 — дріт обірвано */
+static int      SPIKE_CALL;                     /* у котрому блоці (0…2) остання вибірка інша; -1 — ні в котрому */
+static uint16_t SPIKE;                          /* … і яка вона */
 static char     LOG[256];
 
 static void logc(const char *s) { strncat(LOG, s, sizeof LOG - strlen(LOG) - 1); }
 static void m_power(void *io, int on) { (void)io; POWER = on; logc(on ? "P1 " : "P0 "); }
 static void m_delay(void *io, uint32_t ms) { (void)io; char b[16]; snprintf(b, sizeof b, "D%u ", (unsigned)ms); logc(b); }
-static int  m_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
+static int  m_sum(void *io, uint8_t ch, uint16_t n, PotDendroBlock *out)
 {
     (void)io;
     char b[16];
     snprintf(b, sizeof b, "%c%u%s ", ch == POT_CH_EXCITE ? 'E' : 'W', (unsigned)n, POWER ? "" : "!");
     logc(b);
-    if (CALLS++ == FAIL_CALL) return 0;   /* відмова: *sum не пише (контракт шва) */
+    const int call = CALLS++;
+    if (call == FAIL_CALL) return 0;      /* відмова: блоку не пише (контракт шва) */
     uint32_t per = (ch == POT_CH_WIPER) ? WIPER : (EXC_CALLS++ == 0 ? EXC_FIRST : EXC_SECOND);
-    *sum = per * n;
+    PotDendroBlock s = POT_DENDRO_BLOCK_EMPTY;
+    for (uint16_t i = 0; i < n; i++) PotDendro_Block_Add(&s, (call == SPIKE_CALL && i + 1u == n) ? SPIKE : (uint16_t)per);
+    *out = s;
     return 1;
 }
 static int  m_open(void *io) { (void)io; logc(POWER ? "O! " : "O "); return OPEN; }
@@ -72,7 +77,7 @@ static const PotDendroOps OPS = { m_power, m_delay, m_sum, m_open };
 static void mock2(uint32_t exc_first, uint32_t exc_second, uint32_t wiper, int fail_call)
 {
     EXC_FIRST = exc_first; EXC_SECOND = exc_second; WIPER = wiper;
-    FAIL_CALL = fail_call; CALLS = 0; EXC_CALLS = 0; POWER = 0; OPEN = 0; LOG[0] = '\0';
+    FAIL_CALL = fail_call; CALLS = 0; EXC_CALLS = 0; POWER = 0; OPEN = 0; SPIKE_CALL = -1; LOG[0] = '\0';
 }
 static void mock(uint32_t exc, uint32_t wiper, int fail_call) { mock2(exc, exc, wiper, fail_call); }
 
@@ -161,6 +166,8 @@ TEST(test_adc_failure_on_wiper_powers_off_and_reads_none)
     ASSERT_EQ(r.reading, POT_DENDRO_NONE);
     ASSERT_EQ(r.exc_sum, 0);                       /* одна половина — не сума збудження */
     ASSERT_EQ(r.wiper_sum, 0);
+    ASSERT_EQ(r.exc_lo, 0);    ASSERT_EQ(r.exc_hi, 0);    /* і не краї */
+    ASSERT_EQ(r.wiper_lo, 0);  ASSERT_EQ(r.wiper_hi, 0);
 }
 
 TEST(test_adc_failure_on_second_half_keeps_wiper_drops_excitation)
@@ -173,6 +180,8 @@ TEST(test_adc_failure_on_second_half_keeps_wiper_drops_excitation)
     ASSERT_EQ(r.reading, POT_DENDRO_NONE);
     ASSERT_EQ(r.exc_sum, 0);
     ASSERT_EQ(r.wiper_sum, 1000u * 256u);          /* прочитаний канал лишається для стенда */
+    ASSERT_EQ(r.wiper_lo, 1000);  ASSERT_EQ(r.wiper_hi, 1000);
+    ASSERT_EQ(r.exc_lo, 0);       ASSERT_EQ(r.exc_hi, 0);
 }
 
 TEST(test_open_wire_is_a_fault_whatever_the_sums_say)
@@ -196,6 +205,63 @@ TEST(test_open_wire_is_a_fault_whatever_the_sums_say)
         ASSERT_EQ(r.exc_sum, CUT[i].exc * 256u);       /* сирі суми лишаються — за ними стенд бачить, котрий дріт */
         ASSERT_EQ(r.wiper_sum, CUT[i].wiper * 256u);
     }
+}
+
+TEST(test_block_keeps_the_sum_and_both_edges)
+{
+    static const uint16_t X[] = { 900u, 4095u, 0u, 903u };
+    PotDendroBlock b = POT_DENDRO_BLOCK_EMPTY;
+    PotDendro_Block_Add(&b, X[0]);
+    ASSERT_EQ(b.lo, 900); ASSERT_EQ(b.hi, 900);          /* перша вибірка — обидва краї */
+    for (unsigned i = 1; i < 4u; i++) PotDendro_Block_Add(&b, X[i]);
+    ASSERT_EQ(b.sum, 5898); ASSERT_EQ(b.lo, 0); ASSERT_EQ(b.hi, 4095);
+}
+
+TEST(test_one_sample_off_is_a_fault_not_a_shifted_reading)
+{
+    /* Шток на 30 % доріжки 1 кОм; синій дріт відійшов рівно на одну вибірку з 256, і вона впала на край шкали. Проба
+     * обриву вже мовчить: дріт вернувся. Сума дала б 19926 замість 19662 — ≈ 40 мкм «росту» з кодом 0. */
+    PotDendroReading r;
+    const uint64_t shifted = ((uint64_t)(924u * 255u + 4095u) * POT_DENDRO_FULL + 3079u * 128u) / (3079u * 256u);
+    ASSERT_EQ(shifted, 19926);
+    for (int call = 0; call < 3; call++) {               /* у котрому б із трьох блоків це не сталось */
+        mock(3079, 924, -1);
+        SPIKE_CALL = call; SPIKE = 4095u;
+        PotDendro_Sense(&OPS, NULL, &r);
+        ASSERT_EQ(r.rc, POT_ERR_FLICKER);
+        ASSERT_EQ(r.reading, POT_DENDRO_NONE);
+        ASSERT_EQ(r.exc_lo, 3079);   ASSERT_EQ(r.exc_hi, call == 1 ? 3079 : 4095);
+        ASSERT_EQ(r.wiper_lo, 924);  ASSERT_EQ(r.wiper_hi, call == 1 ? 4095 : 924);
+        ASSERT_EQ(POWER, 0);
+    }
+}
+
+TEST(test_spread_limit_is_judged_on_each_channel_and_across_both_halves)
+{
+    PotDendroReading r;
+    const uint16_t m = (uint16_t)POT_DENDRO_SPREAD_MAX;
+    for (int over = 0; over < 2; over++) {
+        const int want = over ? POT_ERR_FLICKER : POT_OK;
+        mock(3079, 924, -1);  SPIKE_CALL = 1; SPIKE = (uint16_t)(924u + m + (unsigned)over);      /* угору */
+        PotDendro_Sense(&OPS, NULL, &r);  ASSERT_EQ(r.rc, want);
+        mock(3079, 924, -1);  SPIKE_CALL = 1; SPIKE = (uint16_t)(924u - m - (unsigned)over);      /* униз */
+        PotDendro_Sense(&OPS, NULL, &r);  ASSERT_EQ(r.rc, want);
+        mock2(3079u + m + (unsigned)over, 3079, 924, -1);      /* усередині половин рівно, а між ними — стрибок */
+        PotDendro_Sense(&OPS, NULL, &r);  ASSERT_EQ(r.rc, want);
+        ASSERT_EQ(r.exc_lo, 3079);  ASSERT_EQ(r.exc_hi, 3079 + m + over);
+    }
+}
+
+TEST(test_open_wire_outranks_a_flicker_and_a_flicker_outranks_the_sums)
+{
+    PotDendroReading r;
+    mock(3079, 924, -1);  SPIKE_CALL = 1; SPIKE = 4095u; OPEN = 1;
+    PotDendro_Sense(&OPS, NULL, &r);
+    ASSERT_EQ(r.rc, POT_ERR_OPEN);
+    mock2(3079, 0, 924, -1);                             /* друга половина збудження зникла: сума сказала б −2 */
+    PotDendro_Sense(&OPS, NULL, &r);
+    ASSERT_TRUE(r.exc_sum < POT_DENDRO_EXC_MIN);
+    ASSERT_EQ(r.rc, POT_ERR_FLICKER);
 }
 
 TEST(test_low_excitation_is_a_fault_not_a_reading)
@@ -274,6 +340,10 @@ int main(void)
     RUN(test_adc_failure_on_wiper_powers_off_and_reads_none);
     RUN(test_adc_failure_on_second_half_keeps_wiper_drops_excitation);
     RUN(test_open_wire_is_a_fault_whatever_the_sums_say);
+    RUN(test_block_keeps_the_sum_and_both_edges);
+    RUN(test_one_sample_off_is_a_fault_not_a_shifted_reading);
+    RUN(test_spread_limit_is_judged_on_each_channel_and_across_both_halves);
+    RUN(test_open_wire_outranks_a_flicker_and_a_flicker_outranks_the_sums);
     RUN(test_low_excitation_is_a_fault_not_a_reading);
     RUN(test_one_kohm_track_behind_the_stand_resistor_is_a_reading);
     RUN(test_swapped_sense_and_wiper_inputs_fault_below_the_very_top);

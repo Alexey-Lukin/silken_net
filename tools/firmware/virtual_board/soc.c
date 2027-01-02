@@ -911,7 +911,11 @@ static int pin_out(int port, int pin) {
 static uint32_t adc_volt(int ch) {
   double v = 0, vd = S.env.vdda;
   int exc = pin_out(0, 0); // PA0 — ключ збудження
+  static uint64_t taken; // вибірок датчика від старту моделі
   int cut = S.env.pot_cut;
+  if ((ch == 2 || ch == 3) && S.env.pot_flick_every &&
+      ++taken % (uint64_t)S.env.pot_flick_every == 0)
+    cut |= S.env.pot_flick;
   double top = !exc      ? 0
                : cut & 6 ? vd // струму немає — і падіння на резисторі теж
                          : vd * S.env.pot_r_track /

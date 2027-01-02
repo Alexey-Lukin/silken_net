@@ -20,14 +20,14 @@
 продавця; офіційний масштаб дає прохід під індикатором (аркуш §3 крок 3: головка штовхає шток, зсув міряє індикатор 1МИГЦ).
 ✅ — лише коли рядки є і всі з кодом 0: час, що минув, сам нічого не доводить. Чи пройшов датчик, каже аркуш, не галочка.
 
-Код виходу: 0 — рядки є (✅ чи ⚠️) · 1 — аргументи, файл чи порт, прогін не почався · 2 — образ не знає `M` · 3 — рядків бракує
+Код виходу: 0 — рядки є (✅ чи ⚠️) · 1 — аргументи, файл чи порт, прогін не почався · 2 — образ не знає `M` чи старіший за скрипт · 3 — рядків бракує
 чи порівняти нема чим · 4 — дроти не ті самі · 5 — порт зник чи CSV не записався посеред прогону: підсумок — за тим, що
 прийшло · 130 — Ctrl-C.
 
---compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження проти файла дня монтажу, крок показу за прогін,
+--compare (без --port — двох готових файлів) судить дроти, не стовбур: збудження й розмах вибірок проти файла дня монтажу, крок показу за прогін,
 скид плати, календар і температуру; код 4 — не ті самі. Чи ворушив хтось кабель, скрипт не знає. Стелі: зайвий опір у «землі»
 датчика малює ріст, а збудження піднімає мало: до ≈ 40 Ом (≈ 0.2 мм за штока посередині, доріжка 1 кОм) межа мовчить, і видно їх
-лише кроком. Обірваний зовсім плата називає сама (код −4), а мокрий обрив, до десятків кОм, може не показати нічого.
+лише кроком. Обірваний зовсім плата називає сама (код −4), контакт, що мигає, — теж (код −5), а мокрий обрив, до десятків кОм, може не показати нічого.
 
 Залежність: pyserial — RUNBOOK §0, рядок «Python» (Python 3.9 теж — пряму рахує сам скрипт)
 Суха репетиція циклу проти консолі образу: `make -C firmware/test ktr_stand`
@@ -48,7 +48,7 @@ import tempfile
 import time
 from pathlib import Path
 
-FIELDS = ("host_unix", "segment", "board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi")
+FIELDS = ("host_unix", "segment", "board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi", "exc_lo", "exc_hi", "wiper_lo", "wiper_hi")
 SILENCE_S = 20.0   # стільки без жодного `#M` — підказати RST (плата з ключами закриває консоль)
 SELLER_UM = 10_000 / 65_520   # мкм на відлік: 10 мм ходу на всю доріжку — слова продавця, не вимір
 CAL0 = 946684800              # 2000-01-01: звідси йде календар плати після втрати живлення
@@ -59,7 +59,13 @@ CAL0 = 946684800              # 2000-01-01: звідси йде календар
 # на 1 Н уздовж штока (аркуш рами §3), а вниз за кабель біля датчика — 70–95 відліків на кожні 100 г (та сама формула, плече більше),
 # тож напевно «дріт» — лише понад 1000.
 EXC_TOL, EXC_RISE, STEP_MAX = 0.02, 0.01, 130
-OPEN = -4          # firmware/common/pot_dendro.h — POT_ERR_OPEN: обірвано дріт датчика
+OPEN, FLICKER = -4, -5             # firmware/common/pot_dendro.h — POT_ERR_OPEN: обірвано дріт · POT_ERR_FLICKER: контакт мигає
+# Розмах вибірок в одному вимірі, відліки АЦП. SPREAD_MAX — межа, з якою зібрано прошивку (дзеркало POT_DENDRO_SPREAD_MAX): після
+# години шуму міняти її там і тут. Правило, за яким її виводять, — `[вибір]` машини, записаний ДО першої години, і від неї воно не
+# залежить: учетверо більше за розмах спокійного датчика, не нижче 64 і не вище 512. На залізі не звірено.
+SPREAD_MAX = 512
+RULE_TIMES, RULE_MIN, RULE_MAX = 4, 64, 512
+SPREAD_ROWS = 330                  # з меншого числа рядків межі не виводити: година — ≈ 355, п'ять хвилин щосекунди — до 300
 
 PLAN = """\
 — план домашнього стенда KTR (аркуш docs/protocols/hardware/ktr_home_stand_sheet.md) —
@@ -91,9 +97,9 @@ PLAN = """\
 
 
 def parse_m(line: str) -> dict | None:
-    """«#M,<секунди>,<показ|NA>,<код>,<збудження>,<повзунок>,<°C×100|NA>» → поля; інакше None."""
+    """«#M,<секунди>,<показ|NA>,<код>,<збудження>,<повзунок>,<°C×100|NA>,<краї вибірок: збудження, повзунок>» → поля; інакше None."""
     p = line.strip().split(",")
-    if len(p) != 7 or p[0] != "#M":
+    if len(p) != 11 or p[0] != "#M":
         return None
     try:
         return {
@@ -103,6 +109,7 @@ def parse_m(line: str) -> dict | None:
             "exc_sum": int(p[4]),
             "wiper_sum": int(p[5]),
             "t_centi": None if p[6] == "NA" else int(p[6]),
+            **{k: int(p[7 + n]) for n, k in enumerate(FIELDS[-4:])},
         }
     except ValueError:
         return None
@@ -110,6 +117,16 @@ def parse_m(line: str) -> dict | None:
 
 def good(r: dict) -> bool:
     return r["rc"] == 0 and r["reading"] is not None
+
+
+def spreads(rows: list[dict]) -> list[int]:
+    """Розмах вибірок кожного виміру, відліки АЦП: збудження чи повзунок, хто більший."""
+    return [max(r["exc_hi"] - r["exc_lo"], r["wiper_hi"] - r["wiper_lo"]) for r in rows]
+
+
+def spread_limit(calm: float) -> int:
+    """Межа розмаху за розмахом спокійного датчика."""
+    return round(min(RULE_MAX, max(RULE_MIN, RULE_TIMES * calm)))
 
 
 def detrended_sigma(rows: list[dict]) -> float | None:
@@ -137,12 +154,20 @@ def summary(rows: list[dict]) -> str:
     out = [f"рядків {len(rows)}, із кодом ≠ 0: {len(rows) - len(vals)}, вікон {len({r['segment'] for r in rows})}"]
     if cut := sum(r["rc"] == OPEN for r in rows):
         out.append(f"обрив дроту датчика (код −4) — рядків {cut}")
+    if flick := sum(r["rc"] == FLICKER for r in rows):
+        out.append(f"контакт мигав, або шток саме рухали (код −5) — рядків {flick}, розмах вибірок у них — до "
+                   f"{max(spreads([r for r in rows if r['rc'] == FLICKER]))}")
     if vals:
         out.append(f"середнє показу {statistics.fmean(vals):.1f}")
     s = detrended_sigma(rows)
     if s is not None:
         out.append(f"σ всередині вікон після тренду {s:.2f} відліків, 2σ ≈ {2 * s * SELLER_UM:.1f} мкм за масштабом продавця "
                    "(межа А — 5, судить масштаб кроку 3)")
+    fine = [r for r in rows if good(r)]
+    if fine:
+        most = max(spreads(fine))
+        out.append(f"розмах вибірок в одному вимірі — до {most} відліків АЦП (код −5 — понад {SPREAD_MAX})"
+                   + (f", межа для останньої прошивки — {spread_limit(most)}" if len(fine) >= SPREAD_ROWS else ""))
     if temps:
         out.append(f"температура {min(temps) / 100:.2f}…{max(temps) / 100:.2f} °C")
     return "; ".join(out)
@@ -164,6 +189,11 @@ def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
     if cut:
         return [f"⚠️  обрив дроту датчика (код −4) — рядків {cut} із {len(now)}: чорний, коричневий, синій чи дріт на «A3» або «A4» — оглянути пайку й "
                 "кабель, повторити; решту не судити"], 4
+    flick = sum(r["rc"] == FLICKER for r in now)
+    wink = [f"⚠️  контакт датчика мигає (код −5) — рядків {flick} із {len(now)}: дріт там, де ворушив (або шток саме зрушили — "
+            "повторити, не торкаючись його); оглянути пайку й кабель, годину записати"] if flick else []
+    if wink and (not base or len(fine) < 2):
+        return wink, 4
     if not base or len(fine) < 2:
         return ["❌ порівняти нема чим: у файлі дня монтажу чи в цьому прогоні бракує рядків із кодом 0"], 3
     usual = statistics.median(base)
@@ -182,6 +212,10 @@ def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
          f"опір у «землі» датчика (синій дріт, GND): показ через нього більший на ≈ {crept:.0f} мкм за масштабом продавця, і це не "
          "стовбур; оглянути пайку й кабель, повторити, число записати" if worst > usual else
          "контакт у дроті «D0» чи «A4»: оглянути пайку й кабель, повторити"),
+        # медіана, а не найбільший: у файлі дня монтажу датчик ще сунуть, і один рухомий рядок зробив би перевірку сліпою
+        ((most := max(spreads(fine))) <= (edge := spread_limit(statistics.median(spreads([r for r in ref if good(r)])))),
+         f"розмах вибірок в одному вимірі: {most} відліків АЦП (межа {edge} — за днем монтажу)",
+         "контакт мигає коротко, код ще 0, а показ уже зсунуто: дріт там, де ворушив; оглянути пайку й кабель, повторити"),
         (step <= STEP_MAX, f"найбільший крок показу за прогін: {step} відліків (межа {STEP_MAX})",
          "понад 1000 — дріт там, де ворушив; менше — повторити, другою рукою тримаючи кабель біля корпусу датчика: стрибок лишився — "
          "дріт, зник — гнулась рама; показ не вернувся — зачеплено раму. Годину записати"),
@@ -193,7 +227,10 @@ def compare(ref: list[dict], now: list[dict]) -> tuple[list[str], int]:
          "capture не раніше ніж за 45 хв"),
         (not cold or all(r["t_centi"] is None for r in ref), f"рядків без температури: {cold}",
          "у день монтажу вона була: дріт датчика температури — оглянути, повторити"))
-    return [f"✅ {said}" if ok else f"⚠️  {said} — {do}" for ok, said, do in checks], 0 if all(ok for ok, _, _ in checks) else 4
+    lines = [f"✅ {said}" if ok else f"⚠️  {said} — {do}" for ok, said, do in checks]
+    if wink:                                     # решту, крім збудження й живлення, мигання могло зіпсувати
+        return wink + lines[:1] + [x for x in lines[4:6] if x.startswith("⚠️")], 4
+    return lines, 0 if all(ok for ok, _, _ in checks) else 4
 
 
 def outcome(rc: int, rows: list[dict]) -> tuple[str, int]:
@@ -242,6 +279,9 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
                 print(f"❌ плата відповіла «{line}» на M — образ без датчика чи старіший за команду M: "
                       "проший soldier_lora_e5 із цього дерева")
                 return 2
+            if line.startswith("#M,") and line.count(",") == 6 and not rows:      # згодом — то шнур загубив коми
+                print(f"❌ плата відповіла «{line}» — без країв вибірок: образ старіший за цей скрипт, проший soldier_lora_e5 із цього дерева")
+                return 2
             m = parse_m(line)
             if m is None:
                 continue
@@ -255,10 +295,10 @@ def run(ser, writer, fh, args, rows: list[dict]) -> int:
 
 
 def selftest() -> int:
-    """--compare: межі збудження й кроку з обох боків, збійний рядок, скид, календар, температура, порожній і обрізаний файл, CSV туди й назад."""
+    """--compare: межі збудження, розмаху й кроку з обох боків, контакт, що мигає, правило межі розмаху, збійний рядок, скид, календар, температура, порожній і обрізаний файл, CSV туди й назад."""
     def rows(*pairs: tuple) -> list[dict]:
         return [{"host_unix": n + 0.5, "segment": 1, "board_s": CAL0 + 86400 + n, "reading": v, "rc": -2 if v is None else 0, "exc_sum": e,
-                 "wiper_sum": 1, "t_centi": 512} for n, (v, e) in enumerate(pairs)]
+                 "wiper_sum": 1, "t_centi": 512, "exc_lo": 3000, "exc_hi": 3012, "wiper_lo": 900, "wiper_hi": 910} for n, (v, e) in enumerate(pairs)]
 
     ref = rows((30000, 780000), (9000, 780100), (30000, 779900), (None, 0))    # у день монтажу датчик ще сунуть: показ скаче
     calm = [(31000 + n % 3, 781000 - 200 * (n % 2)) for n in range(15)]
@@ -275,6 +315,29 @@ def selftest() -> int:
         out, got = compare(ref, now)
         assert got == 4 and len(out) == 1 and f"рядків 1 із {len(now)}" in out[0] and "обрив дроту датчика (код −4) — рядків 1" in summary(now), out
     assert compare(rows((None, 0)), rows(*calm))[1] == compare(ref, rows((31000, 781000)))[1] == 3
+    # мигання: розмах дня монтажу 12 → межа 64; один рядок понад неї — вирок, хоч показ і збудження ті самі; код −5 — теж, хоч добрих рядків немає
+    for lo, hi, code in (("wiper_lo", 910 - 64, 0), ("wiper_lo", 910 - 65, 4), ("exc_hi", 3000 + 64, 0), ("exc_hi", 3000 + 65, 4)):
+        now = rows(*calm)
+        now[7][lo] = hi
+        out, got = compare(ref, now)
+        assert got == code and sum("⚠️" in x for x in out) == (code == 4) and any("розмах вибірок" in x for x in out), (lo, hi, out)
+    moved = [dict(r, wiper_hi=900 + 400) if n == 0 else r for n, r in enumerate(ref)]       # у день монтажу один рядок знято на ходу
+    assert compare(moved, [dict(r, wiper_hi=900 + 300) if n == 7 else r for n, r in enumerate(rows(*calm))])[1] == 4
+    wink = rows(*calm, (None, 90000))              # сума рядка, що мигнув, збудження не судить, а саме збудження друкується: морозу не повторити
+    wink[-1].update(rc=FLICKER, wiper_hi=4095)
+    for now, more in ((wink, ["✅ збудження проти дня монтажу: +0.1 %"]), (wink[-1:], []),
+                      ([dict(r, board_s=CAL0 + 5 + n) for n, r in enumerate(wink)], ["✅ збудження", "⚠️  календар плати: щойно"])):
+        out, got = compare(ref, now)
+        assert got == 4 and len(out) == 1 + len(more) and "мигає (код −5) — рядків 1" in out[0], out
+        assert all(out[1 + n].startswith(said) for n, said in enumerate(more)), out
+        assert "(код −5) — рядків 1, розмах вибірок у них — до 3195" in summary(now), summary(now)
+    for most, limit in ((3, 64), (16, 64), (17, 68), (127, 508), (128, 512), (400, 512)):      # правило межі: підлога, учетверо, стеля
+        assert spread_limit(most) == limit, (most, spread_limit(most))
+    hour = rows(*[(30000 + n % 3, 780000) for n in range(SPREAD_ROWS)], (None, 780000))
+    hour[-1].update(rc=FLICKER, exc_lo=0)          # рядок, що мигнув, межі не розширює; а з неповної години її не виводимо
+    assert f"до 12 відліків АЦП (код −5 — понад {SPREAD_MAX}), межа для останньої прошивки — 64" in summary(hour), summary(hour)
+    assert "для останньої прошивки" not in summary(hour[1:]), summary(hour[1:])
+    assert "прошивки — 400" in summary([dict(r, wiper_hi=1000) for r in hour[:-1]])      # правило не залежить від уже поставленої межі
     # модель: доріжка 1 кОм, 330 Ом і ключ 30 Ом; шток на чверті ходу: 47 Ом у «землі» зсувають показ на 337 мкм з 10 мм, зайве у «D0» — ні на що
     def stand(ground: float, wire: float) -> list[dict]:
         whole = 1000 + ground
@@ -311,7 +374,7 @@ def selftest() -> int:
     for wrong in ("--inteval", "--interval=2с"):        # описка в ключі чи не число — «аргументи», а не «образ не знає `M`»
         got = subprocess.run([sys.executable, "-B", __file__, wrong], capture_output=True, text=True)
         assert got.returncode == 1 and got.stderr.startswith("❌ "), (wrong, got)
-    print("✅ selftest: порівняння візиту з днем монтажу — межі збудження й кроку, збійний рядок, скид плати, календар, температура, "
+    print("✅ selftest: порівняння візиту з днем монтажу — межі збудження, розмаху й кроку, контакт, що мигає, збійний рядок, скид плати, календар, температура, "
           "порожній і обрізаний файл, CSV туди й назад, описка в ключі")
     return 0
 

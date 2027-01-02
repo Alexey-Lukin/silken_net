@@ -1705,10 +1705,10 @@ TEST(test_console_measure_prints_one_line_and_never_touches_the_journal)
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     LogJ_Arm_Boot(&j, 1, 0);
     console_init(CLK_2000 + 9u, 1, 0);
-    MEAS = (LogCMeas){ 19656, 0, 1024000u, 307200u, -1825 };
+    MEAS = (LogCMeas){ 19656, 0, 1024000u, 307200u, -1825, 3990u, 4009u, 1196u, 1204u };
     feed_ops(&j, &MOPS, "M\nm\n");
-    ASSERT_STR(OUT, "#M,946684809,19656,0,1024000,307200,-1825\n"
-                    "#M,946684809,19656,0,1024000,307200,-1825\n");
+    ASSERT_STR(OUT, "#M,946684809,19656,0,1024000,307200,-1825,3990,4009,1196,1204\n"
+                    "#M,946684809,19656,0,1024000,307200,-1825,3990,4009,1196,1204\n");
     ASSERT_EQ(M.programs, 0);
     ASSERT_EQ(M.erases[0] + M.erases[1] + M.erases[2] + M.erases[3], 0);
     ASSERT_EQ(j.boot_pend, 1);                            /* вимір для стенда — не запис ряду */
@@ -1719,14 +1719,14 @@ TEST(test_console_measure_failure_prints_NA_and_the_code)
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
     console_init(T0, 1, 0);
-    MEAS = (LogCMeas){ LOGJ_READING_NONE, -2, 512000u, 0u, LOGC_T_NONE };
+    MEAS = (LogCMeas){ LOGJ_READING_NONE, -2, 512000u, 0u, LOGC_T_NONE, 2000u, 2000u, 0u, 0u };
     feed_ops(&j, &MOPS, "M\n");
-    ASSERT_STR(OUT, "#M,1764000000,NA,-2,512000,0,NA\n");
+    ASSERT_STR(OUT, "#M,1764000000,NA,-2,512000,0,NA,2000,2000,0,0\n");
     console_init(T0, 1, 0);                               /* крайні значення всіх полів — у буфер */
-    MEAS = (LogCMeas){ 65520, INT16_MIN, UINT32_MAX, UINT32_MAX, INT32_MIN + 1 };
+    MEAS = (LogCMeas){ 65520, INT16_MIN, UINT32_MAX, UINT32_MAX, INT32_MIN + 1, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX };
     feed_ops(&j, &MOPS, "M\n");
-    ASSERT_STR(OUT, "#M,1764000000,65520,-32768,4294967295,4294967295,-2147483647\n");
-    ASSERT_EQ(strlen(OUT), 61u);                          /* найдовший можливий рядок … */
+    ASSERT_STR(OUT, "#M,1764000000,65520,-32768,4294967295,4294967295,-2147483647,65535,65535,65535,65535\n");
+    ASSERT_EQ(strlen(OUT), 85u);                          /* найдовший можливий рядок … */
     ASSERT_TRUE(strlen(OUT) <= LOGC_M_CAP);               /* … вміщається в буфер консолі */
 }
 
@@ -1807,14 +1807,16 @@ TEST(test_measure_without_temperature_is_NA_in_the_journal_not_frost)
 {
     mock_init();
     LogJ j; LogJ_Mount(&j, &OPS, NULL, PG_DWS, 4, CAD);
-    const PotDendroReading pr[4] = { { POT_OK, 30000u, 1u, 1u }, { POT_OK, 30001u, 1u, 1u },
-                                     { POT_ERR_EXCITE, POT_DENDRO_NONE, 1u, 0u }, { POT_OK, 30003u, 1u, 1u } };
+    const PotDendroReading pr[4] = { { .reading = 30000u, .exc_lo = 1u, .exc_hi = 2u, .wiper_lo = 3u, .wiper_hi = 4u }, { .reading = 30001u },
+                                     { .rc = POT_ERR_EXCITE, .reading = POT_DENDRO_NONE }, { .reading = 30003u } };
     const Bme280_Reading br[4] = { { .rc = BME280_ERR_I2C }, { .rc = BME280_OK, .t_centi = -650 },
                                    { .rc = BME280_ERR_NO_DATA }, { .rc = BME280_OK, .t_centi = 0 } };
     for (uint32_t i = 0; i < 4u; i++) {
         LogCMeas m;
         LogM_From_Sensors(&m, &pr[i], &br[i]);
         ASSERT_EQ(m.rc, pr[i].rc);
+        ASSERT_EQ(m.exc_lo, pr[i].exc_lo);      ASSERT_EQ(m.exc_hi, pr[i].exc_hi);
+        ASSERT_EQ(m.wiper_lo, pr[i].wiper_lo);  ASSERT_EQ(m.wiper_hi, pr[i].wiper_hi);
         LogM_Record(&j, T0 + i * CAD_S, &m);
     }
     console_init(T0 + 4u * CAD_S, 1, 0);
@@ -2257,10 +2259,11 @@ TEST(test_wut_counter_is_period_minus_one_and_refuses_what_it_cannot_hold)
 typedef struct { uint32_t wiper; int ok; } FxPot;
 static void fx_pwr(void *io, int on) { (void)io; (void)on; }
 static void fx_ms(void *io, uint32_t ms) { (void)io; (void)ms; }
-static int fx_sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
+static int fx_sum(void *io, uint8_t ch, uint16_t n, PotDendroBlock *b)
 {
     const FxPot *p = io;
-    *sum = n * (ch == POT_CH_WIPER ? p->wiper : 3079u);        /* 1 кОм + 330 Ом: ≈ 75 % шкали */
+    const uint16_t x = (uint16_t)(ch == POT_CH_WIPER ? p->wiper : 3079u);   /* 1 кОм + 330 Ом: ≈ 75 % шкали */
+    *b = (PotDendroBlock){ (uint32_t)n * x, x, x };
     return p->ok;
 }
 static int fx_whole(void *io) { (void)io; return 0; }          /* дроти цілі */
@@ -2362,13 +2365,14 @@ static void fx_meas(void *io, LogCMeas *m)
 {
     (void)io;
     const uint32_t k = FX_K++;
-    if (k == 5u) *m = (LogCMeas){ LOGJ_READING_NONE, -2, 512000u, 0u, LOGC_T_NONE };   /* збій датчика */
+    if (k == 5u) *m = (LogCMeas){ LOGJ_READING_NONE, -2, 512000u, 0u, LOGC_T_NONE, 1996u, 2004u, 0u, 1u };   /* збій датчика */
     else *m = (LogCMeas){ (uint16_t)(20000u + 7u * (k % 1000u)), 0, 1024000u, 307200u + k % 1000u,
-                          2150 - 400 * (int32_t)(k % 16u) };
+                          2150 - 400 * (int32_t)(k % 16u), 3995u, (uint16_t)(4004u + k % 3u), 1197u, 1203u };
     printf("# W,%lu,", (unsigned long)CLK);
     if (m->reading == LOGJ_READING_NONE) printf("NA,"); else printf("%u,", (unsigned)m->reading);
     printf("%d,%lu,%lu,", (int)m->rc, (unsigned long)m->raw_exc, (unsigned long)m->raw_wiper);
-    if (m->t_centi == LOGC_T_NONE) printf("NA\n"); else printf("%ld\n", (long)m->t_centi);
+    if (m->t_centi == LOGC_T_NONE) printf("NA"); else printf("%ld", (long)m->t_centi);
+    printf(",%u,%u,%u,%u\n", m->exc_lo, m->exc_hi, m->wiper_lo, m->wiper_hi);
 }
 
 static int console_serve_fixture(int sensor)

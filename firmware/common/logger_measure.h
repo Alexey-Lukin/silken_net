@@ -38,6 +38,8 @@ static inline void LogM_From_Sensors(LogCMeas *m, const PotDendroReading *pr, co
     m->rc        = (int16_t)pr->rc;
     m->raw_exc   = pr->exc_sum;
     m->raw_wiper = pr->wiper_sum;
+    m->exc_lo    = pr->exc_lo;    m->exc_hi   = pr->exc_hi;
+    m->wiper_lo  = pr->wiper_lo;  m->wiper_hi = pr->wiper_hi;
     m->t_centi   = (br->rc == BME280_OK) ? br->t_centi : LOGC_T_NONE;
 }
 

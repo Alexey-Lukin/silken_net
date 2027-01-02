@@ -248,7 +248,7 @@ def scene_sda(d: Path, build: Path) -> list[str]:
         b.run(1.0)
         b.rx = b.cmd("send M")
         b.run(1.5)
-        if not re.search(rb"#M,[^\r\n]*,%d\r?\n" % TEMP_CENTI, b.rx):
+        if not re.search(rb"#M,(?:[^,\r\n]+,){5}%d," % TEMP_CENTI, b.rx):
             bad.append(f"скид на {ms} мс виміру: після нього {b.rx[-60:]!r}")
         held += "SDA тримають" in b.close()
     if "BME280_ALWAYS_ON=1" in bme_defs(build) and not held:
@@ -747,6 +747,28 @@ def scene_wire(d: Path, build: Path) -> list[str]:
             row = said[said.find("#M,"):].split(",")
             if len(row) < 4 or (row[3], row[2] == "NA") != (("-4", True) if cut else ("0", False)):
                 bad.append(f"{name}, шток на {frac}: {said.strip()[-80:]!r}")
+    return bad + done(b)
+
+
+def scene_flicker(d: Path, build: Path) -> list[str]:
+    """Дріт датчика відходить на одну вибірку й вертається — код −5 і NA, а не зсунутий показ; контакт добрий — знову показ."""
+    b, bad = Board(d / "vboard", build / f"{LOGGER}.elf"), []
+    b.run(1.0)
+    for frac in (0.1, 0.42, 1):
+        # вимір — 512 вибірок, середні 256 — повзунок, тож кожна 200-та влучає і в нього. Чорного тут немає: що читає вхід, коли він висить, модель не знає
+        for wire, every, name in ((0, 0, "контакт добрий"), (4, 200, "синій"), (2, 200, "коричневий"), (4, 3, "синій, часто"), (2, 100, "коричневий, часто"),
+                                  (0, 0, "полагоджено")):
+            b.cmd(f"pot {frac}")
+            b.cmd(f"potflick {wire} {every}")
+            b.rx = b.cmd("send M")
+            b.run(0.4)
+            said = b.rx.decode("ascii", "replace")
+            row = said[said.find("#M,"):].strip().split(",")
+            # коричневий у нижній десятій ходу видно лише тоді, коли мить випала на збудження: у повзунку падати нема з чого. Кожна
+            # 100-та влучає в обидві половини збудження: тут −5 мусить бути завжди
+            may = wire == 2 and every == 200 and frac == 0.1 and len(row) > 3 and row[3] == "0" and abs(int(row[2]) - 65520 * frac) < 100
+            if len(row) < 4 or ((row[3], row[2] == "NA") != (("-5", True) if wire else ("0", False)) and not may):
+                bad.append(f"{name}, шток на {frac}: {said.strip()[-90:]!r}")
     return bad + done(b)
 
 

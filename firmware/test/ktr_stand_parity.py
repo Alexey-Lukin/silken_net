@@ -14,10 +14,12 @@ firmware/scripts/bench/07_ktr_stand.py шле консолі логера `M` і
   3. підсумок рахується (рядок зі збоєм датчика враховано, вікна пораховано);
   4. образ без датчика — консоль каже `ERR,M`, код 2, жодного рядка;
   5. фікстура консолі завершується з кодом 0 (під ASan — без звіту);
-  6. збійний байт у буфері плати ще до першого `M` запису не обриває, а образ, що на `M` знає лише «?», — код 2;
+  6. збійний байт у буфері плати ще до першого `M` запису не обриває, а образ, що на `M` знає лише «?» чи віддає рядок без
+     країв вибірок, — код 2;
   7. ✅ — лише за добрих рядків: німа плата й самі збої датчика успіхом не друкуються;
   8. порт, що зник посеред прогону, чи диск, що перестав писати, підсумку не забирає (код 5), а порт чи файл, що не
-     відкрився, — код 1 і рядок, не трейсбек.
+     відкрився, — код 1 і рядок, не трейсбек;
+  9. коди −4 і −5 та стеля розмаху в скрипті — ті самі, що в pot_dendro.h.
 
 Стеля: труба не UART — форму сміття на справжній лінії судить стенд (аркуш
 docs/protocols/hardware/ktr_home_stand_sheet.md), а таймінги вікна (5 с · 60 с · 10 хв) і скид плати між
@@ -31,6 +33,7 @@ import csv
 import importlib.util
 import io
 import os
+import re
 import resource
 import select
 import subprocess
@@ -92,7 +95,7 @@ class Unplugged(Canned):
     """Плата відповідає рядком `#M`, а після rows рядків кабель вискакує — як у pyserial: read() кидає OSError."""
 
     def __init__(self, rows: int):
-        super().__init__(b"#M,946684805,20007,0,1024000,307200,2150\n")
+        super().__init__(b"#M,946684805,20007,0,1024000,307200,2150,3995,4004,1197,1203\n")
         self.left = rows
 
     def __enter__(self):
@@ -165,6 +168,9 @@ def main() -> int:
         rc_ns, rows_ns, _, tap_ns, child_ns = drive(stand, binary, "--console-serve-nosensor", 3)
         rc_st, rows_st, _, tap_st, child_st = drive(stand, binary, "--console-serve", 3, stray=b"x")
         rc_old, rows_old = canned(stand, b"?\n", 5.0)
+        rc_bare, rows_bare = canned(stand, b"#M,946684805,20007,0,1024000,307200,2150\n", 5.0)
+        rc_torn, rows_torn = canned(stand, b"#M,946684805,20007,0,1024000,307200,2150,3995,4004,1197,1203\n"
+                                           b"#M,946684805,20007,0,1024000,307200,2150399540041197\n", 0.3)
         rc_dumb, rows_dumb = canned(stand, b"", 0.2)
     finally:
         sys.stdout = stdout
@@ -180,13 +186,13 @@ def main() -> int:
         return fail(f"добрих рядків {sum(map(stand.good, rows))}, чекав рівно {GOOD_ROWS} — `--count` лічить не ті рядки")
 
     # 2 — рядки дорівнюють відданому швом measure, вікно росте на банері
-    # W: секунди годинника, показ, код, сума збудження, сума повзунка, °C×100 — вхід рядка `#M`
+    # W: секунди годинника, показ, код, сума збудження, сума повзунка, °C×100, краї вибірок — вхід рядка `#M`
     written = [ln[4:].split(",") for ln in tap.splitlines() if ln.startswith("# W,")]
     sheet_rows = list(csv.reader(io.StringIO(sheet)))
     if len(sheet_rows) != len(rows) or len(rows) > len(written):
         return fail(f"CSV: рядків {len(sheet_rows)}, у памʼяті {len(rows)}, шов measure віддав {len(written)}")
     col = {name: i for i, name in enumerate(stand.FIELDS)}
-    order = ("board_s", "reading", "rc", "exc_sum", "wiper_sum", "t_centi")   # порядок полів рядка W
+    order = stand.FIELDS[2:]                                                # порядок полів рядка W
     last_host = 0.0
     for k, (line, w) in enumerate(zip(sheet_rows, written, strict=False)):   # зайві M після стопу — без рядка
         if len(line) != len(stand.FIELDS):
@@ -220,6 +226,10 @@ def main() -> int:
                     f"«?» у виводі консолі: {'?' in tap_st.splitlines()} — чекав 0, 3 і так")
     if rc_old != 2 or rows_old:
         return fail(f"образ, що на `M` каже лише «?»: код {rc_old}, рядків {len(rows_old)} — чекав 2 і 0")
+    if rc_bare != 2 or rows_bare or "старіший" not in quiet.getvalue():
+        return fail(f"образ без країв вибірок: код {rc_bare}, рядків {len(rows_bare)} — чекав 2, 0 і слово «старіший»")
+    if rc_torn != 0 or not rows_torn:
+        return fail(f"рядок, у якому шнур загубив коми, посеред добрих: код {rc_torn}, рядків {len(rows_torn)} — чекав 0 і хоч один")
 
     # 7 — галочка. Рядки зі збоєм датчика — з того самого прогону, що й добрі
     bad = [r for r in rows if not stand.good(r)]
@@ -241,6 +251,12 @@ def main() -> int:
     rc_dir, said = cli(stand, Unplugged(10**6), out="теки немає/noise.csv")
     if rc_dir != 1 or "No such file" not in said or "термінал" in said:
         return fail(f"файл не відкрився: код {rc_dir}, чекав 1 і рядок про файл, не про порт; вивід: {said[-200:]!r}")
+    # 9 — сталі
+    header = (Path(__file__).parent.parent / "common/pot_dendro.h").read_text()
+    for name, here in (("POT_ERR_OPEN", stand.OPEN), ("POT_ERR_FLICKER", stand.FLICKER), ("POT_DENDRO_SPREAD_MAX", stand.SPREAD_MAX)):
+        there = re.findall(rf"^#define {name}\s+\(?(-?\d+)u?\)?", header, re.M)
+        if there != [str(here)]:
+            return fail(f"{name}: у pot_dendro.h {there}, у 07_ktr_stand.py {here}")
     print(f"✅ ktr_stand parity: {len(rows)} рядків `#M` із консолі прошивки дійшли в CSV ({windows} вікна, "
           f"збій датчика, збійний байт, образ без датчика чи старий → код 2, німа плата → код 3, порт зник чи диск повний → "
           f"підсумок і код 5)")

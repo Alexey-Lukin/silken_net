@@ -853,24 +853,24 @@ static void Logger_Con_Emit(void *io, const char *s, size_t n)
 // POT_EXC_* · POT_ADC_* · POT_WIPER_ADC_CHANNEL · POT_EXC_ADC_CHANNEL, ДО #include цього файлу; init — MX_Pot_Init.
 static void MX_Pot_Init(void);
 
-// Сума n вибірок одного каналу: канал — на ранг 1 явно (як Soldier_Adc_Read нижче), АЦП лишається
+// Блок n вибірок одного каналу — сума, найменша й найбільша: канал — на ранг 1 явно (як Soldier_Adc_Read нижче), АЦП лишається
 // ввімкненим між вибірками (повторний HAL_ADC_Start лише ставить ADSTART) і вимикається в кінці.
 // Живе лише в дужці Logger_Measure (гоча firmware #32): конфігурацію щоразу ставить Power_Up.
-static int Logger_Adc_Sum(uint32_t channel, uint16_t n, uint32_t *sum)
+static int Logger_Adc_Sum(uint32_t channel, uint16_t n, PotDendroBlock *b)
 {
     ADC_ChannelConfTypeDef ch = {0};
     ch.Channel      = channel;
     ch.Rank         = ADC_REGULAR_RANK_1;
     ch.SamplingTime = ADC_SAMPLINGTIME_COMMON_1;
     if (HAL_ADC_ConfigChannel(&hadc, &ch) != HAL_OK) return 0;
-    uint32_t s = 0;
+    PotDendroBlock s = POT_DENDRO_BLOCK_EMPTY;
     int ok = 1;
     for (uint16_t i = 0; i < n && ok; i++) {
         ok = HAL_ADC_Start(&hadc) == HAL_OK && HAL_ADC_PollForConversion(&hadc, 10) == HAL_OK;
-        if (ok) s += HAL_ADC_GetValue(&hadc);
+        if (ok) PotDendro_Block_Add(&s, (uint16_t)HAL_ADC_GetValue(&hadc));
     }
     HAL_ADC_Stop(&hadc);
-    if (ok) *sum = s;   /* на відмові — нічого: часткова сума виглядала б виміром (контракт PotDendroOps) */
+    if (ok) *b = s;   /* на відмові — нічого: часткова сума виглядала б виміром (контракт PotDendroOps) */
     return ok;
 }
 
@@ -880,10 +880,10 @@ static void Pot_Hal_Power(void *io, int on)
     HAL_GPIO_WritePin(POT_EXC_GPIO_Port, POT_EXC_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 static void Pot_Hal_Delay(void *io, uint32_t ms) { (void)io; HAL_Delay(ms); }
-static int Pot_Hal_Sum(void *io, uint8_t ch, uint16_t n, uint32_t *sum)
+static int Pot_Hal_Sum(void *io, uint8_t ch, uint16_t n, PotDendroBlock *b)
 {
     (void)io;
-    return Logger_Adc_Sum(ch == POT_CH_WIPER ? POT_WIPER_ADC_CHANNEL : POT_EXC_ADC_CHANNEL, n, sum);
+    return Logger_Adc_Sum(ch == POT_CH_WIPER ? POT_WIPER_ADC_CHANNEL : POT_EXC_ADC_CHANNEL, n, b);
 }
 // Проба обриву (навіщо й межі — pot_dendro.h): ключ — вільний, обидва входи — з підтяжкою вгору, цілий датчик кладе їх у 0.
 // 1 мс — із запасом: 55 кОм × ≈ 200 пФ кабелю й входу ≈ 11 мкс. АЦП не заважає: HAL_ADC_Stop після кожної суми його вимкнув.

@@ -3,7 +3,8 @@
  * pot_dendro.h — [FW.70] потенціометричний датчик дендрометра пілота П3 (клас KTR-10: хід 10 мм —
  * присуд «П3 — склад пілота», 01_03 §4 ⊕; доріжка 1–5 кΩ: обраний KTR-10 — 1 кΩ за посібником
  * продавця, ⚖️ 2026-12-05, аркуш ktr_home_stand_sheet). Чиста логіка виміру; залізо — PotDendroOps:
- * ключ збудження, затримка, сума вибірок каналу АЦП, проба обриву. Прошивка й host-тест компілюють цей самий код.
+ * ключ збудження, затримка, блок вибірок каналу АЦП (сума, найменша, найбільша), проба обриву. Прошивка й host-тест
+ * компілюють цей самий код.
  *
  * Схема: верх доріжки — пін збудження (GPIO, push-pull, увімкнений лише на час виміру: 3.3 В на
  * 1 кΩ з резистором 330 Ом стенда — ≈ 2.5 мА, на 5 кΩ — ≈ 0.6 мА), низ — GND, повзунок — вхід
@@ -32,8 +33,17 @@
  *     синього не було б видно. Обірваний D0 чи резистор — це POT_ERR_EXCITE. На залізі не бігло;
  *   · мокрий обрив проба ловить не весь: до ≈ 10 кОм дріт для неї точно цілий, від ≈ 130 кОм — точно
  *     обірваний, між ними (100 кОм теж) — як випаде; для синього межі вдвічі нижчі, бо тягнуть обидві
- *     підтяжки (розрахунок за DS13105: 0 — до 0.3 VDD, 1 — від 0.7 VDD). І бачить лише мить після виміру:
- *     дріт, що відходить на час вибірок, лишається шумом показу;
+ *     підтяжки (розрахунок за DS13105: 0 — до 0.3 VDD, 1 — від 0.7 VDD). І бачить лише мить після виміру;
+ *   · дріт, що відходить на час самих вибірок і вертається, бачить розмах блоку: одна вибірка на краю шкали зсуває
+ *     показ до ≈ 55 мкм (синій посеред блоку повзунка — 15–55, інші — менше), а в сумі її не видно. Розмах понад POT_DENDRO_SPREAD_MAX — POT_ERR_FLICKER. Повний
+ *     розрив синього дає стрибок від ≈ 1000 відліків, де б не стояв шток, коричневого — стільки ж у збудженні, а в
+ *     повзунку — скільки там було, тож біля нуля доріжки — майже нічого. Не бачить: часткового контакту (512 відліків —
+ *     це зайві 200–350 Ом у «землі» на нижній половині ходу, вище — до ≈ 1.5 кОм) і короткого розриву чорного (ємність
+ *     кабелю тримає напругу — але тоді й показ майже не зсунуто). Штоку, що летить під час виміру, код той самий.
+ *     Розрахунок для доріжки 1 кОм ± 10 %, не вимір;
+ *   · остаточну межу розмаху ставить година шуму на столі, за правилом, записаним до неї: учетверо більше за найбільший
+ *     розмах тієї години, не нижче 64 і не вище 512 (рахує 07_ktr_stand.py). Нижча межа ловить слабший контакт, але
+ *     хибне спрацювання коштує виміру;
  *   · поріг збудження (½ шкали АЦП; доти ¾ — опустили під доріжку 1 кΩ, на якій верх отримує
  *     ≈ 75 % напруги, ⚖️ 2026-12-05) ловить ключ, що не тягне, закоротку верху на землю й
  *     переплутані входи «повзунок»/«збудження», поки повзунок нижче ½ шкали АЦП (≈ 0.5–0.7 ходу —
@@ -60,6 +70,7 @@
 #define POT_DENDRO_NONE      0xFFFFu                     /* = LOGJ_READING_NONE (пін — main.c і тест) */
 #define POT_DENDRO_EXC_MIN   (POT_DENDRO_SAMPLES * 2048u) /* ½ шкали 12-біт АЦП на вибірку */
 #define POT_DENDRO_OVER_LSB  8u                          /* повзунок понад збудженням — допуск шуму */
+#define POT_DENDRO_SPREAD_MAX 512u                       /* розмах вибірок блоку, відліки АЦП; остаточну ставить година шуму */
 
 #define POT_CH_EXCITE 0u
 #define POT_CH_WIPER  1u
@@ -70,16 +81,31 @@
                                  «повзунок»/«збудження» переплутано, а шток не біля верху */
 #define POT_ERR_RANGE  (-3)   /* повзунок вище за збудження: входи переплутано, шток біля верху */
 #define POT_ERR_OPEN   (-4)   /* обірвано дріт датчика: чорний, коричневий, синій чи той, що на A3 або A4 */
+#define POT_ERR_FLICKER (-5)  /* розмах вибірок понад POT_DENDRO_SPREAD_MAX: контакт мигає — або шток саме летів */
 
 _Static_assert((uint64_t)POT_DENDRO_SAMPLES * 4095u <= UINT32_MAX && POT_DENDRO_SAMPLES <= UINT16_MAX &&
                POT_DENDRO_SAMPLES % 2u == 0u,
                "[FW.70] сума вибірок мусить вміщатись у uint32, їх число — у n шва й ділитись навпіл");
 
 typedef struct {
+    uint32_t sum;
+    uint16_t lo, hi;      /* найменша й найбільша вибірка, відліки АЦП */
+} PotDendroBlock;
+
+#define POT_DENDRO_BLOCK_EMPTY { 0u, UINT16_MAX, 0u }
+
+static inline void PotDendro_Block_Add(PotDendroBlock *b, uint16_t x)
+{
+    b->sum += x;
+    if (x < b->lo) b->lo = x;
+    if (x > b->hi) b->hi = x;
+}
+
+typedef struct {
     void (*power)(void *io, int on);                                /* ключ збудження */
     void (*delay_ms)(void *io, uint32_t ms);
-    int  (*adc_sum)(void *io, uint8_t ch, uint16_t n, uint32_t *sum); /* 1 = сума n вибірок каналу;
-                                                                         на відмові *sum не пише */
+    int  (*adc_sum)(void *io, uint8_t ch, uint16_t n, PotDendroBlock *b); /* 1 = блок n вибірок каналу;
+                                                                             на відмові *b не пише */
     int  (*wire_open)(void *io);   /* 1 = дріт обірвано; кличуть за вимкненого ключа, входи вертає в аналог */
 } PotDendroOps;
 
@@ -88,27 +114,33 @@ typedef struct {
     uint16_t reading;     /* 0…POT_DENDRO_FULL; POT_DENDRO_NONE на збої */
     uint32_t exc_sum;     /* сирі суми — для стенда; 0, якщо канал не прочитано (збудження — обидві половини) */
     uint32_t wiper_sum;
+    uint16_t exc_lo, exc_hi;       /* краї вибірок тих самих блоків; 0 і 0, якщо канал не прочитано */
+    uint16_t wiper_lo, wiper_hi;
 } PotDendroReading;
 
 /* Один вимір. Ключ збудження вимикається на КОЖНІЙ гілці — датчик живиться лише на час виміру. */
 static inline void PotDendro_Sense(const PotDendroOps *ops, void *io, PotDendroReading *r)
 {
-    r->rc = POT_OK;
-    r->reading = POT_DENDRO_NONE;
-    r->exc_sum = 0u;
-    r->wiper_sum = 0u;
+    *r = (PotDendroReading){ .rc = POT_OK, .reading = POT_DENDRO_NONE };
 
-    uint32_t e1 = 0u, e2 = 0u;
+    PotDendroBlock e1 = {0}, wp = {0}, e2 = {0};
     ops->power(io, 1);
     ops->delay_ms(io, POT_DENDRO_SETTLE_MS);
     int ok = ops->adc_sum(io, POT_CH_EXCITE, (uint16_t)(POT_DENDRO_SAMPLES / 2u), &e1) &&
-             ops->adc_sum(io, POT_CH_WIPER, (uint16_t)POT_DENDRO_SAMPLES, &r->wiper_sum) &&
+             ops->adc_sum(io, POT_CH_WIPER, (uint16_t)POT_DENDRO_SAMPLES, &wp) &&
              ops->adc_sum(io, POT_CH_EXCITE, (uint16_t)(POT_DENDRO_SAMPLES / 2u), &e2);
     ops->power(io, 0);
 
+    r->wiper_sum = wp.sum; r->wiper_lo = wp.lo; r->wiper_hi = wp.hi;
     if (!ok) { r->rc = POT_ERR_ADC; return; }   /* збудження — лише з обох половин, інакше 0 */
-    r->exc_sum = e1 + e2;
+    r->exc_sum = e1.sum + e2.sum;
+    r->exc_lo = (e1.lo < e2.lo) ? e1.lo : e2.lo;
+    r->exc_hi = (e1.hi > e2.hi) ? e1.hi : e2.hi;
     if (ops->wire_open(io)) { r->rc = POT_ERR_OPEN; return; }   /* перша: з обірваним дротом суми нічого не варті */
+    if (r->exc_hi - r->exc_lo > (int)POT_DENDRO_SPREAD_MAX || r->wiper_hi - r->wiper_lo > (int)POT_DENDRO_SPREAD_MAX) {
+        r->rc = POT_ERR_FLICKER;                 /* до порогів суми: блок, зіпсований миганням, сумою не судять */
+        return;
+    }
     if (r->exc_sum < POT_DENDRO_EXC_MIN) { r->rc = POT_ERR_EXCITE; return; }
     if (r->wiper_sum > r->exc_sum + POT_DENDRO_SAMPLES * POT_DENDRO_OVER_LSB) {
         r->rc = POT_ERR_RANGE;

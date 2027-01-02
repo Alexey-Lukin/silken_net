@@ -22,7 +22,8 @@
  *   D               рядок стану, усі записи журналу (LogJ_Format), «#E,<рядків>».
  *   S               рядок стану.
  *   M               один вимір датчика й температури — «#M,<секунди>,<показ|NA>,<код датчика>,
- *                   <сума збудження>,<сума повзунка>,<°C×100|NA>» (поля сум — pot_dendro.h).
+ *                   <сума збудження>,<сума повзунка>,<°C×100|NA>,<найменша й найбільша вибірка
+ *                   збудження>,<найменша й найбільша вибірка повзунка>» (поля датчика — pot_dendro.h).
  *                   Журналу НЕ торкається: це рядок для стенда (00_07 HW.54, домашній стенд KTR),
  *                   а не запис ряду. Без measure (NULL) — «ERR,M».
  *   Q               закрити вікно — «OK,Q».
@@ -61,7 +62,7 @@
 #define LOGC_QUIT     1
 
 #define LOGC_T_NONE  LOGJ_CENTI_NONE   /* температури немає — «NA»; у журнал теж іде сентинелом */
-#define LOGC_M_CAP   64u               /* «#M,…» за крайніх значень усіх полів — 61 Б разом із '\n' */
+#define LOGC_M_CAP   96u               /* «#M,…» за крайніх значень усіх полів — 85 Б разом із '\n' */
 
 /* Вимір для M; заповнює образ (soldier/main.c): датчик дендрометра й температура біля рами. */
 typedef struct {
@@ -70,6 +71,8 @@ typedef struct {
     uint32_t raw_exc;    /* сирі суми АЦП — для стенда */
     uint32_t raw_wiper;
     int32_t  t_centi;    /* °C × 100; LOGC_T_NONE — немає */
+    uint16_t exc_lo, exc_hi;       /* краї вибірок АЦП — для стенда */
+    uint16_t wiper_lo, wiper_hi;
 } LogCMeas;
 
 typedef struct {
@@ -191,7 +194,7 @@ static inline size_t logc_i32(char *o, int32_t v)
 static inline void logc_measure(const LogCOps *ops, void *io)
 {
     if (!ops->measure) { ops->emit(io, "ERR,M\n", 6u); return; }
-    LogCMeas m = { LOGJ_READING_NONE, 0, 0u, 0u, LOGC_T_NONE };
+    LogCMeas m = { .reading = LOGJ_READING_NONE, .t_centi = LOGC_T_NONE };
     ops->measure(io, &m);
     char o[LOGC_M_CAP];
     size_t n = 0;
@@ -206,6 +209,8 @@ static inline void logc_measure(const LogCOps *ops, void *io)
     o[n++] = ',';
     if (m.t_centi == LOGC_T_NONE) { o[n++] = 'N'; o[n++] = 'A'; }
     else n += logc_i32(o + n, m.t_centi);
+    const uint16_t edge[4] = { m.exc_lo, m.exc_hi, m.wiper_lo, m.wiper_hi };
+    for (size_t i = 0; i < 4u; i++) { o[n++] = ','; n += logj_u32(o + n, edge[i]); }
     o[n++] = '\n';
     ops->emit(io, o, n);
 }
