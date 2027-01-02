@@ -4,6 +4,12 @@
 
 Правило — ⚖️ founder 2026-12-23, docs/01_03 §4 ⊕ «П3 — коли датчик пілота програв TOMST»: травень–серпень 2027, чотири вікна,
 ρ «від доби до доби» і «усередині доби». Межі правити там, не тут. Скрипт написано ДО даних — щоб правило не добирали під них.
+Дві речі понад той текст — ⚖️ founder 2027-01-02, там само ⊕ «П3 — місяць — це будь-які 30 діб…»:
+  · «жоден місяць не нижче 0.5» міряють і будь-якими 30 добами поспіль, а не лише вікнами: датчик, що замовк на стику двох вікон,
+    псує обидва наполовину, і вікна його не бачать. Це лише забирає «пройшов» (стає «вирішує founder»), провалу не додає;
+  · сезон суду — за днем, коли датчик уперше став (SEASONS): після 9 травня перше вікно вже не набирає 20 пар діб, а 6–9 травня
+    це вирішує одна втрачена доба, тож межа — 5 травня. Кінець завжди 31 серпня, пороги ті самі, а вікон стає три чи два. Після
+    30 червня датчика цього літа не судимо. Ріст і крива сезону не чекають: вони йдуть від монтажу.
 
     08_logger_readout.py map install.txt readout_*.txt --out pilot.csv
     11_tomst_rhythm.py --logger pilot.csv --tomst data_92230000_*.csv --um-per-reading 0.153 --mounted 2027-04-18 \\
@@ -13,11 +19,13 @@
 --um-per-reading — мкм РОСТУ СТОВБУРА на одиницю показу `reading`, ЗІ ЗНАКОМ, зі стенда KTR (docs/protocols/hardware/
 ktr_home_stand_sheet.md): якщо стовбур росте, а показ падає, масштаб відʼємний. Без нього друкуються самі ρ, вироку немає.
 Код виходу: 0 пройшов · 1 файли чи ключі не ті · 2 не обчислено · 3 вирішує founder · 4 провал · 5 ще рано.
---mounted — день, коли став ДАТЧИК (другий виїзд, а не отвори й TOMST): 2027-04-18 або той самий рядок, що для 08,
-2027-04-18T15:00+03:00. Від нього судиться рядок «годинник» критерію логера (на кварці), а домашні покази не йдуть у ріст. Кварц
-це чи LSI, каже стовпчик `clock` CSV режиму `map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse. Епоха без UTC
-після монтажу рахується як LSI: кварцу для UTC досить одного якоря, тож або він став, або якоря немає, і «пройшов» за рештою
-було б хибним. Домашня — лише та, за якою датована епоха почалась не пізніше доби монтажу.
+--mounted — ПЕРШИЙ день датчика на стовбурі (другий виїзд, а не отвори й TOMST; переставили його потім — день той самий):
+2027-04-18 або той самий рядок, що для 08, — 2027-04-18T15:00+03:00. Від нього сезон суду й рядок «годинник» критерію логера
+(на кварці), а домашні покази не йдуть ні в суд, ні в ріст, ні у зведення годин: кімнатна температура псувала б тиждень монтажу.
+Тому краще з годиною. Скільки їх відкинуто й за які дні, каже звіт: названий пізніше день сховав би поганий травень.
+Кварц це чи LSI, каже стовпчик `clock` CSV режиму `map` (плата називає джерело сама, в рядку `#S`); для CSV без нього — --clock lse.
+Епоха без UTC після монтажу рахується як LSI: кварцу для UTC досить одного якоря, тож або він став, або якоря немає, і «пройшов»
+за рештою було б хибним. Домашня — лише та, за якою датована епоха почалась не пізніше доби монтажу.
 
 Разом із вироком — числа, яких присуд не судить; рахунок записано до даних, щоб і його не добирали. Куди вони йдуть —
 docs/protocols/hardware/pilot_september_page.md. Кожне — рядок звіту:
@@ -26,7 +34,7 @@ docs/protocols/hardware/pilot_september_page.md. Кожне — рядок зв�
     дерева не бачила, тож ρ датчика читати поруч із нею;
   · «запис TOMST» — частка вимірів (показ на упорі — не вимір) і найдовша перерва, від --mounted до кінця вікна;
   · «зміна радіуса» (разом із водою) і «незворотний приріст» (наростаючий максимум) — за найвищими показами діб, без денного
-    зсихання, від початку вікна, а став датчик пізніше — від другої доби після --mounted; старт, кінець і межі місяців — медіана
+    зсихання, від 1 травня, а став датчик пізніше — від другої доби після --mounted; старт, кінець і межі місяців — медіана
     пʼяти діб, тож сума місяців — це сезон. Рівень доби — другий ізгори показ: один дотик чи збій рекорду сезону не ставить. Упор
     доріжки й години приїздів сюди не йдуть. Тиждень, де не зведено години, береться як є: пів доби рівня майже не міняє; але якщо
     десь збито цілу добу, у ріст ідуть лише зведені тижні. --daily — та сама крива, рядок на кожну добу; де доби в рахунку немає,
@@ -94,6 +102,7 @@ from statistics import fmean as mean
 from statistics import median
 
 SEASON = ("2027-05-01", "2027-08-31")            # присуд: травень–серпень 2027, обидві дати включно
+SEASONS = (("2027-05-05", "2027-05-01"), ("2027-05-31", "2027-06-01"), ("2027-06-30", "2027-07-01"))  # датчик став не пізніше → судимо від
 DAY_FAIL, DAY_PASS = 0.2, 0.6                    # «від доби до доби»
 IN_FAIL, IN_PASS, IN_MIN = 0.5, 0.8, 0.5         # «усередині доби»; IN_MIN — «жоден місяць не нижче»
 BREATH_UM = 40.0
@@ -107,6 +116,7 @@ EDGE_DAYS = 5                                    # старт, кінець і �
 BLOCK, DRAWS, SEED = 5, 1000, 2027               # 95 %: блок сусідніх діб, скільки перевибірок, сталий сід
 NEAR, REACH, AROUND, CALM = 2, 12, 5, 3          # приїзд: комірок із кожного боку · не далі за · сусідніх днів обабіч · найменше тихих
 DAY_BINS, WINDOW_PAIRS, WEEK_CORR, MAX_LAG = 43, 20, 0.8, 23
+STRETCH = 30                                     # «жоден місяць не нижче» — і для стількох діб поспіль, від будь-якої доби
 MAX_DAYS, DAYS_CORR, MIRROR_IN = 16, 0.6, -0.5
 ROW = re.compile(r"\d+;(\d{4}|\d\d)[./](\d\d)[./](\d\d\d\d|\d\d) (\d\d):(\d\d)(?::\d\d)?;-?\d+;"
                  r"([-\d.,]+);([-\d.,]+);([-\d.,]+);([-\d.,]+);\d+;(\d+)(?:;[\d.,]*)?")
@@ -372,6 +382,16 @@ def on_day(t: float) -> int:
     return int(t + TZ) // 86400
 
 
+def judged(stood: int | None) -> tuple[str | None, str]:
+    """Доба монтажу → (перша доба суду | None — цього літа не судимо, чому)."""
+    if stood is None:
+        return SEASONS[0][1], f"--mounted не дано, тож ніби датчик став до {SEASONS[0][0]}"
+    for last, begin in SEASONS:
+        if iso(stood) <= last:
+            return begin, f"датчик став {iso(stood)}, не пізніше {last}"
+    return None, f"датчик став {iso(stood)}, пізніше {SEASONS[-1][0]}: цього літа датчика не судимо"
+
+
 def on_stem(tomst: dict) -> dict[int, float]:
     """Комірки TOMST без показів на упорі: там шток не міряв."""
     return cells((t, v[0]) for t, v in tomst.items() if 0 < v[0] < TOMST_TOP_UM)
@@ -435,7 +455,9 @@ def rule(r: dict[int, float], x: dict[int, float], first: int, days: int) -> dic
         windows.append(got if None not in got and sum(1 for s, _ in pack if s) >= WINDOW_PAIRS else None)
         packs.append(pack)
     good = [d for d in day if d]
-    return {"windows": windows, "packs": packs, "days": len(good), "of": days,
+    runs = [(i, [d[4] for d in day[i:i + STRETCH] if d and d[4] is not None]) for i in range(max(1, days - STRETCH + 1))]
+    worst = min(((median(v), i) for i, v in runs if len(v) >= WINDOW_PAIRS), default=None)      # (ρ, від котрої доби)
+    return {"windows": windows, "packs": packs, "days": len(good), "of": days, "worst": worst,
             "breath": (median(d[2] for d in good), median(d[3] for d in good)) if good else None}
 
 
@@ -454,6 +476,8 @@ def verdict(s: dict) -> tuple[str, str]:
     if median(inside) < IN_FAIL:
         return "fail", "«усередині доби» нижче 0.5"
     if day >= DAY_PASS and median(inside) >= IN_PASS and min(inside) >= IN_MIN:
+        if s["worst"] and s["worst"][0] < IN_MIN:
+            return "founder", f"«усередині доби» нижче 0.5 за {STRETCH} діб поспіль, хоч кожне вікно в межах"
         return "pass", "обидва ритми в межах"
     return "founder", "між межами"
 
@@ -660,10 +684,16 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     tomst, out = parse_tomst(tomst_texts, unit)
     logger, notes, stops = parse_logger(logger_text, scale or 1.0, (a.timestamp() if stood is None else (stood + 1) * 86400 - TZ, over))
     out += notes
+    home = [t for t in logger if since is not None and t < since]         # удома — чужа температура й вільний шток
+    gone = [f"до монтажу відкинуто вимірів логера: {len(home)}, {iso(on_day(min(home)))} … {iso(on_day(max(home)))} — звірити з ПЕРШИМ бланком «Монтаж»: рахується перший день датчика на стовбурі"] if home else []
+    logger = {t: v for t, v in logger.items() if since is None or t >= since}
     if not tomst or not logger:
-        return [*out, "ДАТЧИК: не обчислено — порожній ряд"], "na"
+        return [*out, *gone, "ДАТЧИК: не обчислено — порожній ряд"], "na"
     if (start, end) != SEASON:
         out.append(f"⚠️ вікно {start} … {end} — НЕ з присуду ({SEASON[0]} … {SEASON[1]}): вирок нижче лише проба")
+    begin, chosen = judged(stood) if (start, end) == SEASON else (start, "названо руками")
+    skip = 0 if begin is None else (dt.date.fromisoformat(begin) - a.date()).days
+    court = (first + skip * PER_DAY, days - skip)                         # вікно суду; first і days — ріст і крива
     lags = week_lags(logger, tomst)
     bad = wrong_days(logger, tomst, lags)
     clock, drifting = logger_clock(logger_text, clock, since)
@@ -672,20 +702,27 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
     week = 7 * PER_DAY
     seen, warm = ({w: len(list(g)) for w, g in itertools.groupby(sorted(cells((t, v[i]) for t, v in logger.items())), lambda c: c // week)}
                   for i in (0, 1))
-    inside = {w for w in lags if first < (w + 1) * week and w * week < first + days * PER_DAY}
+    inside = {w for w in lags if court[0] < (w + 1) * week and w * week < first + days * PER_DAY}
     if mute := {w for w in inside if warm.get(w, 0) < 3 * PER_DAY <= seen.get(w, 0)}:       # термометр замовк, а датчик пише: звести нічим
         quartz = {w for w in lags if stood is not None and w * week >= (stood + 1) * PER_DAY} - drifting      # удома температура чужа
         astray = clock == "lsi" or "@lsi" in logger_text or any(bad.get(w) or abs(lags[w] or 0) * BIN / 3600 > CLOCK_PASS_H for w in quartz)
         trusted = set() if astray else mute & quartz
         lags |= dict.fromkeys(trusted, 0)
         out.append(f"термометр логера мовчав, тижнів: {len(mute)}; зсув годинника взято 0, за кварцом, — у {len(trusted)}, решта у вирок не йде")
-    stop = sum(1 for t, v in tomst.items() if not 0 < v[0] < TOMST_TOP_UM and first <= (t + TZ) // BIN < first + days * PER_DAY)
+    stop = sum(1 for t, v in tomst.items() if not 0 < v[0] < TOMST_TOP_UM and court[0] <= (t + TZ) // BIN < first + days * PER_DAY)
     if stop:
         out.append(f"⚠️ TOMST на упорі у {stop} рядках вікна — там референс не міряв, у рахунок не йде")
-    s = rhythm(logger, tomst, lags, first, days)
+    s = rhythm(logger, tomst, lags, *court)
+    out.append(f"сезон суду: {chosen}" if begin is None else
+               f"сезон суду: {begin} … {end} — {chosen}; місяців суджено {sum(w is not None for w in s['windows'])} із {len(s['windows'])}")
+    out += gone                                                           # назвати монтаж пізнішим — сховати поганий травень: мовчки не можна
     for i, w in enumerate(s["windows"], 1):
         out.append(f"вікно {i}: " + (f"від доби до доби ρ {w[0]:+.2f} · усередині доби ρ {w[1]:+.2f}" if w else "не обчислено"))
     out += medians(s, draws)
+    if s["worst"]:
+        low, at = s["worst"]
+        out.append(f"найгірші {STRETCH} діб поспіль: {iso(court[0] // PER_DAY + at)} … {iso(court[0] // PER_DAY + min(at + STRETCH, court[1]) - 1)}, "
+                   f"усередині доби ρ {low:+.2f}")
     if s["breath"]:
         out.append(f"днів у рахунку {s['days']} із {s['of']}; добовий розмах: TOMST {s['breath'][0]:.0f} мкм"
                    + (f", датчик {s['breath'][1]:.0f} мкм" if scale else ", датчик — без масштабу"))
@@ -719,6 +756,8 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
                 last = min(last, max(on_day(max(tomst)), on_day(max(logger))))
             daily.write_text(curve(r, x, *span, away, off, last), encoding="utf-8")
             out.append(f"  крива по добах — {daily}")
+    if begin is None:
+        return [*out, f"ДАТЧИК: не обчислено — {chosen}"], "na"
     if early:
         return [*out, f"ДАТЧИК: ще рано — судимо після {end}"], "interim"
     for name, series in (("логера", logger), ("TOMST", tomst)):
@@ -728,7 +767,7 @@ def report(logger_text: str, tomst_texts: list[str], scale: float | None, clock:
         return [*out, "ДАТЧИК: не обчислено — немає --um-per-reading зі стенда (межа 40 мкм)"], "na"
     kind, why = verdict(s)
     if clock != "lsi" and kind in ("pass", "fail"):                       # кварц, хоч би й частково: його тижні — ще раз, без зведення
-        plain = verdict(rhythm(logger, tomst, {w: v if w in drifting else 0 for w, v in lags.items()}, first, days))[0]
+        plain = verdict(rhythm(logger, tomst, {w: v if w in drifting else 0 for w, v in lags.items()}, *court))[0]
         if plain != kind:
             kind, why = "founder", f"вирок тримається лише на зведенні годинника (без нього — {plain}), а кварц мав би йти сам"
     name = {"pass": "пройшов", "fail": "ПРОВАЛ (прилади розійшлись; хто винен — не каже)", "founder": "вирішує founder",
@@ -890,6 +929,39 @@ def selftest() -> int:
     for m, end, want in (("2027-05-10", "2027-08-24", 4), ("2027-05-10", "2027-08-31", 4 + 7 * 48), (None, "2027-08-24", 9 * 48 + 26 + 4)):
         lines, _ = run(free, mounted=m, window=("2027-05-01", end))
         check(f"упори доріжки: монтаж {m}, кінець {end} — {want}", any(f"логер: {want} вимірів на упорі доріжки" in x for x in lines), lines[:4])
+
+    # сезон суду за днем монтажу, по обидва боки кожної межі
+    def carried(day_: str, keep=lambda t: True) -> str:                  # логер іде ще з кімнати, шток там вільний
+        up_ = at(day_ + " 18:00")
+        return as_logger([(t, v_ if t >= up_ else 2000.0) for t, v_ in stem], [(t, c if t >= up_ else 21 + 1.5 * math.sin(t / 5e4)) for t, c in temp], k, 1.0, keep=keep)
+
+    for day_, begin, count in (("2027-05-05", "2027-05-01", 4), ("2027-05-06", "2027-06-01", 3), ("2027-05-31", "2027-06-01", 3),
+                               ("2027-06-01", "2027-07-01", 2), ("2027-06-30", "2027-07-01", 2), ("2027-07-01", None, 0)):
+        room_ = carried(day_)
+        for clock_ in ("lsi", "lse"):
+            lines, v = run(room_, clock=clock_, mounted=day_ + "T18:00+03:00")
+            told = pick(lines, "сезон суду: ")
+            check(f"датчик став {day_}, {clock_} — " + (f"судимо від {begin}, вікон {count}" if begin else "цього літа не судимо"),
+                  v == ("pass" if begin else "na") and f"датчик став {day_}" in told and (f"{begin} … 2027-08-31" in told and told.endswith(f"місяців суджено {count} із {count}")
+                  if begin else "не судимо" in told and "не судимо" in lines[-1]) and not any("НЕ з присуду" in x for x in lines), lines)
+        if day_ == "2027-05-06":
+            check("  а ріст іде від монтажу, сезону суду не чекає", "водою, 2027-05-08 … 2027-08-31" in pick(lines, "  зміна радіуса, "), lines)
+    lines, v = run(carried("2027-05-10"), mounted="2027-05-10", window=("2027-05-01", "2027-08-30"))
+    check("від 1 травня для датчика, що став 10-го, — лише руками, проба, і першого вікна бракує", v == "founder" and "вікно 1: не обчислено" in lines and any("НЕ з присуду" in x for x in lines), lines)
+    for lost, want in ((2, "pass"), (3, "founder")):                     # чому межа 5 травня, а не 9-те
+        gone_ = [at(f"2027-05-{d:02d} 00:00") for d in (13, 20, 27)[:lost]]
+        lines, v = run(carried("2027-05-05", lambda t, gone_=gone_: not any(g <= t < g + 86400 for g in gone_)), mounted="2027-05-05T18:00+03:00")
+        check(f"датчик став 5 травня, у травні втрачено діб: {lost} — {want}", v == want, lines)
+    check("став пізніше 30 червня — сказано одразу, а не «ще рано»", run(sound, mounted="2027-07-01", today="2027-07-20")[1] == "na")
+    lines, v = run(sound, mounted="2027-07-01", window=("2027-07-02", "2027-08-31"))
+    check("  названий руками сезон дня монтажу не питає", v == "pass" and any("НЕ з присуду" in x for x in lines) and "названо руками" in pick(lines, "сезон суду: "), lines)
+    for up_, begin in (("2027-05-05T23:59:59+03:00", "2027-05-01"), ("2027-05-06T00:00:00+03:00", "2027-06-01"), ("2027-05-05T21:00:00+00:00", "2027-06-01")):
+        told = pick(run(sound, mounted=up_)[0], "сезон суду: ")
+        check(f"доба монтажу — за UTC+3: {up_} — судимо від {begin}", told.startswith(f"сезон суду: {begin} … "), told)
+    told = [pick(run(sound, mounted=m)[0], "до монтажу відкинуто").split(" — ")[0] for m in ("2027-05-20T12:00+03:00", "2028-05-20", "2027-04-24", None)]
+    check("відкинуте до монтажу названо — скільки й за які дні", told == ["до монтажу відкинуто вимірів логера: 1272, 2027-04-24 … 2027-05-20",
+          "до монтажу відкинуто вимірів логера: 6240, 2027-04-24 … 2027-08-31", "", ""], told)
+    check("без --mounted — чотири вікна, і сказано чому", pick(run(sound, mounted=None)[0], "сезон суду: ").startswith("сезон суду: 2027-05-01 … 2027-08-31 — --mounted не дано"))
 
     # сходинки на приїздах: поки людина там, обидва прилади показують що завгодно
     def visit(series, came: str, left: str, step: float) -> list[tuple[int, float]]:
@@ -1062,6 +1134,23 @@ def selftest() -> int:
     stuck = [(t, v if not may <= t < may + 30 * 86400 else 2100.0) for t, v in stem]
     lines, v = run(as_logger(stuck, temp, k, 2.5))
     check("мертвий місяць — не проходить", v in ("fail", "founder"), lines)
+    # датчик замовк на стику двох вікон (31 травня | 1 червня): кожне вікно в межах, а 30 діб поспіль — ні
+    for since_, long_, want in (("2027-05-17", 30, "founder"), ("2027-05-24", 16, "founder"), ("2027-05-25", 14, "pass")):
+        from_ = at(since_ + " 00:00")
+        lines, v = run(as_logger([(t, 2100.0 if from_ <= t < from_ + long_ * 86400 else v_) for t, v_ in stem], temp, k, 2.5))
+        told = [float(re.findall(r"[+-]\d\.\d\d", x)[1]) for x in lines if x.startswith("вікно ")]
+        check(f"мертвий на стику вікон {long_} діб — {want}", v == want and len(told) == 4 and min(told) >= IN_MIN and ("за 30 діб поспіль" in lines[-1]) is (want == "founder"), lines)
+        if long_ == 30:
+            low = pick(lines, "найгірші 30 діб поспіль: ")
+            check("  звіт називає саме ці 30 діб і їхню ρ", "2027-05-17 … 2027-06-15, усередині доби ρ " in low and abs(float(low.split("ρ ")[1])) < 0.1, low)
+    lines, v = run(as_logger([(t, 2100.0 if at("2027-06-17 00:00") <= t < at("2027-07-17 00:00") else v_) for t, v_ in stem], temp, k, 2.5), mounted="2027-05-10")
+    check("  і в сезоні з 1 червня: дати справжні", v == "founder" and "2027-06-17 … 2027-07-16, " in pick(lines, "найгірші 30 діб поспіль: "), lines)
+    sine = {i: math.sin(2 * math.pi * i / PER_DAY) for i in range(40 * PER_DAY)}
+    for name, holes_in, days_, want in (("20 діб із ρ — судимо", range(20, 30), 30, (-1.0, 0)), ("19 — ні", range(19, 30), 30, None),
+                                        ("  32 доби — три відтинки, найгірший останній", (), 32, (-1.0, 2))):
+        good_ = 16 if days_ == 32 else 0                          # перші доби справні: серед діб 2–31 мертвих 16 із 30
+        got = rule(sine, {i: v_ if i // PER_DAY < good_ else -v_ for i, v_ in sine.items() if i // PER_DAY not in holes_in}, 0, days_)["worst"]
+        check(f"30 діб поспіль: {name}", got == want or (got and want and abs(got[0] - want[0]) < 1e-9 and got[1] == want[1]), got)
     slow = [(t, mean(y for _, y in stem[max(0, i - 48):i + 49])) for i, (t, _) in enumerate(stem)]
     swing = [(t, a + 45 * math.sin(2 * math.pi * ((t + TZ) % 86400 / 3600 - 1) / 24)) for t, a in slow]
     lines, v = run(as_logger(swing, temp, k, 2.5))
@@ -1146,15 +1235,15 @@ def selftest() -> int:
     for name, csv_text, kw, want, whole, zero in (
             ("на кварці вирок є", dead, {}, "pass", 123, 9), ("на LSI — як доти, founder", dead, {"clock": "lsi"}, "founder", 61, 0),
             ("увесь сезон на кварці", silent(sound, 0), {}, "pass", 123, 18), ("без --mounted зсуву не вигадуємо", dead, {"mounted": None}, "founder", 61, 0),
-            ("змонтовано 17 червня — домашні тижні не в рахунку", silent(sound, 0), {"mounted": "2027-06-17"}, "founder", 69, 10),
+            ("змонтовано 17 червня — домашні тижні не в рахунку", silent(sound, 0), {"mounted": "2027-06-17"}, "pass", 62, 9),
             ("удома до 19 травня температура запізнювалась — кварцу це не свідок", silent(as_logger(stem, room, k, 2.5), july),
-             {"mounted": "2027-05-19"}, "pass", 115, 9),
+             {"mounted": "2027-05-19"}, "pass", 92, 9),
             ("кварц, що до того відстав на 3.5 год", silent(slid(3.5), july), {}, "founder", 61, 0),
             ("кварц, що до того збився на добу", silent(slid(24), july), {}, "founder", 0, 0),
             ("кварц, що часом стояв («@lsi»)", dead.replace(",linear,", ",linear@lsi,"), {}, "founder", 61, 0),
             ("з липня LSI — нуль не для нього", silent(sourced(lambda t: t < july), july), {"clock": None}, "founder", 61, 0)):
         lines, v = run(csv_text, **{"clock": "lse", **kw})
-        check(f"термометр замовк: {name}", v == want and pick(lines, "днів у рахунку").startswith(f"днів у рахунку {whole} із 123" if whole else "")
+        check(f"термометр замовк: {name}", v == want and pick(lines, "днів у рахунку").startswith(f"днів у рахунку {whole} із {whole if whole in (62, 92) else 123}" if whole else "")
               and f"за кварцом, — у {zero}, решта" in pick(lines, "термометр логера мовчав") and "пройшов" not in clock_line(lines), lines)
     check("термометр живий — рядка про тишу немає", not pick(run(sound, clock="lse")[0], "термометр логера мовчав"))
     other = season(random.Random(99), "2027-04-24", 130)[1]
@@ -1263,21 +1352,23 @@ def selftest() -> int:
     lines, v = run(sound, [jump + ref])
     check("рядки зі скинутим годинником не в рахунку", v == "pass" and "до 2015" in lines[1], lines)
     # межі присуду — по обидва боки кожної: модельні сезони до самих меж не доходять
-    def edge(day, inside, breath=(100.0, 100.0)):
-        return verdict({"windows": [(day, i) for i in inside], "breath": breath})[0]
+    def edge(day, inside, breath=(100.0, 100.0), worst=0.9):
+        return verdict({"windows": [(day, i) for i in inside], "breath": breath, "worst": (worst, 0)})[0]
     for want, got, what in (
             ("pass", edge(0.6, [0.8] * 4), "0.6 і 0.8"), ("founder", edge(0.59, [0.8] * 4), "доба 0.59"),
             ("founder", edge(0.2, [0.9] * 4), "доба 0.20"), ("fail", edge(0.19, [0.9] * 4), "доба 0.19"),
             ("founder", edge(0.9, [0.79] * 4), "усередині 0.79"), ("founder", edge(0.9, [0.5] * 4), "усередині 0.50"),
             ("fail", edge(0.9, [0.49] * 4), "усередині 0.49"), ("founder", edge(0.9, [0.9, 0.9, 0.9, 0.49]), "один місяць 0.49"),
+            ("pass", edge(0.9, [0.9] * 4, worst=0.5), "30 діб поспіль 0.50"), ("founder", edge(0.9, [0.9] * 4, worst=0.49), "30 діб поспіль 0.49"),
+            ("fail", edge(0.1, [0.9] * 4, worst=0.49), "30 діб поспіль 0.49, а доба 0.1"), ("fail", edge(0.9, [0.4] * 4, worst=0.3), "30 діб поспіль 0.3, а усередині 0.4"),
             ("pass", edge(0.9, [0.9] * 4, (40.0, 40.0)), "дихання 40"), ("founder", edge(0.9, [0.9] * 4, (39.0, 99.0)), "стовбур 39"),
             ("founder", edge(0.9, [0.4] * 4, (99.0, 39.0)), "датчик 39"), ("fail", edge(0.1, [0.4] * 4, (39.0, 39.0)), "доба 0.1 за 39 мкм"),
             ("na", edge(-0.6, [0.9] * 4), "доба −0.6"), ("fail", edge(-0.59, [0.9] * 4), "доба −0.59"),
             ("na", edge(-0.4, [-0.9] * 4), "обидва ритми відʼємні"), ("fail", edge(0.5, [-0.9] * 4), "ріст той самий, доба навпаки"),
-            ("founder", verdict({"windows": [(0.1, 0.9), (0.1, 0.9), (0.9, 0.9), (0.9, 0.9)], "breath": (99.0, 99.0)})[0], "вікна 0.1 0.1 0.9 0.9"),
+            ("founder", verdict({"windows": [(0.1, 0.9), (0.1, 0.9), (0.9, 0.9), (0.9, 0.9)], "breath": (99.0, 99.0), "worst": (0.9, 0)})[0], "вікна 0.1 0.1 0.9 0.9"),
             ("founder", edge(0.9, [0.4, 0.4, 0.9, 0.9]), "усередині 0.4 0.4 0.9 0.9"),
             ("fail", edge(0.9, [0.4, 0.4, 0.4, 0.9]), "усередині 0.4 0.4 0.4 0.9"),
-            ("pass", verdict({"windows": [(0.1, 0.9), (0.7, 0.9), (0.7, 0.9), (0.9, 0.6)], "breath": (99.0, 99.0)})[0], "вікна 0.1 0.7 0.7 0.9")):
+            ("pass", verdict({"windows": [(0.1, 0.9), (0.7, 0.9), (0.7, 0.9), (0.9, 0.6)], "breath": (99.0, 99.0), "worst": (0.9, 0)})[0], "вікна 0.1 0.7 0.7 0.9")):
         check(f"межа: {what} → {want}", got == want, got)
     one = parse_tomst(["1;2027.05.01 00:00;0;20;-200;-200;34000;206;0;\n2;2027.05.01 00:15;0;20;-200;-200;1279;206;0;\n"
                        "3;2027.05.01 00:30;0;20;-200;-200;7;206;1;\n"], "raw")
@@ -1382,10 +1473,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--um-per-reading", type=number, help="мкм росту на одиницю показу, зі знаком (стенд KTR)")
     p.add_argument("--tomst-unit", choices=("raw", "um"), help="одиниця показу, якщо діапазон файла її не каже (Lolly: «Show micrometres»)")
     p.add_argument("--clock", choices=("lsi", "lse"), help="джерело RTC образу логера — лише для CSV без стовпчика `clock`")
-    p.add_argument("--start", default=SEASON[0], help="перша доба вікна (типово — з присуду)")
-    p.add_argument("--end", default=SEASON[1], help="остання доба вікна (типово — з присуду)")
+    p.add_argument("--start", default=SEASON[0], help="перша доба вікна — лише для проби (типово сезон суду — за --mounted)")
+    p.add_argument("--end", default=SEASON[1], help="остання доба вікна — лише для проби")
     p.add_argument("--mounted", help="день, коли став ДАТЧИК (другий виїзд), напр. 2027-04-18 чи 2027-04-18T15:00+03:00, як для 08: "
-                                     "від нього судиться годинник на кварці, домашні покази в ріст не йдуть")
+                                     "від нього сезон суду й годинник на кварці, домашні покази в рахунок не йдуть")
     p.add_argument("--trips", type=Path, help="файл приїздів, рядок на приїзд: 2027-05-08,11:20,12:45 — день, приїхав, поїхав")
     p.add_argument("--daily", type=Path, help="куди записати криву росту обох приладів по добах (CSV для графіка)")
     p.add_argument("--today", help=argparse.SUPPRESS)                # лише для самотесту кодів виходу

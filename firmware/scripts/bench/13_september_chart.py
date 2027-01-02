@@ -220,7 +220,7 @@ def draw(rows: list[Day], gaps: dict[int, str], trips: list[tuple[float, bool]] 
     notes = [f"неповна доба — менш як {tomst.DAY_BINS} півгодини з {tomst.PER_DAY}: мовчав, стояв на упорі чи не зчитано"] if any(set("st") & set(g) for g in gaps.values()) else []
     notes += [f"годинник саморобного збито, діб: {n} — чи писав він тоді, не доведено"] if (n := sum("c" in g for g in gaps.values())) else []
     notes += [f"писали обидва, та не разом, діб: {n}"] if (n := sum("o" in g for g in gaps.values())) else []
-    notes += [f"саморобний став {in_words(before)}, доти діб: {before}"] if before else []
+    notes += [f"крива — від {in_words(before)}, другої доби після монтажу, доти діб: {before}"] if before else []
     notes += [f"далі {in_words(rows[-1].day)} ще не зчитано, діб: {after}"] if after else []
     lines = [""]
     for note in notes:                                                  # не вміщається в рядок — у наступний
@@ -287,7 +287,7 @@ def selftest() -> int:
     check("логер помер у липні — ріст TOMST видно до кінця серпня", [len(v) for v in points(tree, "TOMST")] == [DAYS] and [len(v) for v in points(tree, "саморобний")] == [75])
     svg, tree = shot(cut=slice(14, None))
     check("пізній монтаж: вісь та сама, «від» — справжній день, а порожній початок названо", abs(points(tree, "TOMST")[0][0][0] - (LEFT + 14.5 * day_w)) < 0.1
-          and "Зміна радіуса від 15 травня, мм" in svg and "саморобний став 15 травня, доти діб: 14" in svg, re.findall("Зміна радіуса від [^<]*", svg))
+          and "Зміна радіуса від 15 травня, мм" in svg and "крива — від 15 травня, другої доби після монтажу, доти діб: 14" in svg, re.findall("Зміна радіуса від [^<]*", svg))
     check("сезон не дочитано — названо, скільки діб попереду", "далі 9 липня ще не зчитано, діб: 53" in shot(cut=slice(0, 70))[0])
 
     svg, tree = shot(trips="2027-05-08,11:20,12:45,план\n2027-06-01;09:00;09:40;Поломка, акумулятор\n2027-09-05,10:00,11:00,план\n")
