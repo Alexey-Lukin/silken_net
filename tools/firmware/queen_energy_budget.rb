@@ -383,6 +383,8 @@ report(params, phase3: true)
 
 puts "\n── Ряд сонця CERES 2001–2020, кВт·год/м²/добу на горизонтальну поверхню (data/README.md) ──"
 series_report(params, sun_series)
+ok3, text3 = series_verdict(params, sun_series, phase3: true)
+puts "  Phase 3 на ряді: #{ok3 ? '✓' : '✗'} #{text3}"
 
 puts "\n── ⚖️ Panel-матриця Phase 1/2.5 НА СТАЛІЙ sun_h=#{params[:sun_h]} (джерела не має; на ряді — блок ↑) — balance Wh/добу; canopy 10 / 12.5 / 15% ──"
 puts "  %-8s %10s %10s %10s" % [ "panel_w", "10%", "12.5%", "15%" ]
