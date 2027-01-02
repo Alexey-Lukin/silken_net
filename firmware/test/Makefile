@@ -34,9 +34,9 @@ MONOCYPHER_SRC = ../extern/monocypher/src
 MONOCYPHER_C   = $(MONOCYPHER_SRC)/monocypher.c $(MONOCYPHER_SRC)/optional/monocypher-ed25519.c
 MONOCYPHER_INC = -I$(MONOCYPHER_SRC) -I$(MONOCYPHER_SRC)/optional
 
-.PHONY: all queen soldier ota_seal logmel audio_model encryption sha256 ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring cifo_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero september_chart bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
+.PHONY: all queen soldier ota_seal logmel audio_model encryption sha256 ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring cifo_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero tomst_return september_chart bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty coverage size-check asan clean standby_wake rtc_source
 
-all: queen soldier ota_seal logmel audio_model encryption sha256 ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring cifo_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero september_chart bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
+all: queen soldier ota_seal logmel audio_model encryption sha256 ccm downlink_ccm selftest sym_selftest rx_route at_engine uart_ring flash_kv flash_ring cifo_ring flash_ota logger_journal torn_bench logger_readout ktr_stand cold_frame dendro_cal tomst_rhythm frame_zero tomst_return september_chart bench_selfcheck pot_dendro pull_mac attest key_ratchet cmd_queue bme280 ds18b20 tdma helium soft_timer helium_mac_smoke cad lora_phy tx_duty standby_wake rtc_source
 # Склад списку судиться в обидва боки: кожне слово має правило, і кожне правило сюїти
 # (`імʼя: $(BINDIR)/test_…`) стоїть у списку. Без цього друкарська помилка тиха: те саме слово
 # стоїть у .PHONY, тож make бачить законну порожню ціль (мовчки, exit 0), і сюїта просто перестає
@@ -410,6 +410,11 @@ tomst_rhythm:
 # з 10, тож зміна там судиться й тут. Лише stdlib.
 frame_zero:
 	@$(PYTHON) ../scripts/bench/12_frame_zero.py --selftest
+
+# [HW.54] проба зворотного ходу TOMST (scripts/bench/14_tomst_return.py): щуп із сухим тертям по обидва боки кожної межі, залипання,
+# доповзання за ніч; помилки рук (час не той, зайвий оберт, сповзла установка) — «не міряно», не вирок. Форму файла бере з 11. Лише stdlib.
+tomst_return:
+	@$(PYTHON) ../scripts/bench/14_tomst_return.py --selftest
 
 # [HW.54] графік сторінки вересня (scripts/bench/13_september_chart.py): тиша кожного приладу — своя, міліметр різниці
 # завдовжки як міліметр росту, не міряне так і написано. Вікно й розбір приїздів бере з 11. Лише stdlib.
