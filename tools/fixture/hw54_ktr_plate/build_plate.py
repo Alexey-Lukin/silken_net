@@ -12,12 +12,14 @@
 
     build_plate.py                        # fab/*.dxf, assembly.svg
     build_plate.py --check                # кути діапазонів, підсаджені вади, файли в дереві ≡ коду
-    build_plate.py --set axis_h=7.0 pitch=25.5              # рецепт складання за виміряним: підкладки, місця опор, прапорець
+    build_plate.py --set axis_h=7.0 bare=50.5 head=2.0      # рецепт складання за виміряним: підкладки, місця опор, прапорець
 
 Осі: x — уздовж штока, 0 — ніс корпусу датчика, «+» — до головки; y — угору (плита стоїть на ребрі); z — від плити до людини.
 
-⚠️ Чого скрипт НЕ бачить: тіла — коробки з каталогів; різьба наконечника датчика (чи викручується він і чи вистачить її на
-прапорець 4 мм); гайки за плитою; справжня товщина листа (вирізи — під 6 мм, не товщий за 6.4); перекіс від зазорів — його
+Прапорець ріжуть не з цього аркуша, а з нержавійки рами (build_frame.py); його розмір і отвір — тут, бо судить їх цей стенд.
+
+⚠️ Чого скрипт НЕ бачить: тіла — коробки з каталогів; різьба наконечника датчика (чи вистачить її на прапорець 4 мм із
+шайбами); гайки за плитою; справжня товщина листа (вирізи — під 6 мм, не товщий за 6.4); перекіс від зазорів — його
 виставляють штангенциркулем від кромок плити.
 
 TOMST на плиту не ставлять: його звіряють без стенда (⚖️ 2026-12-25, аркуш §3, крок 5), тож рецепт і малюнок про нього мовчать.
@@ -78,8 +80,8 @@ UNKNOWN = {  # імʼя: (низ, номінал, верх, звідки)
     "pitch": (24.5, 25.5, 27.0, "крок отворів скоби: founder — «десь 25», за фото 25.5–26.5"),
     "screw_top": (8.0, 8.3, 9.5, "верх головки гвинта скоби над її площиною: скоба 6.05 (founder 2027-01-02, глибиноміром; за фото було ≈ 6.9) + головка М4 × 35, напівкругла ISO 7380 2.2 за стандартом, на гвинті не міряно"),
     "body_l": (49.5, 50.0, 53.5, "довжина корпусу датчика: founder 50; за фото 49–53.5, посібник продавця 53"),
-    "reach": (54.5, 58.0, 58.5, "ніс корпусу → кінчик у повному висуві, наконечник із пакетика: 108 (founder) − корпус; з гвинтом стенда — голий кінець штока + головка"),
-    "flag_back": (4.0, 7.5, 18.0, "кінчик → грань прапорця: під наконечником ≈ 7.4 за фото; з гвинтом стенда — висота головки; далі 18 — подовжувач щупа М2.5"),
+    "reach": (54.5, 58.0, 58.5, "ніс корпусу → кінчик у повному висуві, наконечник із пакетика: 108 (founder) − корпус; гвинт стенда рахує сам скрипт, --set bare=… head=…"),
+    "flag_back": (4.0, 7.5, 18.0, "кінчик → грань прапорця: під наконечником ≈ 7.4 за фото; гвинт стенда — --set bare=… head=…; далі 18 — подовжувач щупа М2.5"),
     "nose_cap": (6.5, 7.5, 8.0, "пластикова кришка носа: з фото"),
     "spindle_out": (27.2, 27.6, 28.0, "виліт шпинделя за стебло на позначці 0: founder 2027-01-02, глибиноміром; за фото було 27.0"),
     "head_travel": (13.0, 25.0, 25.0, "хід головки: куплено 0–25; на 13 теж стає"),
@@ -104,8 +106,14 @@ PAD_L, PAD_W, PAD_IN, PADS = 42.0, 18.0, 9.0, 6                 # підклад
 KIT = {"плита": 1, "нога": 2, "підкладка": 6, "щока": 1}        # скільки чого мусить лежати на аркуші
 ARC = (0.0, 16.0)                                               # перевірка грані (аркуш §3, крок 0): низ прапорця до людини, градуси
 FLAG_LOW = 6.0                                                  # прапорець нижче дотику щупа
-FLAG_T, FLAG_UP, FLAG_W = 4.0, 8.0, 20.0                       # ширина — не менша; вужчий гнеться понад 1 мкм під 1.5 Н
-FLAG_MAX, LOOSE = 32.0, 0.5                                     # ширший за потрібний — лише досі; отвір у прапорці над різьбою
+FLAG_T, FLAG_UP, FLAG_W = 4.0, 8.0, 21.0                       # ширина — не менша; вужчий гнеться понад 1 мкм під 1.5 Н
+FLAG_MAX = 32.0                                                 # ширший за потрібний — лише досі
+# Прапорець ріже лазер із листа рами, AISI 304. Отвір не вужчий за лист, тож ширший за різьбу, якої ще не міряли, а торець штока —
+# лише ≈ Ø5 (з фото 2027-01-02): тримають його дві збільшені шайби М3 (DIN 9021), з обох боків. THREAD — найтонша різьба, на яку це
+# рахуємо; SEAT — менше з двох, що тисне на шайбу: торець штока чи головка гвинта (4.5 — найменша для М2.5, ISO 4762).
+FLAG_CUT, FLAG_HOLE, FLAG_R = 30.0, 4.5, 2.0
+WASHER, THREAD, SEAT = {"d": 9.0, "hole": 3.2, "t": 0.8}, 2.5, 4.5
+STAINLESS = 17.28e-3                                            # мкм/К на мм: Parker, Type 302 — ALPHA_SS302_1K там само; 304 у таблиці немає
 M4_HEAD = 2.2                                                   # найнижча головка М4, напівкругла ISO 7380: під неї рахують довжину
 
 
@@ -249,14 +257,40 @@ def flag_width(s: dict) -> float:
     return max(FLAG_W, 2 * (abs(s["dz"]) + 2.0))
 
 
-def face(u: dict, s: dict, phase: str) -> tuple[float, float]:
-    """Запас на дузі перевірки грані: щуп індикатора — до краю прапорця, прапорець — до плити."""
-    axis, half, low, edge, wall = s["base"] + u["axis_h"] if phase == "ktr" else AXIS, flag_width(s) / 2, R + FLAG_LOW, [], []
+def face(u: dict, s: dict, phase: str, width: float = 0.0, play: float = 0.0) -> tuple[float, float]:
+    """Запас на дузі перевірки грані: щуп індикатора — до краю прапорця, прапорець — до плити; play — люфт прапорця на гвинті."""
+    axis, half, low, edge, wall = s["base"] + u["axis_h"] if phase == "ktr" else AXIS, (width or flag_width(s)) / 2, R + FLAG_LOW, [], []
     for a in map(math.radians, ARC):
         side, down = (s["ind_z"] - axis) * math.cos(a) - R * math.sin(a), R * math.cos(a) + (s["ind_z"] - axis) * math.sin(a)
         edge += [half - abs(side), low - down]
         wall.append(axis - half * math.cos(a) - max(FLAG_UP * math.sin(a), -low * math.sin(a)))
-    return min(edge), min(wall)
+    return min(edge) - play, min(wall) - play
+
+
+def screwed(bare: float, head: float) -> dict:
+    """Гвинт стенда замість наконечника: bare — ніс → голий кінець штока, head — висота головки. Прапорець — між двома шайбами."""
+    return {"reach": bare + 2 * WASHER["t"] + head, "flag_back": WASHER["t"] + head}
+
+
+def stack_faults() -> list:
+    """Стос на голому кінці штока, складений тут заново: шайба 0.8, прапорець 4, шайба 0.8, головка 2, — чи туди скрипт ставить прапорець і шпиндель."""
+    s = solve(NOMINAL | screwed(50.5, 2.0))["ktr_phase"]
+    end = s["nose"] + 50.5
+    return [] if abs(s["flag"] - end - 0.8) < 1e-9 and abs(s["push_at"] - end - 7.6) < 1e-9 else ["стос на штоку: прапорець чи шпиндель не там, де їх тримають шайби й гвинт"]
+
+
+def flag_faults(us: list) -> list:
+    """Прапорець, який ріжуть: чи тримають його шайби і чи вистачає ширини, хоч би куди він зсунувся на гвинті."""
+    play = (FLAG_HOLE - THREAD) / 2
+    grip = (WASHER["d"] - WASHER["hole"] + THREAD) / 2 - FLAG_HOLE / 2 - play    # шайба зсунута в один бік, прапорець — у другий
+    bad = [] if grip >= 0.5 else [f"шайба накриває край отвору прапорця лише на {grip:.2f} мм"]
+    if (ring := (SEAT - WASHER["hole"]) / 2 - (WASHER["hole"] - THREAD) / 2) < 0.25:
+        bad.append(f"торець штока чи головка гвинта лягає на шайбу лише кільцем {ring:.2f} мм")
+    for u in us:
+        for room, what in zip(face(u, solve(u)["ktr_phase"], "ktr", FLAG_CUT, play), ("щуп сходить із прапорця", "прапорець торкається плити"), strict=True):
+            if room < CLEAR:
+                bad.append(f"вирізаний прапорець із люфтом ±{play:.1f}: {what}, запас {room:.2f}")
+    return list(dict.fromkeys(bad))
 
 
 # Ці торкаються за задумом; усе інше, що дістає прапорець, — зіткнення.
@@ -611,24 +645,23 @@ def bolt(length: float) -> int:
 
 def recipe(u: dict) -> None:
     s = solve(u)["ktr_phase"]
-    reach, width, lift = R + FLAG_LOW + FLAG_UP, flag_width(s), s["ind"][0] * T + s["ind"][1]
-    bend = 1000 * 1.5 * R**3 / (3 * 206e3 * width * FLAG_T**3 / 12)
+    reach, lift = R + FLAG_LOW + FLAG_UP, s["ind"][0] * T + s["ind"][1]
+    bend = 1000 * 1.5 * R**3 / (3 * 193e3 * FLAG_CUT * FLAG_T**3 / 12)          # 193 ГПа — довідкове для AISI 304
     print(f"  під кожну скобу датчика: підкладок {s['ktr'][0]}, шайб 1 мм {s['ktr'][1]}; вісь штока {s['base'] + u['axis_h']:.1f} мм над плитою, у головки {AXIS:.0f}; "
           f"гвинти М4×{bolt(T + s['base'] + u['screw_top'] - M4_HEAD + 1 + 3.2 + 1.5)}")
     print(f"  під опору індикатора SK8: підкладок {s['ind'][0]}, шайб 1 мм {s['ind'][1]}; гвинти М5×{bolt(T + lift + SK_G + 2 + 4.7 + 1.5)}")
     print(f"  від лівої кромки плити: середина опори індикатора {s['ind_x'] - PLATE[0]:.1f}, задня грань щоки {s['rear'] - PLATE[0]:.1f}, ніс датчика — {s['nose'] - PLATE[0]:.1f}")
-    if u["flag_back"] > 4.0:
-        print("  ⚠️ це місця під малий наконечник, а прапорець тримає гвинт. Дати reach (від носа до голого кінця штока + головка гвинта) і flag_back (висота головки): "
-              "щока стане ≈ на 4 мм лівіше, а без цього головка не дотисне весь прохід")
+    if u["flag_back"] > 4.0 + WASHER["t"]:
+        print("  ⚠️ це місця під малий наконечник, а на стенді прапорець тримає гвинт із двома шайбами. Дати --set bare=… head=… — від носа корпусу до голого кінця штока і висоту головки гвинта: "
+              "щока стане ≈ на 2 мм лівіше, а без цього головка тисне не туди")
     if s["deepest"] > IND_LIMIT + 1e-6:
         print(f"  ⚠️ головка здатна втиснути {s['deepest']:.1f} мм, а індикатор сідає на упор на {IND_LIMIT + 0.4:.1f}: далі 12 мм від першого дотику не крутити")
-    wider = f", ширший можна до {FLAG_MAX:.0f}" if width < FLAG_MAX else ""
-    print(f"  прапорець датчика: {width:.0f} × {reach:.0f} × {FLAG_T:.0f} мм{wider}; отвір — за {FLAG_UP:.0f} мм від верху посередині, на {LOOSE} мм ширший за різьбу гвинта (М2.5 — Ø{2.5 + LOOSE}); "
-          f"щуп — на {R:.0f} мм нижче осі й {s['dz']:.0f} мм до людини; згин під 1.5 Н — {bend:.2f} мкм")
+    print(f"  прапорець датчика: з лазера, {FLAG_CUT:.0f} × {reach:.0f} × {FLAG_T:.0f} мм (тут досить {flag_width(s):.0f}), отвір Ø{FLAG_HOLE} — за {FLAG_UP:.0f} мм від верху; під гвинт, тонший за М4, — "
+          f"по збільшеній шайбі М3 (Ø{WASHER['d']:.0f}) з обох боків, без них торець штока тримає прапорець лише за край отвору; щуп — на {R:.0f} мм нижче осі й {s['dz']:.0f} мм до людини; згин під 1.5 Н — {bend:.2f} мкм")
     print(f"  крок 0, грань: низ прапорця — до людини на {(R + FLAG_LOW) * math.sin(math.radians(ARC[1])):.0f} мм ({ARC[1]:.0f}°), тоді повернути риску під щуп; ⛔ не до плити: щуп зійде з краю")
     near, far = (s["rear"] - x for x in BR_X)
     print(f"  крок 4, морозилка: L — {near:.0f} мм до передньої скоби і {far:.0f} до задньої (сталь: {STEEL * near:.2f} і {STEEL * far:.2f} мкм/К); "
-          f"a — {HEAD['len'] + u['spindle_out']:.1f} мм мінус відлік барабана; прапорець у петлі — {STEEL * FLAG_T:.2f} мкм/К")
+          f"a — {HEAD['len'] + u['spindle_out']:.1f} мм мінус відлік барабана; прапорець із шайбами в петлі — {STAINLESS * FLAG_T + STEEL * 2 * WASHER['t']:.2f} мкм/К")
 
 
 def corners() -> list:
@@ -650,7 +683,7 @@ def told() -> list:
     """Чого рецепт не сказав із того, на що спираються аркуш стенда (§3, крок 4) і людина біля дриля, — і зайва деталь, яку він просить."""
     with contextlib.redirect_stdout(io.StringIO()) as out:
         recipe(NOMINAL)
-    silent = [f"рецепт мовчить: {w}" for w in ("L — 102 мм до передньої скоби і 124 до задньої", "прапорець у петлі — 0.05", "(М2.5 — Ø3.0)") if w not in out.getvalue()]
+    silent = [f"рецепт мовчить: {w}" for w in ("L — 102 мм до передньої скоби і 124 до задньої", "прапорець із шайбами в петлі — 0.09", "отвір Ø4.5", "з обох боків") if w not in out.getvalue()]
     return silent + ["рецепт знову просить деталь для TOMST"] * ("TOMST" in out.getvalue())
 
 
@@ -668,10 +701,14 @@ def check() -> int:
     bad = [(u, j) for u in [NOMINAL, *every] if (j := judge(u, cuts))]
     ok(f"та сама плита складається на всіх {len(every)} кутах діапазонів, обидві фази, увесь хід, кожен гвинт — у своєму прорізі", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
     # На стенді прапорець тримає гвинт, а не наконечник: кінчик відходить назад на 7.5 і вперед на головку. [::4] — без кутів TOMST, вони останні.
-    screwed = [u | {"reach": u["reach"] - NOMINAL["flag_back"] + k, "flag_back": k} for u in every[::4] if u["flag_back"] == UNKNOWN["flag_back"][0] for k in (1.5, 4.0)]
-    bad = [(u, j) for u in screwed if (j := judge(u, cuts))]
-    ok("…і з гвинтом під прапорець замість наконечника, головка 1.5–4 мм", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
+    bad = [(u, j) for u in every[::4] if u["flag_back"] == UNKNOWN["flag_back"][0] for k in (1.5, 4.0)
+           if (j := judge(u | screwed(u["reach"] - NOMINAL["flag_back"], k), cuts))]
+    ok("…і з гвинтом на двох шайбах замість наконечника, головка 1.5–4 мм", not bad, f"{len(bad)} не склалось, перший: {bad[0]}" if bad else "")
     ok(f"…і з прапорцем {FLAG_MAX:.0f} мм завширшки", not spoiled(globals(), "", lambda: [j for u in (NOMINAL, *every[::4]) for j in judge(u, cuts)], FLAG_W=FLAG_MAX))
+    wrong = stack_faults()
+    ok("bare і head складаються в той самий стос, що на штоку: шайба, прапорець, шайба, головка", not wrong, "; ".join(wrong))
+    wrong = flag_faults([NOMINAL, *every[::4]])
+    ok(f"прапорець із лазера, {FLAG_CUT:.0f} мм, отвір Ø{FLAG_HOLE}: з гвинтом від М{THREAD} і люфтом щуп із нього не сходить, плити не торкається, шайби тримають", not wrong, "; ".join(wrong))
     wrong = faults(parts)
     ok("аркуш: " + ", ".join(f"{k} × {n}" for k, n in KIT.items()) + f" — габарит, площа, вирізи, пази й отвори кожної на місці, проріз не вужчий за {T:.0f} мм", not wrong, "; ".join(wrong))
     thin = min(web(p) for _, p in parts)
@@ -721,8 +758,13 @@ def check() -> int:
     flaw("TOMST ведуть на всю шкалу", "до самого краю шкали", lambda: judge(NOMINAL), TOMST_LIMIT=TOMST["span"])
     flaw("рецепт просить деталь для TOMST", "для TOMST", told, recipe=lambda u: print("прапорець TOMST"))
     flaw("задня скоба на 5 мм ближче, а аркуш рахує за старою L", "L — 102 мм", told, BR_X=(BR_X[0], BR_X[1] + 5))
-    flaw("прапорця в петлі немає", "прапорець у петлі", told, STEEL=0.0)
-    flaw("отвір у прапорці — рівно за різьбою", "Ø3.0", told, LOOSE=0.0)
+    flaw("прапорця в петлі немає", "в петлі", told, STAINLESS=0.0)
+    flaw("рецепт мовчить про шайби", "з обох боків", told, recipe=lambda u: print("отвір Ø4.5"))
+    flaw("прапорець вирізано 24 мм завширшки, за рецептом", "щуп сходить", lambda: flag_faults(every[::4]), FLAG_CUT=24.0)
+    flaw("прапорець вирізано 36 мм завширшки", "торкається плити", lambda: flag_faults(every[::4]), FLAG_CUT=36.0)
+    flaw("під прапорцем звичайні шайби М3, Ø7", "шайба накриває", lambda: flag_faults([NOMINAL]), WASHER=WASHER | {"d": 7.0})
+    flaw("торець штока Ø4 замість ≈ 5", "лише кільцем", lambda: flag_faults([NOMINAL]), SEAT=4.0)
+    flaw("гвинт рахують без шайб", "стос на штоку", stack_faults, screwed=lambda bare, head: {"reach": bare + head, "flag_back": head})
     for kind in KIT:
         flaw(f"на аркуші на одну деталь менше: {kind}", f"на аркуші {kind}", lambda kind=kind: faults(less(parts, kind)))
     flaw("ногу вкорочено на 30 мм", "нога: габарит", lambda: bent("нога", lambda p: [[(max(x, min(v[0] for v in p[0]) + 30), y, b) for x, y, b in p[0]], *p[1:]]))
@@ -766,12 +808,15 @@ def main() -> int:
         return check()
     if a.set:
         try:
-            u = NOMINAL | {k: float(v) for k, v in (s.split("=") for s in a.set)}
+            given = {k: float(v) for k, v in (s.split("=") for s in a.set)}
         except ValueError:
             p.error("форма: розмір=число")
+        if ("bare" in given) != ("head" in given) or ("bare" in given and {"reach", "flag_back"} & set(given)):
+            p.error("bare і head — лише разом і замість reach та flag_back: їх скрипт порахує сам")
+        u = NOMINAL | (screwed(given.pop("bare"), given.pop("head")) if "bare" in given else {}) | given
         if extra := set(u) - set(UNKNOWN):
-            p.error(f"невідомий розмір: {', '.join(sorted(extra))}; є {', '.join(UNKNOWN)}")
-        if trouble := judge(u):
+            p.error(f"невідомий розмір: {', '.join(sorted(extra))}; є bare, head, {', '.join(UNKNOWN)}")
+        if trouble := judge(u) + flag_faults([u]):
             print("✗ на цій плиті не складається:\n  " + "\n  ".join(trouble), file=sys.stderr)
             return 1
         recipe(u)
