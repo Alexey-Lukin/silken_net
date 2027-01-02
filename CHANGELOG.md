@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.14.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.13.0...v0.14.0) (2027-01-02)
+
+
+### Features
+
+* **FW.2 · ARCH.35:** крок 2 зрізу ECB — кільце Королеви везе CCM-запис, а погана комірка коштує місця, не кільця ([f4f42d4](https://github.com/Alexey-Lukin/silken_net/commit/f4f42d48414fff95b647c4b01881ef2cc64f8533))
+* **FW.2:** крок 3 зрізу ECB — телеметрія в прошивці обох плат лише CCM ([66813d9](https://github.com/Alexey-Lukin/silken_net/commit/66813d96c268b5c3d10cd6fccbd3dc544161d336))
+* **FW.2:** крок 4 зрізу ECB — симулятор лісу й гарнес дренажу шлють CCM-кадр ([b97bd95](https://github.com/Alexey-Lukin/silken_net/commit/b97bd95e59aa3b463ea3b6c0b6322ec140d17c40))
+* **FW.2:** крок 5а зрізу ECB — сервер розбирає лише CCM-кадр ([e4cb62b](https://github.com/Alexey-Lukin/silken_net/commit/e4cb62b76479357cb3992d4fd7e8c07d6c2b3037))
+* **FW.2:** крок 5б зрізу ECB — вогонь судять, коли лягли всі кадри дерева ([be6b3c2](https://github.com/Alexey-Lukin/silken_net/commit/be6b3c2fb75f59b63a0d2658ce890a9d10e1d07a))
+* **FW.2:** крок 5в зрізу ECB — Лоренца немає ні в базі, ні на екрані ([cbbe420](https://github.com/Alexey-Lukin/silken_net/commit/cbbe42097efb0c17934f4bb806c9d95f85133b49))
+* **FW.2:** крок 6 зрізу ECB — K_seed немає, майстер-ключ має власного свідка ([1aecc5e](https://github.com/Alexey-Lukin/silken_net/commit/1aecc5ea4fc34836322c848cd888164888e08888))
+* **FW.70 ⚖️:** вогник «логер пише» на порту зчитування — іскра раз на тік, лише доки пари лягають у Flash ([ce8ab78](https://github.com/Alexey-Lukin/silken_net/commit/ce8ab78a5b68afeddde8ae070fb923cbb8c0180d))
+* **FW.70:** контакт датчика, що мигає, каже про себе — код −5 замість зсунутого показу; файл після обриву дроту тримає час ([35ef1b7](https://github.com/Alexey-Lukin/silken_net/commit/35ef1b735acc566c18212423244892e09e70bc21))
+* **FW.70:** обірваний дріт датчика тепер каже про себе — код −4 і «немає показу» замість правдоподібного числа ([c64becb](https://github.com/Alexey-Lukin/silken_net/commit/c64becb0c8d337ad1f86976cd99f9abfa1d55c6b))
+* **FW.70:** термометр на дереві — дві готові збірки, щоб рішення після виміру струму зайняло хвилини ([b6b16e1](https://github.com/Alexey-Lukin/silken_net/commit/b6b16e15d5b42aca0d359d325ef16557b41b770e))
+* **HW.54:** прапорець, рамку проби на холод, пластинки й запасну раму ріже лазер — сталі під свердлом не лишилось ([bfe4221](https://github.com/Alexey-Lukin/silken_net/commit/bfe4221b6078676866678d281330938c6ef534c4))
+* **HW.54:** проба «чи йде щуп TOMST назад» — пише сам прилад, вирок рахує скрипт, написаний до даних ([4d3ee24](https://github.com/Alexey-Lukin/silken_net/commit/4d3ee244b762d7ea0f09c01f687417de393a8f5b))
+
+
+### Bug Fixes
+
+* **FW.60:** Королева без прошитого KEYC мовчить, а не шифрує покази нульовим ключем ([56940f1](https://github.com/Alexey-Lukin/silken_net/commit/56940f16b0c6fd5fe26920f15328eb57a8547592))
+* **FW.70 · HW.54:** правки логера до першої заливки — за премортемом «сезон пропав: чому?» ([9fdbbe3](https://github.com/Alexey-Lukin/silken_net/commit/9fdbbe3b599a0eeb1e553548891e9ba425877a68))
+* **трекер · HW.60:** гейт stale_who звільняє й сплячу ногу 🌿, яка назвала майбутнього виконавця ([05104e7](https://github.com/Alexey-Lukin/silken_net/commit/05104e7a53cbef87fce8a77953a401bb695ff8c6))
+
 ## [0.13.0](https://github.com/Alexey-Lukin/silken_net/compare/v0.12.0...v0.13.0) (2026-12-28)
 
 ### In short
