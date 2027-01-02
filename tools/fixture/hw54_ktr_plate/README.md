@@ -34,11 +34,12 @@ Slots, the body sliding in its brackets and stacks of shims absorb what is left 
 | rod axis above the bracket plane, `axis_h` | 7.0 mm (6.75–7.2) — the rod does **not** leave the body at its middle but ≈ 3.5 mm nearer the brackets | 2027-01-02, the founder's caliper, sensor standing in its brackets: top of the Ø8 neck at 10.75–11, top of the Ø10 end at 11.95–12.2; each minus half its own diameter |
 | bracket, from its flat face to the seat of the screw head | 6.05 mm, so `screw_top` ≈ 8.3 with the M4 × 35 button head (2.2 by ISO 7380, not yet measured on the screw) | 2027-01-02, depth rod; the photo had suggested 6.9 |
 | micrometer head | stem Ø9.5 × 9.5 mm, of which ≈ 4.9 smooth, then thread; the nut comes off by hand | caliper; the split from a photo |
+| spindle beyond the stem with the thimble at 0, `spindle_out` | 27.6 mm | 2027-01-02, depth rod; the photo had suggested 27.0 |
 
 Open (limits — `ktr_home_stand_sheet`, «Вже зараз»): the rod's friction, isolation from the wires, diameter, and whether it turns (step 0 branches on that); the cable; the thread of the small tip, which on the tree gives way to a wide flat foot, Ø9–10 (the machine's proposal; the frame takes a `reach` of 52–60 mm).
 
 - **On the stand a longer screw replaces that tip:** under the 4 mm flag barely 1.6 of its ≈ 5.6 mm of thread would hold. Give `--set` the screw's numbers — `reach`: nose → bare end of the rod plus the screw's head, `flag_back`: the head's height. The cheek moves ≈ 4 mm; without that the head cannot press the whole pass.
-- **Before the visit to the drill** — `spindle_out`; `screw_top` and `axis_h` are measured (table above).
+- **Before the visit to the drill** nothing of the plate is left to measure: `screw_top`, `axis_h` and `spindle_out` stand in the table above. With them the flag is 24 × 49 × 4 mm, its hole 8 mm from the top, in the middle.
 
 ## What to tell the shop
 
